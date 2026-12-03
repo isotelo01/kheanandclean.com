@@ -107,9 +107,11 @@ module ear(cx, side) {                     // side -1: y < 0, +1: y > OW
     y0 = side < 0 ? -EAR_OUT : OW;
     difference() {
         union() {
-            intersection() {                    // ear, outer corners rounded
-                rbox([cx - EAR_W/2, y0 - (side < 0 ? 0 : EDGE_R), OH - EAR_T], [EAR_W, EAR_OUT + EDGE_R, EAR_T + 1]);
-                translate([cx - EAR_W/2, y0, OH - EAR_T]) cube([EAR_W, EAR_OUT, EAR_T]);
+            // ear: outer corners rounded, flat underneath so the gussets fuse to it as one piece
+            yo = side < 0 ? -EAR_OUT + EDGE_R : OW + EAR_OUT - EDGE_R;   // centers of the rounded outer corners
+            translate([0, 0, OH - EAR_T]) hull() {
+                for (x = [cx - EAR_W/2 + EDGE_R, cx + EAR_W/2 - EDGE_R]) translate([x, yo, 0]) cylinder(r = EDGE_R, h = EAR_T, $fn = 24);
+                translate([cx - EAR_W/2, side < 0 ? 0 : OW - 1, 0]) cube([EAR_W, 1, EAR_T]);   // reaches 1 mm into the wall
             }
             // two 45-degree gussets under the ear, with a gap between them for the screw head and driver
             for (gx = [cx - EAR_W/2, cx + 4])
