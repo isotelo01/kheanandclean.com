@@ -7,7 +7,7 @@
 import struct
 
 WALL, FLOOR = 2.5, 2.5
-IL, IW, IH = 158, 55, 40
+IL, IW, IH = 158, 60, 40       # 60 inside (65 outside) so the strip and Apple cube sit centered
 OL, OW, OH = IL + 2*WALL, IW + 2*WALL, FLOOR + IH
 E = 0.2
 

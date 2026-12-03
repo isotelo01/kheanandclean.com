@@ -104,7 +104,7 @@ RL = 3.0                                 # tapered neck from head to cord
 ex, ey, ez = np.eye(3)
 
 # ---- end A: strip's C2 port on the strip's side face (y = SY), port stands vertical; plug goes in along -y, cord leaves toward the back (+x)
-W = pb.WALL; cy = W + 0.5 + 24; SX0 = pb.PT + 1 + 41.5; SY = cy + 24; PZ = 21
+W = pb.WALL; cy = pb.OW / 2; SX0 = pb.PT + 1 + 41.5; SY = cy + 24; PZ = 21
 ax = SX0 + 67.7
 A_hd = np.array([ax, SY + HD_T/2, PZ])
 metal = hull(section([ax, SY - PL_L, PZ], ez, ex, PL_W, PL_T) + section([ax, SY + 0.6, PZ], ez, ex, PL_W, PL_T))
@@ -113,7 +113,7 @@ a0 = A_hd + ex*HD_L/2; a1 = a0 + ex*RL
 black += hull(section(a0, ez, ey, 7.0, 3.2) + section(a1, ez, ey, W_, T_))
 
 # ---- end B: XIAO USB-C on the back panel, opening up; plug goes straight down, cord leaves straight out from the panel (-x)
-SEN_L, PNT, RIB, PN_C, XB_T, XB_Y, XB_Z0, XB_L = 38, 3, 1.5, 0.15, 1.2, 26, -1, 21
+SEN_L, PNT, RIB, PN_C, XB_T, XB_Y, XB_Z0, XB_L = 38, 3, 1.5, 0.15, 1.2, 32, -1, 21
 XW = pb.OL + SEN_L - RIB - PNT + PN_C
 bx, by, bz = XW - XB_T - 1.58, XB_Y, XB_Z0 + XB_L + 1.3   # socket center x, y; top of the socket opening (z)
 B_hd = np.array([XW - 0.15 - HD_L/2, by, bz + HD_T/2])      # head stops just short of the panel
