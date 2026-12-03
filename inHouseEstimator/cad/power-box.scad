@@ -116,6 +116,19 @@ module bumper(x, side) {
         translate([x - BUMP_L/2, WALL - e, FLOOR + BUMP_H - e]) cube([BUMP_L, 1, e]);   // lead-in slope back to the wall
     }
 }
+// top supports: one pad high on each side wall at the ear (no vents there), touching the strip's flat side
+// between 31 and 36.5 mm up (the strip's top edge rounds off above that). Undersides slope 45 degrees back to the wall
+// so they print without supports, and they clear the USB-C cable running along the USB side below them.
+TOP_X = OL - 25;  TOP_L = 12;  TOP_Z = [31, 38];
+module top_support(x, side) {
+    mirror_y = side == 1;
+    translate([0, mirror_y ? OW : 0, 0]) mirror([0, mirror_y ? 1 : 0, 0]) hull() {
+        translate([x - TOP_L/2, WALL - e, TOP_Z[0] - BUMP_T]) cube([TOP_L, 1, e]);                // underside meets the wall
+        for (dx = [-TOP_L/2 + 1, TOP_L/2 - 1])                                                     // rounded front and back edges
+            translate([x + dx, WALL + BUMP_T - 1, TOP_Z[0]]) cylinder(r = 1, h = TOP_Z[1] - TOP_Z[0], $fn = 16);
+        translate([x - TOP_L/2, WALL - e, OH - 1.5]) cube([TOP_L, 1, e]);                            // lead-in slope back to the wall
+    }
+}
 // a notch cut down from the top edge with a round bottom
 module notch_y(cx, w, depth, wallt) {      // through a wall that runs along x (cut along y)
     translate([cx - w/2, -1, OH - depth + w/2]) cube([w, wallt + 2, depth]);
@@ -329,6 +342,7 @@ module tray() {
             translate([SB_X0, WALL - e, SB_Z0]) cube([SB_X1 - SB_X0, IW + 2*e, OH - SB_Z0]);
             for (cx = EAR_X, s = [-1, 1]) ear(cx, s);
             for (x = BUMP_X, side = [0, 1]) bumper(x, side);   // keep the strip from sliding side to side
+            for (side = [0, 1]) top_support(TOP_X, side);       // upper pair, at the ear
             rbox([OL - WALL, 0, -SEN_DROP], [SEN_L + WALL, OW, OH + SEN_DROP]);   // sensor box
         }
         // sensor box: open top and open back (the panel closes it), hollow down to its floor
