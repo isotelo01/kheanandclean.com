@@ -144,6 +144,7 @@ document.getElementById("partClose").onclick = () => { document.getElementById("
    players around the curve (+z). Seat 1 (first base) is on the dealer's left (+x). Tabletop at y = 0, floor at y = -2.46. */
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { STLLoader } from "three/addons/loaders/STLLoader.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
@@ -157,10 +158,28 @@ try {
   const cam = new THREE.PerspectiveCamera(40, box.clientWidth / box.clientHeight, 0.1, 200);
   const ren = new THREE.WebGLRenderer({ antialias: true }); ren.setPixelRatio(Math.min(2, devicePixelRatio)); ren.setSize(box.clientWidth, box.clientHeight); box.appendChild(ren.domElement);
   const ctl = new OrbitControls(cam, ren.domElement); ctl.enableDamping = true;
+  ctl.zoomToCursor = true; ctl.screenSpacePanning = true; ctl.minDistance = 0.05; ctl.maxDistance = 40;   // zoom straight in toward the finger/cursor, all the way to a part
   scene.add(new THREE.AmbientLight(0xffffff, 0.75)); const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(3, 8, 5); scene.add(sun);
   const low = new THREE.DirectionalLight(0xffffff, 0.8); low.position.set(-3, -8, 4); scene.add(low);
   const mat = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o });
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  /* Power box: the real printed parts, read from the same STL files the 3D Parts page uses, so this page
+     follows the model. Each STL loads once and is shared by every seat. The matrix turns the model's mm
+     (x = length, front at 0; y = across; z = up) into this page's feet (local z out to the player, y up),
+     with the top of the tray against the underside of the plate. */
+  const PB_S = 1 / 304.8;
+  const PB_M = new THREE.Matrix4().set(0, PB_S, 0, -32.5 * PB_S,
+                                       0, 0, PB_S, -42.5 * PB_S - 0.14,
+                                       -PB_S, 0, 0, 81.5 * PB_S,
+                                       0, 0, 0, 1);
+  const PB_PARTS = [["power-box-plate.stl", 0xE3B64A, 42.5], ["power-box-tray.stl", 0x94a3b8, 0],
+                    ["power-box-front.stl", 0x3b82f6, 0], ["power-box-sensor-bracket.stl", 0xa855f7, 0],
+                    ["power-box-back-panel.stl", 0xf97316, 0]];
+  const PB_GEO = {}, PB_SEATS = [];
+  const pbMesh = (pg, f, col, dz) => { const o = new THREE.Mesh(PB_GEO[f], mat(col)); o.position.z = dz; o.userData.part = "powerbox"; pg.add(o); };
+  const pbFill = pg => { for (const [f, col, dz] of PB_PARTS) if (PB_GEO[f]) pbMesh(pg, f, col, dz); };
+  for (const [f, col, dz] of PB_PARTS)
+    new STLLoader().load("./" + f, g => { g.computeVertexNormals(); PB_GEO[f] = g; for (const pg of PB_SEATS) pbMesh(pg, f, col, dz); });
   const add = (geo, m, x, y, z, part) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); if (part) o.userData.part = part; scene.add(o); return o; };
   const label = (txt, col, x, y, z, size = 0.4) => {
     const c = document.createElement("canvas"), g = c.getContext("2d"); c.width = 256; c.height = 128;
@@ -224,7 +243,7 @@ try {
   const lab = (txt, col, x, y, z, size, grp) => { const sp = label(txt, col, x, y, z, size); scene.remove(sp); grp.add(sp); return sp; };
   const stoolAt = i => { const t = seatT(i), out = V(Math.cos(t) / A, 0, Math.sin(t) / B).normalize(); return { t, out, st: arcPt(t, A + 0.85, B + 0.85, 0) }; };
   function buildSeats() {
-    scene.remove(seatG); seatG = new THREE.Group(); scene.add(seatG); cones = [];
+    scene.remove(seatG); seatG = new THREE.Group(); scene.add(seatG); cones = []; PB_SEATS.length = 0;
     const put = (geo, m, x, y, z, part) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); if (part) o.userData.part = part; seatG.add(o); return o; };
     for (const i of SEATL) {
       const { t, out, st } = stoolAt(i);
@@ -234,13 +253,8 @@ try {
       const R = V(Math.cos(ry), 0, -Math.sin(ry));   // the box's local x (across), out = its local z (toward the player)
       const at = (x, y, z) => bc.clone().addScaledVector(R, x).addScaledVector(out, z).setY(y);
       const bx = new THREE.Group(); bx.position.copy(bc); bx.rotation.y = ry; seatG.add(bx);
-      const bp = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.userData.part = "powerbox"; bx.add(o); return o; };
-      bp(new THREE.BoxGeometry(0.276, 0.02, 0.535), mat(0xE3B64A), 0, -0.13, 0);              // plate
-      bp(new THREE.BoxGeometry(0.197, 0.139, 0.535), mat(0x94a3b8), 0, -0.2095, 0);           // tray
-      for (const ex of [-0.118, 0.118]) for (const ez of [-0.185, 0.185]) bp(new THREE.BoxGeometry(0.04, 0.023, 0.052), mat(0x94a3b8), ex, -0.152, ez);   // ears
-      bp(new THREE.BoxGeometry(0.18, 0.13, 0.018), mat(0x3b82f6), 0, -0.21, 0.268);           // front panel
-      bp(new THREE.BoxGeometry(0.085, 0.092, 0.006), slotM, 0, -0.233, 0.278);                // its USB-C slot
-      bp(new THREE.BoxGeometry(0.03, 0.01, 0.004), mat(0x111111), -0.01, -0.226, 0.281);     // the cube's port
+      /* the real printed parts, loaded from the same STL files the 3D Parts page uses, so this stays in step with the model */
+      const pbg = new THREE.Group(); pbg.matrixAutoUpdate = false; pbg.matrix.copy(PB_M); bx.add(pbg); PB_SEATS.push(pbg); pbFill(pbg);
       const s = at(0, -0.28, 0.24);   // heat sensor spot: bottom front of the box
       /* View cone: apex at the sensor, opening out and down (about 90 degrees wide). */
       const dir = out.clone().multiplyScalar(0.62).add(V(0, -0.78, 0)).normalize(), H = 1.7;
