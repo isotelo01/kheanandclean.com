@@ -150,15 +150,16 @@ module sensor_bracket() {
         translate([0, 0, SEN_FZ - 20]) cube([X_END, OW, 20]);                                                         // flat bottom
     }
 }
-// one-piece electronics carrier: sensor bracket + spine along the floor + back panel; wire it all up, then drop it in
-module carrier() {
-    sensor_bracket();
-    translate([OL + RECESS + BR_L - 1, OW/2 - BR_W/2, SEN_FZ]) cube([PN_X0 + PN_C - (OL + RECESS + BR_L - 1) + 1, BR_W, 3]);   // spine
-    back_panel();
-}
-// back panel: slides down into the slot at the back of the sensor box; Wi-Fi board pocket on its inside
+// two pieces that lock together snug: the bracket has a tongue along the floor; the back panel drops down over it
+TG_W = 14;  TG_H = 3;  TG_IN = 2;  SNUG = 0.1;     // tongue width, height, how far it goes into the panel, fit gap
+module tongue() { translate([OL + RECESS + BR_L - 1, OW/2 - TG_W/2, SEN_FZ]) cube([PN_X0 + PN_C + TG_IN - (OL + RECESS + BR_L - 1), TG_W, TG_H]); }
+module bracket_piece() { sensor_bracket(); tongue(); }
+// back panel: slides down into the slot at the back of the sensor box; Wi-Fi board pocket on its inside; notch over the tongue
 module back_panel() {
-    translate([PN_X0 + PN_C, WALL + PN_C, SEN_FZ]) cube([PNT - 2*PN_C, IW - 2*PN_C, OH - SEN_FZ]);
+    difference() {
+        translate([PN_X0 + PN_C, WALL + PN_C, SEN_FZ]) cube([PNT - 2*PN_C, IW - 2*PN_C, OH - SEN_FZ]);
+        translate([PN_X0 + PN_C - 1, OW/2 - TG_W/2 - SNUG, SEN_FZ - 1]) cube([TG_IN + SNUG + 1, TG_W + 2*SNUG, TG_H + SNUG + 1]);
+    }
     xiao_holder();
 }
 module xiao_holder() {                     // drop-in pocket on the back wall: side posts + a short front lip at the bottom
@@ -202,7 +203,7 @@ module labels() {
 module sensor_box_extras() {               // panel slot (ribs in front, lips behind) + 2 ridges that hold the bracket top
     for (x0 = [PN_X0 - RIB, X_END - RIB]) {
         for (y0 = [WALL - e, OW - WALL - RIB + e]) translate([x0, y0, SEN_FZ - e]) cube([RIB, RIB, OH - SEN_FZ + e]);
-        if (x0 == X_END - RIB) difference() {     // floor lip at the back only (the carrier spine crosses the front), gap for the antenna lead
+        if (x0 == X_END - RIB) difference() {     // floor lip at the back only (the bracket tongue crosses the front), gap for the antenna lead
             translate([x0, WALL - e, SEN_FZ - e]) cube([RIB, IW + 2*e, RIB]);
             translate([x0 - 1, ANT_Y - 1.5, SEN_FZ - 1]) cube([RIB + 2, 3, RIB + 2]);
         }
@@ -290,5 +291,6 @@ else if (part == 6) xiao_board();             // reference only
 else if (part == 7) antenna();
 else if (part >= 8 && part <= 11) wire(part - 8);   // 8 VIN, 9 GND, 10 SCL, 11 SDA
 else if (part == 12) labels();
-else if (part == 13) carrier();               // printed: one-piece sensor bracket + back panel (Wi-Fi board pocket)
+else if (part == 13) bracket_piece();         // printed: heat sensor bracket (tongue locks into the back panel)
+else if (part == 14) back_panel();            // printed: back panel with the Wi-Fi board pocket, drops over the tongue
 else { tray(); front(); translate([0, 0, OH + 10]) plate(); }
