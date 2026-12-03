@@ -2,10 +2,10 @@
 // Render one part:  openscad -D part=1 -o power-box-tray.stl power-box.scad   (1 tray, 2 plate, 3 front, 0 all)
 // x = length (0 = front, the Apple cube end), y = width, z = up. Sizes from Israel's cardboard mock-up (1/4 in grid).
 //
-// How it goes together: the plate screws to the underside of the table (4 x #6 pan-head wood screws) with 4 M3 nuts
-// in its hex pockets, trapped against the wood. The tray hangs open-side-up against the plate and 4 M3 x 10 Phillips
+// How it goes together: the plate screws to the underside of the table (4 x #6 pan-head wood screws) with M4 square nuts
+// in its square pockets, trapped against the wood. The tray hangs open-side-up against the plate and 4 M4 x 10 Phillips
 // pan-head screws go up through its ears into those nuts. The front panel drops in (2 bottom tabs into the floor) and
-// 2 M3 x 10 screws go through its top corners and the front brace into M3 nuts dropped in the brace's slots.
+// 2 M4 x 10 screws go through its top corners and the front brace into M4 square nuts dropped in the brace's slots.
 // Every screw head sits flush in a counterbore.
 
 part = 1;
@@ -17,9 +17,10 @@ WALL = 2.5;  FLOOR = 2.5;
 IL = 158;  IW = 60;  IH = 40;                 // inside
 OL = IL + 2*WALL;  OW = IW + 2*WALL;  OH = FLOOR + IH;
 
-M3 = 3.4;                                     // M3 clearance hole
-HEAD_D = 6.2;  HEAD_H = 2.6;                  // counterbore for M3 pan heads (5.5 x 2.4)
-NUT_AF = 5.7;  NUT_H = 2.6;                   // M3 nut pocket: across flats (5.5 + clearance), depth
+M4 = 4.5;                                     // M4 clearance hole
+HEAD_D = 8.8;  HEAD_H = 3.4;                  // counterbore for M4 JIS pan heads (8 x 2.8), sized on the big side
+NUT_S = 7.4;  NUT_H = 3.6;                    // M4 square nut pocket: side (7 + clearance), depth (3.2 thick + clearance)
+BS_D = 3.2;  BS_HD = 6.4;  BS_HH = 2.4;  BS_PILOT = 2.2;   // bracket screw: #4 x 3/8 in coarse-thread pan head (hole, head counterbore, pilot)
 
 // front panel
 PT = 5;  PC = 0.25;                           // thickness, side clearance
@@ -27,11 +28,11 @@ SLOT_W = 26;  SLOT_H = 24;                    // USB-C slot up from the bottom, 
 TAB_W = 6;  TAB_D = 2;  TAB_H = 3;  TAB_C = 0.2;
 TAB_Y = [WALL + PC + 4.5, OW - WALL - PC - 4.5];
 FINGER_W = 28;  FINGER_L = 25;                // finger hole in the floor under the slot
-SCREW_Z = OH - 5;
-SCREW_Y = [WALL + 5, OW - WALL - 5];      // far enough in that the counterbores stay inside the panel
+SCREW_Z = OH - 5.5;
+SCREW_Y = [WALL + 6, OW - WALL - 6];      // far enough in that the counterbores stay inside the panel
 
 // braces
-BR_X0 = PT + 0.2;  BR_T = 6;  BR_Z0 = 32;     // front brace (panel screws + nuts)
+BR_X0 = PT + 0.2;  BR_T = 7.5;  BR_Z0 = 32;     // front brace (panel screws + nuts)
 NUT_X0 = BR_X0 + 1.7;
 CUBE_L = 41.5;
 SB_X1 = PT + 1 + CUBE_L - 0.2;  SB_X0 = SB_X1 - 6;  SB_Z0 = FLOOR + 27 + 1.5;   // strip brace, above the Apple cube
@@ -64,7 +65,7 @@ module gframe() { translate(GQ) rotate([0, -TILT, 0]) children(); }
 function gpt(p) = GQ + [p[0]*cos(TILT) - p[2]*sin(TILT), p[1], p[0]*sin(TILT) + p[2]*cos(TILT)];
 TIP = gpt([-CAP_L, 0, CAP_C]);                // lens tip (world)
 SEN_WIN = CAP_D + 6;                          // round window, along the tilted lens axis
-BR_SX = OL + 20;                              // bracket screw (M3 x 10 from below, head flush in the floor)
+BR_SX = OL + 20;                              // bracket screw (#4 x 3/8 in coarse thread from below, head flush in the floor)
 // Seeed XIAO ESP32-C3 Wi-Fi board: on the inside of the back panel, USB-C up, toward the cord side
 XB_L = 21;  XB_W = 17.8;  XB_T = 1.2;         // board (long side runs up)
 XW_X = PN_X0 + PN_C;                          // inside face of the panel (board's back sits on it)
@@ -77,9 +78,9 @@ WIRE_D = 1.3;  WIRE_Z = 3;                    // wire thickness, height the wire
 ANT_W = 22;  ANT_H = 10;  ANT_Y = 52;         // flat antenna, stuck under the sensor box floor; lead drops through a floor slot
 
 // ears + plate
-// 6 ears (2 along the power strip each side + 1 at the sensor box each side): M3 x 10 Phillips pan-head screws go up
-// through each ear (head flush in a round counterbore underneath) into M3 nuts in hex pockets in the plate.
-EAR_X = [25, OL - 25, OL + SEN_L/2];  EAR_OUT = 14;  EAR_W = 16;  EAR_T = 7;  HOLE_OUT = 8.7;
+// 6 ears (2 along the power strip each side + 1 at the sensor box each side): M4 x 10 Phillips pan-head screws go up
+// through each ear (head flush in a round counterbore underneath) into M4 square nuts in square pockets in the plate.
+EAR_X = [25, OL - 25, OL + SEN_L/2];  EAR_OUT = 16;  EAR_W = 16;  EAR_T = 7.5;  HOLE_OUT = 10;
 PLATE_T = 6;  PLATE_R = 6;  PLATE_M = 5;      // plate thickness, rounded corners, extra plate past the ears (room around the nuts)
 PLATE_Y = EAR_OUT + PLATE_M;                  // plate reaches this far past each side wall
 // plate to table: 5 #6 x 3/4 in flat-head wood screws, 4 corners + 1 middle, countersunk flush on the tray side
@@ -164,7 +165,7 @@ module ear(cx, side) {                     // side -1: y < 0, +1: y > OW
             }
         }
         hy = side < 0 ? -HOLE_OUT : OW + HOLE_OUT;
-        translate([cx, hy, OH - EAR_T - 1]) cylinder(d = M3, h = EAR_T + 2);
+        translate([cx, hy, OH - EAR_T - 1]) cylinder(d = M4, h = EAR_T + 2);
         translate([cx, hy, OH - EAR_T - EAR_OUT - 1]) cylinder(d = HEAD_D, h = EAR_OUT + 1 + HEAD_H);   // counterbore (also clears the gussets)
     }
 }
@@ -202,7 +203,7 @@ module sensor_bracket() {
             }
             translate([BR_SX, OW/2, SEN_FZ]) cylinder(d = 9, h = 11);                                                // screw post
         }
-        translate([BR_SX, OW/2, SEN_FZ - 1]) cylinder(d = 2.6, h = 10);                                               // M3 pilot, 9 deep
+        translate([BR_SX, OW/2, SEN_FZ - 1]) cylinder(d = BS_PILOT, h = 10);                                               // #4 pilot, 9 deep
         gframe() translate([-GY_C, -GY_W/2 - GY_C, -0.4]) cube([GY_T + 2*GY_C, GY_W + 2*GY_C, GY_H + 5]);           // board slot
         gframe() translate([-1.5, -CAP_D/2 - 0.3, 0.3]) cube([1.6, CAP_D + 0.6, GY_H + 5]);                           // lens cap clear
         gframe() translate([0.1, 0, CAP_C]) rotate([0, -90, 0]) cylinder(d = CAP_D + 1, h = CAP_L + 4);              // room under the lens cap
@@ -350,8 +351,8 @@ module tray() {
         // window along the tilted lens axis
         translate(TIP) rotate([0, -TILT, 0]) rotate([0, -90, 0]) translate([0, 0, -6]) cylinder(d = SEN_WIN, h = WALL + 12);   // starts well inside so the tilted hole clears the inner face all round
         // bracket screw: through the floor, head flush in a counterbore from below
-        translate([BR_SX, OW/2, -SEN_DROP - 1]) cylinder(d = M3, h = SEN_FL + 2);
-        translate([BR_SX, OW/2, -SEN_DROP - 1]) cylinder(d = HEAD_D, h = HEAD_H + 1);
+        translate([BR_SX, OW/2, -SEN_DROP - 1]) cylinder(d = BS_D, h = SEN_FL + 2);
+        translate([BR_SX, OW/2, -SEN_DROP - 1]) cylinder(d = BS_HD, h = BS_HH + 1);
         // antenna lead slot through the floor, open at the back so it drops in with the panel
         translate([XW_X - 6, ANT_Y - 1.5, -SEN_DROP - 1]) cube([X_END - XW_X + 7, 3, SEN_FL + RIB + 2]);
         // finger hole (open at the front, rounded corners) + tab holes in the floor
@@ -359,8 +360,8 @@ module tray() {
         for (ty = TAB_Y) translate([(PT - TAB_D)/2 - TAB_C, ty - TAB_W/2 - TAB_C, -1]) cube([TAB_D + 2*TAB_C, TAB_W + 2*TAB_C, FLOOR + 2]);
         // front brace: screw holes (along x) and drop-in nut slots from the top
         for (sy = SCREW_Y) {
-            translate([BR_X0 - 1, sy, SCREW_Z]) xcyl(M3, BR_T + 2);
-            translate([NUT_X0, sy - NUT_AF/2, SCREW_Z - NUT_AF/(2*cos(30))]) cube([NUT_H, NUT_AF, OH]);
+            translate([BR_X0 - 1, sy, SCREW_Z]) xcyl(M4, BR_T + 2);
+            translate([NUT_X0, sy - NUT_S/2, SCREW_Z - NUT_S/2]) cube([NUT_H, NUT_S, OH]);   // square nut drops in from the top
         }
         // power strip vents, mirrored on both side walls
         for (x = VENT_X, side = [0, 1])
@@ -386,7 +387,7 @@ module front() {
         hull() { slot_x(-e, e, SLOT_CH, false); slot_x(SLOT_CH, e, 0, false); }   // front face lip
         hull() { slot_x(PT - e, e, SLOT_CH, false); slot_x(PT - SLOT_CH, e, 0, false); }   // back face lip
         for (sy = SCREW_Y) {
-            translate([-1, sy, SCREW_Z]) xcyl(M3, PT + 2);
+            translate([-1, sy, SCREW_Z]) xcyl(M4, PT + 2);
             translate([-1, sy, SCREW_Z]) xcyl(HEAD_D, HEAD_H + 1);      // counterbore, head flush with the face
         }
         // 2 vents near the top, side by side at the same height, mirrored about the center, between the screws
@@ -416,8 +417,8 @@ module plate() {
         hull() for (x = [PLATE_R, X_END - PLATE_R], y = [-PLATE_Y + PLATE_R, OW + PLATE_Y - PLATE_R])   // rounded corners, runs over the sensor box too
             translate([x, y, 0]) cylinder(r = PLATE_R, h = PLATE_T, $fn = 64);
         for (cx = EAR_X, hy = [-HOLE_OUT, OW + HOLE_OUT]) {
-            translate([cx, hy, -1]) cylinder(d = M3, h = PLATE_T + 2);
-            translate([cx, hy, PLATE_T - NUT_H]) rotate([0, 0, 30]) hexagon(NUT_AF, NUT_H + 1);          // M3 nut pocket, table side
+            translate([cx, hy, -1]) cylinder(d = M4, h = PLATE_T + 2);
+            translate([cx - NUT_S/2, hy - NUT_S/2, PLATE_T - NUT_H]) cube([NUT_S, NUT_S, NUT_H + 1]);     // M4 square nut pocket, table side
         }
         for (p = WOOD_XY) {
             translate([p[0], p[1], -1]) cylinder(d = WOOD, h = PLATE_T + 2);

@@ -1,4 +1,4 @@
-# Hardware in the page's layout (plate drawn 55 mm up). Real-shaped M3 hex nuts (5.5 mm across flats, 2.4 thick,
+# Hardware in the page's layout (plate drawn 55 mm up). M4 square nuts (7 mm, 3.2 thick); earlier M3 notes below. Real-shaped M3 hex nuts (5.5 mm across flats, 2.4 thick,
 # chamfered corners, 2.5 mm threaded hole), M3 x 10 Phillips pan-head screws (domed head, cross recess),
 # M3 x 10 pan heads + nuts on the 6 ears, #6 x 3/4 in flat-head (countersunk) wood screws through the plate into the table. Plain triangles, mm.
 import math, struct
@@ -50,7 +50,12 @@ def nut(c, axis, dirn=1):
     lathe(c, axis, [(0, const(af/2)), (s*ch, hexr(af)), (s*(h - ch), hexr(af)), (s*h, const(af/2))],
           inner=[(0, 1.25), (s*h, 1.25)])
 
-def pan_screw(c, axis, s, length, head_d=5.5, head_h=2.4, shank_r=1.5):
+def square_nut(c, axis, side=7.0, h=3.2, hole_r=1.75):
+    """M4 square nut: flat square plate centered on the axis, starting at c and going +axis for h."""
+    f = frame(axis); a = side/2
+    box_tris([f(c, u, v, w) for u in (-a, a) for v in (-a, a) for w in (0, h)])
+
+def pan_screw(c, axis, s, length, head_d=8.0, head_h=2.8, shank_r=2.0):
     """Head starts at c and grows toward -s; shank goes +s for `length`. Domed head with a Phillips cross."""
     dome = [(0, const(head_d/2)), (-s*head_h*0.55, const(head_d/2)), (-s*head_h*0.85, const(head_d*0.38)), (-s*head_h, const(head_d*0.2))]
     lathe(c, axis, dome)
@@ -78,17 +83,22 @@ def flat_screw(c, length, head_d, shank_r, cs=90):
 
 SEN_L = 38
 EAR_X = (25, pb.OL - 25, pb.OL + SEN_L/2)                         # 6 ears: 2 along the strip + 1 at the sensor box, each side
-ear_bot = pb.OH - pb.EAR_T
+# sizes that match power-box.scad (M4 hardware)
+EAR_T, EAR_OUT, HOLE_OUT, PLATE_T = 7.5, 16, 10, 6
+SCREW_Y = (pb.WALL + 6, pb.OW - pb.WALL - 6); SCREW_Z = pb.OH - 5.5; NUT_X0 = 5 + 0.2 + 1.7
+ear_bot = pb.OH - EAR_T
 for x in EAR_X:
-    for y in (-pb.HOLE_OUT, pb.OW + pb.HOLE_OUT):
-        nut((x, y, PZ + pb.PLATE_T - 2.5), 'z')                    # M3 nut in the plate pocket
-        pan_screw((x, y, ear_bot + 2.5), 'z', 1, 10)               # M3 x 10, head flush in the ear counterbore
-X_END = pb.OL + SEN_L; PY = 14 + 5                                  # plate reaches 19 mm past each side wall
+    for y in (-HOLE_OUT, pb.OW + HOLE_OUT):
+        square_nut((x, y, PZ + PLATE_T - 3.3), 'z')                 # M4 square nut in the plate pocket
+        pan_screw((x, y, ear_bot + 3.4), 'z', 1, 10)               # M4 x 10 JIS pan head, flush in the ear counterbore
+X_END = pb.OL + SEN_L; PY = EAR_OUT + 5                             # plate reaches 21 mm past each side wall
 for x, y in [(7, -PY + 7), (7, pb.OW + PY - 7), (X_END - 7, -PY + 7), (X_END - 7, pb.OW + PY - 7), (X_END/2, pb.OW/2)]:
     flat_screw((x, y, PZ), 19.05, 8.2, 1.75)                        # #6 x 3/4 in flat-head wood screw into the table, head flush in the plate
-for sy in pb.SCREW_Y:
-    nut((pb.NUT_X0 + 0.1, sy, pb.SCREW_Z), 'x')                   # M3 nut in the brace slot
-    pan_screw((2.5, sy, pb.SCREW_Z), 'x', 1, 10)                  # M3 x 10 through the panel, head flush
+for sy in SCREW_Y:
+    square_nut((NUT_X0 + 0.2, sy, SCREW_Z), 'x')                  # M4 square nut in the corner block slot
+    pan_screw((3.4, sy, SCREW_Z), 'x', 1, 10)                     # M4 x 10 through the panel, head flush
+# bracket screw: #4 x 3/8 in coarse-thread pan head up through the sensor box floor into the bracket post
+pan_screw((pb.OL + 20, pb.OW/2, -24 + 2.4), 'z', 1, 9.5, head_d=5.6, head_h=2.1, shank_r=1.4)
 
 with open('parts-hardware.stl', 'wb') as fh:
     fh.write(b'hardware'.ljust(80)); fh.write(struct.pack('<I', len(T)))
