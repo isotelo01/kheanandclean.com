@@ -89,8 +89,8 @@ def sweep(C, n_start, n_end, w, t, twist_from):
 
 W_, T_ = 5.5, 1.6                       # cord section
 PL_W, PL_T, PL_L = 8.25, 2.4, 6.6        # USB-C plug metal: width, thickness, length out of the overmold
-OM_L, OM_W, OM_T = 13.0, 7.0, 5.0        # overmold: along the cord, across, thickness (along the plug)
-RL = 3.0                                 # strain relief length
+OM_L, OM_W, OM_T = 8.0, 7.0, 5.0         # overmold: along the cord, across, thickness (along the plug) - from the photos
+RL = 1.5                                 # strain relief length
 
 ex, ey, ez = np.eye(3)
 
@@ -104,7 +104,7 @@ a0 = A_om + ex*OM_L/2; a1 = a0 + ex*RL
 black += hull(section(a0, ez, ey, OM_W - 0.6, 3.2) + section(a1, ez, ey, W_, T_))   # strain relief, cord on edge (width up)
 
 # ---- end B: XIAO USB-C on the back panel, socket opening facing up; plug goes straight down, cord leaves toward the slot (+y)
-SEN_L, PNT, RIB, PN_C, XB_T, XB_Y, XB_Z0, XB_L = 38, 3, 1.5, 0.15, 1.2, 20, -1, 21
+SEN_L, PNT, RIB, PN_C, XB_T, XB_Y, XB_Z0, XB_L = 38, 3, 1.5, 0.15, 1.2, 26, -1, 21
 XW = pb.OL + SEN_L - RIB - PNT + PN_C                                # panel face
 bx, by, bz = XW - XB_T - 1.58, XB_Y, XB_Z0 + XB_L + 1.3   # socket center x, y; top of the socket opening (z)
 OMB_W = 5.4                                                          # across (x): just clears the panel behind the board
@@ -118,12 +118,12 @@ black += hull(section(b0, ex, ez, OMB_W - 0.2, 3.2) + section(b1, ex, ez, W_, T_
 # over flat into end B. Thickness axis: y at A (flat face against the strip), z at B (lying flat).
 slot_y = pb.OW - pb.WALL - 3.5; slot_z = pb.OH - 21 + 2.5 + W_/2 + 0.4         # cord sits on the bottom of the slot, on edge
 P = [a1, a1 + ex*4, (pb.OL - 14, slot_y - 0.3, slot_z - 3), (pb.OL - 4, slot_y, slot_z), (pb.OL + 4, slot_y, slot_z),
-     (pb.OL + 13, slot_y - 4, slot_z - 5), (pb.OL + 22, by + 20, bz - 5), (bx - 1, by + 13, bz - 1), b1 + ey*3, b1]
+     (pb.OL + 14, slot_y - 6, slot_z - 2), (bx - 2, by + 16, bz + 2), b1 + ey*2, b1]
 C = catmull(P)
 s_slot = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))])[np.argmin(np.abs(C[:, 0] - (pb.OL + 4)))]
 cord, L = sweep(C, ey, ez, W_, T_, s_slot)
 black += cord
 total = L + 2*(OM_L/2 + RL + 1.5 + PL_W/2*0)
-print(f'cord {L:.0f} mm, plug to plug about {L + 2*(OM_L - 1.5 + RL):.0f} mm ({(L + 2*(OM_L - 1.5 + RL))/25.4:.1f} in)')
+print(f'cord {L:.0f} mm, plug to plug {L + 2*(OM_L + RL):.0f} mm ({(L + 2*(OM_L + RL))/25.4:.2f} in)')
 write('parts-usbc-cable.stl', black)
 write('parts-usbc-cable-metal.stl', metal)
