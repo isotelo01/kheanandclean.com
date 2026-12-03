@@ -94,7 +94,7 @@ module xcyl(d, l) { rotate([0, 90, 0]) cylinder(d = d, h = l); }
 EDGE_R = 2;
 module rbox(p, sz, r = EDGE_R) hull() for (x = [p[0] + r, p[0] + sz[0] - r], y = [p[1] + r, p[1] + sz[1] - r]) {
     translate([x, y, p[2] + r]) sphere(r = r, $fn = 24);
-    translate([x, y, p[2] + sz[2] - e]) cylinder(r = r, h = e, $fn = 24);
+    translate([x, y, p[2] + r]) cylinder(r = r, h = sz[2] - r, $fn = 24);   // full-height cylinders keep the flat sides exactly on size
 }
 // vents for the power strip: tall slots in the top half of both side walls, clear of the ears and the cord notch
 VENT_W = 3;  VENT_Z = [23, 35];  VENT_STEP = 7;
