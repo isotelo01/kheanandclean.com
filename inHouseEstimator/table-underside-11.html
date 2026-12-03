@@ -124,7 +124,8 @@ window.PT_PARTS = {
   player: { t: "Player", d: "Someone sitting at Table 4 right now (live from the Player Tracker). Green = signed in, hours counting. Purple = Guest: the sensor sees someone who hasn't signed in.", p: [], s: [] },
   stool: { t: "Stool", d: "Plain casino stool. Nothing on it: 1.1 has no chair tags or batteries.", p: [], s: [] },
   tray: { t: "Chip tray", d: "The dealer's chip tray.", p: [], s: [] },
-  pedestal: { t: "Pedestal", d: "The table's base. The power cord runs down it to the floor outlet.", p: [], s: [] }
+  pedestal: { t: "Horseshoe base", d: "The table's base: a curved wall that follows the half-moon, open on the dealer's side. The power strip's cord runs down inside it to the floor outlet.", p: [], s: [] },
+  step: { t: "Foot step", d: "The curved foot step (kick plate) around the bottom of the base, where players rest their feet.", p: [], s: [] }
 };
 window.showPart = k => {
   const x = PT_PARTS[k]; if (!x) return;
@@ -186,8 +187,18 @@ try {
   label("DEALER", "#E3B64A", 0, 0.5, -0.8, 0.45);
   /* Pedestal and floor. */
   const ghost = mat(0x94a3b8, { transparent: true, opacity: 0.14, depthWrite: false });
-  add(new THREE.CylinderGeometry(0.3, 0.3, 2.3, 32), ghost, 0, -1.27, 1.2, "pedestal");
-  add(new THREE.CylinderGeometry(0.9, 0.9, 0.08, 48), ghost, 0, FLOOR + 0.04, 1.2, "pedestal");
+  /* Horseshoe base: a curved wall following the half-moon, open on the dealer's side, from the floor up to the
+     tabletop, with a curved foot step (kick plate) around its bottom for the players' feet. */
+  const arcRing = (a0, b0, a1, b1) => { const s = new THREE.Shape(); s.moveTo(a1, 0);
+    for (let i = 1; i <= 64; i++) { const t = i / 64 * Math.PI; s.lineTo(Math.cos(t) * a1, Math.sin(t) * b1); }
+    for (let i = 64; i >= 0; i--) { const t = i / 64 * Math.PI; s.lineTo(Math.cos(t) * a0, Math.sin(t) * b0); }
+    return s; };
+  const baseM = mat(0x1c1c1c, { transparent: true, opacity: 0.45, depthWrite: false }), stepM = mat(0x2a2a2a, { transparent: true, opacity: 0.6, depthWrite: false });
+  const BA = A * 0.55, BB = B * 0.55, BW = 0.12;   // base wall: outer half-ellipse and thickness (feet)
+  const baseW = new THREE.Mesh(new THREE.ExtrudeGeometry(arcRing(BA - BW, BB - BW, BA, BB), { depth: -0.12 - FLOOR, bevelEnabled: false }), baseM);
+  baseW.rotation.x = Math.PI / 2; baseW.position.y = -0.12; baseW.userData.part = "pedestal"; scene.add(baseW);
+  const step = new THREE.Mesh(new THREE.ExtrudeGeometry(arcRing(BA - 0.02, BB - 0.02, BA + 0.45, BB + 0.45), { depth: 0.33, bevelEnabled: false }), stepM);
+  step.rotation.x = Math.PI / 2; step.position.y = FLOOR + 0.33; step.userData.part = "step"; scene.add(step);
   const grid = new THREE.GridHelper(14, 14, 0x334155, 0x1e293b); grid.position.y = FLOOR; scene.add(grid);
 
   /* Center power strip screwed up under the middle of the table; every seat's power box plugs into it.
@@ -311,7 +322,7 @@ try {
     const r = ren.domElement.getBoundingClientRect(); ptr.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
     ray.setFromCamera(ptr, cam);
     const hits = ray.intersectObjects(scene.children, true).filter(h => h.object.userData.part && h.object.visible);
-    const solid = ["pedestal", "player", "stool"], cone = h => h.object.geometry.type === "ConeGeometry";
+    const solid = ["pedestal", "step", "player", "stool"], cone = h => h.object.geometry.type === "ConeGeometry";
     /* Tap a seat (its stool, or the person on it): a person sits down there; tap again and they get up.
        Only on this page, nothing is saved. Seats with a real signed-in player or Guest aren't changed. */
     const near = hits.find(h => !cone(h));
