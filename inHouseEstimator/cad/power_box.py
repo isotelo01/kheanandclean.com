@@ -14,7 +14,7 @@ E = 0.2
 PORT_Y = WALL + 0.5 + 24       # the Apple cube's USB-C port lines up with the strip's center (see parts.py)
 USBC = dict(y=(OW/2-13, OW/2+13), z=(0, 28))   # front: 26 mm wide slot up from the bottom, centered so the panel is symmetrical
 FINGER = dict(y=(OW/2-14, OW/2+14), x=25)      # finger hole in the tray floor under the slot: 28 wide, 25 deep, to pull the panel out
-CORD = dict(x=(102, 114), z=(OH-16, OH))              # strip's flat cord: drop-in notch from the top, cord side (y = 0), 2/3 back
+CORD = dict(x=(86.1, 98.1), z=(OH-16, OH))            # strip's flat cord: notch centered 3 5/8 in (92.1 mm) from the front, cord side (y = 0)
 WIFI = dict(y=(OW-WALL-6, OW-WALL-1), z=(OH-21, OH))  # back: drop-in slot from the top for the USB-C cable, USB-side corner
 
 EAR_X = (25, OL - 25); EAR_OUT, EAR_W, EAR_T = 12, 16, 7
