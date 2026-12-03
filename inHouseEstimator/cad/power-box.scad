@@ -343,7 +343,10 @@ module front() {
             translate([0, y0, FLOOR]) cube([PT, w, OH - FLOOR]);
             for (ty = TAB_Y) translate([(PT - TAB_D)/2, ty - TAB_W/2, FLOOR - TAB_H]) cube([TAB_D, TAB_W, TAB_H + e]);
         }
-        translate([-1, OW/2 - SLOT_W/2, FLOOR - 1]) cube([PT + 2, SLOT_W, SLOT_H - FLOOR + 1]);
+        // USB-C opening: rounded top corners, rounded where it meets the bottom edge, 1 mm rounded-off lip on both faces
+        slot_x(-1, PT + 2, 0);
+        hull() { slot_x(-e, e, SLOT_CH, false); slot_x(SLOT_CH, e, 0, false); }   // front face lip
+        hull() { slot_x(PT - e, e, SLOT_CH, false); slot_x(PT - SLOT_CH, e, 0, false); }   // back face lip
         for (sy = SCREW_Y) {
             translate([-1, sy, SCREW_Z]) xcyl(M3, PT + 2);
             translate([-1, sy, SCREW_Z]) xcyl(HEAD_D, HEAD_H + 1);      // counterbore, head flush with the face
@@ -353,6 +356,19 @@ module front() {
             translate([-1, OW/2 + s*dy, PV_Z]) xcyl(PV_H, PT + 2);
     }
 }
+SLOT_R = 3;  SLOT_CH = 1;                       // USB-C opening: corner radius, edge lip
+module slot2d(o, legs = true) {                              // opening outline in the panel face (u across, v up), grown by o
+    y0 = OW/2 - SLOT_W/2;  y1 = OW/2 + SLOT_W/2;
+    hull() {
+        translate([y0 - o, FLOOR - 5]) square([SLOT_W + 2*o, 1]);
+        for (u = [y0 + SLOT_R, y1 - SLOT_R]) translate([u, SLOT_H - SLOT_R]) circle(r = SLOT_R + o, $fn = 32);
+    }
+    if (legs) for (u = [y0, y1]) difference() {        // round the two bottom corners of the panel at the opening
+        translate([u == y0 ? u - EDGE_R : u, FLOOR - 1]) square([EDGE_R, EDGE_R + 1]);
+        translate([u == y0 ? u - EDGE_R : u + EDGE_R, FLOOR + EDGE_R]) circle(r = EDGE_R, $fn = 24);
+    }
+}
+module slot_x(x0, len, o, legs = true) multmatrix([[0, 0, 1, x0], [1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1]]) linear_extrude(len) slot2d(o, legs);
 PV_H = 4;  PV_L = 13;  PV_GAP = 6;              // front panel top vents: height, length, gap between them at the center
 PV_Z = (SLOT_H + BR_Z0) / 2;                    // centered between the top of the USB-C slot and the brace behind the panel
 
