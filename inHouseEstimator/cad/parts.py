@@ -79,33 +79,45 @@ x0, x1, y0, y1, z0, z1 = STRIP
 strip = rbox(*STRIP, 5)
 cube = rbox(*CUBE, 6)
 
-# Dark details, from Israel's video of the strip: everything is on ONE face - an AC outlet near each end
-# with the 4 USB ports and the logo between them. The strip lies on its side in the box, so that face is the
-# y1 side and the ports stand vertical. A third AC outlet is on the near end face; the Apple cube plugs into it.
-strip_dark, cube_dark = [], []
-PZ = 22                      # middle of the port face
-BLADE = 12.7                 # NEMA 5-15R: blade slot centers apart
-GND_DOWN = 11.9              # ground hole, below the blade centers
+# Dark details, read off Israel's photos (label: SUPERDANNY SDCP09, 4-OUTLET 4-USB POWER STRIP):
+#   - 4 USB ports in a row on one long side face, near the cord end, marked A1 A2 C1 C2
+#   - 4 AC outlets along the face next to it (blade slots + round ground), 1 more on the near end face
+#     where the Apple cube plugs in
+#   - the other face has 4 rubber feet and 2 keyhole wall-mount slots
+# The strip lies on its side in the box, so the USB ports stand vertical.
+strip_dark, cube_dark, strip_feet = [], [], []
+PZ = 21                      # USB row height
+BLADE, GND_DOWN = 12.7, 11.9                      # NEMA 5-15R: blade slots apart, ground below them
 
-def outlet_side(xc):         # outlet on the y1 face: 2 blade slots + round ground below
+USB = [(39.8, 'A'), (48, 'A'), (57.6, 'C'), (67.7, 'C')]      # A1 nearest the cube ... C2 farthest
+for d, kind in USB:
+    w, h = (13.5, 6) if kind == 'A' else (9, 3.4)
+    strip_dark += box(x0 + d - h/2, x0 + d + h/2, y1 - 0.6, y1 + 0.2, PZ - w/2, PZ + w/2)
+
+def outlet_top(xc):          # outlet on the top face: 2 blade slots + round ground
     out = []
     for d, h in ((-BLADE/2, 8.0), (BLADE/2, 9.0)):
-        out += box(xc + d - 1.0, xc + d + 1.0, y1 - 0.6, y1 + 0.2, PZ + 4 - h/2, PZ + 4 + h/2)
-    return out + tube([(xc, y1 - 0.6, PZ + 4 - GND_DOWN), (xc, y1 + 0.2, PZ + 4 - GND_DOWN)], 2.5, n=16)
+        out += box(xc + d - 1.0, xc + d + 1.0, cy - h/2, cy + h/2, z1 - 0.6, z1 + 0.2)
+    return out + tube([(xc + GND_DOWN, cy, z1 - 0.6), (xc + GND_DOWN, cy, z1 + 0.2)], 2.5, n=16)
 
-def outlet_end():            # outlet on the near end face (x0), where the Apple cube plugs in
+def outlet_end():            # outlet on the near end face, where the Apple cube plugs in
     out = []
     for d, h in ((-BLADE/2, 8.0), (BLADE/2, 9.0)):
         out += box(x0 - 0.6, x0 + 0.2, cy + d - 1.0, cy + d + 1.0, PZ + 4 - h/2, PZ + 4 + h/2)
     return out + tube([(x0 - 0.6, cy, PZ + 4 - GND_DOWN), (x0 + 0.2, cy, PZ + 4 - GND_DOWN)], 2.5, n=16)
 
-for xc in (x0 + 15, x0 + 97.5):
-    strip_dark += outlet_side(xc)
+for xc in (x0 + 16, x0 + 41, x0 + 66, x0 + 91):
+    strip_dark += outlet_top(xc)
 strip_dark += outlet_end()
-USB = [(44, 'A'), (52, 'A'), (60, 'C'), (68, 'C')]      # 4 ports in the middle, between the two outlets
-for d, kind in USB:
-    w, h = (13.5, 6) if kind == 'A' else (9, 3.4)
-    strip_dark += box(x0 + d - h/2, x0 + d + h/2, y1 - 0.6, y1 + 0.2, PZ - w/2, PZ + w/2)   # ports stand vertical
+
+for fx in (x0 + 9, x1 - 9):                        # 4 rubber feet on the bottom face
+    for fy in (cy - 17, cy + 17):
+        strip_feet += tube([(fx, fy, z0 - 1.2), (fx, fy, z0 + 0.2)], 5.0, n=20)
+for kx in (x0 + 28, x1 - 28):                      # 2 keyhole wall-mount slots
+    strip_feet += tube([(kx, cy, z0 - 0.2), (kx, cy, z0 + 0.6)], 4.0, n=20)
+    strip_feet += box(kx - 9, kx, cy - 1.6, cy + 1.6, z0 - 0.2, z0 + 0.6)
+strip_dark += strip_feet
+
 ccz = (CUBE[4] + CUBE[5]) / 2
 cube_dark += box(CUBE[0] - 0.2, CUBE[0] + 0.6, cy - 4.5, cy + 4.5, ccz - 1.6, ccz + 1.6)
 
