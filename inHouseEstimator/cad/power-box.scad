@@ -166,16 +166,40 @@ module xiao_holder() {                     // drop-in pocket on the back wall: s
     c = GY_C;  d = XB_T + c + 1.5;
     for (s = [-1, 1]) translate([XW_X - d, XB_Y + s*(XB_W/2 + c) + (s < 0 ? -2 : 0), XB_Z0 - 2]) cube([d + e, 2, XB_L + 2]);   // side posts
     translate([XW_X - d, XB_Y - XB_W/2 - c - 2, XB_Z0 - 2]) cube([d + e, XB_W + 2*c + 4, 2]);                              // ledge
-    translate([XW_X - d, XB_Y - XB_W/2 - c - 2, XB_Z0 - 2]) cube([1.5, XB_W + 2*c + 4, 4]);                                // front lip
+    translate([XW_X - d, XB_Y - XB_W/2 - c - 2, XB_Z0 - 2]) cube([1.5, XB_W + 2*c + 4, 3.5]);                              // front lip
 }
-module xiao_board() {
-    translate([XW_X - XB_T, XB_Y - XB_W/2, XB_Z0]) difference() {
-        cube([XB_T, XB_W, XB_L]);
-        for (sy = [0, XB_W], n = [0:6]) translate([-1, sy, XB_L/2 + 7.62 - n*2.54]) xcyl(1.2, 3);   // castellated pads
+// Seeed XIAO ESP32-C3, modeled in its own frame (x across 0..17.8, y along 0..21 with USB-C at y = 21, z up off the back),
+// then stood on the back panel: back of the board on the panel, parts facing into the box, USB-C up.
+module xframe() { multmatrix([[0, 0, -1, XW_X], [1, 0, 0, XB_Y - XB_W/2], [0, 1, 0, XB_Z0], [0, 0, 0, 1]]) children(); }
+UFL = [14.3, 3.4];                                          // U.FL antenna socket, bottom corner (left, looking at the parts)
+module xiao_pcb() xframe() difference() {                   // black board, castellated half-holes on the long edges
+    hull() for (cx = [0.6, XB_W - 0.6], cy = [0.6, XB_L - 0.6]) translate([cx, cy, 0]) cylinder(r = 0.6, h = XB_T, $fn = 16);
+    for (sx = [0, XB_W], n = [0:6]) translate([sx, XB_L/2 + 7.62 - n*2.54, -1]) cylinder(d = 1.0, h = XB_T + 2, $fn = 16);
+}
+module xiao_gold() xframe() for (sx = [0, XB_W], n = [0:6], z = [XB_T, -0.03]) translate([sx, XB_L/2 + 7.62 - n*2.54, z]) difference() {
+    translate([sx == 0 ? 0 : -1.6, -0.75, 0]) cube([1.6, 1.5, 0.03]);                       // gold pad, both faces
+    translate([0, 0, -1]) cylinder(d = 1.0, h = 2, $fn = 16);
+}
+module xiao_metal() xframe() {
+    translate([XB_W/2 - 6.25, 5.0, XB_T]) difference() {                                        // ESP32-C3 shield can
+        cube([12.5, 9.7, 2.3]);
+        translate([0.6, 0.6, 2.3 - 0.05]) cube([11.3, 8.5, 0.1]);                                // pressed lid edge
     }
-    translate([XW_X - XB_T - 2.5 + e, XB_Y - 6, XB_ZC - 6.5]) cube([2.5, 12, 10]);                // shield can
-    translate([XW_X - XB_T - 3.2 + e, XB_Y - 4.5, XB_Z0 + XB_L - 6.3]) cube([3.2, 9, 7.3]);       // USB-C socket, opening up
+    translate([XB_W/2, XB_L + 1.3 - 7.35, XB_T]) hull() for (sx = [-4.47 + 1.58, 4.47 - 1.58])  // USB-C socket, overhangs the end
+        translate([sx, 0, 1.58]) rotate([-90, 0, 0]) cylinder(r = 1.58, h = 7.35, $fn = 24);
+    translate([UFL[0] - 1.5, UFL[1] - 1.5, XB_T]) cube([3, 3, 0.5]);                            // U.FL socket base
+    translate([UFL[0], UFL[1], XB_T]) difference() { cylinder(d = 2, h = 1.25, $fn = 24); cylinder(d = 1.3, h = 2, $fn = 24); }
 }
+module xiao_parts() xframe() {
+    translate([XB_W/2, XB_L + 1.3 - 0.3, XB_T + 1.58]) rotate([-90, 0, 0]) hull()               // dark opening of the USB-C
+        for (sx = [-3.4, 3.4]) translate([sx, 0, 0]) cylinder(r = 0.85, h = 0.4, $fn = 16);
+    for (bx = [1.4, XB_W - 4.4]) translate([bx, XB_L - 4.8, XB_T]) {                            // BOOT (left) and RESET buttons
+        cube([3, 2.2, 0.8]);
+        translate([1.5, 1.1, 0.8]) cylinder(d = 1.2, h = 0.5, $fn = 16);
+    }
+    translate([XB_W - 1.9, XB_L - 7.0, XB_T]) cube([1, 0.6, 0.4]);                            // charge LED
+}
+module xiao_board() { xiao_pcb(); xiao_metal(); xiao_parts(); xiao_gold(); }
 module tube(pts, d) { for (i = [0:len(pts) - 2]) hull() { translate(pts[i]) sphere(d = d, $fn = 16); translate(pts[i + 1]) sphere(d = d, $fn = 16); } }
 // wire runs, sensor pin -> XIAO pad
 function wire_path(i, pad) = [gypin(i), gypin(i) + [2, 0, 2], [XW_X - 6, gypin(i)[1], WIRE_Z], [XW_X - 6, pad[1], WIRE_Z], [XW_X - 6, pad[1], pad[2]], pad];
@@ -186,7 +210,7 @@ WIRES = [ xpad(1, 2),      // VIN -> 3V3
 module wire(i) { tube(wire_path(i, WIRES[i]), WIRE_D); }
 module antenna() {
     translate([OL + 23, OW - 2 - ANT_W, -SEN_DROP - 0.3]) cube([ANT_H, ANT_W, 0.3]);       // flat antenna stuck under the sensor box floor
-    tube([[XW_X - XB_T - 0.8, XB_Y + 4, XB_Z0 + 3], [XW_X - 3, XB_Y + 8, XB_Z0 - 6], [XW_X - 2.5, ANT_Y, SEN_FZ + 2],
+    tube([[XW_X - XB_T - 1.6, XB_Y - XB_W/2 + UFL[0], XB_Z0 + UFL[1]], [XW_X - 4, XB_Y - XB_W/2 + UFL[0], XB_Z0 + UFL[1]], [XW_X - 4, XB_Y + 8, XB_Z0 - 6], [XW_X - 2.5, ANT_Y, SEN_FZ + 2],
           [XW_X - 2.5, ANT_Y, -SEN_DROP - 1.2], [OL + 30, ANT_Y, -SEN_DROP - 0.8]], 1.1);   // coax from the U.FL plug, down through the floor slot
 }
 
@@ -287,7 +311,10 @@ else if (part == 2) plate();
 else if (part == 3) front();
 else if (part == 4) gy906_board();            // reference only (not printed)
 else if (part == 5) gy906_cap();
-else if (part == 6) xiao_board();             // reference only
+else if (part == 6) xiao_pcb();               // reference only: XIAO board (black)
+else if (part == 15) xiao_metal();            // XIAO shield can, USB-C socket, U.FL (silver)
+else if (part == 16) xiao_gold();             // XIAO pads (gold)
+else if (part == 17) xiao_parts();            // XIAO buttons, LED, USB opening (dark)
 else if (part == 7) antenna();
 else if (part >= 8 && part <= 11) wire(part - 8);   // 8 VIN, 9 GND, 10 SCL, 11 SDA
 else if (part == 12) labels();
