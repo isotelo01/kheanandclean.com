@@ -96,6 +96,14 @@ module rbox(p, sz, r = EDGE_R) hull() for (x = [p[0] + r, p[0] + sz[0] - r], y =
     translate([x, y, p[2] + r]) sphere(r = r, $fn = 24);
     translate([x, y, p[2] + r]) cylinder(r = r, h = sz[2] - r, $fn = 24);   // full-height cylinders keep the flat sides exactly on size
 }
+// vents for the power strip: tall slots in the top half of both side walls, the same on both sides (mirror image),
+// in evenly spaced groups that sit centered in the open stretches between the strip brace, cord notch, ear and back wall
+VENT_W = 3;  VENT_Z = [23, 35];  VENT_STEP = 7;
+function vgroup(a, b) = let(n = floor((b - a - VENT_W) / VENT_STEP) + 1, c = (a + b)/2)
+    [for (i = [0 : n - 1]) c + (i - (n - 1)/2) * VENT_STEP];
+VENT_X = concat(vgroup(SB_X1 + 3, CORD_X - CORD_W/2 - 3),            // strip brace .. cord notch
+                vgroup(CORD_X + CORD_W/2 + 3, OL - 25 - EAR_W/2 - 1),  // cord notch .. ear
+                vgroup(OL - 25 + EAR_W/2 + 1, OL - WALL - 2));       // ear .. back wall
 // a notch cut down from the top edge with a round bottom
 module notch_y(cx, w, depth, wallt) {      // through a wall that runs along x (cut along y)
     translate([cx - w/2, -1, OH - depth + w/2]) cube([w, wallt + 2, depth]);
@@ -283,6 +291,10 @@ module tray() {
             translate([BR_X0 - 1, sy, SCREW_Z]) xcyl(M3, BR_T + 2);
             translate([NUT_X0, sy - NUT_AF/2, SCREW_Z - NUT_AF/(2*cos(30))]) cube([NUT_H, NUT_AF, OH]);
         }
+        // power strip vents, mirrored on both side walls
+        for (x = VENT_X, side = [0, 1])
+            hull() for (z = [VENT_Z[0] + VENT_W/2, VENT_Z[1] - VENT_W/2])
+                translate([x, side == 0 ? -1 : OW - WALL - 1, z]) ycyl(VENT_W, WALL + 2);
         // cord notch (cord side) and back cable slot (USB-side corner)
         notch_y(CORD_X, CORD_W, CORD_D, WALL);
         translate([OL - WALL - 1, CAB_Y - CAB_W/2, OH - CAB_D + CAB_W/2]) cube([WALL + 2, CAB_W, CAB_D]);
