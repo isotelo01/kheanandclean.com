@@ -20,6 +20,7 @@ OL = IL + 2*WALL;  OW = IW + 2*WALL;  OH = FLOOR + IH;
 M4 = 4.5;                                     // M4 clearance hole
 HEAD_D = 8.8;  HEAD_H = 3.4;                  // counterbore for M4 JIS pan heads (8 x 2.8), sized on the big side
 NUT_S = 7.4;  NUT_H = 3.6;                    // M4 square nut pocket: side (7 + clearance), depth (3.2 thick + clearance)
+PANEL_HEAD_H = 2.4;                           // front panel recess is shallower (head sits ~0.4 proud) so 2.6 mm of panel stays under the head
 BS_D = 3.2;  BS_HD = 6.4;  BS_HH = 2.4;  BS_PILOT = 2.2;   // bracket screw: #4 x 3/8 in coarse-thread pan head (hole, head counterbore, pilot)
 
 // front panel
@@ -32,8 +33,8 @@ SCREW_Z = OH - 5.5;
 SCREW_Y = [WALL + 6, OW - WALL - 6];      // far enough in that the counterbores stay inside the panel
 
 // braces
-BR_X0 = PT + 0.2;  BR_T = 7.5;  BR_Z0 = 32;     // front brace (panel screws + nuts)
-NUT_X0 = BR_X0 + 1.7;
+BR_X0 = PT + 0.2;  BR_T = 8.5;  BR_Z0 = 32;     // front brace (panel screws + nuts)
+NUT_X0 = BR_X0 + 2.5;
 CUBE_L = 41.5;
 SB_X1 = PT + 1 + CUBE_L - 0.2;  SB_X0 = SB_X1 - 6;  SB_Z0 = FLOOR + 27 + 1.5;   // strip brace, above the Apple cube
 
@@ -46,7 +47,7 @@ SEN_L = 38;  SEN_DROP = 24;  SEN_FL = 4;      // length past the back, drop belo
 SEN_FZ = SEN_FL - SEN_DROP;                   // top of the sensor box floor
 X_END = OL + SEN_L;                           // back end
 // back wall = slide-in panel (carries the Wi-Fi board), drops in between ribs in front and lips behind
-PNT = 3;  PN_C = 0.15;  RIB = 1.5;            // panel slot width, clearance per side, rib/lip size
+PNT = 3;  PN_C = 0.25;  RIB = 1.5;            // panel slot width, clearance per side, rib/lip size
 PN_X0 = X_END - RIB - PNT;                    // front face of the panel slot
 
 // GY-906 (MLX90614) IR heat sensor board, in its own drop-in L bracket, tilted 15 degrees down, lens recessed behind the window
@@ -83,6 +84,8 @@ ANT_W = 22;  ANT_H = 10;  ANT_Y = 52;         // flat antenna, stuck under the s
 EAR_X = [25, OL - 25, OL + SEN_L/2];  EAR_OUT = 16;  EAR_W = 16;  EAR_T = 7.5;  HOLE_OUT = 10;
 PLATE_T = 6;  PLATE_R = 6;  PLATE_M = 5;      // plate thickness, rounded corners, extra plate past the ears (room around the nuts)
 PLATE_Y = EAR_OUT + PLATE_M;                  // plate reaches this far past each side wall
+// guide pins: on top of the 4 corner ears, beside the wall; they drop into blind holes in the plate so the box locates itself
+PIN_X = [EAR_X[0], EAR_X[2]];  PIN_OUT = 3;  PIN_D = 4;  PIN_H = 3;  PIN_C = 0.6;   // PIN_C = hole oversize
 // plate to table: 5 #6 x 3/4 in flat-head wood screws, 4 corners + 1 middle, countersunk flush on the tray side
 WOOD = 4.0;  WOOD_CS = 8.4;
 WOOD_XY = [[7, -PLATE_Y + 7], [7, OW + PLATE_Y - 7], [OL + SEN_L - 7, -PLATE_Y + 7], [OL + SEN_L - 7, OW + PLATE_Y - 7], [(OL + SEN_L)/2, OW/2]];
@@ -105,9 +108,9 @@ function vgroup(a, b) = let(n = floor((b - a - VENT_W) / VENT_STEP) + 1, c = (a 
 VENT_X = concat(vgroup(SB_X1 + 3, CORD_X - CORD_W/2 - 3),            // strip brace .. cord notch
                 vgroup(CORD_X + CORD_W/2 + 3, OL - 25 - EAR_W/2 - 1),  // cord notch .. ear
                 vgroup(OL - 25 + EAR_W/2 + 1, OL - WALL - 2));       // ear .. back wall
-// strip bumpers: low pads on both side walls (mirrored) that fill the 6 mm gap beside the strip, 0.3 mm play per side.
+// strip bumpers: low pads on both side walls (mirrored) that fill the 6 mm gap beside the strip, 0.5 mm play per side.
 // Kept below the USB ports and the cable plug (ports start 14 mm up), and below the vents. Sloped top guides the strip in.
-BUMP_X = [62, 104, 146];  BUMP_L = 8;  BUMP_H = 11;  BUMP_T = (IW - 48)/2 - 0.3;
+BUMP_X = [62, 104, 146];  BUMP_L = 8;  BUMP_H = 11;  BUMP_T = (IW - 48)/2 - 0.5;
 module bumper(x, side) {
     mirror_y = side == 1;
     translate([0, mirror_y ? OW : 0, 0]) mirror([0, mirror_y ? 1 : 0, 0]) hull() {
@@ -211,7 +214,7 @@ module sensor_bracket() {
     }
 }
 // two pieces that lock together snug: the bracket has a tongue along the floor; the back panel drops down over it
-TG_W = 14;  TG_H = 3;  TG_IN = 2;  SNUG = 0.1;     // tongue width, height, how far it goes into the panel, fit gap
+TG_W = 14;  TG_H = 3;  TG_IN = 2;  SNUG = 0.2;     // tongue width, height, how far it goes into the panel, fit gap
 module tongue() { translate([OL + RECESS + BR_L - 1, OW/2 - TG_W/2, SEN_FZ]) cube([PN_X0 + PN_C + TG_IN - (OL + RECESS + BR_L - 1), TG_W, TG_H]); }
 module bracket_piece() { sensor_bracket(); tongue(); }
 // back panel: slides down into the slot at the back of the sensor box; Wi-Fi board pocket on its inside; notch over the tongue
@@ -293,12 +296,15 @@ module sensor_box_extras() {               // panel slot (ribs in front, lips be
         }
     }
     yo = GY_W/2 + GY_C + 2 + 0.3;                 // just outside the bracket rails
-    for (s = [-1, 1]) translate([OL - e, OW/2 + (s < 0 ? -yo - 2 : yo), -4]) cube([14, 2, 6]);
+    for (s = [-1, 1]) translate([OL - e, OW/2 + (s < 0 ? -yo - 2 : yo), 0]) hull() {   // underside slopes 45 degrees back to the wall: prints without support
+        translate([0, 0, -13]) cube([e, 2, 15]);
+        translate([0, 0, 1]) cube([14, 2, 1]);
+    }
 }
 
 // a corner block that carries one front-panel screw and its nut: rounded free edge, sloped underneath into the wall
 // (prints without support) and a rib behind it along the wall for strength
-BLK_W = 11;  BLK_Z0 = 31.5;                    // block width out from the wall, bottom of its square part
+BLK_W = 12;  BLK_Z0 = 31.5;                    // block width out from the wall, bottom of its square part
 module screw_block(s) {                       // s = -1: wall at y = 0, +1: wall at y = OW
     wy = s < 0 ? WALL - e : OW - WALL + e;    // inside face of the wall
     module plan(w) hull() {                   // footprint: square on the wall side, rounded on the free side
@@ -342,6 +348,10 @@ module tray() {
             // strip brace: wall to wall above the Apple cube, just in front of the strip
             translate([SB_X0, WALL - e, SB_Z0]) cube([SB_X1 - SB_X0, IW + 2*e, OH - SB_Z0]);
             for (cx = EAR_X, s = [-1, 1]) ear(cx, s);
+            for (cx = PIN_X, s = [-1, 1]) translate([cx, s < 0 ? -PIN_OUT : OW + PIN_OUT, OH - e]) {   // guide pins: find the plate's holes so the screws line up
+                cylinder(d = PIN_D, h = PIN_H/2 + e, $fn = 32);
+                translate([0, 0, PIN_H/2]) cylinder(d1 = PIN_D, d2 = PIN_D - 1.6, h = PIN_H/2, $fn = 32);
+            }
             for (x = BUMP_X, side = [0, 1]) bumper(x, side);   // keep the strip from sliding side to side
             for (side = [0, 1]) top_support(TOP_X, side);       // upper pair, at the ear
             rbox([OL - WALL, 0, -SEN_DROP], [SEN_L + WALL, OW, OH + SEN_DROP]);   // sensor box
@@ -388,7 +398,7 @@ module front() {
         hull() { slot_x(PT - e, e, SLOT_CH, false); slot_x(PT - SLOT_CH, e, 0, false); }   // back face lip
         for (sy = SCREW_Y) {
             translate([-1, sy, SCREW_Z]) xcyl(M4, PT + 2);
-            translate([-1, sy, SCREW_Z]) xcyl(HEAD_D, HEAD_H + 1);      // counterbore, head flush with the face
+            translate([-1, sy, SCREW_Z]) xcyl(HEAD_D, PANEL_HEAD_H + 1);      // counterbore, head flush with the face
         }
         // 2 vents near the top, side by side at the same height, mirrored about the center, between the screws
         for (s = [-1, 1]) hull() for (dy = [PV_GAP/2 + PV_H/2, PV_GAP/2 + PV_L - PV_H/2])
@@ -420,6 +430,7 @@ module plate() {
             translate([cx, hy, -1]) cylinder(d = M4, h = PLATE_T + 2);
             translate([cx - NUT_S/2, hy - NUT_S/2, PLATE_T - NUT_H]) cube([NUT_S, NUT_S, NUT_H + 1]);     // M4 square nut pocket, table side
         }
+        for (cx = PIN_X, hy = [-PIN_OUT, OW + PIN_OUT]) translate([cx, hy, -1]) cylinder(d = PIN_D + PIN_C, h = PIN_H + 0.6 + 1, $fn = 32);   // blind holes for the guide pins
         for (p = WOOD_XY) {
             translate([p[0], p[1], -1]) cylinder(d = WOOD, h = PLATE_T + 2);
             translate([p[0], p[1], -e]) cylinder(d1 = WOOD_CS, d2 = WOOD, h = (WOOD_CS - WOOD)/2);    // countersink on the tray side

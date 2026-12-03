@@ -85,7 +85,7 @@ SEN_L = 38
 EAR_X = (25, pb.OL - 25, pb.OL + SEN_L/2)                         # 6 ears: 2 along the strip + 1 at the sensor box, each side
 # sizes that match power-box.scad (M4 hardware)
 EAR_T, EAR_OUT, HOLE_OUT, PLATE_T = 7.5, 16, 10, 6
-SCREW_Y = (pb.WALL + 6, pb.OW - pb.WALL - 6); SCREW_Z = pb.OH - 5.5; NUT_X0 = 5 + 0.2 + 1.7
+SCREW_Y = (pb.WALL + 6, pb.OW - pb.WALL - 6); SCREW_Z = pb.OH - 5.5; NUT_X0 = 5 + 0.2 + 2.5
 ear_bot = pb.OH - EAR_T
 for x in EAR_X:
     for y in (-HOLE_OUT, pb.OW + HOLE_OUT):
@@ -96,7 +96,7 @@ for x, y in [(7, -PY + 7), (7, pb.OW + PY - 7), (X_END - 7, -PY + 7), (X_END - 7
     flat_screw((x, y, PZ), 19.05, 8.2, 1.75)                        # #6 x 3/4 in flat-head wood screw into the table, head flush in the plate
 for sy in SCREW_Y:
     square_nut((NUT_X0 + 0.2, sy, SCREW_Z), 'x')                  # M4 square nut in the corner block slot
-    pan_screw((3.4, sy, SCREW_Z), 'x', 1, 10)                     # M4 x 10 through the panel, head flush
+    pan_screw((2.4, sy, SCREW_Z), 'x', 1, 10)                     # M4 x 10 through the panel, head flush
 # bracket screw: #4 x 3/8 in coarse-thread pan head up through the sensor box floor into the bracket post
 pan_screw((pb.OL + 20, pb.OW/2, -24 + 2.4), 'z', 1, 9.5, head_d=5.6, head_h=2.1, shank_r=1.4)
 
