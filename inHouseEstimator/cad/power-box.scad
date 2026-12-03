@@ -40,6 +40,9 @@ SB_X1 = PT + 1 + CUBE_L - 0.2;  SB_X0 = SB_X1 - 6;  SB_Z0 = FLOOR + 27 + 1.5;   
 CORD_X = 108;  CORD_W = 12;  CORD_D = 16;     // flat-cord notch, cord side (y = 0), from the top
 CAB_Y = OW - WALL - 3.5;  CAB_W = 5;  CAB_D = 21;   // back drop-in slot for the USB-C cable, USB-side corner
 
+// sensor (laser) box: on the back end, same width, hangs below the floor so the sensor sees the player under the tray
+SEN_L = 38;  SEN_DROP = 19;  SEN_WIN = 12;    // length past the back, drop below the floor, window (square, facing the front)
+
 // ears + plate
 EAR_X = [25, OL - 25];  EAR_OUT = 12;  EAR_W = 16;  EAR_T = 7;  HOLE_OUT = 8.7;
 PLATE_T = 6;
@@ -86,7 +89,14 @@ module tray() {
             // strip brace: wall to wall above the Apple cube, just in front of the strip
             translate([SB_X0, WALL - e, SB_Z0]) cube([SB_X1 - SB_X0, IW + 2*e, OH - SB_Z0]);
             for (cx = EAR_X, s = [-1, 1]) ear(cx, s);
+            translate([OL - WALL, 0, -SEN_DROP]) cube([SEN_L + WALL, OW, OH + SEN_DROP]);   // sensor box
         }
+        // sensor box: open top, hollow down to its own floor, window in the face below the tray floor
+        translate([OL, WALL, -SEN_DROP + FLOOR]) cube([SEN_L - WALL, IW, OH + SEN_DROP]);
+        translate([OL - WALL - 1, OW/2 - SEN_WIN/2, (FLOOR - SEN_DROP)/2 - SEN_WIN/2]) cube([WALL + 2, SEN_WIN, SEN_WIN]);
+        // back cable slot carries on through the sensor box's back wall
+        translate([OL + SEN_L - WALL - 1, CAB_Y - CAB_W/2, OH - CAB_D + CAB_W/2]) cube([WALL + 2, CAB_W, CAB_D]);
+        translate([OL + SEN_L - WALL - 1, CAB_Y, OH - CAB_D + CAB_W/2]) xcyl(CAB_W, WALL + 2);
         // finger hole + tab holes in the floor
         translate([-1, OW/2 - FINGER_W/2, -1]) cube([FINGER_L + 1, FINGER_W, FLOOR + 2]);
         for (ty = TAB_Y) translate([(PT - TAB_D)/2 - TAB_C, ty - TAB_W/2 - TAB_C, -1]) cube([TAB_D + 2*TAB_C, TAB_W + 2*TAB_C, FLOOR + 2]);
@@ -121,7 +131,7 @@ module front() {
 // ---------- plate (printed table side up; z = 0 is the face the tray screws to) ----------
 module plate() {
     difference() {
-        translate([0, -EAR_OUT, 0]) cube([OL, OW + 2*EAR_OUT, PLATE_T]);
+        translate([0, -EAR_OUT, 0]) cube([OL + SEN_L, OW + 2*EAR_OUT, PLATE_T]);   // runs over the sensor box too
         for (cx = EAR_X, hy = [-HOLE_OUT, OW + HOLE_OUT]) {
             translate([cx, hy, -1]) cylinder(d = M3, h = PLATE_T + 2);
             translate([cx, hy, PLATE_T - NUT_H]) rotate([0, 0, 30]) hexagon(NUT_AF, NUT_H + 1);
