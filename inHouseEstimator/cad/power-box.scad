@@ -90,6 +90,15 @@ WOOD_XY = [[7, -PLATE_Y + 7], [7, OW + PLATE_Y - 7], [OL + SEN_L - 7, -PLATE_Y +
 module hexagon(af, h) { cylinder(d = af / cos(30), h = h, $fn = 6); }
 module ycyl(d, l) { rotate([-90, 0, 0]) cylinder(d = d, h = l); }
 module xcyl(d, l) { rotate([0, 90, 0]) cylinder(d = d, h = l); }
+// box with the outside edges rounded (vertical edges and bottom edges); the top stays flat to sit against the plate
+EDGE_R = 2;
+module rbox(p, sz, r = EDGE_R) hull() for (x = [p[0] + r, p[0] + sz[0] - r], y = [p[1] + r, p[1] + sz[1] - r]) {
+    translate([x, y, p[2] + r]) sphere(r = r, $fn = 24);
+    translate([x, y, p[2] + sz[2] - e]) cylinder(r = r, h = e, $fn = 24);
+}
+// vents for the power strip: tall slots in the top half of both side walls, clear of the ears and the cord notch
+VENT_W = 3;  VENT_Z = [23, 35];  VENT_STEP = 7;
+VENT_X = [for (x = [52 : VENT_STEP : 156]) if (abs(x - (OL - 25)) > 12) x];
 // a notch cut down from the top edge with a round bottom
 module notch_y(cx, w, depth, wallt) {      // through a wall that runs along x (cut along y)
     translate([cx - w/2, -1, OH - depth + w/2]) cube([w, wallt + 2, depth]);
@@ -101,7 +110,10 @@ module ear(cx, side) {                     // side -1: y < 0, +1: y > OW
     y0 = side < 0 ? -EAR_OUT : OW;
     difference() {
         union() {
-            translate([cx - EAR_W/2, y0, OH - EAR_T]) cube([EAR_W, EAR_OUT, EAR_T]);
+            intersection() {                    // ear, outer corners rounded
+                rbox([cx - EAR_W/2, y0 - (side < 0 ? 0 : EDGE_R), OH - EAR_T], [EAR_W, EAR_OUT + EDGE_R, EAR_T + 1]);
+                translate([cx - EAR_W/2, y0, OH - EAR_T]) cube([EAR_W, EAR_OUT, EAR_T]);
+            }
             // two 45-degree gussets under the ear, with a gap between them for the screw head and driver
             for (gx = [cx - EAR_W/2, cx + 4])
                 translate([gx, side < 0 ? 0 : OW, OH - EAR_T])
@@ -245,7 +257,7 @@ module tray() {
     difference() {
         union() {
             difference() {
-                cube([OL, OW, OH]);
+                rbox([0, 0, 0], [OL, OW, OH]);
                 translate([-1, WALL, FLOOR]) cube([OL - WALL + 1, IW, IH + 1]);      // open top and open front (panel goes there)
             }
             // front brace: wall to wall behind the panel
@@ -253,7 +265,7 @@ module tray() {
             // strip brace: wall to wall above the Apple cube, just in front of the strip
             translate([SB_X0, WALL - e, SB_Z0]) cube([SB_X1 - SB_X0, IW + 2*e, OH - SB_Z0]);
             for (cx = EAR_X, s = [-1, 1]) ear(cx, s);
-            translate([OL - WALL, 0, -SEN_DROP]) cube([SEN_L + WALL, OW, OH + SEN_DROP]);   // sensor box
+            rbox([OL - WALL, 0, -SEN_DROP], [SEN_L + WALL, OW, OH + SEN_DROP]);   // sensor box
         }
         // sensor box: open top and open back (the panel closes it), hollow down to its floor
         translate([OL, WALL, SEN_FZ]) cube([SEN_L + 1, IW, OH - SEN_FZ + 1]);
@@ -272,6 +284,10 @@ module tray() {
             translate([BR_X0 - 1, sy, SCREW_Z]) xcyl(M3, BR_T + 2);
             translate([NUT_X0, sy - NUT_AF/2, SCREW_Z - NUT_AF/(2*cos(30))]) cube([NUT_H, NUT_AF, OH]);
         }
+        // power strip vents (cord side skips the slots right at the cord notch)
+        for (x = VENT_X, side = [0, 1]) if (side == 1 || abs(x - CORD_X) > CORD_W/2 + 5)
+            hull() for (z = [VENT_Z[0] + VENT_W/2, VENT_Z[1] - VENT_W/2])
+                translate([x, side == 0 ? -1 : OW - WALL - 1, z]) ycyl(VENT_W, WALL + 2);
         // cord notch (cord side) and back cable slot (USB-side corner)
         notch_y(CORD_X, CORD_W, CORD_D, WALL);
         translate([OL - WALL - 1, CAB_Y - CAB_W/2, OH - CAB_D + CAB_W/2]) cube([WALL + 2, CAB_W, CAB_D]);
