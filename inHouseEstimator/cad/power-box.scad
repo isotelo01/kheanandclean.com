@@ -133,6 +133,18 @@ module top_support(x, side) {
         translate([x - TOP_L/2, WALL - e, OH - 1.5]) cube([TOP_L, 1, e]);                            // lead-in slope back to the wall
     }
 }
+// external cord clip on the outside of the sensor box, cord side: the strip's flat cord (12 x 5) presses in
+// through the mouth and runs down. Constant shape all the way up, so it prints with no overhangs.
+HK_X = 180;  HK_Z0 = -18;  HK_H = 12;  HK_W = 13;  HK_D = 6;  HK_T = 2.5;  HK_MOUTH = 9;
+module cord_clip() translate([0, 0, HK_Z0]) linear_extrude(HK_H) difference() {
+    hull() {                                                   // body, rounded on the free side
+        translate([HK_X - HK_W/2 - HK_T, -e]) square([HK_W + 2*HK_T, e]);
+        for (u = [HK_X - HK_W/2 - HK_T + EDGE_R, HK_X + HK_W/2 + HK_T - EDGE_R])
+            translate([u, -(HK_D + HK_T) + EDGE_R]) circle(r = EDGE_R, $fn = 24);
+    }
+    translate([HK_X - HK_W/2, -HK_D]) square([HK_W, HK_D + 1]);                          // channel
+    translate([HK_X - HK_MOUTH/2, -(HK_D + HK_T) - 1]) square([HK_MOUTH, HK_T + 1 + e]);  // mouth
+}
 // a notch cut down from the top edge with a round bottom
 module notch_y(cx, w, depth, wallt) {      // through a wall that runs along x (cut along y)
     translate([cx - w/2, -1, OH - depth + w/2]) cube([w, wallt + 2, depth]);
@@ -355,6 +367,7 @@ module tray() {
             for (x = BUMP_X, side = [0, 1]) bumper(x, side);   // keep the strip from sliding side to side
             for (side = [0, 1]) top_support(TOP_X, side);       // upper pair, at the ear
             rbox([OL - WALL, 0, -SEN_DROP], [SEN_L + WALL, OW, OH + SEN_DROP]);   // sensor box
+            cord_clip();                          // cord clip on the outside, cord side
         }
         // sensor box: open top and open back (the panel closes it), hollow down to its floor
         translate([OL, WALL, SEN_FZ]) cube([SEN_L + 1, IW, OH - SEN_FZ + 1]);
