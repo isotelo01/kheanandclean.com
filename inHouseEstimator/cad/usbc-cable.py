@@ -103,17 +103,17 @@ RL = 3.0                                 # tapered neck from head to cord
 # flat side, lying across the cord (its wide side along the crossbar). The two plugs point opposite ways.
 ex, ey, ez = np.eye(3)
 
-# ---- end A: strip's C2 port on the strip's side face (y = SY), slot horizontal; plug goes in along -y, cord leaves upward
+# ---- end A: strip's C2 port on the strip's side face (y = SY), port stands vertical; plug goes in along -y, cord leaves toward the back (+x)
 W = pb.WALL; cy = W + 0.5 + 24; SX0 = pb.PT + 1 + 41.5; SY = cy + 24; PZ = 21
 ax = SX0 + 67.7
 A_hd = np.array([ax, SY + HD_T/2, PZ])
-metal = hull(section([ax, SY - PL_L, PZ], ex, ez, PL_W, PL_T) + section([ax, SY + 0.6, PZ], ex, ez, PL_W, PL_T))
-black = rblock(A_hd, ex, ez, ey, HD_W, HD_L, HD_T)
-a0 = A_hd + ez*HD_L/2; a1 = a0 + ez*RL
-black += hull(section(a0, ex, ey, 7.0, 3.2) + section(a1, ex, ey, W_, T_))
+metal = hull(section([ax, SY - PL_L, PZ], ez, ex, PL_W, PL_T) + section([ax, SY + 0.6, PZ], ez, ex, PL_W, PL_T))
+black = rblock(A_hd, ez, ex, ey, HD_W, HD_L, HD_T)                   # crossbar stands vertical with the port
+a0 = A_hd + ex*HD_L/2; a1 = a0 + ex*RL
+black += hull(section(a0, ez, ey, 7.0, 3.2) + section(a1, ez, ey, W_, T_))
 
 # ---- end B: XIAO USB-C on the back panel, opening up; plug goes straight down, cord leaves straight out from the panel (-x)
-SEN_L, PNT, RIB, PN_C, XB_T, XB_Y, XB_Z0, XB_L = 38, 3, 1.5, 0.15, 1.2, 38, -1, 21
+SEN_L, PNT, RIB, PN_C, XB_T, XB_Y, XB_Z0, XB_L = 38, 3, 1.5, 0.15, 1.2, 26, -1, 21
 XW = pb.OL + SEN_L - RIB - PNT + PN_C
 bx, by, bz = XW - XB_T - 1.58, XB_Y, XB_Z0 + XB_L + 1.3   # socket center x, y; top of the socket opening (z)
 B_hd = np.array([XW - 0.15 - HD_L/2, by, bz + HD_T/2])      # head stops just short of the panel
@@ -122,11 +122,11 @@ black += rblock(B_hd, ey, ex, ez, HD_W, HD_L, HD_T)
 b0 = B_hd - ex*HD_L/2; b1 = b0 - ex*RL
 black += hull(section(b0, ey, ez, 7.0, 3.2) + section(b1, ey, ez, W_, T_))
 
-# ---- the cord: up off the strip, back along the strip side, on edge through the back slot, then into the sensor box
+# ---- the cord: straight back along the strip side, on edge through the back slot, then into the sensor box
 # and around to come straight at the Wi-Fi board from the front. Plug A points -y, so plug B (pointing -z) must be on the
 # other face: thickness axis +y at A, -z at B (exact), turning in between.
 slot_y = pb.OW - pb.WALL - 3.5; slot_z = pb.OH - 21 + 2.5 + W_/2 + 0.4
-P = [a1, a1 + ez*3, (ax + 10, slot_y - 0.5, slot_z - 1), (pb.OL - 6, slot_y, slot_z), (pb.OL + 3, slot_y, slot_z),
+P = [a1, a1 + ex*3, (pb.OL - 6, slot_y, slot_z), (pb.OL + 3, slot_y, slot_z),
      (pb.OL + 10, slot_y - 6, slot_z - 2), (b1[0] - 9, by + 7, bz + 1), b1 - ex*3, b1]
 C = catmull(P)
 def near(p): return int(np.argmin(np.linalg.norm(C - np.asarray(p), axis=1)))

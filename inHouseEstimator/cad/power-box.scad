@@ -68,7 +68,7 @@ BR_SX = OL + 20;                              // bracket screw (M3 x 10 from bel
 // Seeed XIAO ESP32-C3 Wi-Fi board: on the inside of the back panel, USB-C up, toward the cord side
 XB_L = 21;  XB_W = 17.8;  XB_T = 1.2;         // board (long side runs up)
 XW_X = PN_X0 + PN_C;                          // inside face of the panel (board's back sits on it)
-XB_Y = 38;  XB_Z0 = -1;                       // board center across, bottom edge height
+XB_Y = 26;  XB_Z0 = -1;                       // board center across, bottom edge height
 XB_ZC = XB_Z0 + XB_L/2;
 // pads, USB end up: row D0..D6 (side -1, toward the cable slot) and row 5V, GND, 3V3, D10, D9, D8, D7 (side +1)
 function xpad(side, n) = [XW_X - XB_T, XB_Y - side*7.62, XB_ZC + 7.62 - n*2.54];
