@@ -26,6 +26,7 @@ h1{margin:0;font-size:26px;color:var(--gold)}
 <div class="row" id="parts"></div>
 <div class="row" id="views"></div>
 <div id="v"></div>
+<p class="muted" style="margin:6px 0 0">Tap a part to make it see-through; tap it again to make it solid.</p>
 <p class="muted" id="info"></p>
 <div class="row" id="dl"></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
@@ -92,6 +93,25 @@ document.querySelectorAll("#parts .btn").forEach(b => b.onclick = () => show(+b.
 show(0);
 addEventListener("resize", () => { cam.aspect = box.clientWidth / box.clientHeight; cam.updateProjectionMatrix(); ren.setSize(box.clientWidth, box.clientHeight); });
 (function loop() { requestAnimationFrame(loop); ctl.update(); ren.render(scene, cam); })();
+
+/* Tap a part to make it see-through (tap again for solid). A drag to turn the view doesn't count as a tap. */
+const ray = new THREE.Raycaster(), tapAt = new THREE.Vector2();
+let down = null;
+ren.domElement.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; });
+ren.domElement.addEventListener("pointerup", e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) { down = null; return; }
+  down = null;
+  const r = ren.domElement.getBoundingClientRect();
+  tapAt.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(tapAt, cam);
+  const hit = ray.intersectObjects(group.children.filter(m => m.visible), false)[0];
+  if (!hit) return;
+  const label = hit.object.userData.label, see = !hit.object.userData.see;
+  group.children.filter(m => m.userData.label === label).forEach(m => {
+    m.userData.see = see;
+    m.material.transparent = see; m.material.opacity = see ? 0.2 : 1; m.material.depthWrite = !see; m.material.needsUpdate = true;
+  });
+});
 </script>
 </body>
 </html>
