@@ -308,8 +308,13 @@ module front() {
             translate([-1, sy, SCREW_Z]) xcyl(M3, PT + 2);
             translate([-1, sy, SCREW_Z]) xcyl(HEAD_D, HEAD_H + 1);      // counterbore, head flush with the face
         }
+        // vents: 2 tall slots each side of the USB-C opening, mirrored about the center, below the screw recesses
+        for (dy = PV_DY, s = [-1, 1]) hull() for (z = [PV_Z[0] + PV_W/2, PV_Z[1] - PV_W/2])
+            translate([-1, OW/2 + s*dy, z]) xcyl(PV_W, PT + 2);
     }
 }
+PV_W = 3;  PV_Z = [6, 31];                      // front panel vents: width, bottom/top
+PV_DY = [SLOT_W/2 + 5, SLOT_W/2 + 10];          // distance of each vent from the panel's center line
 
 // ---------- plate (printed table side up; z = 0 is the face the tray screws to; table screw heads sit flush in it) ----------
 module plate() {
