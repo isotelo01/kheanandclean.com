@@ -2,7 +2,7 @@
 // Render one part:  openscad -D part=1 -o power-box-tray.stl power-box.scad   (1 tray, 2 plate, 3 front, 0 all)
 // x = length (0 = front, the Apple cube end), y = width, z = up. Sizes from Israel's cardboard mock-up (1/4 in grid).
 //
-// How it goes together: the plate screws to the underside of the table (4 x #6 pan-head wood screws) with M4 square nuts
+// How it goes together: the plate screws to the underside of the table (5 x 3/4 in round-head wood screws) with M4 square nuts
 // in its square pockets, trapped against the wood. The tray hangs open-side-up against the plate and 4 M4 x 10 Phillips
 // pan-head screws go up through its ears into those nuts. The front panel drops in (2 bottom tabs into the floor) and
 // 2 M4 x 10 screws go through its top corners and the front brace into M4 square nuts dropped in the brace's slots.
@@ -86,8 +86,8 @@ PLATE_T = 6;  PLATE_R = 6;  PLATE_M = 5;      // plate thickness, rounded corner
 PLATE_Y = EAR_OUT + PLATE_M;                  // plate reaches this far past each side wall
 // guide pins: on top of the 4 corner ears, beside the wall; they drop into blind holes in the plate so the box locates itself
 PIN_X = [EAR_X[0], EAR_X[2]];  PIN_OUT = 3;  PIN_D = 4;  PIN_H = 3;  PIN_C = 0.6;   // PIN_C = hole oversize
-// plate to table: 5 #6 x 3/4 in flat-head wood screws, 4 corners + 1 middle, countersunk flush on the tray side
-WOOD = 4.0;  WOOD_CS = 8.4;
+// plate to table: 5 x 3/4 in round (pan) head wood screws, 4 corners + 1 middle; heads drop into flat recesses on the tray side
+WOOD = 4.5;  WOOD_HD = 8.8;  WOOD_HH = 3;     // shank hole, head recess diameter, recess depth (fits a #6 or #8 round head)
 WOOD_XY = [[7, -PLATE_Y + 7], [7, OW + PLATE_Y - 7], [OL + SEN_L - 7, -PLATE_Y + 7], [OL + SEN_L - 7, OW + PLATE_Y - 7], [(OL + SEN_L)/2, OW/2]];
 
 // ---------- helpers ----------
@@ -446,7 +446,7 @@ module plate() {
         for (cx = PIN_X, hy = [-PIN_OUT, OW + PIN_OUT]) translate([cx, hy, -1]) cylinder(d = PIN_D + PIN_C, h = PIN_H + 0.6 + 1, $fn = 32);   // blind holes for the guide pins
         for (p = WOOD_XY) {
             translate([p[0], p[1], -1]) cylinder(d = WOOD, h = PLATE_T + 2);
-            translate([p[0], p[1], -e]) cylinder(d1 = WOOD_CS, d2 = WOOD, h = (WOOD_CS - WOOD)/2);    // countersink on the tray side
+            translate([p[0], p[1], -1]) cylinder(d = WOOD_HD, h = WOOD_HH + 1);                       // flat-bottom recess for the round head, tray side
         }
     }
 }

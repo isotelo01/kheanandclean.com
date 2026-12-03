@@ -93,7 +93,7 @@ for x in EAR_X:
         pan_screw((x, y, ear_bot + 3.4), 'z', 1, 10)               # M4 x 10 JIS pan head, flush in the ear counterbore
 X_END = pb.OL + SEN_L; PY = EAR_OUT + 5                             # plate reaches 21 mm past each side wall
 for x, y in [(7, -PY + 7), (7, pb.OW + PY - 7), (X_END - 7, -PY + 7), (X_END - 7, pb.OW + PY - 7), (X_END/2, pb.OW/2)]:
-    flat_screw((x, y, PZ), 19.05, 8.2, 1.75)                        # #6 x 3/4 in flat-head wood screw into the table, head flush in the plate
+    pan_screw((x, y, PZ + 3), 'z', 1, 19.05, head_d=8.0, head_h=3.0, shank_r=2.0)   # 3/4 in round-head wood screw into the table, head in the plate recess
 for sy in SCREW_Y:
     square_nut((NUT_X0 + 0.2, sy, SCREW_Z), 'x')                  # M4 square nut in the corner block slot
     pan_screw((2.4, sy, SCREW_Z), 'x', 1, 10)                     # M4 x 10 through the panel, head flush
