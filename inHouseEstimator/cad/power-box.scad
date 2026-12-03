@@ -40,25 +40,41 @@ SB_X1 = PT + 1 + CUBE_L - 0.2;  SB_X0 = SB_X1 - 6;  SB_Z0 = FLOOR + 27 + 1.5;   
 CORD_X = 108;  CORD_W = 12;  CORD_D = 16;     // flat-cord notch, cord side (y = 0), from the top
 CAB_Y = OW - WALL - 3.5;  CAB_W = 5;  CAB_D = 21;   // back drop-in slot for the USB-C cable, USB-side corner
 
-// sensor (laser) box: on the back end, same width, hangs below the floor so the sensor sees the player under the tray
-SEN_L = 38;  SEN_DROP = 19;                  // length past the back, drop below the floor
-// GY-906 (MLX90614) IR heat sensor board: drops in from the top, lens pokes out a round window facing the player
+// sensor box: on the back end, same width, hangs below the floor so the sensor sees the player under the tray
+SEN_L = 38;  SEN_DROP = 24;  SEN_FL = 4;      // length past the back, drop below the floor, its floor (thick for the bracket screw)
+SEN_FZ = SEN_FL - SEN_DROP;                   // top of the sensor box floor
+X_END = OL + SEN_L;                           // back end
+// back wall = slide-in panel (carries the Wi-Fi board), drops in between ribs in front and lips behind
+PNT = 3;  PN_C = 0.15;  RIB = 1.5;            // panel slot width, clearance per side, rib/lip size
+PN_X0 = X_END - RIB - PNT;                    // front face of the panel slot
+
+// GY-906 (MLX90614) IR heat sensor board, in its own drop-in L bracket, tilted 15 degrees down, lens recessed behind the window
 GY_W = 11.5;  GY_H = 16.5;  GY_T = 1.6;       // board
 CAP_D = 10;  CAP_L = 8;  CAP_UP = 1.5;        // black lens cap: diameter, length, how far above board center
 GY_C = 0.3;                                   // slide clearance
-GY_Z0 = FLOOR - SEN_DROP;                     // board stands on the sensor box floor
-CAP_Z = GY_Z0 + GY_H/2 + CAP_UP;              // lens center height
-SEN_WIN = CAP_D + 0.4;                        // round window
-// Seeed XIAO ESP32-C3 Wi-Fi board: stands on the sensor box back wall, USB-C up, toward the cord side
+TILT = 15;                                    // lens pitched down this much
+BR_BT = 5;  BR_W = 22;  BR_L = 26;            // bracket base: thickness, width, length
+BR_TOP = SEN_FZ + BR_BT;                      // top of the bracket base
+RECESS = 1.5;                                 // lens tip sits this far behind the inside of the front wall
+CAP_C = GY_H/2 + CAP_UP;                      // lens center, up the board from its bottom edge
+// board frame: origin = bottom edge of the board's front face; local -x = lens direction, local z = up the board
+GQX = OL + RECESS + CAP_L*cos(TILT) + CAP_C*sin(TILT);   // so the lens tip lands RECESS behind the wall
+GQ = [GQX, OW/2, BR_TOP];
+module gframe() { translate(GQ) rotate([0, -TILT, 0]) children(); }
+function gpt(p) = GQ + [p[0]*cos(TILT) - p[2]*sin(TILT), p[1], p[0]*sin(TILT) + p[2]*cos(TILT)];
+TIP = gpt([-CAP_L, 0, CAP_C]);                // lens tip (world)
+SEN_WIN = CAP_D + 3;                          // round window, along the tilted lens axis
+BR_SX = OL + 20;                              // bracket screw (M3 x 10 from below, head flush in the floor)
+// Seeed XIAO ESP32-C3 Wi-Fi board: on the inside of the back panel, USB-C up, toward the cord side
 XB_L = 21;  XB_W = 17.8;  XB_T = 1.2;         // board (long side runs up)
-XW_X = OL + SEN_L - WALL;                     // inside face of the back wall (board's back sits on it)
+XW_X = PN_X0 + PN_C;                          // inside face of the panel (board's back sits on it)
 XB_Y = 20;  XB_Z0 = -1;                       // board center across, bottom edge height
 XB_ZC = XB_Z0 + XB_L/2;
 // pads, USB end up: row D0..D6 (side -1, toward the cable slot) and row 5V, GND, 3V3, D10, D9, D8, D7 (side +1)
 function xpad(side, n) = [XW_X - XB_T, XB_Y - side*7.62, XB_ZC + 7.62 - n*2.54];
-function gypin(i) = [OL + GY_T, OW/2 - 3.81 + i*2.54, GY_Z0 + 1.6];   // VIN GND SCL SDA (back of the sensor board)
-WIRE_D = 1.3;  WIRE_Z = GY_Z0 + 6.5;           // wire thickness, height the wires run at
-ANT_W = 22;  ANT_H = 10;                      // flat antenna, stuck inside the sensor box back wall
+function gypin(i) = gpt([GY_T, -3.81 + i*2.54, 1.6]);   // VIN GND SCL SDA (back of the sensor board)
+WIRE_D = 1.3;  WIRE_Z = -6;                   // wire thickness, height the wires run at (above the screw post)
+ANT_W = 22;  ANT_H = 10;  ANT_Y = 35;         // flat antenna, stuck under the sensor box floor; lead drops through a floor slot
 
 // ears + plate
 EAR_X = [25, OL - 25];  EAR_OUT = 12;  EAR_W = 16;  EAR_T = 7;  HOLE_OUT = 8.7;
@@ -94,27 +110,50 @@ module ear(cx, side) {                     // side -1: y < 0, +1: y > OW
     }
 }
 
-module sensor_guides() {                   // two drop-in channels that hold the board edges against the front wall
-    for (s = [-1, 1]) {
-        yi = OW/2 + s*(GY_W/2 + GY_C);  yo = yi + s*2;  yl = OW/2 + s*(GY_W/2 - 1.2);
-        translate([OL - e, min(yi, yo), GY_Z0]) cube([GY_T + GY_C + 1.5 + e, 2, 22]);                      // side post
-        translate([OL + GY_T + GY_C, min(yl, yo), GY_Z0]) cube([1.5, abs(yo - yl), 22]);                  // back lip
-    }
-}
 module gy906_board() {
-    difference() {
-        translate([OL, OW/2 - GY_W/2, GY_Z0]) cube([GY_T, GY_W, GY_H]);
-        for (s = [-1, 1]) translate([OL - 1, OW/2 + s*3.5, GY_Z0 + GY_H - 2.5]) xcyl(2.6, GY_T + 2);     // mounting holes
-        for (i = [0:3]) translate([OL - 1, OW/2 - 3.81 + i*2.54, GY_Z0 + 1.6]) xcyl(1, GY_T + 2);       // VIN GND SCL SDA
+    gframe() difference() {
+        translate([0, -GY_W/2, 0]) cube([GY_T, GY_W, GY_H]);
+        for (s = [-1, 1]) translate([-1, s*3.5, GY_H - 2.5]) xcyl(2.6, GY_T + 2);     // mounting holes
+        for (i = [0:3]) translate([-1, -3.81 + i*2.54, 1.6]) xcyl(1, GY_T + 2);       // VIN GND SCL SDA
     }
 }
 module gy906_cap() {
-    difference() {
-        translate([OL, OW/2, CAP_Z]) rotate([0, -90, 0]) cylinder(d = CAP_D, h = CAP_L);
-        translate([OL - CAP_L - 1, OW/2, CAP_Z]) xcyl(3.5, 3);
+    gframe() difference() {
+        translate([0, 0, CAP_C]) rotate([0, -90, 0]) cylinder(d = CAP_D, h = CAP_L);
+        translate([-CAP_L - 1, 0, CAP_C]) xcyl(3.5, 3);
     }
 }
-
+// L bracket: thick base on the sensor box floor (screw from below into its post), two tilted drop-in rails for the board
+module sensor_bracket() {
+    yo = GY_W/2 + GY_C;                                       // rail inner face (local y)
+    module rail(s) gframe() {
+        translate([-1.2, s < 0 ? -yo - 2 : yo, -2.5]) cube([GY_T + GY_C + 3.2, 2, GY_H + 1]);                        // post
+        translate([-1.2, s < 0 ? -yo - 2 : GY_W/2 - 0.6, -2.5]) cube([1.2, yo + 2 - GY_W/2 + 0.6, GY_H + 1]);        // front lip (clears the lens cap)
+        translate([GY_T + GY_C, s < 0 ? -yo - 2 : GY_W/2 - 1, -2.5]) cube([2, yo + 2 - GY_W/2 + 1, GY_H + 1]);       // back lip
+    }
+    difference() {
+        union() {
+            translate([OL + RECESS + 0.5, OW/2 - BR_W/2, SEN_FZ]) cube([BR_L, BR_W, BR_BT]);                         // base
+            for (s = [-1, 1]) {
+                rail(s);
+                hull() {                                                                                             // side gusset
+                    gframe() translate([GY_T + GY_C + 1.9, s < 0 ? -yo - 2 : yo, -2.5]) cube([0.1, 2, GY_H * 0.8]);
+                    translate([BR_SX - 4, OW/2 + (s < 0 ? -yo - 2 : yo), BR_TOP - e]) cube([0.1, 2, 0.1]);
+                }
+            }
+            translate([BR_SX, OW/2, SEN_FZ]) cylinder(d = 9, h = 11);                                                // screw post
+        }
+        translate([BR_SX, OW/2, SEN_FZ - 1]) cylinder(d = 2.6, h = 10);                                               // M3 pilot, 9 deep
+        gframe() translate([-GY_C, -GY_W/2 - GY_C, -0.4]) cube([GY_T + 2*GY_C, GY_W + 2*GY_C, GY_H + 5]);           // board slot
+        gframe() translate([-1.5, -CAP_D/2 - 0.3, 0.3]) cube([1.6, CAP_D + 0.6, GY_H + 5]);                           // lens cap clear
+        translate([0, 0, SEN_FZ - 20]) cube([X_END, OW, 20]);                                                         // flat bottom
+    }
+}
+// back panel: slides down into the slot at the back of the sensor box; Wi-Fi board pocket on its inside
+module back_panel() {
+    translate([PN_X0 + PN_C, WALL + PN_C, SEN_FZ]) cube([PNT - 2*PN_C, IW - 2*PN_C, OH - SEN_FZ]);
+    xiao_holder();
+}
 module xiao_holder() {                     // drop-in pocket on the back wall: side posts + a short front lip at the bottom
     c = GY_C;  d = XB_T + c + 1.5;
     for (s = [-1, 1]) translate([XW_X - d, XB_Y + s*(XB_W/2 + c) + (s < 0 ? -2 : 0), XB_Z0 - 2]) cube([d + e, 2, XB_L + 2]);   // side posts
@@ -131,30 +170,42 @@ module xiao_board() {
 }
 module tube(pts, d) { for (i = [0:len(pts) - 2]) hull() { translate(pts[i]) sphere(d = d, $fn = 16); translate(pts[i + 1]) sphere(d = d, $fn = 16); } }
 // wire runs, sensor pin -> XIAO pad
-function wire_path(i, pad) = [gypin(i), [OL + 5, gypin(i)[1], WIRE_Z], [XW_X - 6, gypin(i)[1], WIRE_Z], [XW_X - 6, pad[1], WIRE_Z], [XW_X - 6, pad[1], pad[2]], pad];
+function wire_path(i, pad) = [gypin(i), gypin(i) + [2, 0, 6], [BR_SX, gypin(i)[1], WIRE_Z], [XW_X - 6, gypin(i)[1], WIRE_Z], [XW_X - 6, pad[1], WIRE_Z], [XW_X - 6, pad[1], pad[2]], pad];
 WIRES = [ xpad(1, 2),      // VIN -> 3V3
           xpad(1, 1),      // GND -> GND
           xpad(-1, 5),     // SCL -> D5 (GPIO7)
           xpad(-1, 4) ];   // SDA -> D4 (GPIO6)
 module wire(i) { tube(wire_path(i, WIRES[i]), WIRE_D); }
 module antenna() {
-    translate([XW_X - 0.3, 31, -13]) cube([0.3, ANT_W, ANT_H]);                             // flat antenna on the back wall, below the labels
-    tube([[XW_X - XB_T - 0.8, XB_Y + 4, XB_Z0 + 3], [XW_X - 3, XB_Y + 4, XB_Z0 - 4], [XW_X - 2, 34, -6], [XW_X - 0.8, 36, -8]], 1.1);   // coax from the U.FL plug
+    translate([OL + 23, ANT_Y - ANT_W/2, -SEN_DROP - 0.3]) cube([ANT_H, ANT_W, 0.3]);       // flat antenna stuck under the sensor box floor
+    tube([[XW_X - XB_T - 0.8, XB_Y + 4, XB_Z0 + 3], [XW_X - 3, XB_Y + 8, XB_Z0 - 6], [XW_X - 2.5, ANT_Y, SEN_FZ + 2],
+          [XW_X - 2.5, ANT_Y, -SEN_DROP - 1.2], [OL + 30, ANT_Y, -SEN_DROP - 0.8]], 1.1);   // coax from the U.FL plug, down through the floor slot
 }
 
-// solder-point labels: on the sensor board's back above its pins, and on the floor beside each XIAO pad
+// solder-point labels: on the sensor board's back above its pins, and on the back panel beside each XIAO pad
 LBL = ["VIN", "GND", "SCL", "SDA"];
 XLBL = [[1, 2, "3V3"], [1, 1, "GND"], [-1, 5, "D5"], [-1, 4, "D4"]];
 module labels() {
-    for (i = [0:3]) translate([OL + GY_T - e, gypin(i)[1], GY_Z0 + 8]) rotate([90, 0, 90]) rotate([0, 0, 90])
+    for (i = [0:3]) gframe() translate([GY_T - e, -3.81 + i*2.54, 6.5]) rotate([90, 0, 90]) rotate([0, 0, 90])
         linear_extrude(0.25) text(LBL[i], size = 1.1, halign = "left", valign = "center", font = "Liberation Sans:style=Bold");
     for (l = XLBL) translate([XW_X + e, XB_Y - l[0]*11.5, xpad(l[0], l[1])[2]]) rotate([90, 0, -90])     // on the back wall beside each pad
         linear_extrude(0.3) text(l[2], size = 1.3, halign = l[0] < 0 ? "right" : "left", valign = "center", font = "Liberation Sans:style=Bold");
 }
 
+module sensor_box_extras() {               // panel slot (ribs in front, lips behind) + 2 ridges that hold the bracket top
+    for (x0 = [PN_X0 - RIB, X_END - RIB]) {
+        for (y0 = [WALL - e, OW - WALL - RIB + e]) translate([x0, y0, SEN_FZ - e]) cube([RIB, RIB, OH - SEN_FZ + e]);
+        difference() {                            // floor rib/lip, gap for the antenna lead
+            translate([x0, WALL - e, SEN_FZ - e]) cube([RIB, IW + 2*e, RIB]);
+            translate([x0 - 1, ANT_Y - 1.5, SEN_FZ - 1]) cube([RIB + 2, 3, RIB + 2]);
+        }
+    }
+    yo = GY_W/2 + GY_C + 2 + 0.3;                 // just outside the bracket rails
+    for (s = [-1, 1]) translate([OL - e, OW/2 + (s < 0 ? -yo - 2 : yo), -4]) cube([14, 2, 6]);
+}
+
 module tray() {
-    sensor_guides();
-    xiao_holder();
+    sensor_box_extras();
     difference() {
         union() {
             difference() {
@@ -168,12 +219,15 @@ module tray() {
             for (cx = EAR_X, s = [-1, 1]) ear(cx, s);
             translate([OL - WALL, 0, -SEN_DROP]) cube([SEN_L + WALL, OW, OH + SEN_DROP]);   // sensor box
         }
-        // sensor box: open top, hollow down to its own floor, window in the face below the tray floor
-        translate([OL, WALL, -SEN_DROP + FLOOR]) cube([SEN_L - WALL, IW, OH + SEN_DROP]);
-        translate([OL - WALL - 1, OW/2, CAP_Z]) xcyl(SEN_WIN, WALL + 2);
-        // back cable slot carries on through the sensor box's back wall
-        translate([OL + SEN_L - WALL - 1, CAB_Y - CAB_W/2, OH - CAB_D + CAB_W/2]) cube([WALL + 2, CAB_W, CAB_D]);
-        translate([OL + SEN_L - WALL - 1, CAB_Y, OH - CAB_D + CAB_W/2]) xcyl(CAB_W, WALL + 2);
+        // sensor box: open top and open back (the panel closes it), hollow down to its floor
+        translate([OL, WALL, SEN_FZ]) cube([SEN_L + 1, IW, OH - SEN_FZ + 1]);
+        // window along the tilted lens axis
+        translate(TIP) rotate([0, -TILT, 0]) rotate([0, -90, 0]) translate([0, 0, 0.5]) cylinder(d = SEN_WIN, h = WALL + 6);
+        // bracket screw: through the floor, head flush in a counterbore from below
+        translate([BR_SX, OW/2, -SEN_DROP - 1]) cylinder(d = M3, h = SEN_FL + 2);
+        translate([BR_SX, OW/2, -SEN_DROP - 1]) cylinder(d = HEAD_D, h = HEAD_H + 1);
+        // antenna lead slot through the floor, open at the back so it drops in with the panel
+        translate([XW_X - 6, ANT_Y - 1.5, -SEN_DROP - 1]) cube([X_END - XW_X + 7, 3, SEN_FL + RIB + 2]);
         // finger hole + tab holes in the floor
         translate([-1, OW/2 - FINGER_W/2, -1]) cube([FINGER_L + 1, FINGER_W, FLOOR + 2]);
         for (ty = TAB_Y) translate([(PT - TAB_D)/2 - TAB_C, ty - TAB_W/2 - TAB_C, -1]) cube([TAB_D + 2*TAB_C, TAB_W + 2*TAB_C, FLOOR + 2]);
@@ -208,7 +262,7 @@ module front() {
 // ---------- plate (printed table side up; z = 0 is the face the tray screws to) ----------
 module plate() {
     difference() {
-        translate([0, -EAR_OUT, 0]) cube([OL + SEN_L, OW + 2*EAR_OUT, PLATE_T]);   // runs over the sensor box too
+        translate([0, -EAR_OUT, 0]) cube([X_END, OW + 2*EAR_OUT, PLATE_T]);   // runs over the sensor box too
         for (cx = EAR_X, hy = [-HOLE_OUT, OW + HOLE_OUT]) {
             translate([cx, hy, -1]) cylinder(d = M3, h = PLATE_T + 2);
             translate([cx, hy, PLATE_T - NUT_H]) rotate([0, 0, 30]) hexagon(NUT_AF, NUT_H + 1);
@@ -229,4 +283,6 @@ else if (part == 6) xiao_board();             // reference only
 else if (part == 7) antenna();
 else if (part >= 8 && part <= 11) wire(part - 8);   // 8 VIN, 9 GND, 10 SCL, 11 SDA
 else if (part == 12) labels();
+else if (part == 13) sensor_bracket();        // printed: heat sensor bracket
+else if (part == 14) back_panel();            // printed: back panel with the Wi-Fi board pocket
 else { tray(); front(); translate([0, 0, OH + 10]) plate(); }
