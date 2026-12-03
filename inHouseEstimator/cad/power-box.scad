@@ -63,7 +63,7 @@ GQ = [GQX, OW/2, BR_TOP];
 module gframe() { translate(GQ) rotate([0, -TILT, 0]) children(); }
 function gpt(p) = GQ + [p[0]*cos(TILT) - p[2]*sin(TILT), p[1], p[0]*sin(TILT) + p[2]*cos(TILT)];
 TIP = gpt([-CAP_L, 0, CAP_C]);                // lens tip (world)
-SEN_WIN = CAP_D + 3;                          // round window, along the tilted lens axis
+SEN_WIN = CAP_D + 6;                          // round window, along the tilted lens axis
 BR_SX = OL + 20;                              // bracket screw (M3 x 10 from below, head flush in the floor)
 // Seeed XIAO ESP32-C3 Wi-Fi board: on the inside of the back panel, USB-C up, toward the cord side
 XB_L = 21;  XB_W = 17.8;  XB_T = 1.2;         // board (long side runs up)
