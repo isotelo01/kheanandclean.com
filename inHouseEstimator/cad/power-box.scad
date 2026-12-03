@@ -49,6 +49,16 @@ GY_C = 0.3;                                   // slide clearance
 GY_Z0 = FLOOR - SEN_DROP;                     // board stands on the sensor box floor
 CAP_Z = GY_Z0 + GY_H/2 + CAP_UP;              // lens center height
 SEN_WIN = CAP_D + 0.4;                        // round window
+// Seeed XIAO ESP32-C3 Wi-Fi board: lies on the sensor box floor between 4 corner stops, USB-C toward the cord side wall
+XB_L = 21;  XB_W = 17.8;  XB_T = 1.2;         // board (long side runs along y)
+XB_X = OL + 20;  XB_Y = 20.5;                 // board center
+XB_Z = GY_Z0;                                 // on the floor
+PAD_X = 7.62;                                 // pin rows: +/- from center (15.24 apart), 2.54 pitch
+// pads, USB end = +y: left row (-x) D0..D6, right row (+x) 5V, GND, 3V3, D10, D9, D8, D7
+function xpad(side, n) = [XB_X + side*PAD_X, XB_Y + 7.62 - n*2.54, XB_Z + XB_T];
+function gypin(i) = [OL + GY_T, OW/2 - 3.81 + i*2.54, GY_Z0 + 1.6];   // VIN GND SCL SDA (back of the sensor board)
+WIRE_D = 1.3;  WIRE_Z = GY_Z0 + 6.5;           // wire thickness, height the wires run at
+ANT_W = 22;  ANT_H = 10;                      // flat antenna, stuck inside the sensor box back wall
 
 // ears + plate
 EAR_X = [25, OL - 25];  EAR_OUT = 12;  EAR_W = 16;  EAR_T = 7;  HOLE_OUT = 8.7;
@@ -105,8 +115,47 @@ module gy906_cap() {
     }
 }
 
+module xiao_stops() {                      // 4 corner stops that locate the XIAO on the floor
+    c = 0.3;
+    for (sx = [-1, 1], sy = [-1, 1])
+        translate([XB_X + sx*(XB_W/2 + c) + (sx < 0 ? -2 : 0), XB_Y + sy*(XB_L/2 + c) + (sy < 0 ? -2 : 0), XB_Z - e])
+            cube([2, 2, 3]);
+}
+module xiao_board() {
+    translate([XB_X - XB_W/2, XB_Y - XB_L/2, XB_Z]) difference() {
+        cube([XB_W, XB_L, XB_T]);
+        for (sx = [0, XB_W], n = [0:6]) translate([sx, XB_L/2 + 7.62 - n*2.54, -1]) cylinder(d = 1.2, h = 3);   // castellated pads
+    }
+    translate([XB_X - 6, XB_Y - 6.5, XB_Z + XB_T - e]) cube([12, 10, 2.5]);                // shield can
+    translate([XB_X - 4.5, XB_Y + XB_L/2 - 6.3, XB_Z + XB_T - e]) cube([9, 7.3, 3.2]);     // USB-C socket
+}
+module tube(pts, d) { for (i = [0:len(pts) - 2]) hull() { translate(pts[i]) sphere(d = d, $fn = 16); translate(pts[i + 1]) sphere(d = d, $fn = 16); } }
+// wire runs, sensor pin -> XIAO pad
+function wire_path(i, pad) = [gypin(i), [OL + 5, gypin(i)[1], WIRE_Z], [pad[0], gypin(i)[1], WIRE_Z], [pad[0], pad[1], WIRE_Z], pad];
+WIRES = [ xpad(1, 2),      // VIN -> 3V3
+          xpad(1, 1),      // GND -> GND
+          xpad(-1, 5),     // SCL -> D5 (GPIO7)
+          xpad(-1, 4) ];   // SDA -> D4 (GPIO6)
+module wire(i) { tube(wire_path(i, WIRES[i]), WIRE_D); }
+module antenna() {
+    bx = OL + SEN_L - WALL - 0.4;
+    translate([bx, 26, 6]) cube([0.3, ANT_W, ANT_H]);                                       // flat antenna on the back wall
+    tube([[XB_X + 5, XB_Y - 8, XB_Z + XB_T + 0.8], [XB_X + 5, XB_Y - 8, WIRE_Z + 3], [bx - 1, 30, WIRE_Z + 3], [bx - 1, 30, 7]], 1.1);   // coax to the U.FL plug
+}
+
+// solder-point labels: on the sensor board's back above its pins, and on the floor beside each XIAO pad
+LBL = ["VIN", "GND", "SCL", "SDA"];
+XLBL = [[1, 2, "3V3"], [1, 1, "GND"], [-1, 5, "D5"], [-1, 4, "D4"]];
+module labels() {
+    for (i = [0:3]) translate([OL + GY_T - e, gypin(i)[1], GY_Z0 + 8]) rotate([90, 0, 90]) rotate([0, 0, 90])
+        linear_extrude(0.25) text(LBL[i], size = 1.1, halign = "left", valign = "center", font = "Liberation Sans:style=Bold");
+    for (l = XLBL) translate([XB_X + l[0]*9.6, xpad(l[0], l[1])[1], XB_Z - e])
+        linear_extrude(0.3) text(l[2], size = 1.4, halign = l[0] < 0 ? "right" : "left", valign = "center", font = "Liberation Sans:style=Bold");
+}
+
 module tray() {
     sensor_guides();
+    xiao_stops();
     difference() {
         union() {
             difference() {
@@ -177,4 +226,8 @@ else if (part == 2) plate();
 else if (part == 3) front();
 else if (part == 4) gy906_board();            // reference only (not printed)
 else if (part == 5) gy906_cap();
+else if (part == 6) xiao_board();             // reference only
+else if (part == 7) antenna();
+else if (part >= 8 && part <= 11) wire(part - 8);   // 8 VIN, 9 GND, 10 SCL, 11 SDA
+else if (part == 12) labels();
 else { tray(); front(); translate([0, 0, OH + 10]) plate(); }
