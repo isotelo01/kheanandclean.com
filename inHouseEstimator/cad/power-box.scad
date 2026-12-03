@@ -104,6 +104,18 @@ function vgroup(a, b) = let(n = floor((b - a - VENT_W) / VENT_STEP) + 1, c = (a 
 VENT_X = concat(vgroup(SB_X1 + 3, CORD_X - CORD_W/2 - 3),            // strip brace .. cord notch
                 vgroup(CORD_X + CORD_W/2 + 3, OL - 25 - EAR_W/2 - 1),  // cord notch .. ear
                 vgroup(OL - 25 + EAR_W/2 + 1, OL - WALL - 2));       // ear .. back wall
+// strip bumpers: low pads on both side walls (mirrored) that fill the 6 mm gap beside the strip, 0.3 mm play per side.
+// Kept below the USB ports and the cable plug (ports start 14 mm up), and below the vents. Sloped top guides the strip in.
+BUMP_X = [62, 104, 146];  BUMP_L = 8;  BUMP_H = 11;  BUMP_T = (IW - 48)/2 - 0.3;
+module bumper(x, side) {
+    mirror_y = side == 1;
+    translate([0, mirror_y ? OW : 0, 0]) mirror([0, mirror_y ? 1 : 0, 0]) hull() {
+        translate([x - BUMP_L/2, WALL - e, FLOOR - e]) cube([BUMP_L, 1, BUMP_H - 3 + e]);
+        for (dx = [-BUMP_L/2 + 1, BUMP_L/2 - 1])              // rounded front and back edges
+            translate([x + dx, WALL + BUMP_T - 1, FLOOR - e]) cylinder(r = 1, h = BUMP_H - 3 + e, $fn = 16);
+        translate([x - BUMP_L/2, WALL - e, FLOOR + BUMP_H - e]) cube([BUMP_L, 1, e]);   // lead-in slope back to the wall
+    }
+}
 // a notch cut down from the top edge with a round bottom
 module notch_y(cx, w, depth, wallt) {      // through a wall that runs along x (cut along y)
     translate([cx - w/2, -1, OH - depth + w/2]) cube([w, wallt + 2, depth]);
@@ -111,6 +123,13 @@ module notch_y(cx, w, depth, wallt) {      // through a wall that runs along x (
 }
 
 // ---------- tray ----------
+module ear2d(cx, side) {                   // ear outline seen from above (rounded outer corners)
+    yo = side < 0 ? -EAR_OUT + EDGE_R : OW + EAR_OUT - EDGE_R;
+    hull() {
+        for (x = [cx - EAR_W/2 + EDGE_R, cx + EAR_W/2 - EDGE_R]) translate([x, yo]) circle(r = EDGE_R, $fn = 24);
+        translate([cx - EAR_W/2, side < 0 ? 0 : OW - 1]) square([EAR_W, 1]);
+    }
+}
 module ear(cx, side) {                     // side -1: y < 0, +1: y > OW
     y0 = side < 0 ? -EAR_OUT : OW;
     difference() {
@@ -122,10 +141,14 @@ module ear(cx, side) {                     // side -1: y < 0, +1: y > OW
                 translate([cx - EAR_W/2, side < 0 ? 0 : OW - 1, 0]) cube([EAR_W, 1, EAR_T]);   // reaches 1 mm into the wall
             }
             // two 45-degree gussets under the ear, with a gap between them for the screw head and driver
-            for (gx = [cx - EAR_W/2, cx + 4])
-                translate([gx, side < 0 ? 0 : OW, OH - EAR_T])
-                    rotate([0, 90, 0]) linear_extrude(EAR_W/2 - 4)
-                        polygon(side < 0 ? [[0, 0], [EAR_OUT, 0], [0, -EAR_OUT]] : [[0, 0], [EAR_OUT, 0], [0, EAR_OUT]]);
+            // top edge follows the ear's rounded outer corners, so no sharp tip sticks out past them
+            for (gx = [cx - EAR_W/2, cx + 4]) hull() {
+                translate([0, 0, OH - EAR_T - e]) linear_extrude(e) intersection() {
+                    ear2d(cx, side);
+                    translate([gx, -EAR_OUT - 1]) square([EAR_W/2 - 4, OW + 2*EAR_OUT + 2]);
+                }
+                translate([gx, side < 0 ? 0 : OW - 1, OH - EAR_T - EAR_OUT]) cube([EAR_W/2 - 4, 1, e]);   // foot, 1 mm into the wall
+            }
         }
         hy = side < 0 ? -HOLE_OUT : OW + HOLE_OUT;
         translate([cx, hy, OH - EAR_T - 1]) cylinder(d = M3, h = EAR_T + 2);
@@ -305,6 +328,7 @@ module tray() {
             // strip brace: wall to wall above the Apple cube, just in front of the strip
             translate([SB_X0, WALL - e, SB_Z0]) cube([SB_X1 - SB_X0, IW + 2*e, OH - SB_Z0]);
             for (cx = EAR_X, s = [-1, 1]) ear(cx, s);
+            for (x = BUMP_X, side = [0, 1]) bumper(x, side);   // keep the strip from sliding side to side
             rbox([OL - WALL, 0, -SEN_DROP], [SEN_L + WALL, OW, OH + SEN_DROP]);   // sensor box
         }
         // sensor box: open top and open back (the panel closes it), hollow down to its floor
