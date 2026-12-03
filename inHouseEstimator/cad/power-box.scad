@@ -258,7 +258,7 @@ module tray() {
         // sensor box: open top and open back (the panel closes it), hollow down to its floor
         translate([OL, WALL, SEN_FZ]) cube([SEN_L + 1, IW, OH - SEN_FZ + 1]);
         // window along the tilted lens axis
-        translate(TIP) rotate([0, -TILT, 0]) rotate([0, -90, 0]) translate([0, 0, 0.5]) cylinder(d = SEN_WIN, h = WALL + 6);
+        translate(TIP) rotate([0, -TILT, 0]) rotate([0, -90, 0]) translate([0, 0, -6]) cylinder(d = SEN_WIN, h = WALL + 12);   // starts well inside so the tilted hole clears the inner face all round
         // bracket screw: through the floor, head flush in a counterbore from below
         translate([BR_SX, OW/2, -SEN_DROP - 1]) cylinder(d = M3, h = SEN_FL + 2);
         translate([BR_SX, OW/2, -SEN_DROP - 1]) cylinder(d = HEAD_D, h = HEAD_H + 1);
