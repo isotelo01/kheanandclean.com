@@ -19,7 +19,11 @@ h1{margin:0;font-size:26px;color:var(--gold)}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 #v{width:100%;height:65vh;border-radius:12px;overflow:hidden;background:#0e1628;position:relative}
 #v.full{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;border-radius:0;z-index:50}
-#fs{position:absolute;top:calc(env(safe-area-inset-top) + 10px);right:10px;z-index:2;background:rgba(14,22,40,.8)}
+#fs,#ms{position:absolute;top:calc(env(safe-area-inset-top) + 10px);right:10px;z-index:2;background:rgba(14,22,40,.8)}
+#ms{right:auto;left:10px}
+#ms.on{background:var(--gold)}
+.dim{font:700 12px system-ui,sans-serif;color:#000;background:var(--gold);border-radius:6px;padding:1px 6px;white-space:nowrap}
+#sizes{margin:4px 0 0;padding-left:18px}
 body.noscroll{overflow:hidden}
 .muted{color:#9ca3af;font-size:14px}
 </style>
@@ -28,15 +32,18 @@ body.noscroll{overflow:hidden}
 <div class="top"><a class="btn" href="./table-underside-11.html">&lsaquo; Table 4</a><h1>3D Parts</h1></div>
 <div class="row" id="parts"></div>
 <div class="row" id="views"></div>
-<div id="v"><button class="btn" id="fs" type="button">Full screen</button></div>
+<div id="v"><button class="btn on" id="ms" type="button">Sizes</button><button class="btn" id="fs" type="button">Full screen</button></div>
 <p class="muted" style="margin:6px 0 0">Tap a part to make it see-through; tap it again to make it solid. Double-tap a spot to spin around it. Pinch or scroll zooms toward your finger; two-finger drag (or right-drag) slides the view.</p>
 <p class="muted" id="info"></p>
+<p class="muted" style="margin:0"><b>Sizes</b> (length × width × height):</p>
+<ul class="muted" id="sizes"></ul>
 <div class="row" id="dl"></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
+import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 
 /* Add new parts here. Each group shows its files together; offset moves a file (mm) so parts sit apart. */
 const PARTS = [
@@ -78,6 +85,42 @@ scene.add(new THREE.AmbientLight(0xffffff, 0.7));
 const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(200, 300, 250); scene.add(sun);
 const fill = new THREE.DirectionalLight(0xffffff, 0.6); fill.position.set(-200, -150, -200); scene.add(fill);
 const group = new THREE.Group(); group.rotation.x = -Math.PI / 2; scene.add(group); // STL z-up -> screen y-up
+/* Measurements: length / width / height lines with labels around what's showing (mm + inches) */
+const lab = new CSS2DRenderer(); lab.setSize(box.clientWidth, box.clientHeight);
+Object.assign(lab.domElement.style, { position: "absolute", top: "0", left: "0", pointerEvents: "none", zIndex: "1" });
+box.appendChild(lab.domElement);
+const dims = new THREE.Group(); dims.rotation.x = -Math.PI / 2; scene.add(dims);
+let showSizes = true;
+const fmt = mm => `${mm.toFixed(1)} mm (${(mm / 25.4).toFixed(2)} in)`;
+function boxOf(meshes) {   // bounding box in the parts' own mm coordinates (x length, y width, z height)
+  const b = new THREE.Box3();
+  meshes.forEach(m => { m.geometry.computeBoundingBox(); b.union(m.geometry.boundingBox.clone().translate(m.position)); });
+  return b;
+}
+function drawDims() {
+  dims.children.slice().forEach(o => { dims.remove(o); if (o.element) o.element.remove(); o.children.forEach(c => c.element && c.element.remove()); });
+  const vis = group.children.filter(m => m.visible);
+  if (!showSizes || !vis.length) return;
+  const b = boxOf(vis), s = b.getSize(new THREE.Vector3()), off = Math.max(s.x, s.y, s.z) * 0.08 + 3, t = off * 0.3;
+  const mat = new THREE.LineBasicMaterial({ color: 0xE3B64A });
+  const line = (a, c, tick, text) => {
+    const pts = [a, c, a.clone().add(tick), a.clone().sub(tick), a, c, c.clone().add(tick), c.clone().sub(tick)];
+    const seg = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([pts[0], pts[1], pts[2], pts[3], pts[6], pts[7]]), mat);
+    const el = document.createElement("div"); el.className = "dim"; el.textContent = text;
+    const l = new CSS2DObject(el); l.position.copy(a).add(c).multiplyScalar(0.5); seg.add(l); dims.add(seg);
+  };
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  line(V(b.min.x, b.min.y - off, b.min.z), V(b.max.x, b.min.y - off, b.min.z), V(0, t, 0), "L " + fmt(s.x));
+  line(V(b.max.x + off, b.min.y, b.min.z), V(b.max.x + off, b.max.y, b.min.z), V(t, 0, 0), "W " + fmt(s.y));
+  line(V(b.max.x + off, b.min.y - off, b.min.z), V(b.max.x + off, b.min.y - off, b.max.z), V(t, 0, 0), "H " + fmt(s.z));
+}
+function listSizes() {   // every piece's own size, listed under the view
+  const names = [...new Set(group.children.map(m => m.userData.label))];
+  document.getElementById("sizes").innerHTML = names.map(n => {
+    const s = boxOf(group.children.filter(m => m.userData.label === n)).getSize(new THREE.Vector3());
+    return `<li>${n}: ${s.x.toFixed(1)} × ${s.y.toFixed(1)} × ${s.z.toFixed(1)} mm (${(s.x / 25.4).toFixed(2)} × ${(s.y / 25.4).toFixed(2)} × ${(s.z / 25.4).toFixed(2)} in)</li>`;
+  }).join("");
+}
 const loader = new STLLoader();
 
 function show(i) {
@@ -90,7 +133,7 @@ function show(i) {
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: x.color, roughness: 0.55 }));
     m.position.set(...x.offset); m.userData.label = x.label; group.add(m);
-    if (--left === 0) frame();
+    if (--left === 0) { frame(); listSizes(); }
   }));
   /* One button per piece to see it on its own, plus All together */
   const names = [...new Set(p.files.map(x => x.label))];
@@ -106,11 +149,15 @@ function show(i) {
 function frame() {
   const b = new THREE.Box3(); group.children.forEach(m => { if (m.visible) b.expandByObject(m); }); const c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3()).length();
   ctl.target.copy(c); cam.position.copy(c).add(new THREE.Vector3(0.6, 0.5, 0.8).multiplyScalar(s)); cam.updateProjectionMatrix();
+  drawDims();
 }
 document.getElementById("parts").innerHTML = PARTS.map((p, i) => `<button class="btn" type="button" data-i="${i}">${p.name}</button>`).join("");
 document.querySelectorAll("#parts .btn").forEach(b => b.onclick = () => show(+b.dataset.i));
 show(0);
-addEventListener("resize", () => { cam.aspect = box.clientWidth / box.clientHeight; cam.updateProjectionMatrix(); ren.setSize(box.clientWidth, box.clientHeight); });
+addEventListener("resize", () => { cam.aspect = box.clientWidth / box.clientHeight; cam.updateProjectionMatrix(); ren.setSize(box.clientWidth, box.clientHeight); lab.setSize(box.clientWidth, box.clientHeight); });
+/* Sizes button: show / hide the measurement lines */
+const msBtn = document.getElementById("ms");
+msBtn.onclick = () => { showSizes = !showSizes; msBtn.classList.toggle("on", showSizes); drawDims(); };
 /* Full screen button: the 3D view fills the whole screen (works on iPhone too); tap Exit to go back. */
 const fsBtn = document.getElementById("fs");
 fsBtn.onclick = () => {
@@ -119,7 +166,7 @@ fsBtn.onclick = () => {
   fsBtn.textContent = on ? "Exit full screen" : "Full screen";
   dispatchEvent(new Event("resize"));
 };
-(function loop() { requestAnimationFrame(loop); ctl.update(); ren.render(scene, cam); })();
+(function loop() { requestAnimationFrame(loop); ctl.update(); ren.render(scene, cam); lab.render(scene, cam); })();
 
 /* Tap a part to make it see-through (tap again for solid). A drag to turn the view doesn't count as a tap. */
 const ray = new THREE.Raycaster(), tapAt = new THREE.Vector2();
