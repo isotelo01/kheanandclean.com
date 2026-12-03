@@ -259,6 +259,39 @@ module sensor_box_extras() {               // panel slot (ribs in front, lips be
     for (s = [-1, 1]) translate([OL - e, OW/2 + (s < 0 ? -yo - 2 : yo), -4]) cube([14, 2, 6]);
 }
 
+// a corner block that carries one front-panel screw and its nut: rounded free edge, sloped underneath into the wall
+// (prints without support) and a rib behind it along the wall for strength
+BLK_W = 11;  BLK_Z0 = 31.5;                    // block width out from the wall, bottom of its square part
+module screw_block(s) {                       // s = -1: wall at y = 0, +1: wall at y = OW
+    wy = s < 0 ? WALL - e : OW - WALL + e;    // inside face of the wall
+    module plan(w) hull() {                   // footprint: square on the wall side, rounded on the free side
+        translate([BR_X0, s < 0 ? wy : wy - w]) square([BR_T, w - EDGE_R + e]);
+        translate([BR_X0 + EDGE_R, wy - s*(w - EDGE_R)]) circle(r = EDGE_R, $fn = 24);
+        translate([BR_X0 + BR_T - EDGE_R, wy - s*(w - EDGE_R)]) circle(r = EDGE_R, $fn = 24);
+    }
+    hull() {
+        translate([0, 0, BLK_Z0]) linear_extrude(OH - BLK_Z0) plan(BLK_W);
+        translate([BR_X0, s < 0 ? wy : wy - 1, BLK_Z0 - BLK_W + 1]) cube([BR_T, 1, e]);   // 45-degree slope down into the wall
+    }
+    hull() {                                  // rib behind the block, along the wall
+        translate([BR_X0 + BR_T - e, s < 0 ? wy : wy - 2.5, OH - e]) cube([8, 2.5, e]);
+        translate([BR_X0 + BR_T - e, s < 0 ? wy : wy - 2.5, OH - 9]) cube([e, 2.5, 9]);
+    }
+}
+// floor finger hole outline: open at the front edge, rounded inside corners at the back, rounded where it meets the front
+FINGER_R = 4;
+module finger_shape() {
+    y0 = OW/2 - FINGER_W/2;  y1 = OW/2 + FINGER_W/2;
+    hull() {
+        translate([-1, y0]) square([1, FINGER_W]);
+        for (y = [y0 + FINGER_R, y1 - FINGER_R]) translate([FINGER_L - FINGER_R, y]) circle(r = FINGER_R, $fn = 32);
+    }
+    for (y = [y0, y1]) translate([0, y]) difference() {   // round off the two floor corners at the opening
+        translate([-1, (y == y0 ? -EDGE_R : 0)]) square([EDGE_R + 1, EDGE_R]);
+        translate([EDGE_R, y == y0 ? -EDGE_R : EDGE_R]) circle(r = EDGE_R, $fn = 24);
+    }
+}
+
 module tray() {
     sensor_box_extras();
     difference() {
@@ -267,8 +300,8 @@ module tray() {
                 rbox([0, 0, 0], [OL + 10, OW, OH]);   // runs 10 mm into the sensor box so the side walls flow into it with no seam
                 translate([-1, WALL, FLOOR]) cube([OL - WALL + 1, IW, IH + 1]);      // open top and open front (panel goes there)
             }
-            // front brace: wall to wall behind the panel
-            translate([BR_X0, WALL - e, BR_Z0]) cube([BR_T, IW + 2*e, OH - BR_Z0]);
+            // front screw blocks: one reinforced block in each top corner behind the panel (no crossbar)
+            for (s = [-1, 1]) screw_block(s);
             // strip brace: wall to wall above the Apple cube, just in front of the strip
             translate([SB_X0, WALL - e, SB_Z0]) cube([SB_X1 - SB_X0, IW + 2*e, OH - SB_Z0]);
             for (cx = EAR_X, s = [-1, 1]) ear(cx, s);
@@ -283,8 +316,8 @@ module tray() {
         translate([BR_SX, OW/2, -SEN_DROP - 1]) cylinder(d = HEAD_D, h = HEAD_H + 1);
         // antenna lead slot through the floor, open at the back so it drops in with the panel
         translate([XW_X - 6, ANT_Y - 1.5, -SEN_DROP - 1]) cube([X_END - XW_X + 7, 3, SEN_FL + RIB + 2]);
-        // finger hole + tab holes in the floor
-        translate([-1, OW/2 - FINGER_W/2, -1]) cube([FINGER_L + 1, FINGER_W, FLOOR + 2]);
+        // finger hole (open at the front, rounded corners) + tab holes in the floor
+        translate([0, 0, -1]) linear_extrude(FLOOR + 2) finger_shape();
         for (ty = TAB_Y) translate([(PT - TAB_D)/2 - TAB_C, ty - TAB_W/2 - TAB_C, -1]) cube([TAB_D + 2*TAB_C, TAB_W + 2*TAB_C, FLOOR + 2]);
         // front brace: screw holes (along x) and drop-in nut slots from the top
         for (sy = SCREW_Y) {
