@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>3D Parts</title>
+<style>
+/* Player Tracker: 3D view of the parts being built. Loads the STL files sitting next to this page. */
+:root{--navy:#172239;--gold:#E3B64A}
+*{box-sizing:border-box}
+body{margin:0;background:var(--navy);color:#fff;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top) + 12px) 16px 48px}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap}
+h1{margin:0;font-size:26px;color:var(--gold)}
+.btn{display:inline-block;background:none;color:var(--gold);border:1px solid var(--gold);border-radius:999px;padding:6px 12px;font:700 14px system-ui,sans-serif;text-decoration:none;cursor:pointer}
+.btn.on{background:var(--gold);color:#000}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+#v{width:100%;height:65vh;border-radius:12px;overflow:hidden;background:#0e1628}
+.muted{color:#9ca3af;font-size:14px}
+</style>
+</head>
+<body>
+<div class="top"><a class="btn" href="./table-underside-11.html">&lsaquo; Table 4</a><h1>3D Parts</h1></div>
+<div class="row" id="parts"></div>
+<div id="v"></div>
+<p class="muted" id="info"></p>
+<div class="row" id="dl"></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { STLLoader } from "three/addons/loaders/STLLoader.js";
+
+/* Add new parts here. Each group shows its files together; offset moves a file (mm) so parts sit apart. */
+const PARTS = [
+  { name: "Power box", info: "Tray holds the SUPERDANNY strip + Apple 20 W cube. Plate screws under the table (4 #6 wood screws, 4 M3 nuts in its pockets); tray screws up into it with 4 M3 x 10 mm. Not test printed yet.",
+    files: [ { f: "power-box-tray.stl", label: "Tray", color: 0xe5e7eb, offset: [0, 0, 0] },
+             { f: "power-box-plate.stl", label: "Plate", color: 0xE3B64A, offset: [0, 0, 55] } ] }
+];
+
+const box = document.getElementById("v");
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0e1628);
+const cam = new THREE.PerspectiveCamera(38, box.clientWidth / box.clientHeight, 1, 5000);
+const ren = new THREE.WebGLRenderer({ antialias: true }); ren.setPixelRatio(Math.min(2, devicePixelRatio));
+ren.setSize(box.clientWidth, box.clientHeight); box.appendChild(ren.domElement);
+const ctl = new OrbitControls(cam, ren.domElement); ctl.enableDamping = true;
+scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(200, 300, 250); scene.add(sun);
+const fill = new THREE.DirectionalLight(0xffffff, 0.6); fill.position.set(-200, -150, -200); scene.add(fill);
+const group = new THREE.Group(); group.rotation.x = -Math.PI / 2; scene.add(group); // STL z-up -> screen y-up
+const loader = new STLLoader();
+
+function show(i) {
+  document.querySelectorAll("#parts .btn").forEach((b, k) => b.classList.toggle("on", k === i));
+  group.clear(); const p = PARTS[i];
+  document.getElementById("info").textContent = p.info;
+  document.getElementById("dl").innerHTML = p.files.map(x => `<a class="btn" href="./${x.f}" download>Download ${x.label} (STL)</a>`).join("");
+  let left = p.files.length;
+  p.files.forEach(x => loader.load("./" + x.f, g => {
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: x.color, roughness: 0.55 }));
+    m.position.set(...x.offset); group.add(m);
+    if (--left === 0) frame();
+  }));
+}
+function frame() {
+  const b = new THREE.Box3().setFromObject(group), c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3()).length();
+  ctl.target.copy(c); cam.position.copy(c).add(new THREE.Vector3(0.6, 0.5, 0.8).multiplyScalar(s)); cam.updateProjectionMatrix();
+}
+document.getElementById("parts").innerHTML = PARTS.map((p, i) => `<button class="btn" type="button" data-i="${i}">${p.name}</button>`).join("");
+document.querySelectorAll("#parts .btn").forEach(b => b.onclick = () => show(+b.dataset.i));
+show(0);
+addEventListener("resize", () => { cam.aspect = box.clientWidth / box.clientHeight; cam.updateProjectionMatrix(); ren.setSize(box.clientWidth, box.clientHeight); });
+(function loop() { requestAnimationFrame(loop); ctl.update(); ren.render(scene, cam); })();
+</script>
+</body>
+</html>
