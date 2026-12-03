@@ -40,7 +40,7 @@ SB_X1 = PT + 1 + CUBE_L - 0.2;  SB_X0 = SB_X1 - 6;  SB_Z0 = FLOOR + 27 + 1.5;   
 
 // openings
 CORD_X = 106;   CORD_W = 12 + 3.2;  CORD_D = 16 + 3.2;   // flat-cord notch, cord side (y = 0), from the top; +1/8 in for the round collar at the cord base
-CAB_Y = OW - WALL - 3.5;  CAB_W = 5;  CAB_D = 21;   // back drop-in slot for the USB-C cable, USB-side corner
+CAB_Y = OW - WALL - 3.5;  CAB_W = 5;  CAB_D = 25;   // back drop-in slot for the USB-C cable, USB-side corner
 
 // sensor box: on the back end, same width, hangs below the floor so the sensor sees the player under the tray
 SEN_L = 38;  SEN_DROP = 24;  SEN_FL = 4;      // length past the back, drop below the floor, its floor (thick for the bracket screw)
