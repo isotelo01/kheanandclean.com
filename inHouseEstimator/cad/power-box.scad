@@ -41,7 +41,14 @@ CORD_X = 108;  CORD_W = 12;  CORD_D = 16;     // flat-cord notch, cord side (y =
 CAB_Y = OW - WALL - 3.5;  CAB_W = 5;  CAB_D = 21;   // back drop-in slot for the USB-C cable, USB-side corner
 
 // sensor (laser) box: on the back end, same width, hangs below the floor so the sensor sees the player under the tray
-SEN_L = 38;  SEN_DROP = 19;  SEN_WIN = 12;    // length past the back, drop below the floor, window (square, facing the front)
+SEN_L = 38;  SEN_DROP = 19;                  // length past the back, drop below the floor
+// GY-906 (MLX90614) IR heat sensor board: drops in from the top, lens pokes out a round window facing the player
+GY_W = 11.5;  GY_H = 16.5;  GY_T = 1.6;       // board
+CAP_D = 10;  CAP_L = 8;  CAP_UP = 1.5;        // black lens cap: diameter, length, how far above board center
+GY_C = 0.3;                                   // slide clearance
+GY_Z0 = FLOOR - SEN_DROP;                     // board stands on the sensor box floor
+CAP_Z = GY_Z0 + GY_H/2 + CAP_UP;              // lens center height
+SEN_WIN = CAP_D + 0.4;                        // round window
 
 // ears + plate
 EAR_X = [25, OL - 25];  EAR_OUT = 12;  EAR_W = 16;  EAR_T = 7;  HOLE_OUT = 8.7;
@@ -77,7 +84,29 @@ module ear(cx, side) {                     // side -1: y < 0, +1: y > OW
     }
 }
 
+module sensor_guides() {                   // two drop-in channels that hold the board edges against the front wall
+    for (s = [-1, 1]) {
+        yi = OW/2 + s*(GY_W/2 + GY_C);  yo = yi + s*2;  yl = OW/2 + s*(GY_W/2 - 1.2);
+        translate([OL - e, min(yi, yo), GY_Z0]) cube([GY_T + GY_C + 1.5 + e, 2, 22]);                      // side post
+        translate([OL + GY_T + GY_C, min(yl, yo), GY_Z0]) cube([1.5, abs(yo - yl), 22]);                  // back lip
+    }
+}
+module gy906_board() {
+    difference() {
+        translate([OL, OW/2 - GY_W/2, GY_Z0]) cube([GY_T, GY_W, GY_H]);
+        for (s = [-1, 1]) translate([OL - 1, OW/2 + s*3.5, GY_Z0 + GY_H - 2.5]) xcyl(2.6, GY_T + 2);     // mounting holes
+        for (i = [0:3]) translate([OL - 1, OW/2 - 3.81 + i*2.54, GY_Z0 + 1.6]) xcyl(1, GY_T + 2);       // VIN GND SCL SDA
+    }
+}
+module gy906_cap() {
+    difference() {
+        translate([OL, OW/2, CAP_Z]) rotate([0, -90, 0]) cylinder(d = CAP_D, h = CAP_L);
+        translate([OL - CAP_L - 1, OW/2, CAP_Z]) xcyl(3.5, 3);
+    }
+}
+
 module tray() {
+    sensor_guides();
     difference() {
         union() {
             difference() {
@@ -93,7 +122,7 @@ module tray() {
         }
         // sensor box: open top, hollow down to its own floor, window in the face below the tray floor
         translate([OL, WALL, -SEN_DROP + FLOOR]) cube([SEN_L - WALL, IW, OH + SEN_DROP]);
-        translate([OL - WALL - 1, OW/2 - SEN_WIN/2, (FLOOR - SEN_DROP)/2 - SEN_WIN/2]) cube([WALL + 2, SEN_WIN, SEN_WIN]);
+        translate([OL - WALL - 1, OW/2, CAP_Z]) xcyl(SEN_WIN, WALL + 2);
         // back cable slot carries on through the sensor box's back wall
         translate([OL + SEN_L - WALL - 1, CAB_Y - CAB_W/2, OH - CAB_D + CAB_W/2]) cube([WALL + 2, CAB_W, CAB_D]);
         translate([OL + SEN_L - WALL - 1, CAB_Y, OH - CAB_D + CAB_W/2]) xcyl(CAB_W, WALL + 2);
@@ -146,4 +175,6 @@ module plate() {
 if (part == 1) tray();
 else if (part == 2) plate();
 else if (part == 3) front();
+else if (part == 4) gy906_board();            // reference only (not printed)
+else if (part == 5) gy906_cap();
 else { tray(); front(); translate([0, 0, OH + 10]) plate(); }
