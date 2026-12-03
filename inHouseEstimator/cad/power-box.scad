@@ -256,7 +256,7 @@ module tray() {
     difference() {
         union() {
             difference() {
-                rbox([0, 0, 0], [OL, OW, OH]);
+                rbox([0, 0, 0], [OL + 10, OW, OH]);   // runs 10 mm into the sensor box so the side walls flow into it with no seam
                 translate([-1, WALL, FLOOR]) cube([OL - WALL + 1, IW, IH + 1]);      // open top and open front (panel goes there)
             }
             // front brace: wall to wall behind the panel
