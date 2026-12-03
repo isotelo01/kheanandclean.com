@@ -1,0 +1,139 @@
+// Player Tracker seat module, part 1: the power box. OpenSCAD source (mm).
+// Render one part:  openscad -D part=1 -o power-box-tray.stl power-box.scad   (1 tray, 2 plate, 3 front, 0 all)
+// x = length (0 = front, the Apple cube end), y = width, z = up. Sizes from Israel's cardboard mock-up (1/4 in grid).
+//
+// How it goes together: the plate screws to the underside of the table (4 x #6 pan-head wood screws) with 4 M3 nuts
+// in its hex pockets, trapped against the wood. The tray hangs open-side-up against the plate and 4 M3 x 10 Phillips
+// pan-head screws go up through its ears into those nuts. The front panel drops in (2 bottom tabs into the floor) and
+// 2 M3 x 10 screws go through its top corners and the front brace into M3 nuts dropped in the brace's slots.
+// Every screw head sits flush in a counterbore.
+
+part = 1;
+$fn = 48;
+e = 0.01;
+
+// ---------- sizes ----------
+WALL = 2.5;  FLOOR = 2.5;
+IL = 158;  IW = 55;  IH = 40;                 // inside
+OL = IL + 2*WALL;  OW = IW + 2*WALL;  OH = FLOOR + IH;
+
+M3 = 3.4;                                     // M3 clearance hole
+HEAD_D = 6.2;  HEAD_H = 2.6;                  // counterbore for M3 pan heads (5.5 x 2.4)
+NUT_AF = 5.7;  NUT_H = 2.6;                   // M3 nut pocket: across flats (5.5 + clearance), depth
+
+// front panel
+PT = 5;  PC = 0.25;                           // thickness, side clearance
+SLOT_W = 26;  SLOT_H = 28;                    // USB-C slot up from the bottom, centered
+TAB_W = 6;  TAB_D = 2;  TAB_H = 3;  TAB_C = 0.2;
+TAB_Y = [WALL + PC + 4.5, OW - WALL - PC - 4.5];
+FINGER_W = 28;  FINGER_L = 25;                // finger hole in the floor under the slot
+SCREW_Z = OH - 5;
+SCREW_Y = [WALL + 5, OW - WALL - 5];      // far enough in that the counterbores stay inside the panel
+
+// braces
+BR_X0 = PT + 0.2;  BR_T = 6;  BR_Z0 = 32;     // front brace (panel screws + nuts)
+NUT_X0 = BR_X0 + 1.7;
+CUBE_L = 41.5;
+SB_X1 = PT + 1 + CUBE_L - 0.2;  SB_X0 = SB_X1 - 6;  SB_Z0 = FLOOR + 27 + 1.5;   // strip brace, above the Apple cube
+
+// openings
+CORD_X = 108;  CORD_W = 12;  CORD_D = 16;     // flat-cord notch, cord side (y = 0), from the top
+CAB_Y = OW - WALL - 3.5;  CAB_W = 5;  CAB_D = 21;   // back drop-in slot for the USB-C cable, USB-side corner
+
+// ears + plate
+EAR_X = [25, OL - 25];  EAR_OUT = 12;  EAR_W = 16;  EAR_T = 7;  HOLE_OUT = 8.7;
+PLATE_T = 6;
+WOOD = 4.2;  WOOD_HEAD = 8.6;  WOOD_CB = 3;
+WOOD_XY = [[12, OW/2 - 15], [12, OW/2 + 15], [OL - 12, OW/2 - 15], [OL - 12, OW/2 + 15]];
+
+// ---------- helpers ----------
+module hexagon(af, h) { cylinder(d = af / cos(30), h = h, $fn = 6); }
+module ycyl(d, l) { rotate([-90, 0, 0]) cylinder(d = d, h = l); }
+module xcyl(d, l) { rotate([0, 90, 0]) cylinder(d = d, h = l); }
+// a notch cut down from the top edge with a round bottom
+module notch_y(cx, w, depth, wallt) {      // through a wall that runs along x (cut along y)
+    translate([cx - w/2, -1, OH - depth + w/2]) cube([w, wallt + 2, depth]);
+    translate([cx, -1, OH - depth + w/2]) ycyl(w, wallt + 2);
+}
+
+// ---------- tray ----------
+module ear(cx, side) {                     // side -1: y < 0, +1: y > OW
+    y0 = side < 0 ? -EAR_OUT : OW;
+    difference() {
+        union() {
+            translate([cx - EAR_W/2, y0, OH - EAR_T]) cube([EAR_W, EAR_OUT, EAR_T]);
+            // two 45-degree gussets under the ear, with a gap between them for the screw head and driver
+            for (gx = [cx - EAR_W/2, cx + 4])
+                translate([gx, side < 0 ? 0 : OW, OH - EAR_T])
+                    rotate([0, 90, 0]) linear_extrude(EAR_W/2 - 4)
+                        polygon(side < 0 ? [[0, 0], [EAR_OUT, 0], [0, -EAR_OUT]] : [[0, 0], [EAR_OUT, 0], [0, EAR_OUT]]);
+        }
+        hy = side < 0 ? -HOLE_OUT : OW + HOLE_OUT;
+        translate([cx, hy, OH - EAR_T - 1]) cylinder(d = M3, h = EAR_T + 2);
+        translate([cx, hy, OH - EAR_T - EAR_OUT - 1]) cylinder(d = HEAD_D, h = EAR_OUT + 1 + HEAD_H);   // counterbore (also clears the gussets)
+    }
+}
+
+module tray() {
+    difference() {
+        union() {
+            difference() {
+                cube([OL, OW, OH]);
+                translate([-1, WALL, FLOOR]) cube([OL - WALL + 1, IW, IH + 1]);      // open top and open front (panel goes there)
+            }
+            // front brace: wall to wall behind the panel
+            translate([BR_X0, WALL - e, BR_Z0]) cube([BR_T, IW + 2*e, OH - BR_Z0]);
+            // strip brace: wall to wall above the Apple cube, just in front of the strip
+            translate([SB_X0, WALL - e, SB_Z0]) cube([SB_X1 - SB_X0, IW + 2*e, OH - SB_Z0]);
+            for (cx = EAR_X, s = [-1, 1]) ear(cx, s);
+        }
+        // finger hole + tab holes in the floor
+        translate([-1, OW/2 - FINGER_W/2, -1]) cube([FINGER_L + 1, FINGER_W, FLOOR + 2]);
+        for (ty = TAB_Y) translate([(PT - TAB_D)/2 - TAB_C, ty - TAB_W/2 - TAB_C, -1]) cube([TAB_D + 2*TAB_C, TAB_W + 2*TAB_C, FLOOR + 2]);
+        // front brace: screw holes (along x) and drop-in nut slots from the top
+        for (sy = SCREW_Y) {
+            translate([BR_X0 - 1, sy, SCREW_Z]) xcyl(M3, BR_T + 2);
+            translate([NUT_X0, sy - NUT_AF/2, SCREW_Z - NUT_AF/(2*cos(30))]) cube([NUT_H, NUT_AF, OH]);
+        }
+        // cord notch (cord side) and back cable slot (USB-side corner)
+        notch_y(CORD_X, CORD_W, CORD_D, WALL);
+        translate([OL - WALL - 1, CAB_Y - CAB_W/2, OH - CAB_D + CAB_W/2]) cube([WALL + 2, CAB_W, CAB_D]);
+        translate([OL - WALL - 1, CAB_Y, OH - CAB_D + CAB_W/2]) xcyl(CAB_W, WALL + 2);
+    }
+}
+
+// ---------- front panel ----------
+module front() {
+    y0 = WALL + PC;  w = OW - 2*(WALL + PC);
+    difference() {
+        union() {
+            translate([0, y0, FLOOR]) cube([PT, w, OH - FLOOR]);
+            for (ty = TAB_Y) translate([(PT - TAB_D)/2, ty - TAB_W/2, FLOOR - TAB_H]) cube([TAB_D, TAB_W, TAB_H + e]);
+        }
+        translate([-1, OW/2 - SLOT_W/2, FLOOR - 1]) cube([PT + 2, SLOT_W, SLOT_H - FLOOR + 1]);
+        for (sy = SCREW_Y) {
+            translate([-1, sy, SCREW_Z]) xcyl(M3, PT + 2);
+            translate([-1, sy, SCREW_Z]) xcyl(HEAD_D, HEAD_H + 1);      // counterbore, head flush with the face
+        }
+    }
+}
+
+// ---------- plate (printed table side up; z = 0 is the face the tray screws to) ----------
+module plate() {
+    difference() {
+        translate([0, -EAR_OUT, 0]) cube([OL, OW + 2*EAR_OUT, PLATE_T]);
+        for (cx = EAR_X, hy = [-HOLE_OUT, OW + HOLE_OUT]) {
+            translate([cx, hy, -1]) cylinder(d = M3, h = PLATE_T + 2);
+            translate([cx, hy, PLATE_T - NUT_H]) rotate([0, 0, 30]) hexagon(NUT_AF, NUT_H + 1);
+        }
+        for (p = WOOD_XY) {
+            translate([p[0], p[1], -1]) cylinder(d = WOOD, h = PLATE_T + 2);
+            translate([p[0], p[1], -1]) cylinder(d = WOOD_HEAD, h = WOOD_CB + 1);
+        }
+    }
+}
+
+if (part == 1) tray();
+else if (part == 2) plate();
+else if (part == 3) front();
+else { tray(); front(); translate([0, 0, OH + 10]) plate(); }
