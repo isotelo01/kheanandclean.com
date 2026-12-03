@@ -77,10 +77,14 @@ WIRE_D = 1.3;  WIRE_Z = 3;                    // wire thickness, height the wire
 ANT_W = 22;  ANT_H = 10;  ANT_Y = 52;         // flat antenna, stuck under the sensor box floor; lead drops through a floor slot
 
 // ears + plate
-EAR_X = [25, OL - 25];  EAR_OUT = 12;  EAR_W = 16;  EAR_T = 7;  HOLE_OUT = 8.7;
-PLATE_T = 6;
-WOOD = 4.2;  WOOD_HEAD = 8.6;  WOOD_CB = 3;
-WOOD_XY = [[12, OW/2 - 15], [12, OW/2 + 15], [OL - 12, OW/2 - 15], [OL - 12, OW/2 + 15]];
+// 6 ears (2 along the power strip each side + 1 at the sensor box each side): #4 x 1/2 in flat-head wood screws go up
+// through each ear (head countersunk flush underneath) and bite into a pilot hole in the plate. No nuts.
+EAR_X = [25, OL - 25, OL + SEN_L/2];  EAR_OUT = 12;  EAR_W = 16;  EAR_T = 7;  HOLE_OUT = 8.7;
+EAR_HOLE = 3.2;  EAR_CS = 6.4;  PILOT = 2.4;  // #4 screw clearance, countersink diameter, pilot in the plate
+PLATE_T = 6;  PLATE_R = 6;                    // plate thickness, rounded corners
+// plate to table: 5 #6 x 3/4 in flat-head wood screws, 4 corners + 1 middle, countersunk flush on the tray side
+WOOD = 4.0;  WOOD_CS = 8.4;
+WOOD_XY = [[6, -EAR_OUT + 6], [6, OW + EAR_OUT - 6], [OL + SEN_L - 6, -EAR_OUT + 6], [OL + SEN_L - 6, OW + EAR_OUT - 6], [(OL + SEN_L)/2, OW/2]];
 
 // ---------- helpers ----------
 module hexagon(af, h) { cylinder(d = af / cos(30), h = h, $fn = 6); }
@@ -105,8 +109,9 @@ module ear(cx, side) {                     // side -1: y < 0, +1: y > OW
                         polygon(side < 0 ? [[0, 0], [EAR_OUT, 0], [0, -EAR_OUT]] : [[0, 0], [EAR_OUT, 0], [0, EAR_OUT]]);
         }
         hy = side < 0 ? -HOLE_OUT : OW + HOLE_OUT;
-        translate([cx, hy, OH - EAR_T - 1]) cylinder(d = M3, h = EAR_T + 2);
-        translate([cx, hy, OH - EAR_T - EAR_OUT - 1]) cylinder(d = HEAD_D, h = EAR_OUT + 1 + HEAD_H);   // counterbore (also clears the gussets)
+        translate([cx, hy, OH - EAR_T - 1]) cylinder(d = EAR_HOLE, h = EAR_T + 2);
+        translate([cx, hy, OH - EAR_T - EAR_OUT - 1]) cylinder(d = EAR_CS + 0.4, h = EAR_OUT + 1 + e);       // driver clearance through the gussets
+        translate([cx, hy, OH - EAR_T - e]) cylinder(d1 = EAR_CS, d2 = EAR_HOLE, h = (EAR_CS - EAR_HOLE)/2);   // countersink, head flush
     }
 }
 
@@ -291,17 +296,15 @@ module front() {
     }
 }
 
-// ---------- plate (printed table side up; z = 0 is the face the tray screws to) ----------
+// ---------- plate (printed table side up; z = 0 is the face the tray screws to; table screw heads sit flush in it) ----------
 module plate() {
     difference() {
-        translate([0, -EAR_OUT, 0]) cube([X_END, OW + 2*EAR_OUT, PLATE_T]);   // runs over the sensor box too
-        for (cx = EAR_X, hy = [-HOLE_OUT, OW + HOLE_OUT]) {
-            translate([cx, hy, -1]) cylinder(d = M3, h = PLATE_T + 2);
-            translate([cx, hy, PLATE_T - NUT_H]) rotate([0, 0, 30]) hexagon(NUT_AF, NUT_H + 1);
-        }
+        hull() for (x = [PLATE_R, X_END - PLATE_R], y = [-EAR_OUT + PLATE_R, OW + EAR_OUT - PLATE_R])   // rounded corners, runs over the sensor box too
+            translate([x, y, 0]) cylinder(r = PLATE_R, h = PLATE_T, $fn = 64);
+        for (cx = EAR_X, hy = [-HOLE_OUT, OW + HOLE_OUT]) translate([cx, hy, -1]) cylinder(d = PILOT, h = PLATE_T + 2);   // ear screw pilots
         for (p = WOOD_XY) {
             translate([p[0], p[1], -1]) cylinder(d = WOOD, h = PLATE_T + 2);
-            translate([p[0], p[1], -1]) cylinder(d = WOOD_HEAD, h = WOOD_CB + 1);
+            translate([p[0], p[1], -e]) cylinder(d1 = WOOD_CS, d2 = WOOD, h = (WOOD_CS - WOOD)/2);    // countersink on the tray side
         }
     }
 }
