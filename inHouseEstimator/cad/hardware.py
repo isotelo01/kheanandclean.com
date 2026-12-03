@@ -1,6 +1,6 @@
 # Hardware in the page's layout (plate drawn 55 mm up). Real-shaped M3 hex nuts (5.5 mm across flats, 2.4 thick,
 # chamfered corners, 2.5 mm threaded hole), M3 x 10 Phillips pan-head screws (domed head, cross recess),
-# flat-head (countersunk) wood screws: #4 x 1/2 in through the ears into the plate, #6 x 3/4 in through the plate into the table. Plain triangles, mm.
+# M3 x 10 pan heads + nuts on the 6 ears, #6 x 3/4 in flat-head (countersunk) wood screws through the plate into the table. Plain triangles, mm.
 import math, struct
 import numpy as np
 import power_box as pb
@@ -81,9 +81,10 @@ EAR_X = (25, pb.OL - 25, pb.OL + SEN_L/2)                         # 6 ears: 2 al
 ear_bot = pb.OH - pb.EAR_T
 for x in EAR_X:
     for y in (-pb.HOLE_OUT, pb.OW + pb.HOLE_OUT):
-        flat_screw((x, y, ear_bot), 12.7, 6.2, 1.42)                 # #4 x 1/2 in flat-head wood screw, head flush under the ear
-X_END = pb.OL + SEN_L
-for x, y in [(6, -12 + 6), (6, pb.OW + 12 - 6), (X_END - 6, -12 + 6), (X_END - 6, pb.OW + 12 - 6), (X_END/2, pb.OW/2)]:
+        nut((x, y, PZ + pb.PLATE_T - 2.5), 'z')                    # M3 nut in the plate pocket
+        pan_screw((x, y, ear_bot + 2.5), 'z', 1, 10)               # M3 x 10, head flush in the ear counterbore
+X_END = pb.OL + SEN_L; PY = 14 + 5                                  # plate reaches 19 mm past each side wall
+for x, y in [(7, -PY + 7), (7, pb.OW + PY - 7), (X_END - 7, -PY + 7), (X_END - 7, pb.OW + PY - 7), (X_END/2, pb.OW/2)]:
     flat_screw((x, y, PZ), 19.05, 8.2, 1.75)                        # #6 x 3/4 in flat-head wood screw into the table, head flush in the plate
 for sy in pb.SCREW_Y:
     nut((pb.NUT_X0 + 0.1, sy, pb.SCREW_Z), 'x')                   # M3 nut in the brace slot
