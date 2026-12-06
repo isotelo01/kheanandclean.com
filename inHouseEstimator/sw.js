@@ -26,7 +26,7 @@ self.addEventListener('fetch', function(e){
     var p = url.pathname.replace(/\.html$/, '');
     /* Poker pages (Floor, Waitlist, Waitlist Display, ...): always the newest copy from the server (the browser would otherwise
        reuse an old copy for up to 10 minutes after a push). */
-    if(url.origin === self.location.origin && /\/(floor|waitlist|waitlist-display|player-tracker|player-tracker-hub|dealer-table|promotions|wait-history|table-underside|tournaments|tournament-hub|tournament-calendar|tournament-signups|tournament-clock|tournament-dealer|tournament-live|floor-display|game-profiles)$/.test(p)){
+    if(url.origin === self.location.origin && /\/(floor|waitlist|waitlist-display|player-tracker|player-tracker-hub|dealer-table|promotions|wait-history|table-underside|tournaments|tournament-hub|tournament-calendar|tournament-signups|tournament-clock|tournament-dealer|tournament-live|floor-display|game-profiles|dealer-schedule)$/.test(p)){
       e.respondWith(fetch(url.href, { cache: 'no-cache', credentials: 'same-origin' }).then(function(r){
         return r.redirected ? new Response(r.body, { status: r.status, statusText: r.statusText, headers: r.headers }) : r;
       }));

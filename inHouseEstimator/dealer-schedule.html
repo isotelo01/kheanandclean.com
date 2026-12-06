@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Dealer Schedule</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Dealer Schedule: the week's shifts for every dealer. Starts with three shifts (Day, Swing, Graveyard); add, rename,
+   retime or delete shifts. Pick a shift for each dealer each day (or Off). Counts per shift per day at the bottom.
+   Data: playerTracker/dealerSched { shifts: { id: { name, start, end, color, at } }, weeks: { "YYYY-MM-DD" (Monday): { dealer#: { 0..6: shiftId } } } } */
+.wk{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.wk b{font-size:18px;min-width:220px;text-align:center}
+.shifts{display:grid;gap:8px;margin-bottom:14px}
+.sh{display:grid;grid-template-columns:28px minmax(0,1fr) minmax(130px,160px) minmax(130px,160px) 36px;gap:8px;align-items:center}
+.sh input[type=color]{width:28px;height:28px;padding:0;border:0;border-radius:50%;overflow:hidden;background:none}
+.sh input{height:42px}
+.gridwrap{overflow:auto;border:1px solid var(--line);border-radius:14px}
+table{border-collapse:collapse;width:100%;min-width:760px}
+th,td{padding:6px;border-bottom:1px solid var(--line);text-align:center;font-size:14px;white-space:nowrap}
+th{position:sticky;top:0;background:#0b1220;color:var(--gold);font-size:12px;text-transform:uppercase;letter-spacing:.08em;z-index:1}
+td.nm,th.nm{text-align:left;position:sticky;left:0;background:#0b1220;z-index:2;min-width:150px}
+td select{height:36px;padding:0 24px 0 8px;font-size:14px;border-radius:9px;background-position:calc(100% - 14px) 15px,calc(100% - 9px) 15px;min-width:96px}
+td select.off{color:var(--muted)}
+tr.cnt td{font-size:13px;color:var(--muted);text-align:center}
+tr.cnt td b{color:#fff}
+.today{outline:2px solid var(--gold);outline-offset:-2px}
+.pill{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
+</style>
+</head>
+<body>
+<div class="wrap" style="max-width:1400px">
+  <a class="back" data-p="player-tracker-hub.html" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a>
+  <div class="top"><h1>Dealer Schedule</h1></div>
+  <div class="box" style="margin-bottom:14px">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><div class="lbl" style="flex:1">Shifts</div><button class="btn sm" id="shAdd">+ New shift</button></div>
+    <div class="shifts" id="shifts"></div>
+    <div class="hint">Change a name or time and it saves. A shift can run past midnight (e.g. 4:00 PM to 12:00 AM).</div>
+  </div>
+  <div class="wk"><button class="btn ghost sm" id="prev">&lsaquo; Week</button><b id="wkLbl"></b><button class="btn ghost sm" id="next">Week &rsaquo;</button>
+    <span style="flex:1"></span><button class="btn ghost sm" id="copy">Copy last week</button><button class="btn ghost sm" id="clear">Clear week</button></div>
+  <div class="gridwrap"><table id="grid"></table></div>
+</div>
+<script type="module">
+import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { CASINO, DEALERS, casinoDoc } from "./pt-people.js";
+import { db, setDoc, deleteField, sub, esc, $ } from "./tourney.js";
+document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
+const SREF = casinoDoc(fsDoc)(db, "playerTracker", "dealerSched");
+const fail = () => alert("Not syncing with the server.");
+/* Three shifts to start with (used until shifts are saved). */
+const START = { grave: { name: "Graveyard", start: "00:00", end: "08:00", color: "#c084fc", at: 1 }, day: { name: "Day", start: "08:00", end: "16:00", color: "#E3B64A", at: 2 },
+  swing: { name: "Swing", start: "16:00", end: "00:00", color: "#7dd3fc", at: 3 } };
+let data = {}, monday = mondayOf(new Date());
+const shifts = () => data.shifts || START;
+const SORTED = () => Object.entries(shifts()).filter(([, v]) => v && v.name).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
+function mondayOf(d) { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+const iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const t12 = t => { if (!t) return ""; const [h, m] = t.split(":").map(Number); return ((h + 11) % 12 + 1) + (m ? ":" + String(m).padStart(2, "0") : "") + (h < 12 ? " AM" : " PM"); };
+const save = patch => setDoc(SREF, patch, { merge: true }).catch(fail);
+/* First change saves the three starting shifts too, so they become editable records. */
+const ensureShifts = () => { if (!data.shifts) { data.shifts = JSON.parse(JSON.stringify(START)); save({ shifts: data.shifts }); } };
+
+function drawShifts() {
+  if (document.activeElement && document.activeElement.closest && document.activeElement.closest("#shifts")) return;
+  $("shifts").innerHTML = SORTED().map(([id, s]) => `<div class="sh"><input type="color" data-sc="${esc(id)}" value="${esc(s.color || "#E3B64A")}">
+    <input data-sn="${esc(id)}" value="${esc(s.name)}" placeholder="Shift name"><input type="time" data-ss="${esc(id)}" value="${esc(s.start || "")}"><input type="time" data-se="${esc(id)}" value="${esc(s.end || "")}">
+    <button class="x" data-sx="${esc(id)}" title="Delete shift">&times;</button></div>`).join("") || `<div class="hint">No shifts. Tap + New shift.</div>`;
+}
+function drawGrid() {
+  const wk = (data.weeks || {})[iso(monday)] || {}, S = SORTED(), today = iso(new Date());
+  const end = new Date(monday); end.setDate(end.getDate() + 6);
+  $("wkLbl").textContent = monday.toLocaleDateString([], { month: "short", day: "numeric" }) + " – " + end.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+  const days = [...Array(7)].map((_, i) => { const d = new Date(monday); d.setDate(d.getDate() + i); return d; });
+  const opts = sel => `<option value="">Off</option>` + S.map(([id, s]) => `<option value="${esc(id)}"${id === sel ? " selected" : ""}>${esc(s.name)}</option>`).join("");
+  const D = Object.entries(DEALERS).sort((a, b) => a[1].localeCompare(b[1]));
+  let h = `<tr><th class="nm">Dealer</th>${days.map(d => `<th class="${iso(d) === today ? "today" : ""}">${d.toLocaleDateString([], { weekday: "short" })}<br>${d.getMonth() + 1}/${d.getDate()}</th>`).join("")}</tr>`;
+  h += D.map(([num, name]) => `<tr><td class="nm">${esc(name)} <span class="hint">#${num}</span></td>${days.map((_, i) => {
+      const v = (wk[num] || {})[i] || "", s = shifts()[v];
+      return `<td><select data-d="${num}" data-i="${i}" class="${v ? "" : "off"}" style="${s ? "border-color:" + esc(s.color) + ";box-shadow:inset 4px 0 0 " + esc(s.color) : ""}">${opts(v)}</select></td>`; }).join("")}</tr>`).join("");
+  /* how many dealers on each shift each day */
+  h += S.map(([id, s]) => `<tr class="cnt"><td class="nm"><span class="pill" style="background:${esc(s.color)}"></span>${esc(s.name)} <span class="hint">${t12(s.start)}–${t12(s.end)}</span></td>${days.map((_, i) =>
+      `<td><b>${D.filter(([n]) => (wk[n] || {})[i] === id).length}</b></td>`).join("")}</tr>`).join("");
+  $("grid").innerHTML = h;
+}
+const draw = () => { drawShifts(); drawGrid(); };
+
+$("shAdd").onclick = () => { ensureShifts(); const id = "s" + Date.now(); data.shifts[id] = { name: "New shift", start: "12:00", end: "20:00", color: "#4ade80", at: Date.now() };
+  save({ shifts: { [id]: data.shifts[id] } }); draw(); const n = document.querySelector(`[data-sn="${id}"]`); if (n) { n.focus(); n.select(); } };
+const timers = {};
+$("shifts").addEventListener("input", e => {
+  const d = e.target.dataset, id = d.sn || d.ss || d.se || d.sc; if (!id) return; ensureShifts();
+  const f = d.sn ? "name" : d.ss ? "start" : d.se ? "end" : "color"; data.shifts[id] = { ...data.shifts[id], [f]: e.target.value.slice(0, 30) };
+  clearTimeout(timers[id]); timers[id] = setTimeout(() => { save({ shifts: { [id]: data.shifts[id] } }); drawGrid(); }, 500);
+});
+$("shifts").addEventListener("focusout", () => setTimeout(drawShifts, 0));
+$("shifts").addEventListener("click", e => { const x = e.target.closest("[data-sx]"); if (!x) return; const id = x.dataset.sx;
+  if (!confirm("Delete the " + shifts()[id].name + " shift? Days scheduled on it become Off.")) return; ensureShifts(); delete data.shifts[id]; save({ shifts: { [id]: deleteField() } }); draw(); });
+$("grid").addEventListener("change", e => { const d = e.target.dataset; if (!d.d) return; ensureShifts();
+  const w = iso(monday), v = e.target.value; ((data.weeks = data.weeks || {})[w] = data.weeks[w] || {})[d.d] = { ...(data.weeks[w][d.d] || {}), [d.i]: v };
+  save({ weeks: { [w]: { [d.d]: { [d.i]: v || deleteField() } } } }); drawGrid(); });
+$("prev").onclick = () => { monday.setDate(monday.getDate() - 7); drawGrid(); };
+$("next").onclick = () => { monday.setDate(monday.getDate() + 7); drawGrid(); };
+$("copy").onclick = () => { const last = new Date(monday); last.setDate(last.getDate() - 7); const src = (data.weeks || {})[iso(last)];
+  if (!src) { alert("Nothing scheduled last week."); return; } ensureShifts(); const w = iso(monday); (data.weeks = data.weeks || {})[w] = JSON.parse(JSON.stringify(src));
+  setDoc(SREF, { weeks: { [w]: deleteField() } }, { merge: true }).then(() => save({ weeks: { [w]: data.weeks[w] } })).catch(fail); drawGrid(); };
+$("clear").onclick = () => { if (!confirm("Clear everyone's shifts for this week?")) return; const w = iso(monday); if (data.weeks) delete data.weeks[w]; save({ weeks: { [w]: deleteField() } }); drawGrid(); };
+draw();
+sub(SREF, v => { data = v; draw(); }, fail);
+</script>
+</body>
+</html>
