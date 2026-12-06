@@ -129,7 +129,8 @@ export const DEALERS = {
   /* ten more test dealers */
   "2047": "Rake Robinson",    "3189": "Nita Nuts",        "4562": "Max Bet",         "5803": "Ivy Stacks",
   "6731": "Bo Button",        "7294": "Sal Shuffle",      "8016": "Rita River",      "8670": "Ken Kicker",
-  "9152": "Molly Muck",       "1478": "Tex Turner",       "6402": "Jack Pott"   /* 21st, so every shift in the test schedule is filled */
+  "9152": "Molly Muck",       "1478": "Tex Turner",       "6402": "Jack Pott",
+  "7718": "Dot Dealer",       "2365": "Gus Gutshot",      "4097": "Fay Fold",        "5531": "Cal Checkraise"   /* 21-25: so every shift in the test schedule is filled */
 };
 
 /* Phone boxes (+ New player, a player's profile): format as you type, e.g. (310) 261-4809. Saving still takes
