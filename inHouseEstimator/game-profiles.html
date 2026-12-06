@@ -35,6 +35,18 @@ h2{font-size:13px;color:var(--gold);text-transform:uppercase;letter-spacing:.12e
 input{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:8px;padding:7px 9px;font:15px system-ui,sans-serif;min-width:0;width:100%}
 input:focus{outline:none;border-color:var(--gold)}
 .hint{color:rgba(255,255,255,.6);font-size:13px}
+.drop{grid-column:1/-1;display:grid;gap:6px}
+.dh{display:flex;align-items:center;gap:8px}
+.dl{flex:1;font-size:11px;color:var(--gold);text-transform:uppercase;letter-spacing:.08em}
+.seg{display:flex;border:1px solid rgba(255,255,255,.3);border-radius:8px;overflow:hidden}
+.seg button{background:none;border:0;color:#fff;font:600 13px system-ui,sans-serif;padding:5px 10px;cursor:pointer}
+.seg button.on{background:var(--gold);color:#000}
+.pct{display:flex;align-items:center;gap:6px}.pct input{width:80px}.pct span{color:rgba(255,255,255,.7);font-size:14px}
+.tr{display:grid;grid-template-columns:1.3fr 1fr 1fr 28px;gap:6px;align-items:center}
+.tr.th span{font-size:11px;color:rgba(255,255,255,.6);text-transform:uppercase;letter-spacing:.06em}
+.tr .pp{display:flex;align-items:center;gap:4px}.tr .pp input{width:52px}.tr .pp em{font-style:normal;font-size:11px;color:rgba(255,255,255,.6)}
+.addt{justify-self:start;background:none;border:1px solid var(--gold);color:var(--gold);border-radius:999px;padding:4px 12px;font:700 13px system-ui,sans-serif;cursor:pointer}
+.x{background:none;border:0;color:rgba(255,255,255,.5);font-size:18px;cursor:pointer}
 .saved{color:var(--ok);font-size:12px;min-height:16px;margin-top:4px}
 .tabs{display:flex;gap:6px}
 .tabs button{border:1px solid var(--gold);background:none;color:var(--gold);border-radius:999px;padding:6px 14px;font:700 14px system-ui,sans-serif;cursor:pointer}
@@ -48,7 +60,7 @@ input[type=search]{max-width:280px}
     <div class="tabs" style="margin-left:auto"><button id="tFav" class="on">Favorites</button><button id="tAll">All games</button></div>
     <input id="q" type="search" placeholder="Search games" autocomplete="off"></div>
   <div class="warn" id="warn">Not syncing with the server.</div>
-  <div class="hint" style="margin-top:8px">Drop can be written any way, e.g. "10% up to $5" or "$1 a hand". Changes save as you type.</div>
+  <div class="hint" style="margin-top:8px">Drop: a percent with a cap, or by players (how much at each table size, plus the jackpot drop). Everything saves as you type.</div>
   <div id="out"></div>
 </div>
 <script type="module">
@@ -75,12 +87,26 @@ const fail = () => { $("warn").style.display = "block"; };
 let profs = {}, all = false;
 
 /* Fields: poker shows buy-ins first, table games show bets first. */
-const POKER_F = [["drop", "Drop", "10% up to $5"], ["jp", "Jackpot drop", "$1"], ["minBuy", "Min buy-in", "$40"], ["maxBuy", "Max buy-in", "$200"], ["minBet", "Min bet", ""], ["maxBet", "Max bet", ""]];
+const POKER_F = [["jp", "Jackpot drop", "$1"], ["minBuy", "Min buy-in", "$40"], ["maxBuy", "Max buy-in", "$200"], ["minBet", "Min bet", ""], ["maxBet", "Max bet", ""]];
 const TABLE_F = [["minBet", "Min bet", "$10"], ["maxBet", "Max bet", "$500"], ["drop", "Drop (collection)", "$1 a hand"], ["jp", "Jackpot drop", ""]];
+/* Drop for a poker game: a percent with a cap (e.g. 10% up to $5), or by players (e.g. 4 or fewer $1 no jackpot,
+   5 players $2 + $1 jackpot, 6 players $4 + $1, 7+ $5 + $1). Saved as dropMode "pct" | "players", dropPct, dropCap, dropTiers [{ p, drop, jp }]. */
+const TIERS0 = [{ p: 4, drop: 1, jp: 0 }, { p: 5, drop: 2, jp: 1 }, { p: 6, drop: 4, jp: 1 }, { p: 7, drop: 5, jp: 1 }];   // 4 or fewer $1, 5: $2+$1, 6: $4+$1, 7+: $5+$1
+function dropBlock(key, p) {
+  const mode = p.dropMode || "pct", T = p.dropTiers || TIERS0;
+  return `<div class="w drop"><div class="dh"><span class="dl">Drop</span><div class="seg"><button type="button" class="${mode === "pct" ? "on" : ""}" data-dm="${esc(key)}" data-v="pct">Percent</button><button type="button" class="${mode === "players" ? "on" : ""}" data-dm="${esc(key)}" data-v="players">By players</button></div></div>
+    ${mode === "pct" ? `<div class="pct"><input data-k="${esc(key)}" data-f="dropPct" inputmode="decimal" value="${esc(p.dropPct ?? "")}" placeholder="10"><span>% up to $</span><input data-k="${esc(key)}" data-f="dropCap" inputmode="decimal" value="${esc(p.dropCap ?? "")}" placeholder="5"></div>`
+    : `<div class="tiers"><div class="tr th"><span>Players</span><span>Drop $</span><span>Jackpot $</span><span></span></div>${T.map((t, i) => `<div class="tr">
+        <span class="pp"><input data-k="${esc(key)}" data-tk="${esc(key)}" data-ti="${i}" data-tf="p" inputmode="numeric" value="${esc(t.p)}"><em>${i === 0 ? "or fewer" : i === T.length - 1 ? "or more" : ""}</em></span>
+        <input data-k="${esc(key)}" data-tk="${esc(key)}" data-ti="${i}" data-tf="drop" inputmode="decimal" value="${esc(t.drop)}"><input data-k="${esc(key)}" data-tk="${esc(key)}" data-ti="${i}" data-tf="jp" inputmode="decimal" value="${esc(t.jp)}" placeholder="0">
+        <button type="button" class="x" data-tx="${esc(key)}" data-ti="${i}" title="Remove">&times;</button></div>`).join("")}
+      <button type="button" class="addt" data-tadd="${esc(key)}">+ Add players row</button><div class="hint" style="font-size:12px">Jackpot $0 = no jackpot drop at that count.</div></div>`}</div>`;
+}
 function card(key, name, stake, fields) {
-  const p = profs[key] || {}, set = fields.some(([k]) => p[k]) || p.notes;
+  const p = profs[key] || {}, set = fields.some(([k]) => p[k]) || p.notes || p.dropPct || p.dropTiers;
+  const poker = fields === POKER_F;
   return `<div class="card${set ? " set" : ""}"><div class="hd"><b>${esc(name)}</b>${stake ? `<span class="stk">${esc(stake)}</span>` : ""}</div>
-    <div class="f">${fields.map(([k, l, ph]) => `<label>${l}<input data-k="${esc(key)}" data-f="${k}" value="${esc(p[k])}" placeholder="${esc(ph)}"></label>`).join("")}
+    <div class="f">${poker ? dropBlock(key, p) : ""}${fields.filter(([k]) => !(poker && k === "jp" && p.dropMode === "players")).map(([k, l, ph]) => `<label>${l}<input data-k="${esc(key)}" data-f="${k}" value="${esc(p[k])}" placeholder="${esc(ph)}"></label>`).join("")}
       <label class="w">Notes<input data-k="${esc(key)}" data-f="notes" value="${esc(p.notes)}" placeholder="Anything else"></label></div>
     <div class="saved" data-s="${esc(key)}"></div></div>`;
 }
@@ -96,16 +122,33 @@ function draw() {
 }
 /* Save as you type (short pause). */
 const timers = {};
-document.addEventListener("input", e => {
-  const i = e.target; if (!i.dataset || !i.dataset.k) return;
-  const k = i.dataset.k, f = i.dataset.f;
-  profs[k] = { ...(profs[k] || {}), [f]: i.value.slice(0, 200), at: Date.now() };
+function saveSoon(k) {
   clearTimeout(timers[k]);
   timers[k] = setTimeout(() => {
     setDoc(PROFREF, { [k]: profs[k] }, { merge: true }).then(() => {
       const s = document.querySelector(`[data-s="${CSS.escape(k)}"]`); if (s) { s.textContent = "Saved"; setTimeout(() => s.textContent = "", 1500); }
     }).catch(fail);
   }, 600);
+}
+document.addEventListener("input", e => {
+  const i = e.target; if (!i.dataset || !i.dataset.k) return;
+  const k = i.dataset.k;
+  if (i.dataset.tk) {   // a players row in the drop table
+    const T = (profs[k] && profs[k].dropTiers ? profs[k].dropTiers : TIERS0).map(t => ({ ...t }));
+    T[+i.dataset.ti][i.dataset.tf] = parseFloat(i.value) || 0;
+    profs[k] = { ...(profs[k] || {}), dropTiers: T, at: Date.now() };
+  } else profs[k] = { ...(profs[k] || {}), [i.dataset.f]: i.value.slice(0, 200), at: Date.now() };
+  saveSoon(k);
+});
+/* Drop: switch Percent / By players, add or remove a players row. */
+document.addEventListener("click", e => {
+  const m = e.target.closest("[data-dm]"), a = e.target.closest("[data-tadd]"), x = e.target.closest("[data-tx]");
+  if (!m && !a && !x) return;
+  const k = (m || a || x).dataset.dm || (m || a || x).dataset.tadd || (m || a || x).dataset.tx, p = profs[k] = { ...(profs[k] || {}) };
+  if (m) { p.dropMode = m.dataset.v; if (p.dropMode === "players" && !p.dropTiers) p.dropTiers = TIERS0.map(t => ({ ...t })); }
+  if (a) { const T = (p.dropTiers || TIERS0).map(t => ({ ...t })), last = T[T.length - 1] || { p: 3, drop: 1, jp: 0 }; T.push({ p: last.p + 1, drop: last.drop + 1, jp: last.jp }); p.dropTiers = T; }
+  if (x) { const T = (p.dropTiers || TIERS0).map(t => ({ ...t })); T.splice(+x.dataset.ti, 1); p.dropTiers = T; }
+  p.at = Date.now(); saveSoon(k); draw();
 });
 document.addEventListener("focusout", () => setTimeout(draw, 0));
 $("tFav").onclick = () => { all = false; $("tFav").classList.add("on"); $("tAll").classList.remove("on"); draw(); };
