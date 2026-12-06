@@ -70,6 +70,13 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--gold) 50%),l
 .row span{flex:1;min-width:0}
 .row a{color:inherit;text-decoration:none}
 .x{background:none;border:0;color:var(--muted);font-size:22px;line-height:1;cursor:pointer;padding:2px 6px}
+/* Repeat picker: tap chips */
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{height:38px;padding:0 13px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:#fff;font:600 14px system-ui,sans-serif;cursor:pointer}
+.chip.on{background:var(--gold);border-color:var(--gold);color:#000}
+.chips.days{gap:4px;flex-wrap:nowrap}.chips.days .chip{flex:1;min-width:0;padding:0 2px}
+.rpv{font-size:14px;color:var(--gold);font-weight:600;min-height:20px}
+.rep{font-size:13px;font-weight:700;color:#000;background:var(--gold);border-radius:6px;padding:1px 7px;margin-right:6px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -84,8 +91,12 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--gold) 50%),l
     <div class="sec"><div class="st">Event</div><div class="f">
       <label class="w">Name<input id="nName" placeholder="e.g. Money Back Monday Bounty"></label>
       <label class="w">Game<select id="nGame"></select></label>
-      <label>Date<input id="nDate" type="date"></label>
+      <label class="w">Repeats<div class="chips" id="rType"><button type="button" class="chip on" data-rt="once">One time</button><button type="button" class="chip" data-rt="daily">Daily</button><button type="button" class="chip" data-rt="weekly">Weekly</button><button type="button" class="chip" data-rt="biweekly">Every other week</button><button type="button" class="chip" data-rt="monthly">Monthly</button></div></label>
+      <label class="w" id="rNthBox" hidden>Which week of the month<div class="chips days" id="rNth"><button type="button" class="chip" data-n="1">1st</button><button type="button" class="chip" data-n="2">2nd</button><button type="button" class="chip" data-n="3">3rd</button><button type="button" class="chip" data-n="4">4th</button><button type="button" class="chip" data-n="5">Last</button></div></label>
+      <label class="w" id="rDaysBox" hidden>Day of the week<div class="chips days" id="rDays"></div></label>
+      <label><span id="nDateLbl">Date</span><input id="nDate" type="date"></label>
       <label>Start time<input id="nTime" type="time" value="12:00"></label>
+      <div class="rpv" id="rPrev" style="grid-column:1/-1"></div>
     </div></div>
     <div class="sec"><div class="st">Money <span style="color:var(--muted);text-transform:none;letter-spacing:0;font-weight:500">&middot; buy-in goes to the prize pool</span></div><div class="f">
       <label>Buy-in<div class="money"><input id="nBuy" inputmode="decimal" placeholder="0"></div></label>
@@ -110,6 +121,7 @@ import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { ROSTER, casinoDoc } from "./pt-people.js";
 import { POKER_GAMES } from "./pg-menu.js";
+import { DAYS, runsOn, nextRun, repeatText, isoOf } from "./repeat.js";
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 const app = initializeApp({
   apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg",
@@ -133,14 +145,38 @@ const nameOf = c => (profiles[c] && profiles[c].name) || (roster[c] && roster[c]
 $("nGame").innerHTML = Object.values(POKER_GAMES).map(g => `<option>${esc(g)}</option>`).join("");
 $("nDate").value = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 $("newT").onclick = () => { $("newBox").hidden = !$("newBox").hidden; if (!$("newBox").hidden) $("nName").focus(); };
+/* Repeat picker */
+let rep = { type: "once", days: [], nth: [] };
+$("rDays").innerHTML = DAYS.map((d, i) => `<button type="button" class="chip" data-d="${i}">${d}</button>`).join("");
+function drawRep() {
+  document.querySelectorAll("[data-rt]").forEach(b => b.classList.toggle("on", b.dataset.rt === rep.type));
+  document.querySelectorAll("[data-d]").forEach(b => b.classList.toggle("on", rep.days.includes(+b.dataset.d)));
+  document.querySelectorAll("[data-n]").forEach(b => b.classList.toggle("on", rep.nth.includes(+b.dataset.n)));
+  $("rDaysBox").hidden = !["weekly", "biweekly", "monthly"].includes(rep.type);
+  $("rNthBox").hidden = rep.type !== "monthly";
+  $("nDateLbl").textContent = rep.type === "once" ? "Date" : "Starts on";
+  const t = { date: $("nDate").value, repeat: rep }, nx = nextRun(t, isoOf(new Date()));
+  const need = (rep.type !== "once" && rep.type !== "daily" && !rep.days.length) || (rep.type === "monthly" && !rep.nth.length);
+  $("rPrev").textContent = rep.type === "once" ? "" : need ? "Pick " + (rep.type === "monthly" && !rep.nth.length ? "the week and " : "") + "the day." :
+    repeatText(t) + (nx ? " · next: " + new Date(nx + "T12:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) : "");
+}
+const tog = (a, v) => a.includes(v) ? a.filter(x => x !== v) : [...a, v];
+$("rType").onclick = e => { const b = e.target.closest("[data-rt]"); if (b) { rep.type = b.dataset.rt; drawRep(); } };
+$("rDays").onclick = e => { const b = e.target.closest("[data-d]"); if (b) { rep.days = tog(rep.days, +b.dataset.d); drawRep(); } };
+$("rNth").onclick = e => { const b = e.target.closest("[data-n]"); if (b) { rep.nth = tog(rep.nth, +b.dataset.n); drawRep(); } };
+$("nDate").onchange = drawRep;
+drawRep();
 $("nCancel").onclick = () => { $("newBox").hidden = true; };
 $("nSave").onclick = () => {
   const name = $("nName").value.trim().slice(0, 80);
   if (!name) { $("nName").focus(); return; }
+  if ((rep.type !== "once" && rep.type !== "daily" && !rep.days.length) || (rep.type === "monthly" && !rep.nth.length)) { drawRep(); return; }
   const id = "t" + Date.now();
   tours[id] = { name, date: $("nDate").value, time: $("nTime").value, game: $("nGame").value, buyIn: num($("nBuy").value), fee: num($("nFee").value),
     stack: num($("nStack").value), level: num($("nLevel").value), max: num($("nMax").value), rebuy: num($("nRebuy").value), addon: num($("nAddon").value),
-    notes: $("nNotes").value.trim().slice(0, 200), players: {}, at: Date.now() };
+    notes: $("nNotes").value.trim().slice(0, 200), players: {}, at: Date.now(),
+    repeat: rep.type === "once" ? { type: "once" } : { type: rep.type, days: rep.type === "daily" ? [] : rep.days, nth: rep.type === "monthly" ? rep.nth : [] } };
+  rep = { type: "once", days: [], nth: [] }; drawRep();
   setDoc(TREF, { [id]: tours[id] }, { merge: true }).catch(fail);
   ["nName", "nBuy", "nFee", "nStack", "nLevel", "nMax", "nRebuy", "nAddon", "nNotes"].forEach(k => $(k).value = "");
   $("newBox").hidden = true; draw();
@@ -153,9 +189,10 @@ function draw() {
   const T = Object.entries(tours).filter(([, t]) => t && t.name).sort((a, b) => ((a[1].date || "") + (a[1].time || "")).localeCompare((b[1].date || "") + (b[1].time || "")));
   $("list").innerHTML = T.length ? T.map(([id, t]) => {
     const P = Object.entries(t.players || {}).sort((a, b) => a[1].at - b[1].at), n = P.length;
-    const when = t.date ? new Date(t.date + "T" + (t.time || "00:00")).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+    const rt = repeatText(t), nx = rt ? nextRun(t) : t.date;
+    const when = (rt ? `<span class="rep">${esc(rt)}</span>` : "") + (nx ? esc((rt ? "Next " : "") + new Date(nx + "T" + (t.time || "00:00")).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) : "");
     return `<div class="box t"><div class="head"><div class="hd"><b>${esc(t.name)}</b><button class="x" data-tdel="${esc(id)}" title="Delete">&times;</button></div>
-      <div class="when">${esc(when)} &middot; ${esc(t.game)}</div>
+      <div class="when">${when} &middot; ${esc(t.game)}</div>
       <div class="facts">${t.buyIn ? `<span>Buy-in ${money(t.buyIn)}</span>` : ""}${t.fee ? `<span>Drop ${money(t.fee)}</span>` : ""}${t.stack ? `<span>${t.stack.toLocaleString()} chips</span>` : ""}
         ${t.level ? `<span>${t.level} min levels</span>` : ""}${t.rebuy ? `<span>Rebuy ${money(t.rebuy)}</span>` : ""}${t.addon ? `<span>Add-on ${money(t.addon)}</span>` : ""}${t.notes ? `<span>${esc(t.notes)}</span>` : ""}</div></div>
       <div class="stats"><div><div class="hint">Prize pool</div><b class="pool">${money((t.buyIn || 0) * n)}</b></div>

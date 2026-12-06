@@ -39,25 +39,26 @@
 <script type="module">
 import { CASINO } from "./pt-people.js";
 import { TREF, sub, esc, money, entries, $ } from "./tourney.js";
+import { runsOn, repeatText } from "./repeat.js";
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
 const iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 let tours = {}, view = new Date(), sel = iso(new Date());
 view.setDate(1);
 function draw() {
-  const by = {}; Object.entries(tours).forEach(([id, t]) => { if (t && t.name && t.date) (by[t.date] = by[t.date] || []).push([id, t]); });
-  Object.values(by).forEach(a => a.sort((x, y) => (x[1].time || "").localeCompare(y[1].time || "")));
+  /* Every day on screen, which tournaments run (one-time ones on their date, repeats on each day they repeat). */
+  const T = Object.entries(tours).filter(([, t]) => t && t.name), by = {}, at = k => by[k] || (by[k] = T.filter(([, t]) => runsOn(t, k)).sort((x, y) => (x[1].time || "").localeCompare(y[1].time || "")));
   $("mon").textContent = view.toLocaleString([], { month: "long", year: "numeric" });
   const start = new Date(view), today = iso(new Date()); start.setDate(1 - start.getDay());
   let h = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(d => `<div class="dow">${d}</div>`).join("");
   for (let i = 0; i < 42; i++) {
-    const d = new Date(start); d.setDate(start.getDate() + i); const k = iso(d), ev = by[k] || [];
+    const d = new Date(start); d.setDate(start.getDate() + i); const k = iso(d), ev = at(k);
     h += `<div class="d${d.getMonth() !== view.getMonth() ? " off" : ""}${k === today ? " today" : ""}${k === sel ? " sel" : ""}" data-d="${k}">
       <span class="n">${d.getDate()}</span>${ev.length ? `<span class="dot"></span>` : ""}${ev.slice(0, 2).map(([, t]) => `<span class="ev">${esc(t.name)}</span>`).join("")}${ev.length > 2 ? `<span class="hint" style="font-size:11px">+${ev.length - 2} more</span>` : ""}</div>`;
   }
   $("cal").innerHTML = h;
-  const list = by[sel] || [];
+  const list = at(sel);
   $("day").innerHTML = `<div class="lbl" style="margin-bottom:6px">${esc(new Date(sel + "T12:00").toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }))}</div>` +
-    (list.length ? list.map(([id, t]) => `<div class="row"><div class="nm"><b>${esc(t.name)}</b><div class="hint">${t.time ? esc(new Date(sel + "T" + t.time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) + " &middot; " : ""}${esc(t.game)} &middot; ${money(t.buyIn)} buy-in &middot; ${entries(t)} signed up</div></div>
+    (list.length ? list.map(([id, t]) => `<div class="row"><div class="nm"><b>${esc(t.name)}</b><div class="hint">${repeatText(t) ? esc(repeatText(t)) + " &middot; " : ""}${t.time ? esc(new Date(sel + "T" + t.time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) + " &middot; " : ""}${esc(t.game)} &middot; ${money(t.buyIn)} buy-in &middot; ${entries(t)} signed up</div></div>
       <a class="btn sm ghost" href="./tournament-signups.html?casino=${CASINO}&t=${encodeURIComponent(id)}">Sign-ups</a></div>`).join("")
     : `<div class="hint">No tournaments this day.</div>`);
 }

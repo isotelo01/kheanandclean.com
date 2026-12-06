@@ -42,13 +42,17 @@ export const entries = t => Object.keys(t.players || {}).length;
 export const left = t => Object.values(t.players || {}).filter(p => !p.out).length;
 export const pool = t => (t.buyIn || 0) * entries(t);
 export const avgStack = t => left(t) ? (t.stack || 0) * entries(t) / left(t) : 0;
-export const whenOf = t => t.date ? new Date(t.date + "T" + (t.time || "00:00")) : null;
+import { nextRun } from "./repeat.js";
+/* When it runs next (repeats: the next day it repeats; one-time: its date). */
+export const whenOf = t => { const d = t.repeat && t.repeat.type && t.repeat.type !== "once" ? nextRun(t) : t.date; return d ? new Date(d + "T" + (t.time || "00:00")) : null; };
 
 /* Tournament picker: today's first, then upcoming, then past. */
 export const sorted = tours => Object.entries(tours).filter(([, t]) => t && t.name)
   .sort((a, b) => ((a[1].date || "") + (a[1].time || "")).localeCompare((b[1].date || "") + (b[1].time || "")));
 export const pickDefault = tours => {
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
-  const T = sorted(tours); return ((T.find(([, t]) => (t.date || "") >= today)) || T[T.length - 1] || [])[0] || "";
+  const T = Object.entries(tours).filter(([, t]) => t && t.name).map(([id, t]) => [id, whenOf(t)]).sort((a, b) => (a[1] || 0) - (b[1] || 0));
+  return ((T.find(([, w]) => w && isoOfLocal(w) >= today)) || T[T.length - 1] || [])[0] || "";
 };
+const isoOfLocal = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 export const sub = (ref, set, fail) => onSnapshot(ref, s => set(s.exists() ? s.data() : {}), fail || (() => {}));
