@@ -102,6 +102,7 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--gold) 50%),l
 .pay{display:grid;grid-template-columns:auto 1fr auto;gap:2px 12px;font-size:14px;font-variant-numeric:tabular-nums}
 .pay span:nth-child(3n+1){color:var(--muted)}
 .pay span:nth-child(3n){text-align:right;font-weight:700}
+.chip.on{background:var(--gold);border-color:var(--gold);color:#000}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -116,7 +117,7 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--gold) 50%),l
     <div class="sec"><div class="st">Event</div><div class="f">
       <label class="w">Name<input id="nName" placeholder="e.g. Money Back Monday Bounty"></label>
       <label class="w">Game<select id="nGame"></select></label>
-      <label class="w">Repeats<div class="chips" id="rType"><button type="button" class="chip on" data-rt="once">One time</button><button type="button" class="chip" data-rt="daily">Daily</button><button type="button" class="chip" data-rt="weekly">Weekly</button><button type="button" class="chip" data-rt="biweekly">Every other week</button><button type="button" class="chip" data-rt="monthly">Monthly</button></div></label>
+      <label class="w">Repeats<div class="chips" id="rType"><button type="button" class="chip on" data-rt="once">One time</button><button type="button" class="chip" data-rt="weekly">Weekly</button><button type="button" class="chip" data-rt="biweekly">Every other week</button><button type="button" class="chip" data-rt="monthly">Monthly</button></div></label>
       <label class="w" id="rNthBox" hidden>Which week of the month<div class="chips days" id="rNth"><button type="button" class="chip" data-n="1">1st</button><button type="button" class="chip" data-n="2">2nd</button><button type="button" class="chip" data-n="3">3rd</button><button type="button" class="chip" data-n="4">4th</button><button type="button" class="chip" data-n="5">Last</button></div></label>
       <label class="w" id="rDaysBox" hidden>Day of the week<div class="chips days" id="rDays"></div></label>
       <label><span id="nDateLbl">Date</span><input id="nDate" type="date"></label>
@@ -131,7 +132,8 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--gold) 50%),l
       <label class="w">Buy-in chips<input id="nStack" inputmode="numeric" placeholder="20,000"></label>
       <label>Dealer appreciation<div class="money"><input id="nDealer" inputmode="decimal" placeholder="None"></div></label>
       <label>Chips<input id="nDealerChips" inputmode="numeric" placeholder="e.g. 5,000"></label>
-      <label class="w">Rebuy<div class="buyin"><div class="money"><input id="nRebuy" inputmode="decimal" placeholder="None"></div><span class="plus">+</span><div class="money"><input id="nRebuyFee" inputmode="decimal" placeholder="0"></div></div>
+      <label class="w"><span style="display:flex;align-items:center;gap:10px">Rebuy<span style="flex:1"></span><span style="font-size:12px">How many</span>
+          <input id="nRebuyMax" inputmode="numeric" placeholder="#" style="width:70px;height:36px;padding:0 8px;text-align:center"><button type="button" class="chip" id="nRebuyUnl">Unlimited</button></span><div class="buyin"><div class="money"><input id="nRebuy" inputmode="decimal" placeholder="None"></div><span class="plus">+</span><div class="money"><input id="nRebuyFee" inputmode="decimal" placeholder="0"></div></div>
         <div class="buyin cap"><span>to the prize pool</span><span></span><span>house fee</span></div>
         <div id="rebuyExtra" style="display:grid;gap:6px"></div>
         <div style="display:flex;align-items:center;gap:10px"><button type="button" class="btn ghost sm" data-addfee="rebuy">+ Add fee</button><span class="hint" id="rebuyTot" style="font-weight:600"></span></div></label>
@@ -203,8 +205,9 @@ $("nDate").value = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).t
 let editId = "";   // set while editing a tournament
 const resetForm = () => {
   editId = ""; rep = { type: "once", days: [], nth: [] }; fees = []; drawRep(); drawFees();
-  ["nName", "nBuy", "nFee", "nStack", "nLevel", "nMax", "nRebuy", "nAddon", "nRebuyFee", "nAddonFee", "nRebuyChips", "nAddonChips", "nDealer", "nDealerChips", "nFeeChips", "nStart", "nNotes"].forEach(k => $(k).value = "");
+  ["nName", "nBuy", "nFee", "nStack", "nLevel", "nMax", "nRebuy", "nAddon", "nRebuyMax", "nRebuyFee", "nAddonFee", "nRebuyChips", "nAddonChips", "nDealer", "nDealerChips", "nFeeChips", "nStart", "nNotes"].forEach(k => $(k).value = "");
   ssManual = false; if (typeof autoStack === "function") autoStack();
+  if (typeof drawRebuyMax === "function") { rebuyUnl = false; drawRebuyMax(); }
   if (typeof drawAllExtras === "function") { extras = { buy: [], rebuy: [], addon: [] }; drawAllExtras(); }
   $("nDate").value = isoOf(new Date()); $("nTime").value = "12:00";
   loadStructure("daily", true); pay = { style: "standard", paid: "pct", plus: 2 }; $("pPlus").value = 2; drawPay();
@@ -216,7 +219,7 @@ function editT(id) {
   const t = tours[id]; if (!t) return; resetForm(); editId = id;
   const v = (k, x) => $(k).value = x ? x : "";
   v("nName", t.name); v("nBuy", t.buyIn); v("nFee", t.fee); v("nStack", t.stack); v("nLevel", t.level); v("nMax", t.max); v("nRebuy", t.rebuy); v("nAddon", t.addon); v("nRebuyChips", t.rebuyChips); v("nDealer", t.dealer); v("nFeeChips", t.feeChips);
-  v("nRebuyFee", t.rebuyFee); v("nAddonFee", t.addonFee);
+  v("nRebuyFee", t.rebuyFee); rebuyUnl = t.rebuyMax === "unlimited"; v("nRebuyMax", rebuyUnl ? "" : t.rebuyMax); drawRebuyMax(); v("nAddonFee", t.addonFee);
   extras = { buy: (t.buyFees || []).map(f => ({ ...f })), rebuy: (t.rebuyFees || []).map(f => ({ ...f })), addon: (t.addonFees || []).map(f => ({ ...f })) }; drawAllExtras();
   setTimeout(() => { ssManual = !!t.startStack && t.startStack !== chipSum(); $("nStart").value = t.startStack ? t.startStack.toLocaleString() : ""; autoStack(); }); v("nDealerChips", t.dealerChips); v("nAddonChips", t.addonChips); v("nNotes", t.notes);
   $("nDate").value = t.date || isoOf(new Date()); $("nTime").value = t.time || "12:00"; if (t.game) $("nGame").value = t.game;
@@ -352,6 +355,11 @@ Object.entries(LINES).forEach(([k, ids]) => ids.forEach(id => $(id).addEventList
 const saveExtras = k => extras[k].filter(f => f.amt || f.name.trim()).map(f => ({ name: f.name.trim() || "Fee", amt: f.amt || 0 }));
 $("feeList").addEventListener("input", autoStack); $("feeList").addEventListener("click", () => setTimeout(autoStack));
 $("nStart").addEventListener("input", () => { ssManual = $("nStart").value.trim() !== ""; autoStack(); });
+/* Rebuys allowed: a number, or Unlimited. */
+let rebuyUnl = false;
+const drawRebuyMax = () => { $("nRebuyUnl").classList.toggle("on", rebuyUnl); if (rebuyUnl) $("nRebuyMax").value = ""; };
+$("nRebuyUnl").onclick = () => { rebuyUnl = !rebuyUnl; drawRebuyMax(); };
+$("nRebuyMax").addEventListener("input", () => { if ($("nRebuyMax").value.trim()) { rebuyUnl = false; drawRebuyMax(); } });
 $("nCancel").onclick = () => { resetForm(); $("newBox").hidden = true; };
 $("nSave").onclick = () => {
   const name = $("nName").value.trim().slice(0, 80);
@@ -363,7 +371,7 @@ $("nSave").onclick = () => {
     rebuyChips: num($("nRebuyChips").value), addonChips: num($("nAddonChips").value),
     dealer: num($("nDealer").value), dealerChips: num($("nDealerChips").value), feeChips: num($("nFeeChips").value), startStack: num($("nStart").value),
     buyFees: saveExtras("buy"), rebuyFees: saveExtras("rebuy"), addonFees: saveExtras("addon"),
-    rebuyFee: num($("nRebuyFee").value), addonFee: num($("nAddonFee").value),
+    rebuyFee: num($("nRebuyFee").value), rebuyMax: rebuyUnl ? "unlimited" : (parseInt($("nRebuyMax").value) || 0), addonFee: num($("nAddonFee").value),
     fees: fees.filter(f => f.name.trim() || f.amt || f.chips).map(f => ({ name: f.name.trim() || "Fee", amt: f.amt || 0, chips: f.chips || 0 })),
     structure: sKey, ante: sAnte, anteFrom: sFrom, levels: lvls.filter(l => l.on).map(({ on, ...l }) => l),
     payout: { style: pay.style, paid: pay.paid, plus: pay.plus },
@@ -388,7 +396,7 @@ function draw() {
     return `<div class="box t"><div class="head"><div class="hd"><b>${esc(t.name)}</b><button class="btn ghost sm" data-tedit="${esc(id)}">Edit</button><button class="x" data-tdel="${esc(id)}" title="Delete">&times;</button></div>
       <div class="when">${when} &middot; ${esc(t.game)}</div>
       <div class="facts">${t.buyIn || t.fee ? `<span>Buy-in ${money(t.buyIn)}${t.fee ? " + " + money(t.fee) : ""}${(t.buyFees || []).map(f => " + " + money(f.amt) + " " + esc(f.name)).join("")}</span>` : ""}${(t.fees || []).map(f => `<span>${esc(f.name)} ${money(f.amt)}${f.chips ? " · " + f.chips.toLocaleString() + " chips" : ""}</span>`).join("")}${(t.fee || t.dealer || (t.fees || []).length || (t.buyFees || []).length) && t.buyIn ? `<span style="border-color:var(--gold)">Total ${money((t.buyIn || 0) + (t.fee || 0) + (t.dealer || 0) + (t.buyFees || []).reduce((a, f) => a + (f.amt || 0), 0) + (t.fees || []).reduce((a, f) => a + (f.amt || 0), 0))}</span>` : ""}${t.startStack || t.stack ? `<span>Starting stack ${(t.startStack || t.stack).toLocaleString()}</span>` : ""}${t.dealer ? `<span>Dealer appreciation ${money(t.dealer)}${t.dealerChips ? " · " + t.dealerChips.toLocaleString() + " chips" : ""}</span>` : ""}
-        ${t.level ? `<span>${t.level} min levels</span>` : ""}${t.rebuy ? `<span>Rebuy ${money(t.rebuy)}${t.rebuyFee ? " + " + money(t.rebuyFee) : ""}${(t.rebuyFees || []).map(f => " + " + money(f.amt) + " " + esc(f.name)).join("")}${t.rebuyChips ? " · " + t.rebuyChips.toLocaleString() + " chips" : ""}</span>` : ""}${t.addon ? `<span>Add-on ${money(t.addon)}${t.addonFee ? " + " + money(t.addonFee) : ""}${(t.addonFees || []).map(f => " + " + money(f.amt) + " " + esc(f.name)).join("")}${t.addonChips ? " · " + t.addonChips.toLocaleString() + " chips" : ""}</span>` : ""}${t.structure && STRUCTURES[t.structure] ? `<span>${esc(STRUCTURES[t.structure].name)} structure</span>` : ""}${t.notes ? `<span>${esc(t.notes)}</span>` : ""}</div></div>
+        ${t.level ? `<span>${t.level} min levels</span>` : ""}${t.rebuy ? `<span>${t.rebuyMax === "unlimited" ? "Unlimited rebuys" : t.rebuyMax ? t.rebuyMax + " rebuy" + (t.rebuyMax > 1 ? "s" : "") : "Rebuy"} ${money(t.rebuy)}${t.rebuyFee ? " + " + money(t.rebuyFee) : ""}${(t.rebuyFees || []).map(f => " + " + money(f.amt) + " " + esc(f.name)).join("")}${t.rebuyChips ? " · " + t.rebuyChips.toLocaleString() + " chips" : ""}</span>` : ""}${t.addon ? `<span>Add-on ${money(t.addon)}${t.addonFee ? " + " + money(t.addonFee) : ""}${(t.addonFees || []).map(f => " + " + money(f.amt) + " " + esc(f.name)).join("")}${t.addonChips ? " · " + t.addonChips.toLocaleString() + " chips" : ""}</span>` : ""}${t.structure && STRUCTURES[t.structure] ? `<span>${esc(STRUCTURES[t.structure].name)} structure</span>` : ""}${t.notes ? `<span>${esc(t.notes)}</span>` : ""}</div></div>
       <div class="stats"><div><div class="hint">Prize pool</div><b class="pool">${money((t.buyIn || 0) * n)}</b></div>
         <div><div class="hint">Entries</div><b>${n}${t.max ? " / " + t.max : ""}</b></div>
         <div><div class="hint">House fee</div><b>${money((t.fee || 0) * n)}</b></div></div>
