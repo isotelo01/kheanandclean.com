@@ -78,6 +78,20 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--gold) 50%),l
 .feeRow{display:grid;grid-template-columns:1fr 110px 36px;gap:8px;align-items:center}
 .rpv{font-size:14px;color:var(--gold);font-weight:600;min-height:20px}
 .rep{font-size:13px;font-weight:700;color:#000;background:var(--gold);border-radius:6px;padding:1px 7px;margin-right:6px}
+/* Level picker */
+.lvls{margin-top:8px;max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:12px}
+.lv{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:15px;cursor:pointer;font-variant-numeric:tabular-nums}
+.lv:last-child{border-bottom:0}
+.f label.lv{display:flex;align-items:center;gap:10px;font-weight:400;color:#fff;font-size:15px}
+.lv input{width:20px;height:20px;accent-color:var(--gold);flex:none;display:inline-block;-webkit-appearance:checkbox;appearance:auto}
+.lv .n{width:44px;color:var(--muted);font-size:13px}
+.lv .b{flex:1;font-weight:600}
+.lv .a{color:var(--muted);font-size:13px}
+.lv.brk .b{color:var(--gold)}
+.lv.off{opacity:.4}
+.pay{display:grid;grid-template-columns:auto 1fr auto;gap:2px 12px;font-size:14px;font-variant-numeric:tabular-nums}
+.pay span:nth-child(3n+1){color:var(--muted)}
+.pay span:nth-child(3n){text-align:right;font-weight:700}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -105,13 +119,25 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--gold) 50%),l
       <label>Rebuy<div class="money"><input id="nRebuy" inputmode="decimal" placeholder="None"></div></label>
       <label>Add-on<div class="money"><input id="nAddon" inputmode="decimal" placeholder="None"></div></label>
       <div class="w" style="grid-column:1/-1"><div id="feeList" style="display:grid;gap:8px"></div>
-        <button type="button" class="btn ghost sm" id="feeAdd" style="margin-top:8px">+ Add fee</button></div>
+        <button type="button" class="btn ghost sm" id="feeAdd" style="margin-top:8px">+ Add money field</button></div>
     </div></div>
     <div class="sec"><div class="st">Structure</div><div class="f">
+      <label class="w">Blind structure<select id="sPick"></select><span class="hint" id="sDesc" style="font-weight:400"></span></label>
+      <label class="w">Antes<div class="chips" id="sAnte"><button type="button" class="chip" data-an="bb">Big blind ante</button><button type="button" class="chip" data-an="classic">Classic (everyone)</button><button type="button" class="chip" data-an="none">No ante</button></div></label>
+      <div class="w" style="grid-column:1/-1"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:13px;font-weight:600;color:var(--muted);flex:1">Levels <span class="hint" id="sCount"></span></span>
+          <button type="button" class="btn ghost sm" id="sAll">All on</button><button type="button" class="btn ghost sm" id="sToggle">Show</button></div>
+        <div id="sList" class="lvls" hidden></div></div>
       <label class="w">Starting stack<input id="nStack" inputmode="numeric" placeholder="20,000"></label>
       <label>Level minutes<input id="nLevel" inputmode="numeric" placeholder="20"></label>
       <label>Max players<input id="nMax" inputmode="numeric" placeholder="No limit"></label>
       <label class="w">Notes<input id="nNotes" placeholder="Optional"></label>
+    </div></div>
+    <div class="sec"><div class="st">Payouts</div><div class="f">
+      <label class="w">Style<div class="chips" id="pStyle"><button type="button" class="chip" data-ps="standard">Standard</button><button type="button" class="chip" data-ps="top">Top heavy</button><button type="button" class="chip" data-ps="flat">Flat</button></div></label>
+      <label class="w">Places paid<div class="chips" id="pPaid"><button type="button" class="chip" data-pp="pct">Share of the field</button><button type="button" class="chip" data-pp="tables">Tables + extra</button></div></label>
+      <label id="pPlusBox">Extra places<input id="pPlus" inputmode="numeric" value="2"></label>
+      <label>Preview with<input id="pTry" inputmode="numeric" value="40" placeholder="players"></label>
+      <div class="w" style="grid-column:1/-1" id="pPrev"></div>
     </div></div>
     <div class="acts"><button class="btn ghost" id="nCancel">Cancel</button><button class="btn" id="nSave">Create tournament</button></div>
     <div class="hint" id="nMsg"></div>
@@ -122,9 +148,10 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--gold) 50%),l
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { ROSTER, casinoDoc } from "./pt-people.js";
+import { ROSTER, CASINO, casinoDoc } from "./pt-people.js";
 import { POKER_GAMES } from "./pg-menu.js";
 import { DAYS, runsOn, nextRun, repeatText, isoOf } from "./repeat.js";
+import { STRUCTURES, withAnte, payoutTable, payoutMoney, placesPaid, ord } from "./structures.js";
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 const app = initializeApp({
   apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg",
@@ -152,6 +179,7 @@ const resetForm = () => {
   editId = ""; rep = { type: "once", days: [], nth: [] }; fees = []; drawRep(); drawFees();
   ["nName", "nBuy", "nFee", "nStack", "nLevel", "nMax", "nRebuy", "nAddon", "nNotes"].forEach(k => $(k).value = "");
   $("nDate").value = isoOf(new Date()); $("nTime").value = "12:00";
+  loadStructure("daily", true); pay = { style: "standard", paid: "pct", plus: 2 }; $("pPlus").value = 2; drawPay();
   $("formTitle").textContent = "New tournament"; $("nSave").textContent = "Create tournament";
 };
 $("newT").onclick = () => { const open = $("newBox").hidden || editId; resetForm(); $("newBox").hidden = !open; if (open) $("nName").focus(); };
@@ -163,6 +191,8 @@ function editT(id) {
   $("nDate").value = t.date || isoOf(new Date()); $("nTime").value = t.time || "12:00"; if (t.game) $("nGame").value = t.game;
   const r = t.repeat || {}; rep = { type: r.type || "once", days: [...(r.days || [])], nth: [...(r.nth || [])] };
   fees = (t.fees || []).map(f => ({ ...f })); drawRep(); drawFees();
+  if (t.levels && t.levels.length) { sKey = STRUCTURES[t.structure] ? t.structure : "custom"; sAnte = t.ante || "bb"; lvls = t.levels.map(l => ({ ...l, on: true })); drawLevels(); }
+  pay = { style: "standard", paid: "pct", plus: 2, ...(t.payout || {}) }; $("pPlus").value = pay.plus; drawPay();
   $("formTitle").textContent = "Edit tournament"; $("nSave").textContent = "Save changes";
   $("newBox").hidden = false; window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -190,13 +220,55 @@ drawRep();
 /* Extra fees (e.g. dealer appreciation, bounty): name + amount, + to add, × to delete. */
 let fees = [];
 function drawFees() {
-  $("feeList").innerHTML = fees.map((f, i) => `<div class="feeRow"><input data-fn="${i}" value="${esc(f.name)}" placeholder="Fee name, e.g. Dealer appreciation">
+  $("feeList").innerHTML = fees.map((f, i) => `<div class="feeRow"><input data-fn="${i}" value="${esc(f.name)}" placeholder="Name, e.g. Dealer appreciation">
     <div class="money"><input data-fa="${i}" inputmode="decimal" value="${f.amt || ""}" placeholder="0"></div><button type="button" class="x" data-fx="${i}" title="Delete fee">&times;</button></div>`).join("");
 }
 $("feeAdd").onclick = () => { fees.push({ name: "", amt: 0 }); drawFees(); const n = document.querySelector(`[data-fn="${fees.length - 1}"]`); if (n) n.focus(); };
 $("feeList").oninput = e => { const i = e.target.dataset.fn ?? e.target.dataset.fa; if (i == null) return;
   if (e.target.dataset.fn != null) fees[i].name = e.target.value.slice(0, 60); else fees[i].amt = num(e.target.value); };
 $("feeList").onclick = e => { const x = e.target.closest("[data-fx]"); if (x) { fees.splice(+x.dataset.fx, 1); drawFees(); } };
+/* ---- Blind structure: pick a preloaded one, switch the ante style, turn levels / breaks on or off. ---- */
+let sKey = "daily", sAnte = "bb", lvls = [];   // lvls: [{ sb, bb, ante, on } or { brk, on }]
+$("sPick").innerHTML = Object.entries(STRUCTURES).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join("") + `<option value="custom">Custom (from this tournament)</option>`;
+function loadStructure(k, keepFields) {
+  const S = STRUCTURES[k]; if (!S) return;
+  sKey = k; sAnte = S.ante; lvls = S.levels().map(l => ({ ...l, on: true }));
+  if (!keepFields) { $("nStack").value = S.stack; $("nLevel").value = S.min; }
+  drawLevels();
+}
+function drawLevels() {
+  $("sPick").value = sKey; const S = STRUCTURES[sKey];
+  $("sDesc").textContent = S ? S.desc : "Levels saved with this tournament";
+  document.querySelectorAll("[data-an]").forEach(b => b.classList.toggle("on", b.dataset.an === sAnte));
+  let n = 0;
+  $("sList").innerHTML = lvls.map((l, i) => l.brk
+    ? `<label class="lv brk${l.on ? "" : " off"}"><input type="checkbox" data-lv="${i}"${l.on ? " checked" : ""}><span class="n"></span><span class="b">Break &middot; ${l.brk} min</span></label>`
+    : `<label class="lv${l.on ? "" : " off"}"><input type="checkbox" data-lv="${i}"${l.on ? " checked" : ""}><span class="n">${l.on ? "L" + (++n) : ""}</span><span class="b">${l.sb.toLocaleString()} / ${l.bb.toLocaleString()}</span><span class="a">${l.ante ? (sAnte === "classic" ? "ante " : "BB ante ") + l.ante.toLocaleString() : ""}</span></label>`).join("");
+  const on = lvls.filter(l => l.on && !l.brk).length, br = lvls.filter(l => l.on && l.brk).length;
+  $("sCount").textContent = "· " + on + " levels, " + br + " breaks";
+}
+$("sPick").onchange = () => { if ($("sPick").value === "custom") { $("sPick").value = sKey; return; } loadStructure($("sPick").value); };
+$("sAnte").onclick = e => { const b = e.target.closest("[data-an]"); if (!b) return; sAnte = b.dataset.an;
+  const on = lvls.map(l => l.on); lvls = withAnte(lvls, sAnte).map((l, i) => ({ ...l, on: on[i] })); drawLevels(); };
+$("sList").onchange = e => { const i = e.target.dataset.lv; if (i != null) { lvls[i].on = e.target.checked; drawLevels(); } };
+$("sAll").onclick = () => { lvls.forEach(l => l.on = true); drawLevels(); };
+$("sToggle").onclick = () => { $("sList").hidden = !$("sList").hidden; $("sToggle").textContent = $("sList").hidden ? "Show" : "Hide"; };
+/* ---- Payouts: tiered; how many get paid depends on how many enter. ---- */
+let pay = { style: "standard", paid: "pct", plus: 2 };
+function drawPay() {
+  document.querySelectorAll("[data-ps]").forEach(b => b.classList.toggle("on", b.dataset.ps === pay.style));
+  document.querySelectorAll("[data-pp]").forEach(b => b.classList.toggle("on", b.dataset.pp === pay.paid));
+  $("pPlusBox").hidden = pay.paid !== "tables";
+  pay.plus = Math.max(0, parseInt($("pPlus").value) || 0);
+  const n = Math.max(0, parseInt($("pTry").value) || 0), buy = num($("nBuy").value), pool = n * buy;
+  const rows = pool ? payoutMoney(n, pay, pool) : payoutTable(n, pay).map(r => ({ ...r, amt: 0 }));
+  $("pPrev").innerHTML = n ? `<div class="hint" style="margin-bottom:6px">${n} players${pool ? " · $" + pool.toLocaleString() + " pool" : ""} · ${placesPaid(n, pay)} paid${pay.paid === "tables" ? " (" + Math.ceil(n / 9) + " tables + " + pay.plus + ")" : ""}</div>
+    <div class="pay">${rows.map(r => `<span>${r.from === r.to ? ord(r.from) : ord(r.from) + "–" + ord(r.to)}</span><span>${r.pct.toFixed(1)}%${r.to > r.from ? " each" : ""}</span><span>${r.amt ? "$" + r.amt.toLocaleString() : ""}</span>`).join("")}</div>` : "";
+}
+$("pStyle").onclick = e => { const b = e.target.closest("[data-ps]"); if (b) { pay.style = b.dataset.ps; drawPay(); } };
+$("pPaid").onclick = e => { const b = e.target.closest("[data-pp]"); if (b) { pay.paid = b.dataset.pp; drawPay(); } };
+["pPlus", "pTry", "nBuy"].forEach(k => $(k).addEventListener("input", drawPay));
+loadStructure("daily", true); drawPay();
 $("nCancel").onclick = () => { resetForm(); $("newBox").hidden = true; };
 $("nSave").onclick = () => {
   const name = $("nName").value.trim().slice(0, 80);
@@ -206,6 +278,8 @@ $("nSave").onclick = () => {
   tours[id] = { name, date: $("nDate").value, time: $("nTime").value, game: $("nGame").value, buyIn: num($("nBuy").value), fee: num($("nFee").value),
     stack: num($("nStack").value), level: num($("nLevel").value), max: num($("nMax").value), rebuy: num($("nRebuy").value), addon: num($("nAddon").value),
     fees: fees.filter(f => f.name.trim() || f.amt).map(f => ({ name: f.name.trim() || "Fee", amt: f.amt || 0 })),
+    structure: sKey, ante: sAnte, levels: lvls.filter(l => l.on).map(({ on, ...l }) => l),
+    payout: { style: pay.style, paid: pay.paid, plus: pay.plus },
     notes: $("nNotes").value.trim().slice(0, 200), players: old.players || {}, at: old.at || Date.now(),
     repeat: rep.type === "once" ? { type: "once" } : { type: rep.type, days: rep.type === "daily" ? [] : rep.days, nth: rep.type === "monthly" ? rep.nth : [] } };
   const { players, ...info } = tours[id];   // editing never touches sign-ups
@@ -219,44 +293,30 @@ function draw() {
   if ($("players").childElementCount !== pl.length) $("players").innerHTML = pl.map(n => `<option value="${esc(n)}">`).join("");
   const T = Object.entries(tours).filter(([, t]) => t && t.name).sort((a, b) => ((a[1].date || "") + (a[1].time || "")).localeCompare((b[1].date || "") + (b[1].time || "")));
   $("list").innerHTML = T.length ? T.map(([id, t]) => {
-    const P = Object.entries(t.players || {}).sort((a, b) => a[1].at - b[1].at), n = P.length;
     const rt = repeatText(t), nx = rt ? nextRun(t) : t.date;
+    /* Each date is its own event: show the next date's sign-ups. */
+    const P = Object.entries((rt ? ((t.runs && t.runs[nx] && t.runs[nx].players) || {}) : t.players) || {}), n = P.length;
+    const pays = t.payout && n && t.buyIn ? payoutMoney(n, t.payout, n * t.buyIn).slice(0, 5) : [];
     const when = (rt ? `<span class="rep">${esc(rt)}</span>` : "") + (nx ? esc((rt ? "Next " : "") + new Date(nx + "T" + (t.time || "00:00")).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) : "");
     return `<div class="box t"><div class="head"><div class="hd"><b>${esc(t.name)}</b><button class="btn ghost sm" data-tedit="${esc(id)}">Edit</button><button class="x" data-tdel="${esc(id)}" title="Delete">&times;</button></div>
       <div class="when">${when} &middot; ${esc(t.game)}</div>
       <div class="facts">${t.buyIn ? `<span>Buy-in ${money(t.buyIn)}</span>` : ""}${t.fee ? `<span>Drop ${money(t.fee)}</span>` : ""}${(t.fees || []).map(f => `<span>${esc(f.name)} ${money(f.amt)}</span>`).join("")}${(t.fee || (t.fees || []).length) && t.buyIn ? `<span style="border-color:var(--gold)">Total ${money((t.buyIn || 0) + (t.fee || 0) + (t.fees || []).reduce((a, f) => a + (f.amt || 0), 0))}</span>` : ""}${t.stack ? `<span>${t.stack.toLocaleString()} chips</span>` : ""}
-        ${t.level ? `<span>${t.level} min levels</span>` : ""}${t.rebuy ? `<span>Rebuy ${money(t.rebuy)}</span>` : ""}${t.addon ? `<span>Add-on ${money(t.addon)}</span>` : ""}${t.notes ? `<span>${esc(t.notes)}</span>` : ""}</div></div>
+        ${t.level ? `<span>${t.level} min levels</span>` : ""}${t.rebuy ? `<span>Rebuy ${money(t.rebuy)}</span>` : ""}${t.addon ? `<span>Add-on ${money(t.addon)}</span>` : ""}${t.structure && STRUCTURES[t.structure] ? `<span>${esc(STRUCTURES[t.structure].name)} structure</span>` : ""}${t.notes ? `<span>${esc(t.notes)}</span>` : ""}</div></div>
       <div class="stats"><div><div class="hint">Prize pool</div><b class="pool">${money((t.buyIn || 0) * n)}</b></div>
         <div><div class="hint">Entries</div><b>${n}${t.max ? " / " + t.max : ""}</b></div>
         <div><div class="hint">Drop</div><b>${money((t.fee || 0) * n)}</b></div></div>
-      <div class="body"><div class="reg"><input list="players" data-rin="${esc(id)}" placeholder="Register a player" autocomplete="off"><button class="btn sm ok" data-reg="${esc(id)}">Register</button></div>
-      <div style="margin-top:6px">${P.map(([c, v], i) => `<div class="row"><span>${i + 1}. ${ROSTER[c] || roster[c] ? `<a href="./player-tracker.html?profile=${encodeURIComponent(c)}" style="color:inherit">${esc(nameOf(c))}</a>` : esc(v.name)}</span>
-        <button class="x" data-unreg="${esc(id)}" data-c="${esc(c)}" title="Remove">&times;</button></div>`).join("") || `<div class="hint" style="padding-top:10px">No one registered yet.</div>`}</div></div></div>`;
+      <div class="body"><div style="display:flex;align-items:center;gap:10px"><div class="hint" style="flex:1">${rt ? "Sign-ups for " + new Date(nx + "T12:00").toLocaleDateString([], { month: "short", day: "numeric" }) + ". Each date has its own list." : ""}</div>
+        <a class="btn sm ok" href="./tournament-signups.html?casino=${CASINO}&t=${encodeURIComponent(id)}${nx ? "&d=" + nx : ""}">Sign-ups &rsaquo;</a></div>
+      ${pays.length ? `<div class="pay" style="margin-top:10px">${pays.map(r => `<span>${r.from === r.to ? ord(r.from) : ord(r.from) + "–" + ord(r.to)}</span><span></span><span>$${r.amt.toLocaleString()}</span>`).join("")}</div><div class="hint" style="font-size:12px;margin-top:4px">${placesPaid(n, t.payout)} paid so far</div>` : ""}</div></div>`;
   }).join("") : `<p class="hint">No tournaments yet. Tap + New to make one.</p>`;
 }
 
-function register(id) {
-  const t = tours[id], inp = document.querySelector(`[data-rin="${CSS.escape(id)}"]`), name = inp.value.trim();
-  if (!t || !name) { inp.focus(); return; }
-  if (t.max && Object.keys(t.players || {}).length >= t.max) { alert("This tournament is full."); return; }
-  const card = Object.keys({ ...ROSTER, ...roster }).find(c => nameOf(c).toLowerCase() === name.toLowerCase()) || ("w" + Date.now());   // w = walk-in, not a saved player
-  if ((t.players || {})[card]) { alert(nameOf(card) + " is already registered."); return; }
-  t.players = { ...(t.players || {}), [card]: { name: card[0] === "w" ? name : nameOf(card), at: Date.now() } };
-  inp.value = "";
-  setDoc(TREF, { [id]: { players: { [card]: t.players[card] } } }, { merge: true }).catch(fail); draw();
-  const again = document.querySelector(`[data-rin="${CSS.escape(id)}"]`); if (again) again.focus();
-}
 document.addEventListener("click", e => {
-  const r = e.target.closest("[data-reg]"); if (r) { register(r.dataset.reg); return; }
-  const u = e.target.closest("[data-unreg]");
-  if (u) { const t = tours[u.dataset.unreg]; if (!t || !confirm("Remove " + nameOf(u.dataset.c) + "?")) return;
-    delete t.players[u.dataset.c]; setDoc(TREF, { [u.dataset.unreg]: { players: { [u.dataset.c]: deleteField() } } }, { merge: true }).catch(fail); draw(); return; }
   const ed = e.target.closest("[data-tedit]"); if (ed) { editT(ed.dataset.tedit); return; }
   const d = e.target.closest("[data-tdel]");
   if (d) { const t = tours[d.dataset.tdel]; if (!t || !confirm("Delete the tournament \"" + t.name + "\"?")) return;
     delete tours[d.dataset.tdel]; setDoc(TREF, { [d.dataset.tdel]: deleteField() }, { merge: true }).catch(fail); draw(); }
 });
-document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset && e.target.dataset.rin) register(e.target.dataset.rin); });
 
 onAuthStateChanged(getAuth(app), u => {
   /* No login for now (Player Tracker is open to anyone with the link while testing). */

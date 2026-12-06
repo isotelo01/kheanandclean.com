@@ -48,41 +48,44 @@ body.fs .floor{display:none}
 </div>
 <script type="module">
 import { CASINO } from "./pt-people.js";
-import { TREF, CLOCKREF, setDoc, sub, esc, money, chips, entries, left, pool, avgStack, sorted, pickDefault, LEVELS, levelMs, timeLeft, fmtClock, $ } from "./tourney.js";
+import { TREF, CLOCKREF, setDoc, sub, esc, money, chips, entries, left, pool, avgStack, occurrences, pickDefault, view, keyLabel, levelsOf, levelNo, anteText, levelMs, timeLeft, fmtClock, $ } from "./tourney.js";
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
-let tours = {}, clocks = {}, tid = new URLSearchParams(location.search).get("t") || "";
+const qs = new URLSearchParams(location.search);
+let tours = {}, clocks = {}, tid = qs.get("t") ? qs.get("t") + "|" + (qs.get("d") || "") : "";   // tid = "id|date": each date has its own clock
 const fail = () => {};
 const clk = () => clocks[tid] || { level: 0, running: false };
 const setClock = v => { v = { endsAt: null, left: null, ...v }; clocks[tid] = v; setDoc(CLOCKREF, { [tid]: v }, { merge: true }).catch(fail); draw(); };   // whole clock for this tournament
 function draw() {
-  const T = sorted(tours); if (!tours[tid]) tid = pickDefault(tours);
-  $("pick").innerHTML = T.map(([id, t]) => `<option value="${esc(id)}"${id === tid ? " selected" : ""}>${esc(t.name)}</option>`).join("") || `<option>No tournaments yet</option>`;
-  const t = tours[tid]; $("ctl").hidden = !t;
+  const O = occurrences(tours); if (O.length && !O.some(o => o[0] === tid)) { const id = tid.split("|")[0], o = O.find(x => x[0].startsWith(id + "|") && x[2] >= new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10)); tid = o ? o[0] : pickDefault(tours); }
+  $("pick").innerHTML = O.map(([k, t, d]) => `<option value="${esc(k)}"${k === tid ? " selected" : ""}>${esc(keyLabel(t, d))}</option>`).join("") || `<option>No tournaments yet</option>`;
+  const t = view(tours, tid); $("ctl").hidden = !t;
   if (!t) { $("main").innerHTML = `<p class="hint">Make a tournament in the Tournament Creator first.</p>`; return; }
-  const c = clk(), L = LEVELS[Math.min(c.level, LEVELS.length - 1)], N = LEVELS[c.level + 1], ms = timeLeft(c, t);
-  $("main").innerHTML = `<div class="clock"><div class="tn">${esc(t.name)}</div><div class="lv">Level ${c.level + 1}${c.running ? "" : " &middot; paused"}</div>
+  const LV = levelsOf(t), c = clk(), i = Math.min(c.level, LV.length - 1), L = LV[i], ms = timeLeft(c, t);
+  const N = LV.slice(i + 1).find(l => !l.brk), nb = LV[i + 1] && LV[i + 1].brk;
+  $("main").innerHTML = `<div class="clock"><div class="tn">${esc(t.name)}</div><div class="lv">${L.brk ? "Break" : "Level " + levelNo(t, i)}${c.running ? "" : " &middot; paused"}</div>
       <div class="time${c.running ? (ms < 60000 ? " low" : "") : " paused"}">${fmtClock(ms)}</div>
-      <div class="blinds">${chips(L.sb)} / ${chips(L.bb)}</div><div class="ante">${L.ante ? "Big blind ante " + chips(L.ante) : "No ante"}</div>
-      <div class="nextl">${N ? `Next: ${chips(N.sb)} / ${chips(N.bb)}${N.ante ? " &middot; ante " + chips(N.ante) : ""}` : "Last level"}</div></div>
+      ${L.brk ? `<div class="blinds">BREAK</div><div class="ante">${L.brk} minutes</div>` : `<div class="blinds">${chips(L.sb)} / ${chips(L.bb)}</div><div class="ante">${anteText(t, L)}</div>`}
+      <div class="nextl">${nb ? "Next: " + LV[i + 1].brk + " min break" : N ? `Next: ${chips(N.sb)} / ${chips(N.bb)}${N.ante ? " &middot; ante " + chips(N.ante) : ""}` : "Last level"}</div></div>
     <div class="facts"><div class="box"><div class="hint">Players</div><b>${left(t)} / ${entries(t)}</b></div>
       <div class="box"><div class="hint">Prize pool</div><b style="color:var(--ok)">${money(pool(t))}</b></div>
       <div class="box"><div class="hint">Avg stack</div><b>${chips(avgStack(t))}</b></div>
       <div class="box"><div class="hint">Level length</div><b>${t.level || 20} min</b></div></div>`;
+  const nm = document.querySelector(".tn"); if (nm) nm.title = keyLabel(t, t._date);
   $("go").textContent = c.running ? "Pause" : "Start";
   $("go").className = "btn" + (c.running ? " bad" : " ok");
 }
 /* Tick: redraw each second; when a level runs out, move to the next. */
 setInterval(() => {
-  const t = tours[tid], c = clocks[tid];
-  if (t && c && c.running && c.endsAt <= Date.now() && c.level < LEVELS.length - 1) setClock({ level: c.level + 1, running: true, endsAt: c.endsAt + levelMs(t) });
+  const t = view(tours, tid), c = clocks[tid];
+  if (t && c && c.running && c.endsAt <= Date.now() && c.level < levelsOf(t).length - 1) setClock({ level: c.level + 1, running: true, endsAt: c.endsAt + levelMs(t, c.level + 1) });
   else draw();
 }, 1000);
-const t = () => tours[tid];
+const t = () => view(tours, tid);
 $("go").onclick = () => { const c = clk(), ms = timeLeft(c, t());
   setClock(c.running ? { level: c.level, running: false, left: ms } : { level: c.level, running: true, endsAt: Date.now() + ms }); };
 const shift = d => { const c = clk(), ms = Math.max(1000, timeLeft(c, t()) + d);
   setClock(c.running ? { ...c, endsAt: Date.now() + ms } : { level: c.level, running: false, left: ms }); };
-const toLevel = n => { const c = clk(), ms = levelMs(t()); n = Math.max(0, Math.min(LEVELS.length - 1, n));
+const toLevel = n => { const c = clk(); n = Math.max(0, Math.min(levelsOf(t()).length - 1, n)); const ms = levelMs(t(), n);
   setClock(c.running ? { level: n, running: true, endsAt: Date.now() + ms } : { level: n, running: false, left: ms }); };
 $("minUp").onclick = () => shift(60000); $("minDown").onclick = () => shift(-60000);
 $("lvUp").onclick = () => toLevel(clk().level + 1); $("lvDown").onclick = () => toLevel(clk().level - 1);

@@ -16,6 +16,7 @@
 .reg{display:flex;gap:8px;margin-bottom:8px}
 .reg .btn{height:48px}
 .out{opacity:.5}
+.gst{font-size:12px;font-weight:700;color:#000;background:var(--muted);border-radius:6px;padding:1px 6px}
 .row a{color:#fff;text-decoration:none}
 </style>
 </head>
@@ -29,47 +30,61 @@
 </div>
 <script type="module">
 import { CASINO } from "./pt-people.js";
-import { TREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, entries, left, pool, sorted, pickDefault, whenOf, $ } from "./tourney.js";
+import { TREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, entries, left, pool, occurrences, pickDefault, view, playerPatch, keyLabel, $ } from "./tourney.js";
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
-let tours = {}, roster = {}, profiles = {}, tid = new URLSearchParams(location.search).get("t") || "";
+/* key = "tournamentId|date": each date is its own event (its own sign-ups). ?t=id&d=date picks one. */
+const qs = new URLSearchParams(location.search);
+let tours = {}, roster = {}, profiles = {}, key = qs.get("t") ? qs.get("t") + "|" + (qs.get("d") || "") : "";
 const nameOf = c => (profiles[c] && profiles[c].name) || (roster[c] && roster[c].name) || ROSTER[c] || c;
 const fail = () => alert("Not syncing with the server.");
 function draw() {
   const a = document.activeElement; if (a && a.id === "rin" && a.value) return;   // don't wipe a name being typed
-  const T = sorted(tours); if (!tours[tid]) tid = pickDefault(tours);
-  $("pick").innerHTML = T.length ? T.map(([id, t]) => `<option value="${esc(id)}"${id === tid ? " selected" : ""}>${esc(t.name)}${t.date ? " — " + esc(whenOf(t).toLocaleDateString([], { month: "short", day: "numeric" })) : ""}</option>`).join("") : `<option>No tournaments yet</option>`;
+  const O = occurrences(tours);
+  if (O.length && !O.some(o => o[0] === key)) { const id = key.split("|")[0], o = O.find(x => x[0].startsWith(id + "|") && x[2] >= new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10)); key = o ? o[0] : pickDefault(tours); }
+  $("pick").innerHTML = O.length ? O.map(([k, t, d]) => `<option value="${esc(k)}"${k === key ? " selected" : ""}>${esc(keyLabel(t, d))}</option>`).join("") : `<option>No tournaments yet</option>`;
   const pl = [...new Set(Object.keys({ ...ROSTER, ...roster }).map(nameOf))].sort();
   if ($("players").childElementCount !== pl.length) $("players").innerHTML = pl.map(n => `<option value="${esc(n)}">`).join("");
-  const t = tours[tid];
+  const t = view(tours, key);
   if (!t) { $("main").innerHTML = `<p class="hint">Make a tournament in the Tournament Creator first.</p>`; return; }
   const P = Object.entries(t.players || {}).sort((x, y) => x[1].at - y[1].at);
   $("main").innerHTML = `<div class="stats"><div class="box"><div class="hint">Signed up</div><b>${entries(t)}${t.max ? " / " + t.max : ""}</b></div>
       <div class="box"><div class="hint">Still in</div><b>${left(t)}</b></div><div class="box"><div class="hint">Prize pool</div><b style="color:var(--ok)">${money(pool(t))}</b></div></div>
-    <div class="box"><div class="reg"><input id="rin" list="players" placeholder="Player name" autocomplete="off"><button class="btn ok" id="rgo">Sign up</button></div>
-      ${P.map(([c, v], i) => `<div class="row${v.out ? " out" : ""}"><div class="nm">${i + 1}. ${ROSTER[c] || roster[c] ? `<a href="./player-tracker.html?profile=${encodeURIComponent(c)}">${esc(nameOf(c))}</a>` : esc(v.name)}
+    <div class="box"><div class="reg"><input id="rin" list="players" placeholder="Player name, or a guest's name" autocomplete="off"><button class="btn ok" id="rgo">Sign up</button></div>
+      <div class="hint" style="margin:-2px 0 10px">Not a saved player? They sign up as a guest. <button class="btn ghost sm" id="rguest" style="margin-left:6px">+ Guest</button></div>
+      ${P.map(([c, v], i) => `<div class="row${v.out ? " out" : ""}"><div class="nm">${i + 1}. ${ROSTER[c] || roster[c] ? `<a href="./player-tracker.html?profile=${encodeURIComponent(c)}">${esc(nameOf(c))}</a>` : esc(v.name) + ` <span class="gst">Guest</span>`}
           ${v.out ? `<span class="hint"> &middot; out${v.place ? " (" + v.place + ")" : ""}</span>` : ""}</div>
         ${v.out ? `<button class="btn sm ghost" data-back="${esc(c)}">Back in</button>` : `<button class="btn sm ghost" data-bust="${esc(c)}">Bust</button>`}
         <button class="x" data-rm="${esc(c)}" title="Remove">&times;</button></div>`).join("") || `<div class="hint">No one signed up yet.</div>`}</div>`;
 }
-const save = (c, v) => setDoc(TREF, { [tid]: { players: { [c]: v } } }, { merge: true }).catch(fail);
-function signup() {
-  const t = tours[tid], name = ($("rin").value || "").trim(); if (!t || !name) return;
+const save = (c, v) => setDoc(TREF, playerPatch(tours, key, c, v), { merge: true }).catch(fail);
+/* Keep the local copy in step so the page updates right away. */
+function setLocal(c, v) {
+  const [id, date] = key.split("|"), t = tours[id];
+  const P = t.repeat && t.repeat.type && t.repeat.type !== "once" ? (((t.runs = t.runs || {})[date] = t.runs[date] || {}).players = t.runs[date].players || {}) : (t.players = t.players || {});
+  if (v === null) delete P[c]; else P[c] = v;
+}
+function signup(guest) {
+  const t = view(tours, key); if (!t) return;
+  let name = ($("rin").value || "").trim();
   if (t.max && entries(t) >= t.max) { alert("This tournament is full."); return; }
-  const card = Object.keys({ ...ROSTER, ...roster }).find(c => nameOf(c).toLowerCase() === name.toLowerCase()) || ("w" + Date.now());   // w = walk-in, not a saved player
+  if (!name && guest) name = "Guest " + (Object.keys(t.players || {}).filter(c => c[0] === "w").length + 1);
+  if (!name) { $("rin").focus(); return; }
+  const card = (!guest && Object.keys({ ...ROSTER, ...roster }).find(c => nameOf(c).toLowerCase() === name.toLowerCase())) || ("w" + Date.now());   // w = guest
   if ((t.players || {})[card]) { alert(nameOf(card) + " is already signed up."); return; }
-  const v = { name: card[0] === "w" ? name : nameOf(card), at: Date.now() };
-  t.players = { ...(t.players || {}), [card]: v }; save(card, v); $("rin").value = ""; draw(); $("rin").focus();
+  const v = { name: card[0] === "w" ? name : nameOf(card), at: Date.now(), ...(card[0] === "w" ? { guest: true } : {}) };
+  setLocal(card, v); save(card, v); $("rin").value = ""; draw(); $("rin").focus();
 }
 document.addEventListener("click", e => {
-  const t = tours[tid]; if (!t) return;
-  if (e.target.id === "rgo") return signup();
+  const t = view(tours, key); if (!t) return;
+  if (e.target.id === "rgo") return signup(false);
+  if (e.target.id === "rguest") return signup(true);
   const b = e.target.closest("[data-bust]"), k = e.target.closest("[data-back]"), r = e.target.closest("[data-rm]");
-  if (b) { const c = b.dataset.bust, place = left(t); t.players[c] = { ...t.players[c], out: Date.now(), place }; save(c, t.players[c]); draw(); }
-  if (k) { const c = k.dataset.back; t.players[c] = { name: t.players[c].name, at: t.players[c].at }; save(c, { out: deleteField(), place: deleteField() }); draw(); }
-  if (r) { const c = r.dataset.rm; if (!confirm("Remove " + nameOf(c) + "?")) return; delete t.players[c]; save(c, deleteField()); draw(); }
+  if (b) { const c = b.dataset.bust, v = { ...t.players[c], out: Date.now(), place: left(t) }; setLocal(c, v); save(c, v); draw(); }
+  if (k) { const c = k.dataset.back, v = { name: t.players[c].name, at: t.players[c].at }; setLocal(c, v); save(c, { out: deleteField(), place: deleteField() }); draw(); }
+  if (r) { const c = r.dataset.rm; if (!confirm("Remove " + (t.players[c].name || nameOf(c)) + "?")) return; setLocal(c, null); save(c, deleteField()); draw(); }
 });
-document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "rin") signup(); });
-$("pick").onchange = () => { tid = $("pick").value; draw(); };
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "rin") signup(false); });
+$("pick").onchange = () => { key = $("pick").value; draw(); };
 draw();
 sub(TREF, v => { tours = v; draw(); }, fail);
 sub(ROSTREF, v => { roster = v; draw(); }); sub(PROFREF, v => { profiles = v; draw(); });
