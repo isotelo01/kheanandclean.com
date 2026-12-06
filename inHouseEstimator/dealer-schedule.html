@@ -28,6 +28,9 @@ td select.off{color:var(--muted)}
 tr.cnt td{font-size:13px;color:var(--muted);text-align:center}
 tr.cnt td b{color:#fff}
 .today{outline:2px solid var(--gold);outline-offset:-2px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:#fff;font:700 15px system-ui,sans-serif;cursor:pointer}
+.chip.on{background:var(--gold);border-color:var(--gold);color:#000}
 .pill{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
 </style>
 </head>
@@ -35,6 +38,7 @@ tr.cnt td b{color:#fff}
 <div class="wrap" style="max-width:1400px">
   <a class="back" data-p="player-tracker-hub.html" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a>
   <div class="top"><h1>Dealer Schedule</h1></div>
+  <div class="chips" id="roles" style="margin-bottom:12px"><button class="chip on" data-role="dealer">Dealers</button><button class="chip" data-role="runner">Chip runners</button></div>
   <div class="box" style="margin-bottom:14px">
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><div class="lbl" style="flex:1">Shifts</div><button class="btn sm" id="shAdd">+ New shift</button></div>
     <div class="shifts" id="shifts"></div>
@@ -48,7 +52,7 @@ tr.cnt td b{color:#fff}
 </div>
 <script type="module">
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { CASINO, DEALERS, casinoDoc } from "./pt-people.js";
+import { CASINO, DEALERS, RUNNERS, casinoDoc } from "./pt-people.js";
 import { db, setDoc, deleteField, sub, esc, $ } from "./tourney.js";
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
 const SREF = casinoDoc(fsDoc)(db, "playerTracker", "dealerSched");
@@ -65,10 +69,18 @@ const START = {
   mid2:   { name: "Mid 2:00", start: "14:00", end: "22:00", color: "#4ade80", at: 6, need: 2 },
   swing:  { name: "Swing", start: "16:00", end: "00:00", color: "#7dd3fc", at: 7, need: 5 },
   eve6:   { name: "Swing 6:00", start: "18:00", end: "02:00", color: "#38bdf8", at: 8, need: 2 },
-  eve8:   { name: "Swing 8:00", start: "20:00", end: "04:00", color: "#818cf8", at: 9, need: 2 } };
+  eve8:   { name: "Swing 8:00", start: "20:00", end: "04:00", color: "#818cf8", at: 9, need: 2 },
+  /* chip runners: 2 a shift, plus one mid 12 PM to 8 PM (7 a day) */
+  rgrave: { role: "runner", name: "Runner Graveyard", start: "00:00", end: "08:00", color: "#c084fc", at: 21, need: 2 },
+  rday:   { role: "runner", name: "Runner Day", start: "08:00", end: "16:00", color: "#E3B64A", at: 22, need: 2 },
+  rmid:   { role: "runner", name: "Runner Mid", start: "12:00", end: "20:00", color: "#4ade80", at: 23, need: 1 },
+  rswing: { role: "runner", name: "Runner Swing", start: "16:00", end: "00:00", color: "#7dd3fc", at: 24, need: 2 } };
+/* Tabs: Dealers / Chip runners. Each has its own people and its own shifts (shift.role). */
+let role = "dealer";
+const PEOPLE = () => role === "runner" ? RUNNERS : DEALERS;
 let data = {}, monday = mondayOf(new Date());
 const shifts = () => data.shifts || START;
-const SORTED = () => Object.entries(shifts()).filter(([, v]) => v && v.name).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
+const SORTED = () => Object.entries(shifts()).filter(([, v]) => v && v.name && (v.role || "dealer") === role).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
 function mondayOf(d) { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
 const iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 const t12 = t => { if (!t) return ""; const [h, m] = t.split(":").map(Number); return ((h + 11) % 12 + 1) + (m ? ":" + String(m).padStart(2, "0") : "") + (h < 12 ? " AM" : " PM"); };
@@ -88,8 +100,8 @@ function drawGrid() {
   $("wkLbl").textContent = monday.toLocaleDateString([], { month: "short", day: "numeric" }) + " – " + end.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
   const days = [...Array(7)].map((_, i) => { const d = new Date(monday); d.setDate(d.getDate() + i); return d; });
   const opts = sel => `<option value="">Off</option>` + S.map(([id, s]) => `<option value="${esc(id)}"${id === sel ? " selected" : ""}>${esc(s.name)}</option>`).join("");
-  const D = Object.entries(DEALERS).sort((a, b) => a[1].localeCompare(b[1]));
-  let h = `<tr><th class="nm">Dealer</th>${days.map(d => `<th class="${iso(d) === today ? "today" : ""}">${d.toLocaleDateString([], { weekday: "short" })}<br>${d.getMonth() + 1}/${d.getDate()}</th>`).join("")}</tr>`;
+  const D = Object.entries(PEOPLE()).sort((a, b) => a[1].localeCompare(b[1]));
+  let h = `<tr><th class="nm">${role === "runner" ? "Chip runner" : "Dealer"}</th>${days.map(d => `<th class="${iso(d) === today ? "today" : ""}">${d.toLocaleDateString([], { weekday: "short" })}<br>${d.getMonth() + 1}/${d.getDate()}</th>`).join("")}</tr>`;
   h += D.map(([num, name]) => `<tr><td class="nm">${esc(name)} <span class="hint">#${num}</span></td>${days.map((_, i) => {
       const v = (wk[num] || {})[i] || "", s = shifts()[v];
       return `<td><select data-d="${num}" data-i="${i}" class="${v ? "" : "off"}" style="${s ? "border-color:" + esc(s.color) + ";box-shadow:inset 4px 0 0 " + esc(s.color) : ""}">${opts(v)}</select></td>`; }).join("")}</tr>`).join("");
@@ -100,7 +112,7 @@ function drawGrid() {
 }
 const draw = () => { drawShifts(); drawGrid(); if (typeof drawRot === "function") drawRot(); };
 
-$("shAdd").onclick = () => { ensureShifts(); const id = "s" + Date.now(); data.shifts[id] = { name: "New shift", start: "12:00", end: "20:00", color: "#4ade80", at: Date.now() };
+$("shAdd").onclick = () => { ensureShifts(); const id = "s" + Date.now(); data.shifts[id] = { role, name: "New shift", start: "12:00", end: "20:00", color: "#4ade80", at: Date.now() };
   save({ shifts: { [id]: data.shifts[id] } }); draw(); const n = document.querySelector(`[data-sn="${id}"]`); if (n) { n.focus(); n.select(); } };
 const timers = {};
 $("shifts").addEventListener("input", e => {
@@ -114,6 +126,8 @@ $("shifts").addEventListener("click", e => { const x = e.target.closest("[data-s
 $("grid").addEventListener("change", e => { const d = e.target.dataset; if (!d.d) return; ensureShifts();
   const w = iso(monday), v = e.target.value; ((data.weeks = data.weeks || {})[w] = data.weeks[w] || {})[d.d] = { ...(data.weeks[w][d.d] || {}), [d.i]: v };
   save({ weeks: { [w]: { [d.d]: { [d.i]: v || deleteField() } } } }); drawGrid(); });
+$("roles").onclick = e => { const b = e.target.closest("[data-role]"); if (!b) return; role = b.dataset.role;
+  document.querySelectorAll("[data-role]").forEach(x => x.classList.toggle("on", x.dataset.role === role)); draw(); };
 $("prev").onclick = () => { monday.setDate(monday.getDate() - 7); drawGrid(); };
 $("next").onclick = () => { monday.setDate(monday.getDate() + 7); drawGrid(); };
 $("copy").onclick = () => { const last = new Date(monday); last.setDate(last.getDate() - 7); const src = (data.weeks || {})[iso(last)];
@@ -124,24 +138,25 @@ $("clear").onclick = () => { if (!confirm("Clear everyone's shifts for this week
    Dealers split across the three shifts; each works 5 days with 2 days off, staggered so every day is covered. */
 function seedSchedule() {
   data.shifts = JSON.parse(JSON.stringify(START));
-  const D = Object.keys(DEALERS).sort((a, b) => DEALERS[a].localeCompare(DEALERS[b]));
-  /* Dealers split across shifts in proportion to each shift's need; inside a shift, days off are spread out so
-     each day has about the needed number on. Everyone works 5 days, 8-hour shifts. */
-  const S = Object.entries(START), tot = S.reduce((x, [, v]) => x + (v.need || 0), 0);
-  let sizes = S.map(([, v]) => Math.floor((v.need || 0) / tot * D.length)), left = D.length - sizes.reduce((x, y) => x + y, 0);
-  S.map(([, v], i) => [i, (v.need || 0) / tot * D.length - sizes[i]]).sort((a, b) => b[1] - a[1]).slice(0, left).forEach(([i]) => sizes[i]++);
-  const groups = []; let k = 0; S.forEach(([id], i) => { groups.push([id, D.slice(k, k + sizes[i])]); k += sizes[i]; });
+  /* People split across shifts in proportion to each shift's need (dealers and chip runners separately); inside a
+     shift, days off are spread out so each day has about the needed number on. Everyone works 5 days, 8-hour shifts. */
   const weeks = {};
-  for (let w = 0; w < 4; w++) {
-    const m = new Date(mondayOf(new Date())); m.setDate(m.getDate() + 7 * w); const wk = {};
-    groups.forEach(([sh, list]) => list.forEach((num, j) => {
-      const off = (Math.round(j * 7 / Math.max(1, list.length)) + w) % 7, row = {};
-      for (let i = 0; i < 7; i++) if (i !== off && i !== (off + 1) % 7) row[i] = sh;   // 5 on, 2 off in a row
-      wk[num] = row; }));
-    weeks[iso(m)] = wk;
-  }
-  data.weeks = weeks; data.seedV = 6; if (!data.rotation) data.rotation = 40;
-  setDoc(SREF, { shifts: data.shifts, weeks, seedV: 6, rotation: data.rotation, seeded: true }).catch(fail); draw();
+  [["dealer", DEALERS], ["runner", RUNNERS]].forEach(([r, P]) => {
+    const D = Object.keys(P).sort((a, b) => P[a].localeCompare(P[b]));
+    const S = Object.entries(START).filter(([, v]) => (v.role || "dealer") === r), tot = S.reduce((x, [, v]) => x + (v.need || 0), 0);
+    let sizes = S.map(([, v]) => Math.floor((v.need || 0) / tot * D.length)), left = D.length - sizes.reduce((x, y) => x + y, 0);
+    S.map(([, v], i) => [i, (v.need || 0) / tot * D.length - sizes[i]]).sort((a, b) => b[1] - a[1]).slice(0, left).forEach(([i]) => sizes[i]++);
+    const groups = []; let k = 0; S.forEach(([id], i) => { groups.push([id, D.slice(k, k + sizes[i])]); k += sizes[i]; });
+    for (let w = 0; w < 4; w++) {
+      const m = new Date(mondayOf(new Date())); m.setDate(m.getDate() + 7 * w); const wk = weeks[iso(m)] = weeks[iso(m)] || {};
+      groups.forEach(([sh, list]) => list.forEach((num, j) => {
+        const off = (Math.round(j * 7 / Math.max(1, list.length)) + w) % 7, row = {};
+        for (let i = 0; i < 7; i++) if (i !== off && i !== (off + 1) % 7) row[i] = sh;   // 5 on, 2 off in a row
+        wk[num] = row; }));
+    }
+  });
+  data.weeks = weeks; data.seedV = 7; if (!data.rotation) data.rotation = 40;
+  setDoc(SREF, { shifts: data.shifts, weeks, seedV: 7, rotation: data.rotation, seeded: true }).catch(fail); draw();
 }
 /* Rotation length (minutes); start times line up on it. */
 function drawRot() {
@@ -152,7 +167,7 @@ function drawRot() {
 $("rot").addEventListener("input", () => { const v = parseInt($("rot").value); if (v >= 5 && v <= 240) { data.rotation = v; save({ rotation: v }); drawRot(); } });
 draw();
 let first = true;
-sub(SREF, v => { data = v; draw(); drawRot(); if (first) { first = false; if ((data.seedV || 0) < 6) seedSchedule(); } }, fail);   // test schedule v2 (staggered shifts) replaces the first test one
+sub(SREF, v => { data = v; draw(); drawRot(); if (first) { first = false; if ((data.seedV || 0) < 7) seedSchedule(); } }, fail);   // test schedule v2 (staggered shifts) replaces the first test one
 </script>
 </body>
 </html>

@@ -135,6 +135,12 @@ export const DEALERS = {
   "1762": "Jackpot Jake",     "5094": "Pocket Rockets Ray", "7381": "Wild Card Wanda", "4615": "Boxcar Bobby"
 };
 
+/* 10 test chip runners: number -> name (scheduled on the Dealer Schedule page, Chip runners tab). */
+export const RUNNERS = {
+  "R101": "Rack Rodriguez", "R102": "Stack Stevens", "R103": "Chip Carter",  "R104": "Penny Nickels", "R105": "Tray Thompson",
+  "R106": "Rollie Bankroll", "R107": "Marker Mike",  "R108": "Cash Cassidy", "R109": "Token Tina",    "R110": "Sweep Sullivan"
+};
+
 /* Phone boxes (+ New player, a player's profile): format as you type, e.g. (310) 261-4809. Saving still takes
    just the digits. A leading 1 is dropped. */
 export const fmtPhoneTyping = v => {
