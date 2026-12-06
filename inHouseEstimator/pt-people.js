@@ -138,7 +138,13 @@ export const DEALERS = {
 /* 10 test chip runners: number -> name (scheduled on the Dealer Schedule page, Chip runners tab). */
 export const RUNNERS = {
   "R101": "Rack Rodriguez", "R102": "Stack Stevens", "R103": "Chip Carter",  "R104": "Penny Nickels", "R105": "Tray Thompson",
-  "R106": "Rollie Bankroll", "R107": "Marker Mike",  "R108": "Cash Cassidy", "R109": "Token Tina",    "R110": "Sweep Sullivan"
+  "R106": "Rollie Bankroll", "R107": "Marker Mike",  "R108": "Cash Cassidy", "R109": "Token Tina",    "R110": "Sweep Sullivan",
+  "R111": "Color Up Connie", "R112": "Fill Slip Phil", "R113": "Dual Duty Dana (runner / dealer)"
+};
+/* 9 test floor managers (2 a shift, whole shift). */
+export const FLOOR = {
+  "F201": "Boss Man Bennett", "F202": "Pit Boss Paula", "F203": "Comp Card Carl", "F204": "Floor Call Fiona", "F205": "Seat Open Sean",
+  "F206": "Ruling Rachel",    "F207": "Table Change Tom", "F208": "Must Move Mia", "F209": "Final Say Frank"
 };
 
 /* Phone boxes (+ New player, a player's profile): format as you type, e.g. (310) 261-4809. Saving still takes

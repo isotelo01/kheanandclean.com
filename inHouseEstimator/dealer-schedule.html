@@ -38,7 +38,7 @@ tr.cnt td b{color:#fff}
 <div class="wrap" style="max-width:1400px">
   <a class="back" data-p="player-tracker-hub.html" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a>
   <div class="top"><h1>Dealer Schedule</h1></div>
-  <div class="chips" id="roles" style="margin-bottom:12px"><button class="chip on" data-role="dealer">Dealers</button><button class="chip" data-role="runner">Chip runners</button></div>
+  <div class="chips" id="roles" style="margin-bottom:12px"><button class="chip on" data-role="dealer">Dealers</button><button class="chip" data-role="runner">Chip runners</button><button class="chip" data-role="floor">Floor managers</button></div>
   <div class="box" style="margin-bottom:14px">
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><div class="lbl" style="flex:1">Shifts</div><button class="btn sm" id="shAdd">+ New shift</button></div>
     <div class="shifts" id="shifts"></div>
@@ -52,7 +52,7 @@ tr.cnt td b{color:#fff}
 </div>
 <script type="module">
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { CASINO, DEALERS, RUNNERS, casinoDoc } from "./pt-people.js";
+import { CASINO, DEALERS, RUNNERS, FLOOR, casinoDoc } from "./pt-people.js";
 import { db, setDoc, deleteField, sub, esc, $ } from "./tourney.js";
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
 const SREF = casinoDoc(fsDoc)(db, "playerTracker", "dealerSched");
@@ -74,10 +74,14 @@ const START = {
   rgrave: { role: "runner", name: "Runner Graveyard", start: "00:00", end: "08:00", color: "#c084fc", at: 21, need: 2 },
   rday:   { role: "runner", name: "Runner Day", start: "08:00", end: "16:00", color: "#E3B64A", at: 22, need: 2 },
   rmid:   { role: "runner", name: "Runner Mid", start: "12:00", end: "20:00", color: "#4ade80", at: 23, need: 1 },
-  rswing: { role: "runner", name: "Runner Swing", start: "16:00", end: "00:00", color: "#7dd3fc", at: 24, need: 2 } };
+  rswing: { role: "runner", name: "Runner Swing", start: "16:00", end: "00:00", color: "#7dd3fc", at: 24, need: 2 },
+  /* floor managers: 2 a shift, the whole shift */
+  fgrave: { role: "floor", name: "Floor Graveyard", start: "00:00", end: "08:00", color: "#c084fc", at: 31, need: 2 },
+  fday:   { role: "floor", name: "Floor Day", start: "08:00", end: "16:00", color: "#E3B64A", at: 32, need: 2 },
+  fswing: { role: "floor", name: "Floor Swing", start: "16:00", end: "00:00", color: "#7dd3fc", at: 33, need: 2 } };
 /* Tabs: Dealers / Chip runners. Each has its own people and its own shifts (shift.role). */
 let role = "dealer";
-const PEOPLE = () => role === "runner" ? RUNNERS : DEALERS;
+const PEOPLE = () => role === "runner" ? RUNNERS : role === "floor" ? FLOOR : DEALERS;
 let data = {}, monday = mondayOf(new Date());
 const shifts = () => data.shifts || START;
 const SORTED = () => Object.entries(shifts()).filter(([, v]) => v && v.name && (v.role || "dealer") === role).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
@@ -101,7 +105,7 @@ function drawGrid() {
   const days = [...Array(7)].map((_, i) => { const d = new Date(monday); d.setDate(d.getDate() + i); return d; });
   const opts = sel => `<option value="">Off</option>` + S.map(([id, s]) => `<option value="${esc(id)}"${id === sel ? " selected" : ""}>${esc(s.name)}</option>`).join("");
   const D = Object.entries(PEOPLE()).sort((a, b) => a[1].localeCompare(b[1]));
-  let h = `<tr><th class="nm">${role === "runner" ? "Chip runner" : "Dealer"}</th>${days.map(d => `<th class="${iso(d) === today ? "today" : ""}">${d.toLocaleDateString([], { weekday: "short" })}<br>${d.getMonth() + 1}/${d.getDate()}</th>`).join("")}</tr>`;
+  let h = `<tr><th class="nm">${role === "runner" ? "Chip runner" : role === "floor" ? "Floor manager" : "Dealer"}</th>${days.map(d => `<th class="${iso(d) === today ? "today" : ""}">${d.toLocaleDateString([], { weekday: "short" })}<br>${d.getMonth() + 1}/${d.getDate()}</th>`).join("")}</tr>`;
   h += D.map(([num, name]) => `<tr><td class="nm">${esc(name)} <span class="hint">#${num}</span></td>${days.map((_, i) => {
       const v = (wk[num] || {})[i] || "", s = shifts()[v];
       return `<td><select data-d="${num}" data-i="${i}" class="${v ? "" : "off"}" style="${s ? "border-color:" + esc(s.color) + ";box-shadow:inset 4px 0 0 " + esc(s.color) : ""}">${opts(v)}</select></td>`; }).join("")}</tr>`).join("");
@@ -141,7 +145,7 @@ function seedSchedule() {
   /* People split across shifts in proportion to each shift's need (dealers and chip runners separately); inside a
      shift, days off are spread out so each day has about the needed number on. Everyone works 5 days, 8-hour shifts. */
   const weeks = {};
-  [["dealer", DEALERS], ["runner", RUNNERS]].forEach(([r, P]) => {
+  [["dealer", DEALERS], ["runner", RUNNERS], ["floor", FLOOR]].forEach(([r, P]) => {
     const D = Object.keys(P).sort((a, b) => P[a].localeCompare(P[b]));
     const S = Object.entries(START).filter(([, v]) => (v.role || "dealer") === r), tot = S.reduce((x, [, v]) => x + (v.need || 0), 0);
     let sizes = S.map(([, v]) => Math.floor((v.need || 0) / tot * D.length)), left = D.length - sizes.reduce((x, y) => x + y, 0);
@@ -155,8 +159,8 @@ function seedSchedule() {
         wk[num] = row; }));
     }
   });
-  data.weeks = weeks; data.seedV = 7; if (!data.rotation) data.rotation = 40;
-  setDoc(SREF, { shifts: data.shifts, weeks, seedV: 7, rotation: data.rotation, seeded: true }).catch(fail); draw();
+  data.weeks = weeks; data.seedV = 8; if (!data.rotation) data.rotation = 40;
+  setDoc(SREF, { shifts: data.shifts, weeks, seedV: 8, rotation: data.rotation, seeded: true }).catch(fail); draw();
 }
 /* Rotation length (minutes); start times line up on it. */
 function drawRot() {
@@ -167,7 +171,7 @@ function drawRot() {
 $("rot").addEventListener("input", () => { const v = parseInt($("rot").value); if (v >= 5 && v <= 240) { data.rotation = v; save({ rotation: v }); drawRot(); } });
 draw();
 let first = true;
-sub(SREF, v => { data = v; draw(); drawRot(); if (first) { first = false; if ((data.seedV || 0) < 7) seedSchedule(); } }, fail);   // test schedule v2 (staggered shifts) replaces the first test one
+sub(SREF, v => { data = v; draw(); drawRot(); if (first) { first = false; if ((data.seedV || 0) < 8) seedSchedule(); } }, fail);   // test schedule v2 (staggered shifts) replaces the first test one
 </script>
 </body>
 </html>
