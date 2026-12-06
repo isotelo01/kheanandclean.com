@@ -90,6 +90,7 @@ input,select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);bo
         <div id="nGamesBox" hidden><div class="lbl" style="margin-bottom:4px">Counts on these games</div><div class="chk" id="nGames"></div></div>
         <div class="hint" id="nHint"></div>
         <button class="btn" id="nAdd">+ Add promotion</button>
+        <button class="btn ghost sm" id="exAdd" style="align-self:flex-start">+ Add example promotions</button>
         <div class="r" style="gap:6px"><button class="btn ghost sm" data-quick="fp">$50 Free Play</button><button class="btn ghost sm" data-quick="food">Food comp</button><button class="btn ghost sm" data-quick="hr">$1 an hour (poker)</button></div>
       </div>
     </div>
@@ -187,7 +188,7 @@ function draw() {
   const P = Object.entries(promos).filter(([, v]) => v && v.name).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
   drawReady();
   $("pList").innerHTML = P.length ? P.map(([id, v]) => `<div class="row"><div class="nm"><b>${esc(v.name)}</b>
-      <span>${v.type === "hourly" ? money(+v.amount || 0) + " an hour" + (v.games && v.games.length ? " &middot; " + v.games.map(esc).join(", ") : " &middot; pick games") : v.amount ? money(+v.amount) : ""}</span></div>
+      <span>${v.type === "hourly" ? money(+v.amount || 0) + " an hour" + (v.games && v.games.length ? " &middot; " + v.games.map(esc).join(", ") : " &middot; pick games") : v.amount ? money(+v.amount) : ""}</span>${v.desc ? `<span style="color:rgba(255,255,255,.55)">${esc(v.desc)}</span>` : ""}</div>
       <span class="tag ${esc(v.type)}">${TYPE[v.type] || "Other"}</span><button class="x" data-pdel="${esc(id)}" title="Delete">&times;</button></div>`).join("")
     : `<div class="empty">No promotions yet. Add one below.</div>`;
   /* Give: promotion picker */
@@ -222,6 +223,30 @@ function draw() {
 /* New promotion */
 const showGames = () => { const h = $("nType").value === "hourly"; $("nGamesBox").hidden = !h; $("nAmt").placeholder = h ? "$ per hour" : "Amount $"; };
 $("nType").onchange = showGames;
+/* Example promotions, modeled on what California cardrooms run (free play, bonus chips, match play, food, hourly,
+   high hands, aces cracked, drawings). Adds only the ones not already on the list; edit or delete any. */
+const EXAMPLES = [
+  ["New Player $25 Free Play", "freeplay", 25, [], "First visit: sign up for a player's card and get $25 free play."],
+  ["Birthday Free Play", "freeplay", 50, [], "$50 free play any day of your birthday week. Bring your ID."],
+  ["Refer a Friend", "freeplay", 25, [], "You and your friend each get $25 free play when they sign up and play."],
+  ["Bargain Buy-In Bonus", "freeplay", 20, [], "Buy in for $100 or more and get $20 in bonus chips. Play 2 hours. Once a day."],
+  ["Match Play Monday", "other", 10, [], "Every Monday, a $10 match play coupon on any table game."],
+  ["Food Comp", "food", 15, [], "Play 1 hour and get a meal on us, up to $15. Up to 3 times a day."],
+  ["Poker Hours", "hourly", 1, ["Poker"], "Earn $1 for every hour you play poker."],
+  ["Double Hours Weekend", "hourly", 2, ["Blackjack", "Baccarat", "Three Card Poker", "Ultimate Texas Hold'em"], "Friday to Sunday, earn $2 an hour on table games."],
+  ["High Hand of the Hour", "other", 100, [], "Best hand each hour wins $100. Full house or better, both hole cards play."],
+  ["Aces Cracked", "other", 0, [], "Lose with pocket aces at showdown and spin the wheel for $20 to $500."],
+  ["Royal Flush Bonus", "other", 500, [], "Make a royal flush using both hole cards and win $500."],
+  ["7-2 Bluff Bonus", "other", 72, [], "Win a pot of $27 or more and show 7-2 to collect $72."],
+  ["Lucky Ticket Drawing", "other", 250, [], "Straight or better earns a ticket. Drawing every 2 hours for $250."]
+];
+$("exAdd").onclick = () => {
+  const have = new Set(Object.values(promos).filter(Boolean).map(v => (v.name || "").toLowerCase())), add = {};
+  EXAMPLES.forEach(([name, type, amount, games, desc], i) => { if (have.has(name.toLowerCase())) return;
+    const id = "p" + Date.now() + "e" + i; add[id] = promos[id] = { name, type, amount, games, desc, at: Date.now() + i }; });
+  if (!Object.keys(add).length) { alert("The examples are already on the list."); return; }
+  setDoc(PROMREF, add, { merge: true }).catch(fail); draw();
+};
 const addPromo = (name, type, amount, games) => {
   const id = "p" + Date.now(); promos[id] = { name, type, amount: amount || 0, games: games || [], at: Date.now() };
   setDoc(PROMREF, { [id]: promos[id] }, { merge: true }).catch(fail); draw();
