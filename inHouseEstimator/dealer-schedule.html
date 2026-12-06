@@ -108,8 +108,26 @@ $("copy").onclick = () => { const last = new Date(monday); last.setDate(last.get
   if (!src) { alert("Nothing scheduled last week."); return; } ensureShifts(); const w = iso(monday); (data.weeks = data.weeks || {})[w] = JSON.parse(JSON.stringify(src));
   setDoc(SREF, { weeks: { [w]: deleteField() } }, { merge: true }).then(() => save({ weeks: { [w]: data.weeks[w] } })).catch(fail); drawGrid(); };
 $("clear").onclick = () => { if (!confirm("Clear everyone's shifts for this week?")) return; const w = iso(monday); if (data.weeks) delete data.weeks[w]; save({ weeks: { [w]: deleteField() } }); drawGrid(); };
+/* Test schedule: the first time the page opens with nothing scheduled, fill this week and the next 3.
+   Dealers split across the three shifts; each works 5 days with 2 days off, staggered so every day is covered. */
+function seedSchedule() {
+  ensureShifts();
+  const ids = ["grave", "day", "swing"].filter(k => data.shifts[k]), D = Object.keys(DEALERS).sort((a, b) => DEALERS[a].localeCompare(DEALERS[b]));
+  if (!ids.length) return;
+  const weeks = {};
+  for (let w = 0; w < 4; w++) {
+    const m = new Date(mondayOf(new Date())); m.setDate(m.getDate() + 7 * w); const wk = {};
+    D.forEach((num, k) => { const sh = ids[k % ids.length], off = (k * 2 + w) % 7, row = {};
+      for (let i = 0; i < 7; i++) if (i !== off && i !== (off + 1) % 7) row[i] = sh;
+      wk[num] = row; });
+    weeks[iso(m)] = wk;
+  }
+  data.weeks = { ...(data.weeks || {}), ...weeks }; data.seeded = true;
+  save({ weeks, seeded: true }); draw();
+}
 draw();
-sub(SREF, v => { data = v; draw(); }, fail);
+let first = true;
+sub(SREF, v => { data = v; draw(); if (first) { first = false; if (!data.seeded && !Object.keys(data.weeks || {}).length) seedSchedule(); } }, fail);
 </script>
 </body>
 </html>
