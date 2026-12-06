@@ -7,6 +7,7 @@
      - Turbo / Hyper turbo: common fast formats (12 and 6 minute levels, 10,000 chips), built on the same ladder.
    Ante styles: "bb" = big blind ante (the big blind posts one ante for the table, usually = the big blind; the modern way),
      "classic" = every player antes (about 1/8 of the big blind; the old way), "none".
+   All of them start at 25/50 (25/50 and 50/100 added in front where the sheet starts higher).
    A tournament keeps its own list: t.levels = [{ sb, bb, ante } or { brk: minutes }], t.ante = style, t.level = minutes. */
 
 /* Shared ladder (small / big), WSOP Circuit sheet. */
@@ -21,8 +22,12 @@ const DEEP = [[100,200],[200,300],[200,400],[300,500],[300,600],[400,800],[500,1
 const CLASSIC = [[50,100,0],[75,150,0],[100,200,0],[100,200,25],[150,300,50],[200,400,50],[250,500,75],[300,600,75],[400,800,100],[500,1000,100],
   [600,1200,200],[800,1600,200],[1000,2000,300],[1200,2400,400],[1500,3000,500],[2000,4000,500],[2500,5000,500],[3000,6000,1000],[4000,8000,1000],[5000,10000,1000]];
 
+/* Every structure starts at 25/50: these levels go in front of the sheet's levels (breaks move back to match). */
+const START = [[25, 50], [50, 100]];
 const build = (ladder, ante, breaks) => {
-  const out = [];
+  const out = [], pre = START.filter(p => p[1] < ladder[0][1]);
+  ladder = [...pre.map(p => ladder[0].length > 2 ? [...p, 0] : p), ...ladder];
+  breaks = Object.fromEntries(Object.entries(breaks).map(([k, v]) => [+k + pre.length, v]));
   ladder.forEach((l, i) => {
     out.push({ sb: l[0], bb: l[1], ante: ante === "classic" ? (l[2] != null ? l[2] : classicAnte(l[1], i)) : ante === "bb" ? l[1] : 0 });
     if (breaks[i + 1]) out.push({ brk: breaks[i + 1] });

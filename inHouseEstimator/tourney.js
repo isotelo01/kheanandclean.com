@@ -29,9 +29,9 @@ export const $ = id => document.getElementById(id);
 
 /* Blind levels: each tournament keeps its own list (t.levels, built from a preloaded structure on the creator page).
    Older tournaments without one use this default ladder (big blind ante from level 3). A level is { sb, bb, ante } or a break { brk: minutes }. */
-const BL = [[100,200],[100,300],[200,400],[300,600],[400,800],[500,1000],[600,1200],[800,1600],[1000,2000],[1200,2400],[1500,3000],
+const BL = [[25,50],[50,100],[100,200],[100,300],[200,400],[300,600],[400,800],[500,1000],[600,1200],[800,1600],[1000,2000],[1200,2400],[1500,3000],
   [2000,4000],[2500,5000],[3000,6000],[4000,8000],[5000,10000],[6000,12000],[8000,16000],[10000,20000],[15000,30000],[20000,40000],[25000,50000]];
-export const LEVELS = BL.map(([sb, bb], i) => ({ sb, bb, ante: i >= 2 ? bb : 0 }));
+export const LEVELS = BL.map(([sb, bb], i) => ({ sb, bb, ante: i >= 4 ? bb : 0 }));
 export const levelsOf = t => (t.levels && t.levels.length ? t.levels : LEVELS);
 export const levelMs = (t, i) => { const L = levelsOf(t)[i || 0] || {}; return (L.brk ? L.brk : Math.max(1, +t.level || 20)) * 60000; };
 /* "Level 5" counts only playing levels (breaks don't get a number). */
