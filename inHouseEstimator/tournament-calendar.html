@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Tournament Calendar</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Tournament Calendar: month view of the tournaments; tap a day to see that day's tournaments. */
+.mh{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.mh b{flex:1;font-size:20px;text-align:center}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.dow{font-size:12px;color:var(--muted);text-align:center;font-weight:700;padding:4px 0}
+.d{min-height:64px;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:5px;cursor:pointer;display:flex;flex-direction:column;gap:3px;overflow:hidden}
+.d.off{opacity:.3}
+.d.today{border-color:var(--gold)}
+.d.sel{background:rgba(227,182,74,.14);border-color:var(--gold)}
+.d .n{font-size:13px;font-weight:700}
+.d .ev{font-size:11px;line-height:1.2;background:var(--gold);color:#000;border-radius:5px;padding:1px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700}
+.d .dot{display:none}
+@media (max-width:560px){ .d{min-height:48px} .d .ev{display:none} .d .dot{display:block;width:7px;height:7px;border-radius:50%;background:var(--gold)} }
+#day{margin-top:14px}
+.row a{color:#fff;text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" data-p="tournament-hub.html" href="./tournament-hub.html">&lsaquo; Tournaments</a>
+  <div class="top"><h1>Tournament Calendar</h1><a class="btn" data-p="tournaments.html" href="./tournaments.html">+ New</a></div>
+  <div class="box">
+    <div class="mh"><button class="btn ghost sm" id="prev">&lsaquo;</button><b id="mon"></b><button class="btn ghost sm" id="nxt">&rsaquo;</button></div>
+    <div class="cal" id="cal"></div>
+  </div>
+  <div class="box" id="day"></div>
+</div>
+<script type="module">
+import { CASINO } from "./pt-people.js";
+import { TREF, sub, esc, money, entries, $ } from "./tourney.js";
+document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
+const iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+let tours = {}, view = new Date(), sel = iso(new Date());
+view.setDate(1);
+function draw() {
+  const by = {}; Object.entries(tours).forEach(([id, t]) => { if (t && t.name && t.date) (by[t.date] = by[t.date] || []).push([id, t]); });
+  Object.values(by).forEach(a => a.sort((x, y) => (x[1].time || "").localeCompare(y[1].time || "")));
+  $("mon").textContent = view.toLocaleString([], { month: "long", year: "numeric" });
+  const start = new Date(view), today = iso(new Date()); start.setDate(1 - start.getDay());
+  let h = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(d => `<div class="dow">${d}</div>`).join("");
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(start); d.setDate(start.getDate() + i); const k = iso(d), ev = by[k] || [];
+    h += `<div class="d${d.getMonth() !== view.getMonth() ? " off" : ""}${k === today ? " today" : ""}${k === sel ? " sel" : ""}" data-d="${k}">
+      <span class="n">${d.getDate()}</span>${ev.length ? `<span class="dot"></span>` : ""}${ev.slice(0, 2).map(([, t]) => `<span class="ev">${esc(t.name)}</span>`).join("")}${ev.length > 2 ? `<span class="hint" style="font-size:11px">+${ev.length - 2} more</span>` : ""}</div>`;
+  }
+  $("cal").innerHTML = h;
+  const list = by[sel] || [];
+  $("day").innerHTML = `<div class="lbl" style="margin-bottom:6px">${esc(new Date(sel + "T12:00").toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }))}</div>` +
+    (list.length ? list.map(([id, t]) => `<div class="row"><div class="nm"><b>${esc(t.name)}</b><div class="hint">${t.time ? esc(new Date(sel + "T" + t.time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) + " &middot; " : ""}${esc(t.game)} &middot; ${money(t.buyIn)} buy-in &middot; ${entries(t)} signed up</div></div>
+      <a class="btn sm ghost" href="./tournament-signups.html?casino=${CASINO}&t=${encodeURIComponent(id)}">Sign-ups</a></div>`).join("")
+    : `<div class="hint">No tournaments this day.</div>`);
+}
+$("cal").onclick = e => { const d = e.target.closest("[data-d]"); if (d) { sel = d.dataset.d; draw(); } };
+$("prev").onclick = () => { view.setMonth(view.getMonth() - 1); draw(); };
+$("nxt").onclick = () => { view.setMonth(view.getMonth() + 1); draw(); };
+draw(); sub(TREF, v => { tours = v; draw(); });
+</script>
+</body>
+</html>

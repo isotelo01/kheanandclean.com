@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex, nofollow">
+<title>Tournament Clock</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Tournament Clock: the big clock for a TV, with the floor's controls under it (hide them with Full screen).
+   Levels move up on their own when time runs out. Same clock shows on the Dealer Screen. */
+body{background:#000}
+.clock{text-align:center;padding:10px 0}
+.tn{font-size:clamp(20px,3.5vw,40px);font-weight:700}
+.lv{color:var(--gold);font-size:clamp(16px,2.6vw,30px);font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin-top:6px}
+.time{font-size:clamp(90px,22vw,280px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums;margin:8px 0}
+.time.paused{color:var(--muted)}
+.time.low{color:var(--bad)}
+.blinds{font-size:clamp(34px,7vw,90px);font-weight:800;font-variant-numeric:tabular-nums}
+.ante{font-size:clamp(16px,2.6vw,30px);color:var(--muted)}
+.nextl{margin-top:10px;font-size:clamp(14px,2vw,22px);color:var(--muted)}
+.facts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:22px 0}
+.facts .box{text-align:center;padding:12px 8px}
+.facts b{font-size:clamp(20px,3vw,34px);font-variant-numeric:tabular-nums}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.ctl .btn{min-width:110px}
+@media (max-width:560px){ .facts{grid-template-columns:repeat(2,1fr)} }
+body.fs .floor{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="floor">
+    <a class="back" data-p="tournament-hub.html" href="./tournament-hub.html">&lsaquo; Tournaments</a>
+    <div style="display:flex;gap:8px;margin:8px 0"><select id="pick"></select><button class="btn ghost" id="fs">Full screen</button></div>
+  </div>
+  <div id="main"></div>
+  <div class="floor ctl" id="ctl" hidden>
+    <button class="btn ghost" id="lvDown">&lsaquo; Level</button>
+    <button class="btn ghost" id="minDown">&minus;1 min</button>
+    <button class="btn" id="go">Start</button>
+    <button class="btn ghost" id="minUp">+1 min</button>
+    <button class="btn ghost" id="lvUp">Level &rsaquo;</button>
+    <button class="btn ghost" id="reset">Restart level</button>
+  </div>
+</div>
+<script type="module">
+import { CASINO } from "./pt-people.js";
+import { TREF, CLOCKREF, setDoc, sub, esc, money, chips, entries, left, pool, avgStack, sorted, pickDefault, LEVELS, levelMs, timeLeft, fmtClock, $ } from "./tourney.js";
+document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
+let tours = {}, clocks = {}, tid = new URLSearchParams(location.search).get("t") || "";
+const fail = () => {};
+const clk = () => clocks[tid] || { level: 0, running: false };
+const setClock = v => { v = { endsAt: null, left: null, ...v }; clocks[tid] = v; setDoc(CLOCKREF, { [tid]: v }, { merge: true }).catch(fail); draw(); };   // whole clock for this tournament
+function draw() {
+  const T = sorted(tours); if (!tours[tid]) tid = pickDefault(tours);
+  $("pick").innerHTML = T.map(([id, t]) => `<option value="${esc(id)}"${id === tid ? " selected" : ""}>${esc(t.name)}</option>`).join("") || `<option>No tournaments yet</option>`;
+  const t = tours[tid]; $("ctl").hidden = !t;
+  if (!t) { $("main").innerHTML = `<p class="hint">Make a tournament in the Tournament Creator first.</p>`; return; }
+  const c = clk(), L = LEVELS[Math.min(c.level, LEVELS.length - 1)], N = LEVELS[c.level + 1], ms = timeLeft(c, t);
+  $("main").innerHTML = `<div class="clock"><div class="tn">${esc(t.name)}</div><div class="lv">Level ${c.level + 1}${c.running ? "" : " &middot; paused"}</div>
+      <div class="time${c.running ? (ms < 60000 ? " low" : "") : " paused"}">${fmtClock(ms)}</div>
+      <div class="blinds">${chips(L.sb)} / ${chips(L.bb)}</div><div class="ante">${L.ante ? "Big blind ante " + chips(L.ante) : "No ante"}</div>
+      <div class="nextl">${N ? `Next: ${chips(N.sb)} / ${chips(N.bb)}${N.ante ? " &middot; ante " + chips(N.ante) : ""}` : "Last level"}</div></div>
+    <div class="facts"><div class="box"><div class="hint">Players</div><b>${left(t)} / ${entries(t)}</b></div>
+      <div class="box"><div class="hint">Prize pool</div><b style="color:var(--ok)">${money(pool(t))}</b></div>
+      <div class="box"><div class="hint">Avg stack</div><b>${chips(avgStack(t))}</b></div>
+      <div class="box"><div class="hint">Level length</div><b>${t.level || 20} min</b></div></div>`;
+  $("go").textContent = c.running ? "Pause" : "Start";
+  $("go").className = "btn" + (c.running ? " bad" : " ok");
+}
+/* Tick: redraw each second; when a level runs out, move to the next. */
+setInterval(() => {
+  const t = tours[tid], c = clocks[tid];
+  if (t && c && c.running && c.endsAt <= Date.now() && c.level < LEVELS.length - 1) setClock({ level: c.level + 1, running: true, endsAt: c.endsAt + levelMs(t) });
+  else draw();
+}, 1000);
+const t = () => tours[tid];
+$("go").onclick = () => { const c = clk(), ms = timeLeft(c, t());
+  setClock(c.running ? { level: c.level, running: false, left: ms } : { level: c.level, running: true, endsAt: Date.now() + ms }); };
+const shift = d => { const c = clk(), ms = Math.max(1000, timeLeft(c, t()) + d);
+  setClock(c.running ? { ...c, endsAt: Date.now() + ms } : { level: c.level, running: false, left: ms }); };
+const toLevel = n => { const c = clk(), ms = levelMs(t()); n = Math.max(0, Math.min(LEVELS.length - 1, n));
+  setClock(c.running ? { level: n, running: true, endsAt: Date.now() + ms } : { level: n, running: false, left: ms }); };
+$("minUp").onclick = () => shift(60000); $("minDown").onclick = () => shift(-60000);
+$("lvUp").onclick = () => toLevel(clk().level + 1); $("lvDown").onclick = () => toLevel(clk().level - 1);
+$("reset").onclick = () => toLevel(clk().level);
+$("pick").onchange = () => { tid = $("pick").value; draw(); };
+$("fs").onclick = () => { document.body.classList.add("fs"); (document.documentElement.requestFullscreen || (() => {})).call(document.documentElement); };
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) document.body.classList.remove("fs"); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") document.body.classList.remove("fs"); });
+$("main").onclick = () => { if (document.body.classList.contains("fs") && !document.fullscreenElement) document.body.classList.remove("fs"); };   // phones: tap the clock to get the controls back
+draw();
+sub(TREF, v => { tours = v; draw(); }); sub(CLOCKREF, v => { clocks = v; draw(); });
+</script>
+</body>
+</html>

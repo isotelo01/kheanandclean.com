@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Player Sign-ups</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Player Sign-ups: pick a tournament, register players (name autocompletes from the player list), remove or bust them. */
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+.stats .box{padding:12px 14px}
+.stats b{font-size:22px}
+.reg{display:flex;gap:8px;margin-bottom:8px}
+.reg .btn{height:48px}
+.out{opacity:.5}
+.row a{color:#fff;text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" data-p="tournament-hub.html" href="./tournament-hub.html">&lsaquo; Tournaments</a>
+  <div class="top"><h1>Player Sign-ups</h1></div>
+  <select id="pick"></select>
+  <div id="main"></div>
+  <datalist id="players"></datalist>
+</div>
+<script type="module">
+import { CASINO } from "./pt-people.js";
+import { TREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, entries, left, pool, sorted, pickDefault, whenOf, $ } from "./tourney.js";
+document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
+let tours = {}, roster = {}, profiles = {}, tid = new URLSearchParams(location.search).get("t") || "";
+const nameOf = c => (profiles[c] && profiles[c].name) || (roster[c] && roster[c].name) || ROSTER[c] || c;
+const fail = () => alert("Not syncing with the server.");
+function draw() {
+  const a = document.activeElement; if (a && a.id === "rin" && a.value) return;   // don't wipe a name being typed
+  const T = sorted(tours); if (!tours[tid]) tid = pickDefault(tours);
+  $("pick").innerHTML = T.length ? T.map(([id, t]) => `<option value="${esc(id)}"${id === tid ? " selected" : ""}>${esc(t.name)}${t.date ? " — " + esc(whenOf(t).toLocaleDateString([], { month: "short", day: "numeric" })) : ""}</option>`).join("") : `<option>No tournaments yet</option>`;
+  const pl = [...new Set(Object.keys({ ...ROSTER, ...roster }).map(nameOf))].sort();
+  if ($("players").childElementCount !== pl.length) $("players").innerHTML = pl.map(n => `<option value="${esc(n)}">`).join("");
+  const t = tours[tid];
+  if (!t) { $("main").innerHTML = `<p class="hint">Make a tournament in the Tournament Creator first.</p>`; return; }
+  const P = Object.entries(t.players || {}).sort((x, y) => x[1].at - y[1].at);
+  $("main").innerHTML = `<div class="stats"><div class="box"><div class="hint">Signed up</div><b>${entries(t)}${t.max ? " / " + t.max : ""}</b></div>
+      <div class="box"><div class="hint">Still in</div><b>${left(t)}</b></div><div class="box"><div class="hint">Prize pool</div><b style="color:var(--ok)">${money(pool(t))}</b></div></div>
+    <div class="box"><div class="reg"><input id="rin" list="players" placeholder="Player name" autocomplete="off"><button class="btn ok" id="rgo">Sign up</button></div>
+      ${P.map(([c, v], i) => `<div class="row${v.out ? " out" : ""}"><div class="nm">${i + 1}. ${ROSTER[c] || roster[c] ? `<a href="./player-tracker.html?profile=${encodeURIComponent(c)}">${esc(nameOf(c))}</a>` : esc(v.name)}
+          ${v.out ? `<span class="hint"> &middot; out${v.place ? " (" + v.place + ")" : ""}</span>` : ""}</div>
+        ${v.out ? `<button class="btn sm ghost" data-back="${esc(c)}">Back in</button>` : `<button class="btn sm ghost" data-bust="${esc(c)}">Bust</button>`}
+        <button class="x" data-rm="${esc(c)}" title="Remove">&times;</button></div>`).join("") || `<div class="hint">No one signed up yet.</div>`}</div>`;
+}
+const save = (c, v) => setDoc(TREF, { [tid]: { players: { [c]: v } } }, { merge: true }).catch(fail);
+function signup() {
+  const t = tours[tid], name = ($("rin").value || "").trim(); if (!t || !name) return;
+  if (t.max && entries(t) >= t.max) { alert("This tournament is full."); return; }
+  const card = Object.keys({ ...ROSTER, ...roster }).find(c => nameOf(c).toLowerCase() === name.toLowerCase()) || ("w" + Date.now());   // w = walk-in, not a saved player
+  if ((t.players || {})[card]) { alert(nameOf(card) + " is already signed up."); return; }
+  const v = { name: card[0] === "w" ? name : nameOf(card), at: Date.now() };
+  t.players = { ...(t.players || {}), [card]: v }; save(card, v); $("rin").value = ""; draw(); $("rin").focus();
+}
+document.addEventListener("click", e => {
+  const t = tours[tid]; if (!t) return;
+  if (e.target.id === "rgo") return signup();
+  const b = e.target.closest("[data-bust]"), k = e.target.closest("[data-back]"), r = e.target.closest("[data-rm]");
+  if (b) { const c = b.dataset.bust, place = left(t); t.players[c] = { ...t.players[c], out: Date.now(), place }; save(c, t.players[c]); draw(); }
+  if (k) { const c = k.dataset.back; t.players[c] = { name: t.players[c].name, at: t.players[c].at }; save(c, { out: deleteField(), place: deleteField() }); draw(); }
+  if (r) { const c = r.dataset.rm; if (!confirm("Remove " + nameOf(c) + "?")) return; delete t.players[c]; save(c, deleteField()); draw(); }
+});
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "rin") signup(); });
+$("pick").onchange = () => { tid = $("pick").value; draw(); };
+draw();
+sub(TREF, v => { tours = v; draw(); }, fail);
+sub(ROSTREF, v => { roster = v; draw(); }); sub(PROFREF, v => { profiles = v; draw(); });
+</script>
+</body>
+</html>

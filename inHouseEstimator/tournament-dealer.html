@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex, nofollow">
+<title>Dealer Screen</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Dealer Screen (tournament): for the dealer's tablet. Shows the live clock (time, blinds, ante, next level) from the
+   Tournament Clock, and lets the dealer bust a player out (they get the next finishing place). */
+body{background:#000}
+.lay{display:grid;grid-template-columns:3fr 2fr;gap:14px;align-items:start}
+@media (max-width:760px){ .lay{grid-template-columns:1fr} }
+.big{text-align:center;padding:22px 12px}
+.lv{color:var(--gold);font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.time{font-size:clamp(70px,13vw,160px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums;margin:6px 0}
+.time.paused{color:var(--muted)}
+.time.low{color:var(--bad)}
+.blinds{font-size:clamp(34px,6vw,72px);font-weight:800;font-variant-numeric:tabular-nums}
+.sub{color:var(--muted);font-size:18px}
+.mini{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+.mini .box{text-align:center;padding:10px}
+.mini b{font-size:22px}
+#q{margin-bottom:6px}
+.list{max-height:60vh;overflow:auto}
+</style>
+</head>
+<body>
+<div class="wrap" style="max-width:1300px">
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><a class="back" data-p="tournament-hub.html" href="./tournament-hub.html">&lsaquo; Tournaments</a>
+    <select id="pick" style="flex:1"></select></div>
+  <div id="main"></div>
+</div>
+<script type="module">
+import { CASINO } from "./pt-people.js";
+import { TREF, CLOCKREF, setDoc, sub, esc, money, chips, entries, left, pool, avgStack, sorted, pickDefault, LEVELS, timeLeft, fmtClock, $ } from "./tourney.js";
+document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
+let tours = {}, clocks = {}, tid = new URLSearchParams(location.search).get("t") || "", q = "";
+function drawClock() {
+  const t = tours[tid], el = $("clk"); if (!t || !el) return;
+  const c = clocks[tid] || { level: 0, running: false }, L = LEVELS[Math.min(c.level, LEVELS.length - 1)], N = LEVELS[c.level + 1], ms = timeLeft(c, t);
+  el.innerHTML = `<div class="lv">Level ${c.level + 1}${c.running ? "" : " &middot; paused"}</div>
+    <div class="time${c.running ? (ms < 60000 ? " low" : "") : " paused"}">${fmtClock(ms)}</div>
+    <div class="blinds">${chips(L.sb)} / ${chips(L.bb)}</div><div class="sub">${L.ante ? "Big blind ante " + chips(L.ante) : "No ante"}</div>
+    <div class="sub" style="margin-top:8px">${N ? `Next: ${chips(N.sb)} / ${chips(N.bb)}${N.ante ? " &middot; ante " + chips(N.ante) : ""}` : "Last level"}</div>`;
+}
+function draw() {
+  const a = document.activeElement; const typing = a && a.id === "q";
+  const T = sorted(tours); if (!tours[tid]) tid = pickDefault(tours);
+  $("pick").innerHTML = T.map(([id, t]) => `<option value="${esc(id)}"${id === tid ? " selected" : ""}>${esc(t.name)}</option>`).join("") || `<option>No tournaments yet</option>`;
+  const t = tours[tid];
+  if (!t) { $("main").innerHTML = `<p class="hint">No tournament yet.</p>`; return; }
+  const inP = Object.entries(t.players || {}).filter(([, p]) => !p.out && (!q || p.name.toLowerCase().includes(q))).sort((x, y) => x[1].name.localeCompare(y[1].name));
+  const listHtml = inP.map(([c, p]) => `<div class="row"><div class="nm">${esc(p.name)}</div><button class="btn sm bad" data-bust="${esc(c)}">Bust</button></div>`).join("") || `<div class="hint">${q ? "No match." : "No players left."}</div>`;
+  if (typing && $("list")) { $("list").innerHTML = listHtml; return; }
+  $("main").innerHTML = `<div class="lay"><div><div class="box big" id="clk"></div>
+      <div class="mini"><div class="box"><div class="hint">Players</div><b>${left(t)} / ${entries(t)}</b></div>
+        <div class="box"><div class="hint">Avg stack</div><b>${chips(avgStack(t))}</b></div>
+        <div class="box"><div class="hint">Prize pool</div><b style="color:var(--ok)">${money(pool(t))}</b></div></div></div>
+    <div class="box"><div class="lbl" style="margin-bottom:8px">Players still in</div><input id="q" type="search" placeholder="Find a player" value="${esc(q)}" autocomplete="off">
+      <div class="list" id="list">${listHtml}</div></div></div>`;
+  drawClock();
+}
+document.addEventListener("input", e => { if (e.target.id === "q") { q = e.target.value.trim().toLowerCase(); draw(); } });
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-bust]"), t = tours[tid]; if (!b || !t) return;
+  const c = b.dataset.bust, place = left(t);
+  if (!confirm("Bust " + t.players[c].name + "? They finish in place " + place + ".")) return;
+  t.players[c] = { ...t.players[c], out: Date.now(), place };
+  setDoc(TREF, { [tid]: { players: { [c]: t.players[c] } } }, { merge: true }).catch(() => alert("Not syncing with the server.")); draw();
+});
+$("pick").onchange = () => { tid = $("pick").value; q = ""; draw(); };
+setInterval(drawClock, 1000);
+draw();
+sub(TREF, v => { tours = v; draw(); }); sub(CLOCKREF, v => { clocks = v; drawClock(); });
+</script>
+</body>
+</html>
