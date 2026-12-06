@@ -70,6 +70,7 @@ export const ANTE_NAMES = { bb: "Big blind ante", classic: "Classic ante (everyo
    Past 9th, places pay in tiers (10-12, 13-15, 16-18, 19-27, 28-36, ...): everyone in a tier gets the same. */
 export const PAYOUT_STYLES = { standard: { name: "Standard", k: .95, pct: .12 }, top: { name: "Top heavy", k: 1.2, pct: .10 }, flat: { name: "Flat", k: .7, pct: .20 } };
 export function placesPaid(n, p) {
+  if (p.style === "custom") return Math.min(n, (p.custom || []).filter(v => +v > 0).length);
   if (n < 2) return n;
   const s = PAYOUT_STYLES[p.style] || PAYOUT_STYLES.standard;
   const k = p.paid === "tables" ? Math.ceil(n / 9) + (+p.plus || 0) : Math.ceil(n * s.pct);
@@ -85,6 +86,10 @@ const tiersFor = paid => {   // [[from, to], ...] 1-based places
 export function payoutTable(n, p) {
   const paid = placesPaid(n, p), s = PAYOUT_STYLES[p.style] || PAYOUT_STYLES.standard;
   if (!paid) return [];
+  if (p.style === "custom") {   // your own percents; fewer players than places: the paid places share the 100%
+    const C = (p.custom || []).filter(v => +v > 0).slice(0, paid), tot = C.reduce((a, b) => a + +b, 0) || 1;
+    return C.map((v, i) => ({ from: i + 1, to: i + 1, pct: +v / tot * 100 }));
+  }
   const w = i => 1 / Math.pow(i, s.k);
   const tiers = tiersFor(paid).map(([a, b]) => { let sum = 0; for (let i = a; i <= b; i++) sum += w(i); return { from: a, to: b, each: sum / (b - a + 1), cnt: b - a + 1 }; });
   const tot = tiers.reduce((x, t) => x + t.each * t.cnt, 0);
