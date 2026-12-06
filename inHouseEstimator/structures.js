@@ -34,7 +34,13 @@ const build = (ladder, ante, breaks) => {
   });
   return out;
 };
+/* House ladder (Israel's): 25/50, 50/100, 75/150, 100/200, 150/300, 200/400, 300/600, then by 100s to 1,000/2,000, then up. */
+const HOUSE = [[25,50],[50,100],[75,150],[100,200],[150,300],[200,400],[300,600],[400,800],[500,1000],[600,1200],[700,1400],[800,1600],[900,1800],[1000,2000],
+  [1500,3000],[2000,4000],[2500,5000],[3000,6000],[4000,8000],[5000,10000],[6000,12000],[8000,16000],[10000,20000],[15000,30000],[20000,40000],[25000,50000],[30000,60000],[40000,80000],[50000,100000]];
+const fromLevel = (levels, n) => { let k = 0; return levels.map(l => l.brk ? l : (++k < n ? { ...l, ante: 0 } : l)); };
 export const STRUCTURES = {
+  house:   { name: "House (by 100s)", desc: "25/50 · 50/100 · 75/150 · 100/200 · 150/300 · 200/400 · 300/600, then by 100s · big blind ante from 100/200", stack: 20000, min: 20, ante: "bb",
+             levels: () => fromLevel(build(HOUSE, "bb", { 4: 10, 8: 10, 12: 10, 16: 10, 20: 10 }), 4) },
   wsop:    { name: "WSOP style", desc: "40,000 chips · 25 min · big blind ante", stack: 40000, min: 25, ante: "bb",
              levels: () => build(LADDER, "bb", { 4: 15, 8: 15, 12: 15, 16: 45, 20: 15 }) },
   daily:   { name: "Daily regular", desc: "20,000 chips · 20 min · big blind ante", stack: 20000, min: 20, ante: "bb",
