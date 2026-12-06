@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex, nofollow">
+<title>Floor Display</title>
+<style>
+/* Floor Display: the TV on the casino floor. Casino logo + clock on top, rotating promotion / tournament slides,
+   the Bad Beat Jackpot always on screen, and the daily rotation (today's tournaments and specials) scrolling along the bottom.
+   Live from the Player Tracker: promotions (playerTracker/promos), tournaments, and the jackpot (playerTracker/badbeat,
+   set on the Promotions page). Tap anywhere for full screen. Made for a 16:9 TV; scales to any screen. */
+:root{--gold:#E3B64A;--gold2:#fff1c1;--gold3:#a87c1f;--ink:#05070c;--line:rgba(227,182,74,.35)}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#000;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+/* 1920x1080 stage, scaled to fit the screen */
+#stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform-origin:center;display:grid;grid-template-rows:190px minmax(0,1fr) 96px;grid-template-columns:100%;overflow:hidden;
+  background:radial-gradient(ellipse at 30% 40%,#14213a 0%,#070b14 55%,#000 100%)}
+#stage::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(115deg,rgba(255,255,255,.018) 0 2px,transparent 2px 9px);pointer-events:none}
+.goldtxt{background:linear-gradient(180deg,var(--gold2) 0%,var(--gold) 45%,var(--gold3) 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+/* top bar */
+.top{display:flex;align-items:center;gap:28px;padding:0 56px;border-bottom:2px solid var(--line);background:linear-gradient(180deg,rgba(0,0,0,.6),rgba(0,0,0,.2))}
+/* 3D logo: a thick gold medallion turning slowly, lit from the top right at 45 degrees */
+.coin{position:relative;width:206px;height:160px;margin-top:4px;perspective:1100px;flex:none}
+.c3d{position:absolute;inset:0;transform-style:preserve-3d}
+.c3d img{position:absolute;inset:0;width:100%;height:100%}
+.c3d .face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.c3d .glare{position:absolute;inset:0;pointer-events:none;mix-blend-mode:screen;-webkit-mask:url(../images/edh-casino-logo.png) center/100% 100% no-repeat;mask:url(../images/edh-casino-logo.png) center/100% 100% no-repeat}
+.coin .floor{position:absolute;left:8%;right:8%;bottom:-14px;height:22px;border-radius:50%;background:radial-gradient(ellipse,rgba(0,0,0,.75),transparent 70%);filter:blur(4px)}
+.coin .rays{position:absolute;right:-120px;top:-150px;width:420px;height:420px;pointer-events:none;background:conic-gradient(from 200deg at 70% 30%,transparent 0 8%,rgba(255,241,193,.10) 10%,transparent 13%,rgba(255,241,193,.07) 17%,transparent 21%);filter:blur(2px)}
+.top .ttl{flex:1}
+.top .ttl b{display:block;font-size:46px;font-weight:900;letter-spacing:.04em;text-transform:uppercase}
+.top .ttl span{font-size:22px;color:rgba(255,255,255,.65);letter-spacing:.3em;text-transform:uppercase}
+.top .clock{text-align:right}
+.top .clock b{display:block;font-size:56px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+.top .clock span{font-size:22px;color:rgba(255,255,255,.65)}
+/* middle */
+.mid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:36px;padding:36px 56px;min-height:0}
+/* slides */
+.slides{position:relative;border:2px solid var(--line);border-radius:36px;overflow:hidden;background:linear-gradient(160deg,rgba(227,182,74,.10),rgba(0,0,0,.4) 60%)}
+.slide{position:absolute;inset:0;padding:64px 70px;display:flex;flex-direction:column;justify-content:center;opacity:0;transform:translateX(60px) scale(.98);transition:opacity .9s ease,transform .9s ease}
+.slide.on{opacity:1;transform:none}
+.slide .kind{display:inline-flex;align-self:flex-start;font-size:26px;font-weight:800;letter-spacing:.25em;text-transform:uppercase;color:#000;background:var(--gold);border-radius:999px;padding:8px 26px;margin-bottom:28px}
+.slide h2{font-size:96px;font-weight:900;line-height:1.02;letter-spacing:-.01em}
+.slide .big{font-size:150px;font-weight:900;line-height:1;margin:18px 0;font-variant-numeric:tabular-nums}
+.slide p{font-size:38px;color:rgba(255,255,255,.82);line-height:1.3;margin-top:16px}
+.slide .row{display:flex;gap:18px;flex-wrap:wrap;margin-top:30px}
+.slide .row span{font-size:30px;font-weight:700;border:2px solid var(--line);border-radius:18px;padding:10px 22px;background:rgba(0,0,0,.35)}
+.dots{position:absolute;bottom:26px;left:70px;display:flex;gap:10px}
+.dots i{width:14px;height:14px;border-radius:50%;background:rgba(255,255,255,.25)}
+.dots i.on{background:var(--gold);width:40px;border-radius:8px}
+/* jackpot */
+.jp{position:relative;border-radius:36px;padding:44px 44px 36px;display:flex;flex-direction:column;align-items:center;text-align:center;overflow:hidden;
+  background:radial-gradient(circle at 50% 30%,#3b0a0a 0%,#1a0505 55%,#0a0202 100%);border:3px solid var(--gold);box-shadow:0 0 60px rgba(227,182,74,.25),inset 0 0 80px rgba(0,0,0,.6)}
+.jp::after{content:"";position:absolute;inset:-50%;background:conic-gradient(from 0deg,transparent 0 80%,rgba(255,241,193,.18) 88%,transparent 96%);animation:spin 7s linear infinite;pointer-events:none}
+@keyframes spin{to{transform:rotate(1turn)}}
+.jp .lbl{font-size:34px;font-weight:900;letter-spacing:.3em;text-transform:uppercase;color:#ffd0d0}
+.jp h3{font-size:74px;font-weight:900;line-height:1;margin-top:6px;text-transform:uppercase;letter-spacing:.02em}
+.jp .amt{font-size:128px;font-weight:900;line-height:1;margin:26px 0 22px;font-variant-numeric:tabular-nums;animation:pulse 2.4s ease-in-out infinite;filter:drop-shadow(0 4px 0 rgba(0,0,0,.6))}
+@keyframes pulse{50%{transform:scale(1.035);filter:drop-shadow(0 0 26px rgba(227,182,74,.6))}}
+.split{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;width:100%;position:relative;z-index:1}
+.split div{background:rgba(0,0,0,.45);border:2px solid var(--line);border-radius:22px;padding:16px 8px}
+.split b{display:block;font-size:40px;font-weight:900;font-variant-numeric:tabular-nums}
+.split span{font-size:21px;color:rgba(255,255,255,.75);letter-spacing:.08em;text-transform:uppercase}
+.split em{display:block;font-style:normal;font-size:26px;font-weight:800;color:var(--gold)}
+.jp .qual{position:relative;z-index:1;margin-top:20px;font-size:26px;color:rgba(255,255,255,.8)}
+/* bottom: daily rotation, always on */
+.bot{display:flex;align-items:stretch;min-width:0;border-top:2px solid var(--line);background:#000}
+.bot .tag{flex:none;display:flex;align-items:center;padding:0 34px;background:linear-gradient(180deg,var(--gold2),var(--gold) 50%,var(--gold3));color:#000;font-size:30px;font-weight:900;letter-spacing:.12em;text-transform:uppercase}
+.bot .run{flex:1;min-width:0;overflow:hidden;position:relative}
+.bot .track{position:absolute;left:0;top:50%;margin-top:-26px;display:inline-flex;white-space:nowrap;animation:tick linear infinite;will-change:transform}
+.bot .track span{font-size:36px;font-weight:700;padding:0 34px}
+.bot .track span b{color:var(--gold)}
+.bot .track i{font-style:normal;color:var(--gold);opacity:.6}
+@keyframes tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="top"><div class="coin"><div class="rays"></div><div class="floor" id="cShadow"></div><div class="c3d" id="c3d"></div></div><div class="ttl"><b class="goldtxt">Promotions &amp; Tournaments</b><span>El Dorado Hills Casino</span></div>
+    <div class="clock"><b id="time"></b><span id="date"></span></div></div>
+  <div class="mid">
+    <div class="slides" id="slides"></div>
+    <div class="jp"><div class="lbl">Poker</div><h3 class="goldtxt">Bad Beat Jackpot</h3><div class="amt goldtxt" id="jpAmt">$0</div>
+      <div class="split" id="jpSplit"></div><div class="qual" id="jpQual"></div></div>
+  </div>
+  <div class="bot"><div class="tag" id="botTag">Today</div><div class="run"><div class="track" id="track"></div></div></div>
+</div>
+<script type="module">
+import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { casinoDoc } from "./pt-people.js";
+import { db, TREF, sub, esc, money, chips, occurrences, isRepeat } from "./tourney.js";
+import { runsOn, repeatText, isoOf, DAYS_FULL } from "./repeat.js";
+import { STRUCTURES } from "./structures.js";
+const doc = casinoDoc(fsDoc);
+const PROMREF = doc(db, "playerTracker", "promos"), BBREF = doc(db, "playerTracker", "badbeat");
+const $ = id => document.getElementById(id);
+let promos = {}, tours = {}, bb = {}, slides = [], cur = 0, sig = "";
+
+/* fit the 1920x1080 stage to the screen */
+const fit = () => { const k = Math.min(innerWidth / 1920, innerHeight / 1080); $("stage").style.transform = `translate(-50%,-50%) scale(${k})`; };
+addEventListener("resize", fit); fit();
+document.body.addEventListener("click", () => { const d = document.documentElement; if (!document.fullscreenElement && d.requestFullscreen) d.requestFullscreen().catch(() => {}); });
+
+/* 3D logo: layered copies make the thickness; the face brightness and the glare follow a light
+   at the top right, 45 degrees up, shining at the screen. */
+const LAYERS = 14, DEPTH = 22, LOGO = "../images/edh-casino-logo.png";
+const c3d = $("c3d");
+let h = "";
+for (let i = 0; i < LAYERS; i++) { const z = -DEPTH / 2 + DEPTH * i / (LAYERS - 1); h += `<img class="edge" src="${LOGO}" alt="" style="transform:translateZ(${z}px);filter:brightness(.42) sepia(.6) saturate(1.6)">`; }
+h += `<div class="face" style="transform:translateZ(${DEPTH / 2 + .5}px)"><img id="cFront" src="${LOGO}" alt="El Dorado Hills Casino"><div class="glare" id="gFront"></div></div>`;
+h += `<div class="face" style="transform:rotateY(180deg) translateZ(${DEPTH / 2 + .5}px)"><img id="cBack" src="${LOGO}" alt=""><div class="glare" id="gBack"></div></div>`;
+c3d.innerHTML = h;
+const L = [Math.SQRT1_2 * .75, Math.SQRT1_2, .55];   // light: up and to the right at 45 degrees, toward the viewer
+const ln = Math.hypot(...L); L.forEach((v, i) => L[i] = v / ln);
+function spinLogo(now) {
+  const a = (now / 1000) * (2 * Math.PI / 14), tilt = -8 * Math.PI / 180;   // one turn every 14 seconds, tipped back a little
+  c3d.style.transform = `rotateX(${tilt * 180 / Math.PI}deg) rotateY(${a * 180 / Math.PI}deg)`;
+  [["cFront", "gFront", 0], ["cBack", "gBack", Math.PI]].forEach(([fi, gi, off]) => {
+    const nx = Math.sin(a + off), nz = Math.cos(a + off), ny = -Math.sin(tilt);
+    const d = Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]);
+    $(fi).style.filter = `brightness(${(.45 + .85 * d).toFixed(3)}) drop-shadow(0 0 ${Math.round(18 * d)}px rgba(227,182,74,.45))`;
+    /* glare slides across the face as it turns past the light */
+    const sx = 50 + 160 * (nx - L[0]), op = Math.pow(d, 6);
+    $(gi).style.background = `radial-gradient(circle at ${sx.toFixed(1)}% 22%, rgba(255,250,225,${(.85 * op).toFixed(3)}) 0%, rgba(255,230,150,${(.35 * op).toFixed(3)}) 18%, transparent 42%)`;
+  });
+  const w = Math.abs(Math.cos(a)) * .8 + .2;   // shadow falls down and to the left, away from the light
+  $("cShadow").style.transform = `translateX(-18px) scaleX(${w.toFixed(3)})`;
+  requestAnimationFrame(spinLogo);
+}
+requestAnimationFrame(spinLogo);
+
+/* clock */
+const tick = () => { const n = new Date(); $("time").textContent = n.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  $("date").textContent = n.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }); };
+setInterval(tick, 1000); tick();
+
+/* Bad Beat Jackpot (defaults until set on the Promotions page) */
+let shown = 0;
+function drawJackpot() {
+  const amt = +bb.amount || 75325, L = bb.loser ?? 40, W = bb.winner ?? 20, T = bb.table ?? 40;
+  const from = shown || amt * .97, t0 = performance.now();
+  const step = now => { const p = Math.min(1, (now - t0) / 1600), v = from + (amt - from) * (1 - Math.pow(1 - p, 3)); $("jpAmt").textContent = money(v); if (p < 1) requestAnimationFrame(step); else shown = amt; };
+  requestAnimationFrame(step);
+  $("jpSplit").innerHTML = [["Losing hand", L], ["Winning hand", W], ["Table share", T]].map(([n, p]) => `<div><b class="goldtxt">${p}%</b><em>${money(amt * p / 100)}</em><span>${n}</span></div>`).join("");
+  $("jpQual").textContent = bb.qualifier || "";
+}
+
+/* slides: each promotion, each upcoming tournament, the jackpot split */
+const PTYPE = { freeplay: "Free Play", food: "Food Comp", hourly: "Poker Hours", other: "Promotion" };
+const fmtTime = (d, t) => new Date(d + "T" + (t || "12:00")).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const fmtDay = d => { const today = isoOf(new Date()), tm = new Date(); tm.setDate(tm.getDate() + 1);
+  return d === today ? "Tonight" : d === isoOf(tm) ? "Tomorrow" : new Date(d + "T12:00").toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" }); };
+const buyText = t => money((t.buyIn || 0) + (t.fee || 0) + (t.buyFees || []).reduce((a, f) => a + (f.amt || 0), 0));
+function buildSlides() {
+  const S = [];
+  Object.values(promos).filter(p => p && p.name).sort((a, b) => (a.at || 0) - (b.at || 0)).forEach(p => {
+    const hourly = p.type === "hourly";
+    S.push(`<div class="kind">${PTYPE[p.type] || "Promotion"}</div><h2 class="goldtxt">${esc(p.name)}</h2>
+      ${p.amount && !String(p.name).includes("$") ? `<div class="big">${money(p.amount)}${hourly ? `<span style="font-size:60px"> an hour</span>` : ""}</div>` : ""}
+      <p>${hourly ? "Earned for every hour you play" + ((p.games || []).length ? " on " + esc(p.games.join(", ")) : "") + "." : p.type === "food" ? "Ask the floor about your food comp." : p.type === "freeplay" ? "Ask the floor how to claim your free play." : "Ask the floor for details."}</p>`);
+  });
+  const today = isoOf(new Date());
+  occurrences(tours, 2).filter(o => o[2] >= today).slice(0, 4).forEach(([, t, d]) => {
+    const st = t.startStack || ((t.stack || 0) + (t.dealerChips || 0));
+    S.push(`<div class="kind">Tournament</div><h2 class="goldtxt">${esc(t.name)}</h2><div class="big" style="font-size:110px">${esc(fmtDay(d))} · ${esc(fmtTime(d, t.time))}</div>
+      <div class="row">${t.buyIn ? `<span>${buyText(t)} buy-in</span>` : ""}${st ? `<span>${chips(st)} chips</span>` : ""}${t.level ? `<span>${t.level} min levels</span>` : ""}
+      ${t.structure && STRUCTURES[t.structure] ? `<span>${esc(STRUCTURES[t.structure].name)}</span>` : ""}${isRepeat(t) ? `<span>${esc(repeatText(t))}</span>` : ""}${t.rebuy ? `<span>Rebuys</span>` : ""}${t.addon ? `<span>Add-on</span>` : ""}</div>
+      <p>${esc(t.game || "No-Limit Hold'em")}. Sign up at the poker room.</p>`);
+  });
+  const amt = +bb.amount || 75325;
+  S.push(`<div class="kind">Poker</div><h2 class="goldtxt">Lose big. Win big.</h2><div class="big">${money(amt)}</div>
+    <p>Bad Beat Jackpot. ${bb.loser ?? 40}% to the losing hand, ${bb.winner ?? 20}% to the winning hand, ${bb.table ?? 40}% shared by the table.${bb.qualifier ? " " + esc(bb.qualifier) + "." : ""}</p>`);
+  return S;
+}
+function drawSlides() {
+  const S = buildSlides(), k = S.join("¦");
+  if (k === sig) return; sig = k; slides = S; cur = cur % S.length;
+  $("slides").innerHTML = S.map((h, i) => `<div class="slide${i === cur ? " on" : ""}">${h}</div>`).join("") + `<div class="dots">${S.map((_, i) => `<i class="${i === cur ? "on" : ""}"></i>`).join("")}</div>`;
+}
+setInterval(() => {
+  const el = $("slides").querySelectorAll(".slide"), dots = $("slides").querySelectorAll(".dots i"); if (el.length < 2) return;
+  el[cur].classList.remove("on"); dots[cur].classList.remove("on");
+  cur = (cur + 1) % el.length; el[cur].classList.add("on"); dots[cur].classList.add("on");
+}, 9000);
+
+/* daily rotation along the bottom: today's tournaments, today's specials, then the jackpot */
+function drawTicker() {
+  const today = isoOf(new Date()), items = [];
+  Object.values(tours).filter(t => t && t.name && runsOn(t, today)).sort((a, b) => (a.time || "").localeCompare(b.time || ""))
+    .forEach(t => items.push(`<b>${esc(fmtTime(today, t.time))}</b> ${esc(t.name)}${t.buyIn ? " · " + buyText(t) + " buy-in" : ""}`));
+  Object.values(promos).filter(p => p && p.name).forEach(p => items.push(`<b>${esc(p.name)}</b>${p.type === "hourly" && p.amount && !String(p.name).includes("$") ? " · " + money(p.amount) + " an hour" : ""}`));
+  items.push(`<b>Bad Beat Jackpot</b> ${money(+bb.amount || 75325)}`);
+  $("botTag").textContent = DAYS_FULL[new Date().getDay()];
+  const html = items.map(x => `<span>${x}</span><i>◆</i>`).join("");
+  $("track").innerHTML = html + html;   // twice, so the loop is seamless
+  $("track").style.animationDuration = Math.max(25, items.length * 9) + "s";
+}
+const redraw = () => { drawSlides(); drawTicker(); };
+setInterval(drawTicker, 60000);
+drawJackpot(); redraw();
+sub(PROMREF, v => { promos = v; redraw(); });
+sub(TREF, v => { tours = v; redraw(); });
+sub(BBREF, v => { bb = v; drawJackpot(); redraw(); });
+</script>
+</body>
+</html>

@@ -95,6 +95,13 @@ input,select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);bo
     </div>
     <!-- Hourly money: earned today -->
     <div class="box"><h2>Hourly money today</h2><div id="hList"></div></div>
+    <!-- Bad Beat Jackpot: shown on the Floor Display -->
+    <div class="box f"><h2>Bad Beat Jackpot</h2>
+      <div class="r"><input id="bbAmt" inputmode="decimal" placeholder="Jackpot $"></div>
+      <div class="r"><input id="bbL" inputmode="numeric" placeholder="Loser %"><input id="bbW" inputmode="numeric" placeholder="Winner %"><input id="bbT" inputmode="numeric" placeholder="Table %"></div>
+      <input id="bbQ" placeholder="Qualifying hand, e.g. Aces full of tens or better beaten">
+      <div class="r" style="align-items:center"><button class="btn" id="bbSave">Save</button><a class="btn ghost" href="./floor-display.html" target="_blank">Open Floor Display</a></div>
+      <div class="hint" id="bbMsg">Loser / winner / table split, out of 100%.</div></div>
     <!-- Recently given -->
     <div class="box"><h2>Given</h2><div id="givenList"></div></div>
   </div>
@@ -122,6 +129,7 @@ const LISTREF = doc(db, "playerTracker", "tablelist");
 const PROMREF = doc(db, "playerTracker", "promos"), GIVEREF = doc(db, "playerTracker", "promoGiven");
 /* Promos waiting on a player (not used yet): playerTracker/promoAvail { id: { card, promo, at } } */
 const AVAILREF = doc(db, "playerTracker", "promoAvail");
+const BBREF = doc(db, "playerTracker", "badbeat");   // Bad Beat Jackpot { amount, loser, winner, table, qualifier }
 /* New sign-ups already answered (gave $25 free play or skipped): playerTracker/promoSignup { card: { r, at } } */
 const SUREF = doc(db, "playerTracker", "promoSignup");
 let signup = {};
@@ -298,13 +306,22 @@ function seedPromos() {
   setDoc(AVAILREF, add, { merge: true }).catch(fail); draw();
 }
 
+/* ---- Bad Beat Jackpot ---- */
+const bbFill = v => { const s = (k, x) => { if (document.activeElement !== $(k)) $(k).value = x ?? ""; };
+  s("bbAmt", v.amount ?? 75325); s("bbL", v.loser ?? 40); s("bbW", v.winner ?? 20); s("bbT", v.table ?? 40); s("bbQ", v.qualifier || ""); };
+$("bbSave").onclick = () => {
+  const n = id => parseFloat(String($(id).value).replace(/[$,%]/g, "")) || 0, v = { amount: n("bbAmt"), loser: n("bbL"), winner: n("bbW"), table: n("bbT"), qualifier: $("bbQ").value.trim().slice(0, 120) };
+  if (v.loser + v.winner + v.table !== 100) { $("bbMsg").textContent = "The split adds to " + (v.loser + v.winner + v.table) + "%. Make it 100%."; return; }
+  setDoc(BBREF, v).then(() => $("bbMsg").textContent = "Saved. The Floor Display updates right away.").catch(fail);
+};
+
 /* ---- start (staff only) ---- */
 onAuthStateChanged(getAuth(app), u => {
   /* No login for now (Player Tracker is open to anyone with the link while testing). */
   document.body.style.visibility = "visible";
   draw(); showGames();
   const on = (ref, set) => onSnapshot(ref, snap => { $("warn").style.display = "none"; set(snap.exists() ? snap.data() : {}); draw(); }, fail);
-  on(REF, v => state = v); on(LISTREF, v => tlist = v); on(PROMREF, v => promos = v); on(GIVEREF, v => given = v); on(AVAILREF, v => avail = v);
+  on(REF, v => state = v); on(LISTREF, v => tlist = v); on(PROMREF, v => promos = v); on(GIVEREF, v => given = v); on(AVAILREF, v => avail = v); onSnapshot(BBREF, snap => bbFill(snap.exists() ? snap.data() : {}), () => {});
   /* First time: once players, promos and the waiting list have loaded, put random promos on the players. */
   let seedTried = false;
   onSnapshot(AVAILREF, snap => { if (seedTried) return; seedTried = true; if (!(snap.exists() && snap.data()._seeded)) setTimeout(seedPromos, 1500); }, () => {}); on(SUREF, v => signup = v);
