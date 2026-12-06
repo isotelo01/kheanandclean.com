@@ -125,18 +125,23 @@ $("clear").onclick = () => { if (!confirm("Clear everyone's shifts for this week
 function seedSchedule() {
   data.shifts = JSON.parse(JSON.stringify(START));
   const D = Object.keys(DEALERS).sort((a, b) => DEALERS[a].localeCompare(DEALERS[b]));
-  /* hand out dealers by each shift's need, in order */
-  const slots = []; Object.entries(START).forEach(([id, v]) => { for (let k = 0; k < (v.need || 0); k++) slots.push(id); });
+  /* Dealers split across shifts in proportion to each shift's need; inside a shift, days off are spread out so
+     each day has about the needed number on. Everyone works 5 days, 8-hour shifts. */
+  const S = Object.entries(START), tot = S.reduce((x, [, v]) => x + (v.need || 0), 0);
+  let sizes = S.map(([, v]) => Math.floor((v.need || 0) / tot * D.length)), left = D.length - sizes.reduce((x, y) => x + y, 0);
+  S.map(([, v], i) => [i, (v.need || 0) / tot * D.length - sizes[i]]).sort((a, b) => b[1] - a[1]).slice(0, left).forEach(([i]) => sizes[i]++);
+  const groups = []; let k = 0; S.forEach(([id], i) => { groups.push([id, D.slice(k, k + sizes[i])]); k += sizes[i]; });
   const weeks = {};
   for (let w = 0; w < 4; w++) {
     const m = new Date(mondayOf(new Date())); m.setDate(m.getDate() + 7 * w); const wk = {};
-    D.forEach((num, k) => { const sh = slots[k % slots.length], off = (k * 2 + w) % 7, row = {};
-      for (let i = 0; i < 7; i++) if (i !== off && i !== (off + 1) % 7) row[i] = sh;   // 5 on, 2 off in a row, staggered
-      wk[num] = row; });
+    groups.forEach(([sh, list]) => list.forEach((num, j) => {
+      const off = (Math.round(j * 7 / Math.max(1, list.length)) + w) % 7, row = {};
+      for (let i = 0; i < 7; i++) if (i !== off && i !== (off + 1) % 7) row[i] = sh;   // 5 on, 2 off in a row
+      wk[num] = row; }));
     weeks[iso(m)] = wk;
   }
-  data.weeks = weeks; data.seedV = 5; if (!data.rotation) data.rotation = 40;
-  setDoc(SREF, { shifts: data.shifts, weeks, seedV: 5, rotation: data.rotation, seeded: true }).catch(fail); draw();
+  data.weeks = weeks; data.seedV = 6; if (!data.rotation) data.rotation = 40;
+  setDoc(SREF, { shifts: data.shifts, weeks, seedV: 6, rotation: data.rotation, seeded: true }).catch(fail); draw();
 }
 /* Rotation length (minutes); start times line up on it. */
 function drawRot() {
@@ -147,7 +152,7 @@ function drawRot() {
 $("rot").addEventListener("input", () => { const v = parseInt($("rot").value); if (v >= 5 && v <= 240) { data.rotation = v; save({ rotation: v }); drawRot(); } });
 draw();
 let first = true;
-sub(SREF, v => { data = v; draw(); drawRot(); if (first) { first = false; if ((data.seedV || 0) < 5) seedSchedule(); } }, fail);   // test schedule v2 (staggered shifts) replaces the first test one
+sub(SREF, v => { data = v; draw(); drawRot(); if (first) { first = false; if ((data.seedV || 0) < 6) seedSchedule(); } }, fail);   // test schedule v2 (staggered shifts) replaces the first test one
 </script>
 </body>
 </html>
