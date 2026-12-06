@@ -75,6 +75,7 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--gold) 50%),l
 .chip{height:38px;padding:0 13px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:#fff;font:600 14px system-ui,sans-serif;cursor:pointer}
 .chip.on{background:var(--gold);border-color:var(--gold);color:#000}
 .chips.days{gap:4px;flex-wrap:nowrap}.chips.days .chip{flex:1;min-width:0;padding:0 2px}
+.feeRow{display:grid;grid-template-columns:1fr 110px 36px;gap:8px;align-items:center}
 .rpv{font-size:14px;color:var(--gold);font-weight:600;min-height:20px}
 .rep{font-size:13px;font-weight:700;color:#000;background:var(--gold);border-radius:6px;padding:1px 7px;margin-right:6px}
 [hidden]{display:none!important}
@@ -87,7 +88,7 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--gold) 50%),l
   <div class="warn" id="warn">Not syncing with the server.</div>
   <datalist id="players"></datalist>
   <div class="box" id="newBox" hidden>
-    <h2>New tournament</h2>
+    <h2 id="formTitle">New tournament</h2>
     <div class="sec"><div class="st">Event</div><div class="f">
       <label class="w">Name<input id="nName" placeholder="e.g. Money Back Monday Bounty"></label>
       <label class="w">Game<select id="nGame"></select></label>
@@ -100,9 +101,11 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--gold) 50%),l
     </div></div>
     <div class="sec"><div class="st">Money <span style="color:var(--muted);text-transform:none;letter-spacing:0;font-weight:500">&middot; buy-in goes to the prize pool</span></div><div class="f">
       <label>Buy-in<div class="money"><input id="nBuy" inputmode="decimal" placeholder="0"></div></label>
-      <label>Drop / fee<div class="money"><input id="nFee" inputmode="decimal" placeholder="0"></div></label>
+      <label>Drop<div class="money"><input id="nFee" inputmode="decimal" placeholder="0"></div></label>
       <label>Rebuy<div class="money"><input id="nRebuy" inputmode="decimal" placeholder="None"></div></label>
       <label>Add-on<div class="money"><input id="nAddon" inputmode="decimal" placeholder="None"></div></label>
+      <div class="w" style="grid-column:1/-1"><div id="feeList" style="display:grid;gap:8px"></div>
+        <button type="button" class="btn ghost sm" id="feeAdd" style="margin-top:8px">+ Add fee</button></div>
     </div></div>
     <div class="sec"><div class="st">Structure</div><div class="f">
       <label class="w">Starting stack<input id="nStack" inputmode="numeric" placeholder="20,000"></label>
@@ -144,7 +147,25 @@ const nameOf = c => (profiles[c] && profiles[c].name) || (roster[c] && roster[c]
 
 $("nGame").innerHTML = Object.values(POKER_GAMES).map(g => `<option>${esc(g)}</option>`).join("");
 $("nDate").value = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
-$("newT").onclick = () => { $("newBox").hidden = !$("newBox").hidden; if (!$("newBox").hidden) $("nName").focus(); };
+let editId = "";   // set while editing a tournament
+const resetForm = () => {
+  editId = ""; rep = { type: "once", days: [], nth: [] }; fees = []; drawRep(); drawFees();
+  ["nName", "nBuy", "nFee", "nStack", "nLevel", "nMax", "nRebuy", "nAddon", "nNotes"].forEach(k => $(k).value = "");
+  $("nDate").value = isoOf(new Date()); $("nTime").value = "12:00";
+  $("formTitle").textContent = "New tournament"; $("nSave").textContent = "Create tournament";
+};
+$("newT").onclick = () => { const open = $("newBox").hidden || editId; resetForm(); $("newBox").hidden = !open; if (open) $("nName").focus(); };
+/* Edit: put the tournament back in the form; Save changes keeps its sign-ups. */
+function editT(id) {
+  const t = tours[id]; if (!t) return; resetForm(); editId = id;
+  const v = (k, x) => $(k).value = x ? x : "";
+  v("nName", t.name); v("nBuy", t.buyIn); v("nFee", t.fee); v("nStack", t.stack); v("nLevel", t.level); v("nMax", t.max); v("nRebuy", t.rebuy); v("nAddon", t.addon); v("nNotes", t.notes);
+  $("nDate").value = t.date || isoOf(new Date()); $("nTime").value = t.time || "12:00"; if (t.game) $("nGame").value = t.game;
+  const r = t.repeat || {}; rep = { type: r.type || "once", days: [...(r.days || [])], nth: [...(r.nth || [])] };
+  fees = (t.fees || []).map(f => ({ ...f })); drawRep(); drawFees();
+  $("formTitle").textContent = "Edit tournament"; $("nSave").textContent = "Save changes";
+  $("newBox").hidden = false; window.scrollTo({ top: 0, behavior: "smooth" });
+}
 /* Repeat picker */
 let rep = { type: "once", days: [], nth: [] };
 $("rDays").innerHTML = DAYS.map((d, i) => `<button type="button" class="chip" data-d="${i}">${d}</button>`).join("");
@@ -166,20 +187,30 @@ $("rDays").onclick = e => { const b = e.target.closest("[data-d]"); if (b) { rep
 $("rNth").onclick = e => { const b = e.target.closest("[data-n]"); if (b) { rep.nth = tog(rep.nth, +b.dataset.n); drawRep(); } };
 $("nDate").onchange = drawRep;
 drawRep();
-$("nCancel").onclick = () => { $("newBox").hidden = true; };
+/* Extra fees (e.g. dealer appreciation, bounty): name + amount, + to add, × to delete. */
+let fees = [];
+function drawFees() {
+  $("feeList").innerHTML = fees.map((f, i) => `<div class="feeRow"><input data-fn="${i}" value="${esc(f.name)}" placeholder="Fee name, e.g. Dealer appreciation">
+    <div class="money"><input data-fa="${i}" inputmode="decimal" value="${f.amt || ""}" placeholder="0"></div><button type="button" class="x" data-fx="${i}" title="Delete fee">&times;</button></div>`).join("");
+}
+$("feeAdd").onclick = () => { fees.push({ name: "", amt: 0 }); drawFees(); const n = document.querySelector(`[data-fn="${fees.length - 1}"]`); if (n) n.focus(); };
+$("feeList").oninput = e => { const i = e.target.dataset.fn ?? e.target.dataset.fa; if (i == null) return;
+  if (e.target.dataset.fn != null) fees[i].name = e.target.value.slice(0, 60); else fees[i].amt = num(e.target.value); };
+$("feeList").onclick = e => { const x = e.target.closest("[data-fx]"); if (x) { fees.splice(+x.dataset.fx, 1); drawFees(); } };
+$("nCancel").onclick = () => { resetForm(); $("newBox").hidden = true; };
 $("nSave").onclick = () => {
   const name = $("nName").value.trim().slice(0, 80);
   if (!name) { $("nName").focus(); return; }
   if ((rep.type !== "once" && rep.type !== "daily" && !rep.days.length) || (rep.type === "monthly" && !rep.nth.length)) { drawRep(); return; }
-  const id = "t" + Date.now();
+  const id = editId || "t" + Date.now(), old = tours[id] || {};
   tours[id] = { name, date: $("nDate").value, time: $("nTime").value, game: $("nGame").value, buyIn: num($("nBuy").value), fee: num($("nFee").value),
     stack: num($("nStack").value), level: num($("nLevel").value), max: num($("nMax").value), rebuy: num($("nRebuy").value), addon: num($("nAddon").value),
-    notes: $("nNotes").value.trim().slice(0, 200), players: {}, at: Date.now(),
+    fees: fees.filter(f => f.name.trim() || f.amt).map(f => ({ name: f.name.trim() || "Fee", amt: f.amt || 0 })),
+    notes: $("nNotes").value.trim().slice(0, 200), players: old.players || {}, at: old.at || Date.now(),
     repeat: rep.type === "once" ? { type: "once" } : { type: rep.type, days: rep.type === "daily" ? [] : rep.days, nth: rep.type === "monthly" ? rep.nth : [] } };
-  rep = { type: "once", days: [], nth: [] }; drawRep();
-  setDoc(TREF, { [id]: tours[id] }, { merge: true }).catch(fail);
-  ["nName", "nBuy", "nFee", "nStack", "nLevel", "nMax", "nRebuy", "nAddon", "nNotes"].forEach(k => $(k).value = "");
-  $("newBox").hidden = true; draw();
+  const { players, ...info } = tours[id];   // editing never touches sign-ups
+  setDoc(TREF, { [id]: editId ? info : tours[id] }, { merge: true }).catch(fail);
+  resetForm(); $("newBox").hidden = true; draw();
 };
 
 function draw() {
@@ -191,9 +222,9 @@ function draw() {
     const P = Object.entries(t.players || {}).sort((a, b) => a[1].at - b[1].at), n = P.length;
     const rt = repeatText(t), nx = rt ? nextRun(t) : t.date;
     const when = (rt ? `<span class="rep">${esc(rt)}</span>` : "") + (nx ? esc((rt ? "Next " : "") + new Date(nx + "T" + (t.time || "00:00")).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) : "");
-    return `<div class="box t"><div class="head"><div class="hd"><b>${esc(t.name)}</b><button class="x" data-tdel="${esc(id)}" title="Delete">&times;</button></div>
+    return `<div class="box t"><div class="head"><div class="hd"><b>${esc(t.name)}</b><button class="btn ghost sm" data-tedit="${esc(id)}">Edit</button><button class="x" data-tdel="${esc(id)}" title="Delete">&times;</button></div>
       <div class="when">${when} &middot; ${esc(t.game)}</div>
-      <div class="facts">${t.buyIn ? `<span>Buy-in ${money(t.buyIn)}</span>` : ""}${t.fee ? `<span>Drop ${money(t.fee)}</span>` : ""}${t.stack ? `<span>${t.stack.toLocaleString()} chips</span>` : ""}
+      <div class="facts">${t.buyIn ? `<span>Buy-in ${money(t.buyIn)}</span>` : ""}${t.fee ? `<span>Drop ${money(t.fee)}</span>` : ""}${(t.fees || []).map(f => `<span>${esc(f.name)} ${money(f.amt)}</span>`).join("")}${(t.fee || (t.fees || []).length) && t.buyIn ? `<span style="border-color:var(--gold)">Total ${money((t.buyIn || 0) + (t.fee || 0) + (t.fees || []).reduce((a, f) => a + (f.amt || 0), 0))}</span>` : ""}${t.stack ? `<span>${t.stack.toLocaleString()} chips</span>` : ""}
         ${t.level ? `<span>${t.level} min levels</span>` : ""}${t.rebuy ? `<span>Rebuy ${money(t.rebuy)}</span>` : ""}${t.addon ? `<span>Add-on ${money(t.addon)}</span>` : ""}${t.notes ? `<span>${esc(t.notes)}</span>` : ""}</div></div>
       <div class="stats"><div><div class="hint">Prize pool</div><b class="pool">${money((t.buyIn || 0) * n)}</b></div>
         <div><div class="hint">Entries</div><b>${n}${t.max ? " / " + t.max : ""}</b></div>
@@ -220,6 +251,7 @@ document.addEventListener("click", e => {
   const u = e.target.closest("[data-unreg]");
   if (u) { const t = tours[u.dataset.unreg]; if (!t || !confirm("Remove " + nameOf(u.dataset.c) + "?")) return;
     delete t.players[u.dataset.c]; setDoc(TREF, { [u.dataset.unreg]: { players: { [u.dataset.c]: deleteField() } } }, { merge: true }).catch(fail); draw(); return; }
+  const ed = e.target.closest("[data-tedit]"); if (ed) { editT(ed.dataset.tedit); return; }
   const d = e.target.closest("[data-tdel]");
   if (d) { const t = tours[d.dataset.tdel]; if (!t || !confirm("Delete the tournament \"" + t.name + "\"?")) return;
     delete tours[d.dataset.tdel]; setDoc(TREF, { [d.dataset.tdel]: deleteField() }, { merge: true }).catch(fail); draw(); }
