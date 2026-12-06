@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Live Tournament Control</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Live Tournament Control: the floor's one page while a tournament runs. Clock controls (same clock as the
+   Tournament Clock and Dealer Screen), live numbers, every player with Rebuy / Add-on / Bust, and live payouts.
+   Each date is its own event. Rebuys and add-ons are saved on the player (r, a) and count in the prize pool. */
+.lay{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:14px;align-items:start}
+@media (max-width:860px){ .lay{grid-template-columns:1fr} }
+.clk{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;align-items:center}
+.clk .time{font-size:clamp(44px,8vw,72px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.clk .time.paused{color:var(--muted)}
+.clk .time.low{color:var(--bad)}
+.clk .bl{font-size:clamp(22px,3.5vw,32px);font-weight:800;font-variant-numeric:tabular-nums}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.ctl .btn{flex:1;min-width:84px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+.stats .box{padding:10px 12px}
+.stats b{font-size:20px;font-variant-numeric:tabular-nums}
+.pl{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.pl:last-child{border-bottom:0}
+.pl .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl.out{opacity:.45}
+.cnt{display:inline-flex;align-items:center;gap:4px}
+.cnt button{width:32px;height:32px;border-radius:8px;border:1px solid var(--line);background:var(--field);color:#fff;font:700 16px system-ui;cursor:pointer}
+.cnt b{min-width:18px;text-align:center;font-variant-numeric:tabular-nums}
+.tag{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.gst{font-size:11px;font-weight:700;color:#000;background:var(--muted);border-radius:5px;padding:0 5px;margin-left:4px}
+.pay{display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;font-size:15px;font-variant-numeric:tabular-nums}
+.pay .w{color:var(--ok)}
+.reg{display:flex;gap:8px;margin-bottom:6px}
+.reg .btn{height:48px}
+.hd{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.hd .lbl{flex:1}
+</style>
+</head>
+<body>
+<div class="wrap" style="max-width:1300px">
+  <a class="back" data-p="tournament-hub.html" href="./tournament-hub.html">&lsaquo; Tournaments</a>
+  <div class="top"><h1>Live Tournament Control</h1></div>
+  <select id="pick"></select>
+  <div id="main"></div>
+  <datalist id="players"></datalist>
+</div>
+<script type="module">
+import { CASINO } from "./pt-people.js";
+import { TREF, CLOCKREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, chips, entries, left, pool, avgStack, rebuys, addons, houseTake, chipsInPlay,
+  occurrences, pickDefault, view, playerPatch, keyLabel, levelsOf, levelNo, anteText, levelMs, timeLeft, fmtClock, $ } from "./tourney.js";
+import { payoutMoney, placesPaid, ord } from "./structures.js";
+document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
+const qs = new URLSearchParams(location.search), today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+let tours = {}, clocks = {}, roster = {}, profiles = {}, q = "", key = qs.get("t") ? qs.get("t") + "|" + (qs.get("d") || "") : "";   // key = "id|date"
+const nameOf = c => (profiles[c] && profiles[c].name) || (roster[c] && roster[c].name) || ROSTER[c] || c;
+const fail = () => alert("Not syncing with the server.");
+
+/* ---- clock (shared with Tournament Clock / Dealer Screen) ---- */
+const clk = () => clocks[key] || { level: 0, running: false };
+const setClock = v => { v = { endsAt: null, left: null, ...v }; clocks[key] = v; setDoc(CLOCKREF, { [key]: v }, { merge: true }).catch(fail); drawClock(); };
+const T = () => view(tours, key);
+function drawClock() {
+  const t = T(), el = $("clk"); if (!t || !el) return;
+  const LV = levelsOf(t), c = clk(), i = Math.min(c.level, LV.length - 1), L = LV[i], ms = timeLeft(c, t), N = LV.slice(i + 1).find(l => !l.brk), nb = LV[i + 1] && LV[i + 1].brk;
+  el.innerHTML = `<div class="time${c.running ? (ms < 60000 ? " low" : "") : " paused"}">${fmtClock(ms)}</div>
+    <div><div class="lbl">${L.brk ? "Break" : "Level " + levelNo(t, i)}${c.running ? "" : " · paused"}</div>
+      <div class="bl">${L.brk ? L.brk + " min break" : chips(L.sb) + " / " + chips(L.bb)}</div>
+      <div class="hint">${L.brk ? "" : anteText(t, L) + " · "}${nb ? "next: " + LV[i + 1].brk + " min break" : N ? "next: " + chips(N.sb) + " / " + chips(N.bb) : "last level"}</div></div>`;
+  $("go").textContent = c.running ? "Pause" : "Start"; $("go").className = "btn " + (c.running ? "bad" : "ok");
+}
+setInterval(() => {
+  const t = T(), c = clocks[key];
+  if (t && c && c.running && c.endsAt <= Date.now() && c.level < levelsOf(t).length - 1) setClock({ level: c.level + 1, running: true, endsAt: c.endsAt + levelMs(t, c.level + 1) });
+  else drawClock();
+}, 1000);
+const toLevel = n => { const c = clk(), t = T(); n = Math.max(0, Math.min(levelsOf(t).length - 1, n)); const ms = levelMs(t, n);
+  setClock(c.running ? { level: n, running: true, endsAt: Date.now() + ms } : { level: n, running: false, left: ms }); };
+const shift = d => { const c = clk(), ms = Math.max(1000, timeLeft(c, T()) + d); setClock(c.running ? { ...c, endsAt: Date.now() + ms } : { level: c.level, running: false, left: ms }); };
+
+/* ---- page ---- */
+function draw() {
+  const a = document.activeElement; if (a && (a.id === "rin" || a.id === "q") && a.value) { drawList(); return; }
+  const O = occurrences(tours);
+  if (O.length && !O.some(o => o[0] === key)) { const id = key.split("|")[0], o = O.find(x => x[0].startsWith(id + "|") && x[2] >= today()); key = o ? o[0] : pickDefault(tours); }
+  $("pick").innerHTML = O.map(([k, t, d]) => `<option value="${esc(k)}"${k === key ? " selected" : ""}>${esc(keyLabel(t, d))}</option>`).join("") || `<option>No tournaments yet</option>`;
+  const pl = [...new Set(Object.keys({ ...ROSTER, ...roster }).map(nameOf))].sort();
+  if ($("players").childElementCount !== pl.length) $("players").innerHTML = pl.map(n => `<option value="${esc(n)}">`).join("");
+  const t = T();
+  if (!t) { $("main").innerHTML = `<p class="hint">Make a tournament in the Tournament Creator first.</p>`; return; }
+  $("main").innerHTML = `<div class="lay" style="margin-top:14px"><div>
+      <div class="box"><div class="clk" id="clk"></div>
+        <div class="ctl"><button class="btn ghost" data-c="lvDown">&lsaquo; Level</button><button class="btn ghost" data-c="minDown">&minus;1 min</button><button class="btn" id="go">Start</button>
+          <button class="btn ghost" data-c="minUp">+1 min</button><button class="btn ghost" data-c="lvUp">Level &rsaquo;</button></div></div>
+      <div class="stats" id="stats"></div>
+      <div class="box"><div class="hd"><div class="lbl">Players</div><input id="q" type="search" placeholder="Find" value="${esc(q)}" style="max-width:170px;height:40px"></div>
+        <div class="reg"><input id="rin" list="players" placeholder="Late sign-up: player or guest name" autocomplete="off"><button class="btn ok" id="rgo">Add</button></div>
+        <div id="list"></div></div></div>
+    <div><div class="box"><div class="lbl" style="margin-bottom:8px">Payouts</div><div id="pays"></div></div></div></div>`;
+  drawClock(); drawList();
+}
+function drawList() {
+  const t = T(); if (!t || !$("list")) return;
+  const P = Object.entries(t.players || {}).sort((x, y) => (!!x[1].out - !!y[1].out) || (x[1].out ? (x[1].place || 0) - (y[1].place || 0) : x[1].name.localeCompare(y[1].name)));
+  const show = P.filter(([, p]) => !q || p.name.toLowerCase().includes(q));
+  $("list").innerHTML = show.map(([c, p]) => `<div class="pl${p.out ? " out" : ""}"><div class="nm">${esc(p.name)}${p.guest || c[0] === "w" ? `<span class="gst">Guest</span>` : ""}${p.out ? ` <span class="hint">· ${p.place ? ord(p.place) : "out"}</span>` : ""}</div>
+      ${t.rebuy ? `<span class="cnt"><span class="tag">R</span><button data-r="${esc(c)}" data-d="-1">&minus;</button><b>${p.r || 0}</b><button data-r="${esc(c)}" data-d="1">+</button></span>` : "<span></span>"}
+      ${t.addon ? `<span class="cnt"><span class="tag">A</span><button data-a="${esc(c)}" data-d="-1">&minus;</button><b>${p.a || 0}</b><button data-a="${esc(c)}" data-d="1">+</button></span>` : "<span></span>"}
+      ${p.out ? `<button class="btn sm ghost" data-back="${esc(c)}">Back in</button>` : `<button class="btn sm bad" data-bust="${esc(c)}">Bust</button>`}</div>`).join("") || `<div class="hint">${q ? "No match." : "No one signed up yet."}</div>`;
+  const n = entries(t), pp = pool(t);
+  $("stats").innerHTML = `<div class="box"><div class="hint">Players left</div><b>${left(t)} / ${n}</b></div>
+    <div class="box"><div class="hint">Prize pool</div><b style="color:var(--ok)">${money(pp)}</b></div>
+    <div class="box"><div class="hint">Avg stack</div><b>${chips(avgStack(t))}</b></div>
+    <div class="box"><div class="hint">Rebuys / add-ons</div><b>${rebuys(t)} / ${addons(t)}</b></div>
+    <div class="box"><div class="hint">Chips in play</div><b>${chips(chipsInPlay(t))}</b></div>
+    <div class="box"><div class="hint">House take</div><b>${money(houseTake(t))}</b></div>`;
+  /* Payouts: places paid for this many entries; who finished there. */
+  const rows = t.payout && n && pp ? payoutMoney(n, t.payout, pp) : [];
+  const byPlace = {}; P.forEach(([, p]) => { if (p.place) byPlace[p.place] = p.name; });
+  if (left(t) === 1) { const w = P.find(([, p]) => !p.out); if (w) byPlace[1] = w[1].name; }
+  $("pays").innerHTML = rows.length ? `<div class="hint" style="margin-bottom:6px">${placesPaid(n, t.payout)} paid · ${money(pp)} pool</div><div class="pay">` + rows.map(r => {
+      const places = []; for (let k = r.from; k <= r.to; k++) places.push(k);
+      return places.map(k => `<span>${ord(k)}</span><span class="${byPlace[k] ? "w" : "hint"}">${byPlace[k] ? esc(byPlace[k]) : ""}</span><span><b>$${r.amt.toLocaleString()}</b></span>`).join("");
+    }).join("") + `</div>` : `<div class="hint">${!t.payout ? "No payout set. Pick one on the Tournament Creator (Edit)." : "Payouts show once players sign up."}</div>`;
+}
+/* Save one player's record for this date (keeps the local copy in step). */
+function savePlayer(c, v, patch) {
+  const [id, date] = key.split("|"), src = tours[id], rep = src.repeat && src.repeat.type && src.repeat.type !== "once";
+  const P = rep ? (((src.runs = src.runs || {})[date] = src.runs[date] || {}).players = src.runs[date].players || {}) : (src.players = src.players || {});
+  if (v === null) delete P[c]; else P[c] = v;
+  setDoc(TREF, playerPatch(tours, key, c, patch === undefined ? v : patch), { merge: true }).catch(fail); drawList();
+}
+function signup() {
+  const t = T(), name = ($("rin").value || "").trim(); if (!t || !name) return;
+  if (t.max && entries(t) >= t.max) { alert("This tournament is full."); return; }
+  const card = Object.keys({ ...ROSTER, ...roster }).find(c => nameOf(c).toLowerCase() === name.toLowerCase()) || ("w" + Date.now());
+  if ((t.players || {})[card]) { alert(nameOf(card) + " is already in."); return; }
+  $("rin").value = ""; savePlayer(card, { name: card[0] === "w" ? name : nameOf(card), at: Date.now(), ...(card[0] === "w" ? { guest: true } : {}) }); $("rin").focus();
+}
+document.addEventListener("click", e => {
+  const t = T(); if (!t) return;
+  const cb = e.target.closest("[data-c]");
+  if (cb) { const c = clk(); ({ lvUp: () => toLevel(c.level + 1), lvDown: () => toLevel(c.level - 1), minUp: () => shift(60000), minDown: () => shift(-60000) })[cb.dataset.c](); return; }
+  if (e.target.id === "go") { const c = clk(), ms = timeLeft(c, t); setClock(c.running ? { level: c.level, running: false, left: ms } : { level: c.level, running: true, endsAt: Date.now() + ms }); return; }
+  if (e.target.id === "rgo") return signup();
+  const r = e.target.closest("[data-r]"), a = e.target.closest("[data-a]"), b = e.target.closest("[data-bust]"), k = e.target.closest("[data-back]");
+  if (r || a) { const el = r || a, f = r ? "r" : "a", c = el.dataset[f], p = t.players[c], n = Math.max(0, (p[f] || 0) + +el.dataset.d);
+    savePlayer(c, { ...p, [f]: n }, { [f]: n }); return; }
+  if (b) { const c = b.dataset.bust, p = t.players[c], place = left(t); if (!confirm("Bust " + p.name + "? They finish " + ord(place) + ".")) return;
+    savePlayer(c, { ...p, out: Date.now(), place }, { out: Date.now(), place }); return; }
+  if (k) { const c = k.dataset.back, { out, place, ...p } = t.players[c]; savePlayer(c, p, { out: deleteField(), place: deleteField() }); }
+});
+document.addEventListener("input", e => { if (e.target.id === "q") { q = e.target.value.trim().toLowerCase(); drawList(); } });
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "rin") signup(); });
+$("pick").onchange = () => { key = $("pick").value; q = ""; draw(); };
+draw();
+sub(TREF, v => { tours = v; draw(); }, fail); sub(CLOCKREF, v => { clocks = v; drawClock(); });
+sub(ROSTREF, v => { roster = v; }); sub(PROFREF, v => { profiles = v; });
+</script>
+</body>
+</html>

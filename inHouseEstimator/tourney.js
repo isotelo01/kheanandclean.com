@@ -69,8 +69,18 @@ export const keyLabel = (t, date) => t.name + " — " + new Date(date + "T" + (t
 /* Players in / out, prize pool, average stack (pass a view(), or a one-time tournament). */
 export const entries = t => Object.keys(t.players || {}).length;
 export const left = t => Object.values(t.players || {}).filter(p => !p.out).length;
-export const pool = t => (t.buyIn || 0) * entries(t);
-export const avgStack = t => left(t) ? (t.startStack || ((t.stack || 0) + (t.dealerChips || 0) + (t.feeChips || 0))) * entries(t) / left(t) : 0;   // everyone gets the dealer appreciation and house fee chips
+/* Rebuys / add-ons taken: each player's record has r (rebuys) and a (add-ons). */
+export const rebuys = t => Object.values(t.players || {}).reduce((x, p) => x + (p.r || 0), 0);
+export const addons = t => Object.values(t.players || {}).reduce((x, p) => x + (p.a || 0), 0);
+/* Prize pool: buy-ins + rebuys + add-ons (their prize-pool part). */
+export const pool = t => (t.buyIn || 0) * entries(t) + (t.rebuy || 0) * rebuys(t) + (t.addon || 0) * addons(t);
+/* What the house keeps: house fees and extra fees on each buy-in, rebuy and add-on. */
+const extra = a => (a || []).reduce((x, f) => x + (f.amt || 0), 0);
+export const houseTake = t => ((t.fee || 0) + extra(t.buyFees)) * entries(t) + ((t.rebuyFee || 0) + extra(t.rebuyFees)) * rebuys(t) + ((t.addonFee || 0) + extra(t.addonFees)) * addons(t);
+/* Chips in play and the average stack (everyone gets the starting stack; rebuys and add-ons add theirs). */
+export const startOf = t => t.startStack || ((t.stack || 0) + (t.dealerChips || 0) + (t.feeChips || 0));
+export const chipsInPlay = t => startOf(t) * entries(t) + (t.rebuyChips || 0) * rebuys(t) + (t.addonChips || 0) * addons(t);
+export const avgStack = t => left(t) ? chipsInPlay(t) / left(t) : 0;
 /* When it runs next (repeats: the next day it repeats; one-time: its date). */
 export const whenOf = t => { const d = isRepeat(t) ? nextRun(t) : t.date; return d ? new Date(d + "T" + (t.time || "00:00")) : null; };
 
