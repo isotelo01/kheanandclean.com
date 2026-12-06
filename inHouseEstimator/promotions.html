@@ -46,6 +46,13 @@ input,select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);bo
 .chk input{accent-color:var(--gold)}
 .empty{color:rgba(255,255,255,.6);font-size:14px;padding:8px 0}
 .amt{font-weight:800;color:var(--gold);white-space:nowrap}
+/* Logged in with a promo ready: lit up so the floor sees it */
+.ready{border-color:var(--gold);box-shadow:0 0 14px rgba(227,182,74,.35)}
+.lit{background:rgba(227,182,74,.12);border:1px solid var(--gold);border-radius:10px;padding:8px 10px;margin-bottom:8px;animation:glow 2s ease-in-out infinite}
+@keyframes glow{50%{box-shadow:0 0 12px rgba(227,182,74,.55)}}
+.pc{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 4px 3px 10px;font-size:13px;font-weight:700;margin:4px 6px 0 0;background:rgba(255,255,255,.12)}
+.pc.freeplay{background:rgba(74,222,128,.18);color:var(--ok)}.pc.food{background:rgba(251,146,60,.2);color:#fdba74}.pc.hourly{background:rgba(56,189,248,.18);color:#7dd3fc}.pc.match{background:rgba(192,132,252,.2);color:#d8b4fe}
+.pc button{background:var(--gold);color:#000;border:0;border-radius:999px;padding:2px 9px;font:700 12px system-ui,sans-serif;cursor:pointer}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -54,6 +61,14 @@ input,select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);bo
   <div class="top"><a class="btn ghost sm" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a><h1>Promotions</h1></div>
   <div class="warn" id="warn">Not syncing with the server.</div>
   <div class="grid">
+    <!-- Logged-in players with a promo waiting: lit up so the floor can go ask "want to use it?" -->
+    <div class="box ready" style="grid-column:1/-1">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><h2 style="margin:0;flex:1">Logged in &middot; promo ready</h2></div>
+      <div id="readyList"></div>
+      <div class="hint" id="readyMsg"></div>
+    </div>
+    <!-- New sign-ups: option to give each new player $25 free play (waits on them until used) -->
+    <div class="box ready" id="suBox" style="grid-column:1/-1" hidden><h2>New sign-ups</h2><div id="suList"></div></div>
     <!-- Give a promotion to a player -->
     <div class="box f">
       <h2>Give a promotion</h2>
@@ -105,11 +120,18 @@ const db = getFirestore(app);
 const REF = doc(db, "playerTracker", "poc"), ROSTREF = doc(db, "playerTracker", "roster"), PROFREF = doc(db, "playerTracker", "profiles");
 const LISTREF = doc(db, "playerTracker", "tablelist");
 const PROMREF = doc(db, "playerTracker", "promos"), GIVEREF = doc(db, "playerTracker", "promoGiven");
+/* Promos waiting on a player (not used yet): playerTracker/promoAvail { id: { card, promo, at } } */
+const AVAILREF = doc(db, "playerTracker", "promoAvail");
+/* New sign-ups already answered (gave $25 free play or skipped): playerTracker/promoSignup { card: { r, at } } */
+const SUREF = doc(db, "playerTracker", "promoSignup");
+let signup = {};
+/* A new player's file id is "P" + the time it was made (base 36). */
+const madeAt = c => /^P[0-9A-Z]+$/.test(c) ? parseInt(c.slice(1), 36) : 0;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const money = n => "$" + (Math.round(n * 100) / 100).toFixed(n % 1 ? 2 : 0);
 const fail = () => { $("warn").style.display = "block"; };
-let state = {}, roster = {}, profiles = {}, tlist = {}, promos = {}, given = {};
+let state = {}, roster = {}, profiles = {}, tlist = {}, promos = {}, given = {}, avail = {};
 const nameOf = c => (profiles[c] && profiles[c].name) || (roster[c] && roster[c].name) || ROSTER[c] || c;
 const isPlayer = c => !!(ROSTER[c] || roster[c]);
 const TYPE = { freeplay: "Free play", food: "Food comp", hourly: "Hourly", other: "Other" };
@@ -122,9 +144,40 @@ const gameChoices = () => [...new Set(["Poker", ...Object.values(TABLE_GAMES), .
 const liveMs = p => (p.totalMs || 0) + (p.status === "seated" && p.since ? Date.now() - p.since : 0);
 const fmtHrs = ms => { const m = Math.floor(ms / 60000); return Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
 
+/* Hourly money a player has earned today on an hourly promo's games. */
+const hourlyAmt = (c, v) => { const p = state[c]; if (!p || !(v.games || []).includes(tableGame(p.table || 1))) return 0; return Math.floor(liveMs(p) / 3600000 * (+v.amount || 0) * 100) / 100; };
+const isMatch = v => /match/i.test(v.name || "");
+function drawReady() {
+  /* Logged in = seated (on break counts) at this casino, with at least one promo waiting. */
+  const by = {};
+  Object.entries(avail).forEach(([id, a]) => { if (a && a.card && promos[a.promo]) (by[a.card] = by[a.card] || []).push([id, a]); });
+  const rows = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && by[c])
+    .sort((a, b) => (a[1].table || 1) - (b[1].table || 1) || (a[1].seat || 0) - (b[1].seat || 0));
+  const waiting = Object.keys(by).length;
+  $("readyList").innerHTML = rows.length ? rows.map(([c, p]) => `<div class="lit"><div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap">
+      <b><a href="./player-tracker.html?profile=${encodeURIComponent(c)}" style="color:inherit">${esc(nameOf(c))}</a></b>
+      <span class="hint">Table ${p.table || 1}${p.seat ? " &middot; Seat " + p.seat : ""}${p.breakAt ? " &middot; on break" : ""}</span></div>
+      <div>${by[c].sort((x, y) => x[1].at - y[1].at).map(([id, a]) => { const v = promos[a.promo];
+        const amt = v.type === "hourly" ? hourlyAmt(c, v) : +v.amount || 0;
+        return `<span class="pc ${isMatch(v) ? "match" : esc(v.type)}">${esc(v.name)}${amt ? " &middot; " + money(amt) : ""}<button data-use="${esc(id)}">Use</button></span>`; }).join("")}</div></div>`).join("")
+    : `<div class="empty">No logged-in players have a promo waiting.</div>`;
+  $("readyMsg").textContent = waiting ? waiting + " player" + (waiting === 1 ? "" : "s") + " have a promo waiting (" + rows.length + " logged in now)." : "";
+}
+function drawSignups() {
+  /* Players made in the last 30 days that haven't been offered the sign-up free play yet. */
+  const cut = Date.now() - 30 * 864e5;
+  const S = Object.keys(roster).filter(c => !ROSTER[c] && madeAt(c) > cut && !signup[c]).sort((a, b) => madeAt(b) - madeAt(a));
+  $("suBox").hidden = !S.length;
+  $("suList").innerHTML = S.map(c => `<div class="lit" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <div style="flex:1;min-width:0"><b><a href="./player-tracker.html?profile=${encodeURIComponent(c)}" style="color:inherit">${esc(nameOf(c))}</a></b>
+      <span class="hint"> &middot; signed up ${new Date(madeAt(c)).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span></div>
+      <button class="btn sm ok" data-su="${esc(c)}">Give $25 Free Play</button><button class="btn ghost sm" data-suskip="${esc(c)}">Skip</button></div>`).join("");
+}
 function draw() {
+  drawSignups();
   /* Promotions list */
   const P = Object.entries(promos).filter(([, v]) => v && v.name).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
+  drawReady();
   $("pList").innerHTML = P.length ? P.map(([id, v]) => `<div class="row"><div class="nm"><b>${esc(v.name)}</b>
       <span>${v.type === "hourly" ? money(+v.amount || 0) + " an hour" + (v.games && v.games.length ? " &middot; " + v.games.map(esc).join(", ") : " &middot; pick games") : v.amount ? money(+v.amount) : ""}</span></div>
       <span class="tag ${esc(v.type)}">${TYPE[v.type] || "Other"}</span><button class="x" data-pdel="${esc(id)}" title="Delete">&times;</button></div>`).join("")
@@ -186,6 +239,20 @@ document.addEventListener("click", e => {
   const gd = e.target.closest("[data-gdel]");
   if (gd) { const v = given[gd.dataset.gdel]; if (!confirm("Undo " + (v && v.promoName) + " for " + (v && v.name) + "?")) return;
     delete given[gd.dataset.gdel]; setDoc(GIVEREF, { [gd.dataset.gdel]: deleteField() }, { merge: true }).catch(fail); draw(); return; }
+  const su = e.target.closest("[data-su]"), sk = e.target.closest("[data-suskip]");
+  if (su || sk) { const c = (su || sk).dataset[su ? "su" : "suskip"];
+    if (su) {   // $25 Free Play waits on the player until it's used
+      let pid = (Object.entries(promos).find(([, v]) => v && (v.name || "").toLowerCase() === "$25 free play") || [])[0];
+      if (!pid) { pid = "p" + Date.now(); promos[pid] = { name: "$25 Free Play", type: "freeplay", amount: 25, games: [], at: Date.now() }; setDoc(PROMREF, { [pid]: promos[pid] }, { merge: true }).catch(fail); }
+      const id = "a" + Date.now() + Math.random().toString(36).slice(2, 7); avail[id] = { card: c, promo: pid, at: Date.now() };
+      setDoc(AVAILREF, { [id]: avail[id] }, { merge: true }).catch(fail);
+    }
+    signup[c] = { r: su ? "gave" : "skipped", at: Date.now() }; setDoc(SUREF, { [c]: signup[c] }, { merge: true }).catch(fail); draw(); return; }
+  const us = e.target.closest("[data-use]");
+  if (us) { const a = avail[us.dataset.use], v = a && promos[a.promo]; if (!v) return;
+    if (!confirm(nameOf(a.card) + " has " + v.name + " available. Use it now?")) return;
+    give(a.card, nameOf(a.card), a.promo, v.type === "hourly" ? hourlyAmt(a.card, v) : +v.amount || 0, "Used from waiting");
+    delete avail[us.dataset.use]; setDoc(AVAILREF, { [us.dataset.use]: deleteField() }, { merge: true }).catch(fail); draw(); return; }
   const hg = e.target.closest("[data-hgive]");
   if (hg) { give(hg.dataset.hgive, nameOf(hg.dataset.hgive), hg.dataset.p, +hg.dataset.amt, "Hourly"); return; }
 });
@@ -207,13 +274,40 @@ $("gGive").onclick = () => {
   $("gName").value = $("gNote").value = $("gAmt").value = ""; $("gPromo").value = "";
 };
 
+/* ---- Test: random promos already waiting on the test players (put on once, automatically; "_seeded" marks it done) ---- */
+const TEST_PROMOS = [["Food comp", "food", 0], ["$50 Free Play", "freeplay", 50], ["$25 Match Play", "other", 25], ["$1 an hour", "hourly", 1, ["Poker"]]];
+function seedPromos() {
+  /* Make sure food comp, free play, match play and poker hours exist (adds any missing). */
+  const ids = TEST_PROMOS.map(([n, t, a, g]) => {
+    const have = Object.entries(promos).find(([, v]) => v && (v.name || "").toLowerCase() === n.toLowerCase());
+    if (have) return have[0];
+    const id = "p" + Date.now() + Math.random().toString(36).slice(2, 5);
+    promos[id] = { name: n, type: t, amount: a, games: g || [], at: Date.now() };
+    setDoc(PROMREF, { [id]: promos[id] }, { merge: true }).catch(fail); return id;
+  });
+  /* About half the players get one promo, some get two; logged-in players always get at least one. */
+  const add = {}, cards = Object.keys({ ...ROSTER, ...roster });
+  cards.forEach(c => {
+    const on = state[c] && state[c].status === "seated";
+    if (!on && Math.random() > 0.5) return;
+    const pick = [...ids].sort(() => Math.random() - 0.5).slice(0, Math.random() < 0.3 ? 2 : 1);
+    pick.forEach(pid => { if (Object.values(avail).some(a => a.card === c && a.promo === pid)) return;
+      const id = "a" + Date.now() + Math.random().toString(36).slice(2, 7); add[id] = avail[id] = { card: c, promo: pid, at: Date.now() }; });
+  });
+  add._seeded = avail._seeded = true;
+  setDoc(AVAILREF, add, { merge: true }).catch(fail); draw();
+}
+
 /* ---- start (staff only) ---- */
 onAuthStateChanged(getAuth(app), u => {
   /* No login for now (Player Tracker is open to anyone with the link while testing). */
   document.body.style.visibility = "visible";
   draw(); showGames();
   const on = (ref, set) => onSnapshot(ref, snap => { $("warn").style.display = "none"; set(snap.exists() ? snap.data() : {}); draw(); }, fail);
-  on(REF, v => state = v); on(LISTREF, v => tlist = v); on(PROMREF, v => promos = v); on(GIVEREF, v => given = v);
+  on(REF, v => state = v); on(LISTREF, v => tlist = v); on(PROMREF, v => promos = v); on(GIVEREF, v => given = v); on(AVAILREF, v => avail = v);
+  /* First time: once players, promos and the waiting list have loaded, put random promos on the players. */
+  let seedTried = false;
+  onSnapshot(AVAILREF, snap => { if (seedTried) return; seedTried = true; if (!(snap.exists() && snap.data()._seeded)) setTimeout(seedPromos, 1500); }, () => {}); on(SUREF, v => signup = v);
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   setInterval(draw, 60000);   // keep hourly money ticking

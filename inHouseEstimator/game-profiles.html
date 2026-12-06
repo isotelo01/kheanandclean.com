@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Game Profiles</title>
+<style>
+/* Game Profiles (Player Tracker): one profile per game the room runs. Poker games get one per stakes
+   (e.g. No-Limit Hold'em 1/2); table games get one each. Each profile holds the drop, jackpot drop,
+   min/max buy-in, min/max bet and notes. Shows your favorite games (starred on the Floor/Waitlist games list);
+   "All games" shows every one. Data: playerTracker/gameProfiles { "nlh|1/2": { drop, jp, minBuy, maxBuy, minBet, maxBet, notes, at } }. */
+:root{--navy:#172239;--gold:#E3B64A;--ok:#4ade80;--bad:#f87171}
+*{box-sizing:border-box}
+body{margin:0;background:var(--navy);color:#fff;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top) + 12px) 16px 40px}
+.wrap{max-width:1400px;margin:0 auto}
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{margin:0;font-size:26px;color:var(--gold)}
+h2{font-size:13px;color:var(--gold);text-transform:uppercase;letter-spacing:.12em;margin:18px 0 8px}
+.btn{display:inline-block;background:var(--gold);color:#000;border:0;border-radius:999px;padding:10px 16px;font:700 15px system-ui,sans-serif;cursor:pointer;text-decoration:none;text-align:center}
+.btn.ghost{background:none;color:var(--gold);border:1px solid var(--gold)}
+.btn.sm{padding:6px 12px;font-size:14px}
+.warn{background:#5a1d1d;border:1px solid var(--bad);border-radius:10px;padding:10px;font-size:14px;margin-top:12px;display:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
+.card{background:#0b1220;border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:12px 14px}
+.card.set{border-color:rgba(227,182,74,.6)}
+.card .hd{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}
+.card .hd b{flex:1;font-size:17px}
+.stk{background:var(--gold);color:#000;border-radius:999px;padding:1px 10px;font-weight:800;font-size:14px}
+.f{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}
+.f label{display:grid;gap:2px;font-size:11px;color:var(--gold);text-transform:uppercase;letter-spacing:.08em}
+.f label.w{grid-column:1/-1}
+input{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:8px;padding:7px 9px;font:15px system-ui,sans-serif;min-width:0;width:100%}
+input:focus{outline:none;border-color:var(--gold)}
+.hint{color:rgba(255,255,255,.6);font-size:13px}
+.saved{color:var(--ok);font-size:12px;min-height:16px;margin-top:4px}
+.tabs{display:flex;gap:6px}
+.tabs button{border:1px solid var(--gold);background:none;color:var(--gold);border-radius:999px;padding:6px 14px;font:700 14px system-ui,sans-serif;cursor:pointer}
+.tabs button.on{background:var(--gold);color:#000}
+input[type=search]{max-width:280px}
+</style>
+</head>
+<body style="visibility:hidden">
+<div class="wrap">
+  <div class="top"><a class="btn ghost sm" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a><h1>Game Profiles</h1>
+    <div class="tabs" style="margin-left:auto"><button id="tFav" class="on">Favorites</button><button id="tAll">All games</button></div>
+    <input id="q" type="search" placeholder="Search games" autocomplete="off"></div>
+  <div class="warn" id="warn">Not syncing with the server.</div>
+  <div class="hint" style="margin-top:8px">Drop can be written any way, e.g. "10% up to $5" or "$1 a hand". Changes save as you type.</div>
+  <div id="out"></div>
+</div>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
+import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
+import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { casinoDoc } from "./pt-people.js";
+import { TABLE_GAMES, pg, setPg, pgName, pgAll, stakesFor } from "./pg-menu.js";
+const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
+const app = initializeApp({
+  apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg",
+  authDomain: "khean-estimator-78f3e.firebaseapp.com",
+  projectId: "khean-estimator-78f3e",
+  storageBucket: "khean-estimator-78f3e.firebasestorage.app",
+  messagingSenderId: "581692353222",
+  appId: "1:581692353222:web:21f62f057ac5506bbb45c7"
+});
+const getFirestore = a => { try { return initializeFirestore(a, /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ? { experimentalForceLongPolling: true } : {}); } catch (e) { return fsGetFirestore(a); } };
+const db = getFirestore(app);
+const PGREF = doc(db, "playerTracker", "pokergames"), PROFREF = doc(db, "playerTracker", "gameProfiles");
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const fail = () => { $("warn").style.display = "block"; };
+let profs = {}, all = false;
+
+/* Fields: poker shows buy-ins first, table games show bets first. */
+const POKER_F = [["drop", "Drop", "10% up to $5"], ["jp", "Jackpot drop", "$1"], ["minBuy", "Min buy-in", "$40"], ["maxBuy", "Max buy-in", "$200"], ["minBet", "Min bet", ""], ["maxBet", "Max bet", ""]];
+const TABLE_F = [["minBet", "Min bet", "$10"], ["maxBet", "Max bet", "$500"], ["drop", "Drop (collection)", "$1 a hand"], ["jp", "Jackpot drop", ""]];
+function card(key, name, stake, fields) {
+  const p = profs[key] || {}, set = fields.some(([k]) => p[k]) || p.notes;
+  return `<div class="card${set ? " set" : ""}"><div class="hd"><b>${esc(name)}</b>${stake ? `<span class="stk">${esc(stake)}</span>` : ""}</div>
+    <div class="f">${fields.map(([k, l, ph]) => `<label>${l}<input data-k="${esc(key)}" data-f="${k}" value="${esc(p[k])}" placeholder="${esc(ph)}"></label>`).join("")}
+      <label class="w">Notes<input data-k="${esc(key)}" data-f="notes" value="${esc(p.notes)}" placeholder="Anything else"></label></div>
+    <div class="saved" data-s="${esc(key)}"></div></div>`;
+}
+function draw() {
+  if (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.k) return;   // don't redraw under the cursor
+  const q = $("q").value.trim().toLowerCase(), hit = s => !q || s.toLowerCase().includes(q);
+  const poker = pgAll().filter(id => (all || pg.fav[id]) && hit(pgName(id)));
+  const tg = Object.keys(TABLE_GAMES).filter(id => (all || pg.fav[id]) && hit(TABLE_GAMES[id]));
+  $("out").innerHTML =
+    (poker.length ? `<h2>Poker</h2><div class="grid">${poker.map(id => stakesFor(id).map(st => card(id + "|" + st, pgName(id), st, POKER_F)).join("")).join("")}</div>` : "") +
+    (tg.length ? `<h2>Table games</h2><div class="grid">${tg.map(id => card(id, TABLE_GAMES[id], "", TABLE_F)).join("")}</div>` : "") +
+    (!poker.length && !tg.length ? `<p class="hint">${all ? "No games match." : "No favorite games yet. Star games on the Floor or Waitlist games list, or tap All games."}</p>` : "");
+}
+/* Save as you type (short pause). */
+const timers = {};
+document.addEventListener("input", e => {
+  const i = e.target; if (!i.dataset || !i.dataset.k) return;
+  const k = i.dataset.k, f = i.dataset.f;
+  profs[k] = { ...(profs[k] || {}), [f]: i.value.slice(0, 200), at: Date.now() };
+  clearTimeout(timers[k]);
+  timers[k] = setTimeout(() => {
+    setDoc(PROFREF, { [k]: profs[k] }, { merge: true }).then(() => {
+      const s = document.querySelector(`[data-s="${CSS.escape(k)}"]`); if (s) { s.textContent = "Saved"; setTimeout(() => s.textContent = "", 1500); }
+    }).catch(fail);
+  }, 600);
+});
+document.addEventListener("focusout", () => setTimeout(draw, 0));
+$("tFav").onclick = () => { all = false; $("tFav").classList.add("on"); $("tAll").classList.remove("on"); draw(); };
+$("tAll").onclick = () => { all = true; $("tAll").classList.add("on"); $("tFav").classList.remove("on"); draw(); };
+$("q").oninput = draw;
+
+onAuthStateChanged(getAuth(app), u => {
+  /* No login for now (Player Tracker is open to anyone with the link while testing). */
+  document.body.style.visibility = "visible";
+  draw();
+  onSnapshot(PGREF, snap => { $("warn").style.display = "none"; setPg(snap.exists() ? snap.data() : {}); draw(); }, fail);
+  onSnapshot(PROFREF, snap => { profs = snap.exists() ? snap.data() : {}; draw(); }, fail);
+});
+</script>
+</body>
+</html>

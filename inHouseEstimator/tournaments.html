@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Tournaments</title>
+<style>
+/* Tournaments (Player Tracker): set up tournaments (game, date, buy-in, drop, starting stack, levels, seats,
+   rebuys/add-on) and register players. Prize pool = buy-in x entries (the drop/fee is kept out of it).
+   Data: playerTracker/tournaments { id: { name, date, time, game, buyIn, fee, stack, level, max, rebuy, addon, notes,
+   players: { card: { name, at } }, at } }. */
+:root{--navy:#172239;--gold:#E3B64A;--ok:#4ade80;--bad:#f87171}
+*{box-sizing:border-box}
+body{margin:0;background:var(--navy);color:#fff;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top) + 12px) 16px 40px}
+.wrap{max-width:1400px;margin:0 auto}
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{margin:0;font-size:26px;color:var(--gold)}
+h2{font-size:13px;color:var(--gold);text-transform:uppercase;letter-spacing:.12em;margin:0 0 10px}
+.btn{display:inline-block;background:var(--gold);color:#000;border:0;border-radius:999px;padding:10px 16px;font:700 15px system-ui,sans-serif;cursor:pointer;text-decoration:none;text-align:center}
+.btn.ghost{background:none;color:var(--gold);border:1px solid var(--gold)}
+.btn.sm{padding:6px 12px;font-size:14px}
+.btn.ok{background:var(--ok)}
+.warn{background:#5a1d1d;border:1px solid var(--bad);border-radius:10px;padding:10px;font-size:14px;margin-top:12px;display:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:12px;margin-top:14px;align-items:start}
+.box{background:#0b1220;border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:12px 14px}
+.box.t{border-color:rgba(227,182,74,.6)}
+.f{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}
+.f label{display:grid;gap:2px;font-size:11px;color:var(--gold);text-transform:uppercase;letter-spacing:.08em}
+.f label.w{grid-column:1/-1}
+input,select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:8px;padding:7px 9px;font:15px system-ui,sans-serif;min-width:0;width:100%}
+.hint{color:rgba(255,255,255,.6);font-size:13px}
+.hd{display:flex;align-items:baseline;gap:8px}
+.hd b{flex:1;font-size:19px}
+.when{color:var(--gold);font-weight:700;font-size:14px}
+.facts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.facts span{background:rgba(255,255,255,.1);border-radius:999px;padding:2px 10px;font-size:13px}
+.pool{font-size:22px;font-weight:800;color:var(--ok)}
+.row{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.08);font-size:15px}
+.row:last-child{border-bottom:0}
+.row span{flex:1}
+.x{background:none;border:0;color:rgba(255,255,255,.5);font-size:20px;line-height:1;cursor:pointer;padding:0 4px}
+.reg{display:flex;gap:6px;margin-top:8px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body style="visibility:hidden">
+<div class="wrap">
+  <div class="top"><a class="btn ghost sm" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a><h1>Tournaments</h1>
+    <button class="btn sm" id="newT" style="margin-left:auto">+ New tournament</button></div>
+  <div class="warn" id="warn">Not syncing with the server.</div>
+  <datalist id="players"></datalist>
+  <div class="grid">
+    <div class="box" id="newBox" hidden>
+      <h2>New tournament</h2>
+      <div class="f">
+        <label class="w">Name<input id="nName" placeholder="e.g. Sunday $100 NLH"></label>
+        <label>Date<input id="nDate" type="date"></label>
+        <label>Start time<input id="nTime" type="time" value="12:00"></label>
+        <label class="w">Game<select id="nGame"></select></label>
+        <label>Buy-in $ (prize pool)<input id="nBuy" inputmode="decimal" placeholder="100"></label>
+        <label>Drop / fee $<input id="nFee" inputmode="decimal" placeholder="20"></label>
+        <label>Starting stack<input id="nStack" inputmode="numeric" placeholder="20000"></label>
+        <label>Level length (min)<input id="nLevel" inputmode="numeric" placeholder="20"></label>
+        <label>Max players<input id="nMax" inputmode="numeric" placeholder="90"></label>
+        <label>Rebuy $<input id="nRebuy" inputmode="decimal" placeholder="none"></label>
+        <label>Add-on $<input id="nAddon" inputmode="decimal" placeholder="none"></label>
+        <label class="w">Notes<input id="nNotes" placeholder="Anything else"></label>
+      </div>
+      <div style="margin-top:10px"><button class="btn" id="nSave">Create</button> <span class="hint" id="nMsg"></span></div>
+    </div>
+  </div>
+  <div class="grid" id="list"></div>
+</div>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
+import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
+import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { ROSTER, casinoDoc } from "./pt-people.js";
+import { POKER_GAMES } from "./pg-menu.js";
+const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
+const app = initializeApp({
+  apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg",
+  authDomain: "khean-estimator-78f3e.firebaseapp.com",
+  projectId: "khean-estimator-78f3e",
+  storageBucket: "khean-estimator-78f3e.firebasestorage.app",
+  messagingSenderId: "581692353222",
+  appId: "1:581692353222:web:21f62f057ac5506bbb45c7"
+});
+const getFirestore = a => { try { return initializeFirestore(a, /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ? { experimentalForceLongPolling: true } : {}); } catch (e) { return fsGetFirestore(a); } };
+const db = getFirestore(app);
+const TREF = doc(db, "playerTracker", "tournaments"), ROSTREF = doc(db, "playerTracker", "roster"), PROFREF = doc(db, "playerTracker", "profiles");
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const money = n => "$" + Math.round(n).toLocaleString();
+const num = s => parseFloat(String(s).replace(/[$,]/g, "")) || 0;
+const fail = () => { $("warn").style.display = "block"; };
+let tours = {}, roster = {}, profiles = {};
+const nameOf = c => (profiles[c] && profiles[c].name) || (roster[c] && roster[c].name) || ROSTER[c] || c;
+
+$("nGame").innerHTML = Object.values(POKER_GAMES).map(g => `<option>${esc(g)}</option>`).join("");
+$("nDate").value = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+$("newT").onclick = () => { $("newBox").hidden = !$("newBox").hidden; if (!$("newBox").hidden) $("nName").focus(); };
+$("nSave").onclick = () => {
+  const name = $("nName").value.trim().slice(0, 80);
+  if (!name) { $("nName").focus(); return; }
+  const id = "t" + Date.now();
+  tours[id] = { name, date: $("nDate").value, time: $("nTime").value, game: $("nGame").value, buyIn: num($("nBuy").value), fee: num($("nFee").value),
+    stack: num($("nStack").value), level: num($("nLevel").value), max: num($("nMax").value), rebuy: num($("nRebuy").value), addon: num($("nAddon").value),
+    notes: $("nNotes").value.trim().slice(0, 200), players: {}, at: Date.now() };
+  setDoc(TREF, { [id]: tours[id] }, { merge: true }).catch(fail);
+  ["nName", "nBuy", "nFee", "nStack", "nLevel", "nMax", "nRebuy", "nAddon", "nNotes"].forEach(k => $(k).value = "");
+  $("newBox").hidden = true; draw();
+};
+
+function draw() {
+  const a = document.activeElement; if (a && a.dataset && a.dataset.rin && a.value) return;   // don't wipe a name being typed
+  const pl = [...new Set(Object.keys({ ...ROSTER, ...roster }).map(nameOf))].sort();
+  if ($("players").childElementCount !== pl.length) $("players").innerHTML = pl.map(n => `<option value="${esc(n)}">`).join("");
+  const T = Object.entries(tours).filter(([, t]) => t && t.name).sort((a, b) => ((a[1].date || "") + (a[1].time || "")).localeCompare((b[1].date || "") + (b[1].time || "")));
+  $("list").innerHTML = T.length ? T.map(([id, t]) => {
+    const P = Object.entries(t.players || {}).sort((a, b) => a[1].at - b[1].at), n = P.length;
+    const when = t.date ? new Date(t.date + "T" + (t.time || "00:00")).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+    return `<div class="box t"><div class="hd"><b>${esc(t.name)}</b><button class="x" data-tdel="${esc(id)}" title="Delete">&times;</button></div>
+      <div class="when">${esc(when)} &middot; ${esc(t.game)}</div>
+      <div class="facts">${t.buyIn ? `<span>Buy-in ${money(t.buyIn)}</span>` : ""}${t.fee ? `<span>Drop ${money(t.fee)}</span>` : ""}${t.stack ? `<span>${t.stack.toLocaleString()} chips</span>` : ""}
+        ${t.level ? `<span>${t.level} min levels</span>` : ""}${t.rebuy ? `<span>Rebuy ${money(t.rebuy)}</span>` : ""}${t.addon ? `<span>Add-on ${money(t.addon)}</span>` : ""}${t.notes ? `<span>${esc(t.notes)}</span>` : ""}</div>
+      <div style="display:flex;align-items:baseline;gap:12px"><div><div class="hint">Prize pool</div><div class="pool">${money((t.buyIn || 0) * n)}</div></div>
+        <div><div class="hint">Entries</div><b style="font-size:20px">${n}${t.max ? " / " + t.max : ""}</b></div>
+        ${t.fee ? `<div><div class="hint">House drop</div><b style="font-size:20px">${money(t.fee * n)}</b></div>` : ""}</div>
+      <div class="reg"><input list="players" data-rin="${esc(id)}" placeholder="Register a player" autocomplete="off"><button class="btn sm ok" data-reg="${esc(id)}">Register</button></div>
+      <div style="margin-top:6px">${P.map(([c, v], i) => `<div class="row"><span>${i + 1}. ${ROSTER[c] || roster[c] ? `<a href="./player-tracker.html?profile=${encodeURIComponent(c)}" style="color:inherit">${esc(nameOf(c))}</a>` : esc(v.name)}</span>
+        <button class="x" data-unreg="${esc(id)}" data-c="${esc(c)}" title="Remove">&times;</button></div>`).join("") || `<div class="hint">No one registered yet.</div>`}</div></div>`;
+  }).join("") : `<p class="hint">No tournaments yet. Tap + New tournament.</p>`;
+}
+
+function register(id) {
+  const t = tours[id], inp = document.querySelector(`[data-rin="${CSS.escape(id)}"]`), name = inp.value.trim();
+  if (!t || !name) { inp.focus(); return; }
+  if (t.max && Object.keys(t.players || {}).length >= t.max) { alert("This tournament is full."); return; }
+  const card = Object.keys({ ...ROSTER, ...roster }).find(c => nameOf(c).toLowerCase() === name.toLowerCase()) || ("w" + Date.now());   // w = walk-in, not a saved player
+  if ((t.players || {})[card]) { alert(nameOf(card) + " is already registered."); return; }
+  t.players = { ...(t.players || {}), [card]: { name: card[0] === "w" ? name : nameOf(card), at: Date.now() } };
+  inp.value = "";
+  setDoc(TREF, { [id]: { players: { [card]: t.players[card] } } }, { merge: true }).catch(fail); draw();
+  const again = document.querySelector(`[data-rin="${CSS.escape(id)}"]`); if (again) again.focus();
+}
+document.addEventListener("click", e => {
+  const r = e.target.closest("[data-reg]"); if (r) { register(r.dataset.reg); return; }
+  const u = e.target.closest("[data-unreg]");
+  if (u) { const t = tours[u.dataset.unreg]; if (!t || !confirm("Remove " + nameOf(u.dataset.c) + "?")) return;
+    delete t.players[u.dataset.c]; setDoc(TREF, { [u.dataset.unreg]: { players: { [u.dataset.c]: deleteField() } } }, { merge: true }).catch(fail); draw(); return; }
+  const d = e.target.closest("[data-tdel]");
+  if (d) { const t = tours[d.dataset.tdel]; if (!t || !confirm("Delete the tournament \"" + t.name + "\"?")) return;
+    delete tours[d.dataset.tdel]; setDoc(TREF, { [d.dataset.tdel]: deleteField() }, { merge: true }).catch(fail); draw(); }
+});
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset && e.target.dataset.rin) register(e.target.dataset.rin); });
+
+onAuthStateChanged(getAuth(app), u => {
+  /* No login for now (Player Tracker is open to anyone with the link while testing). */
+  document.body.style.visibility = "visible";
+  draw();
+  onSnapshot(TREF, snap => { $("warn").style.display = "none"; tours = snap.exists() ? snap.data() : {}; draw(); }, fail);
+  onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+  onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+});
+</script>
+</body>
+</html>
