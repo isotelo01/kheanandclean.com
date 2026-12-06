@@ -83,12 +83,16 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--gold) 50%),l
 .lvls{margin-top:8px;max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:12px}
 .lv{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:15px;cursor:pointer;font-variant-numeric:tabular-nums}
 .lv:last-child{border-bottom:0}
-.f label.lv{display:flex;align-items:center;gap:10px;font-weight:400;color:#fff;font-size:15px}
-.lv input{width:20px;height:20px;accent-color:var(--gold);flex:none;display:inline-block;-webkit-appearance:checkbox;appearance:auto}
-.lv .n{width:44px;color:var(--muted);font-size:13px}
+.lv{gap:6px;padding:6px 10px;cursor:default}
+.lv input.ck{width:20px;height:20px;accent-color:var(--gold);flex:none;display:inline-block;-webkit-appearance:checkbox;appearance:auto}
+.lv input.v{height:36px;border-radius:8px;padding:0 6px;font-size:14px;text-align:right;flex:1;min-width:0}
+.lv .s{color:var(--muted);font-size:13px;flex:none}
+.lv .n{width:30px;color:var(--muted);font-size:13px;flex:none}
 .lv .b{flex:1;font-weight:600}
 .lv .a{color:var(--muted);font-size:13px}
-.lv.brk .b{color:var(--gold)}
+.lv.brk .b{color:var(--gold);flex:none;font-weight:600}
+.lv.brk input.v{flex:0 0 70px}
+.lvadd{display:flex;gap:8px;margin-top:8px}
 .lv.off{opacity:.4}
 .pay{display:grid;grid-template-columns:auto 1fr auto;gap:2px 12px;font-size:14px;font-variant-numeric:tabular-nums}
 .pay span:nth-child(3n+1){color:var(--muted)}
@@ -131,10 +135,12 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--gold) 50%),l
     </div></div>
     <div class="sec"><div class="st">Structure</div><div class="f">
       <label class="w">Blind structure<select id="sPick"></select><span class="hint" id="sDesc" style="font-weight:400"></span></label>
-      <label class="w">Antes<div class="chips" id="sAnte"><button type="button" class="chip" data-an="bb">Big blind ante</button><button type="button" class="chip" data-an="classic">Classic (everyone)</button><button type="button" class="chip" data-an="none">No ante</button></div></label>
+      <label class="w">Antes<div style="display:grid;grid-template-columns:1fr 130px;gap:8px;align-items:end"><div class="chips" id="sAnte"><button type="button" class="chip" data-an="bb">Big blind ante</button><button type="button" class="chip" data-an="classic">Classic (everyone)</button><button type="button" class="chip" data-an="none">No ante</button></div>
+        <span style="display:grid;gap:4px;font-size:12px">Start at level<input id="sFrom" inputmode="numeric" value="1"></span></div></label>
       <div class="w" style="grid-column:1/-1"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:13px;font-weight:600;color:var(--muted);flex:1">Levels <span class="hint" id="sCount"></span></span>
           <button type="button" class="btn ghost sm" id="sAll">All on</button><button type="button" class="btn ghost sm" id="sToggle">Show</button></div>
-        <div id="sList" class="lvls" hidden></div></div>
+        <div id="sListBox" hidden><div class="hint" style="margin-top:6px">Tap a number to change it. Untick a level to leave it out.</div><div id="sList" class="lvls"></div>
+          <div class="lvadd"><button type="button" class="btn ghost sm" id="sAddLv">+ Add level</button><button type="button" class="btn ghost sm" id="sAddBrk">+ Add break</button></div></div></div>
       <label>Level minutes<input id="nLevel" inputmode="numeric" placeholder="20"></label>
       <label>Max players<input id="nMax" inputmode="numeric" placeholder="No limit"></label>
       <label class="w">Notes<input id="nNotes" placeholder="Optional"></label>
@@ -200,7 +206,7 @@ function editT(id) {
   $("nDate").value = t.date || isoOf(new Date()); $("nTime").value = t.time || "12:00"; if (t.game) $("nGame").value = t.game;
   const r = t.repeat || {}; rep = { type: r.type || "once", days: [...(r.days || [])], nth: [...(r.nth || [])] };
   fees = (t.fees || []).map(f => ({ ...f })); drawRep(); drawFees();
-  if (t.levels && t.levels.length) { sKey = STRUCTURES[t.structure] ? t.structure : "custom"; sAnte = t.ante || "bb"; lvls = t.levels.map(l => ({ ...l, on: true })); drawLevels(); }
+  if (t.levels && t.levels.length) { sKey = STRUCTURES[t.structure] ? t.structure : "custom"; sAnte = t.ante || "bb"; lvls = t.levels.map(l => ({ ...l, on: true })); sFrom = t.anteFrom || firstAnte(); drawLevels(); }
   pay = { style: "standard", paid: "pct", plus: 2, ...(t.payout || {}) }; $("pPlus").value = pay.plus; drawPay();
   $("formTitle").textContent = "Edit tournament"; $("nSave").textContent = "Save changes";
   $("newBox").hidden = false; window.scrollTo({ top: 0, behavior: "smooth" });
@@ -241,27 +247,46 @@ let sKey = "daily", sAnte = "bb", lvls = [];   // lvls: [{ sb, bb, ante, on } or
 $("sPick").innerHTML = Object.entries(STRUCTURES).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join("") + `<option value="custom">Custom (from this tournament)</option>`;
 function loadStructure(k, keepFields) {
   const S = STRUCTURES[k]; if (!S) return;
-  sKey = k; sAnte = S.ante; lvls = S.levels().map(l => ({ ...l, on: true }));
+  sKey = k; sAnte = S.ante; lvls = S.levels().map(l => ({ ...l, on: true })); sFrom = firstAnte();
   if (!keepFields) { $("nStack").value = S.stack; $("nLevel").value = S.min; if (typeof autoStack === "function") autoStack(); }
   drawLevels();
 }
+/* Antes: style (big blind ante / classic / none) and the level they start at (playing levels, counting the ticked ones). */
+let sFrom = 1;
+const classicAnte = bb => Math.max(25, Math.round(bb / 8 / 25) * 25);
+function applyAntes() {
+  let n = 0;
+  lvls.forEach(l => { if (l.brk) return; if (l.on) n++;
+    l.ante = sAnte === "none" || !l.on || n < sFrom ? 0 : sAnte === "bb" ? l.bb : classicAnte(l.bb); });
+}
+const firstAnte = () => { let n = 0; for (const l of lvls) { if (l.brk || !l.on) continue; n++; if (l.ante) return n; } return 1; };
 function drawLevels() {
   $("sPick").value = sKey; const S = STRUCTURES[sKey];
   $("sDesc").textContent = S ? S.desc : "Levels saved with this tournament";
   document.querySelectorAll("[data-an]").forEach(b => b.classList.toggle("on", b.dataset.an === sAnte));
+  if (document.activeElement !== $("sFrom")) $("sFrom").value = sFrom;
+  $("sFrom").disabled = sAnte === "none";
   let n = 0;
   $("sList").innerHTML = lvls.map((l, i) => l.brk
-    ? `<label class="lv brk${l.on ? "" : " off"}"><input type="checkbox" data-lv="${i}"${l.on ? " checked" : ""}><span class="n"></span><span class="b">Break &middot; ${l.brk} min</span></label>`
-    : `<label class="lv${l.on ? "" : " off"}"><input type="checkbox" data-lv="${i}"${l.on ? " checked" : ""}><span class="n">${l.on ? "L" + (++n) : ""}</span><span class="b">${l.sb.toLocaleString()} / ${l.bb.toLocaleString()}</span><span class="a">${l.ante ? (sAnte === "classic" ? "ante " : "BB ante ") + l.ante.toLocaleString() : ""}</span></label>`).join("");
+    ? `<div class="lv brk${l.on ? "" : " off"}"><input class="ck" type="checkbox" data-lv="${i}"${l.on ? " checked" : ""}><span class="n"></span><span class="b">Break</span><input class="v" data-e="brk" data-i="${i}" inputmode="numeric" value="${l.brk}"><span class="s">min</span><span style="flex:1"></span><button type="button" class="x" data-rmlv="${i}" title="Remove">&times;</button></div>`
+    : `<div class="lv${l.on ? "" : " off"}"><input class="ck" type="checkbox" data-lv="${i}"${l.on ? " checked" : ""}><span class="n">${l.on ? "L" + (++n) : ""}</span>
+        <input class="v" data-e="sb" data-i="${i}" inputmode="numeric" value="${l.sb}"><span class="s">/</span><input class="v" data-e="bb" data-i="${i}" inputmode="numeric" value="${l.bb}">
+        <span class="s">ante</span><input class="v" data-e="ante" data-i="${i}" inputmode="numeric" value="${l.ante || 0}"><button type="button" class="x" data-rmlv="${i}" title="Remove">&times;</button></div>`).join("");
   const on = lvls.filter(l => l.on && !l.brk).length, br = lvls.filter(l => l.on && l.brk).length;
   $("sCount").textContent = "· " + on + " levels, " + br + " breaks";
 }
 $("sPick").onchange = () => { if ($("sPick").value === "custom") { $("sPick").value = sKey; return; } loadStructure($("sPick").value); };
-$("sAnte").onclick = e => { const b = e.target.closest("[data-an]"); if (!b) return; sAnte = b.dataset.an;
-  const on = lvls.map(l => l.on); lvls = withAnte(lvls, sAnte).map((l, i) => ({ ...l, on: on[i] })); drawLevels(); };
-$("sList").onchange = e => { const i = e.target.dataset.lv; if (i != null) { lvls[i].on = e.target.checked; drawLevels(); } };
-$("sAll").onclick = () => { lvls.forEach(l => l.on = true); drawLevels(); };
-$("sToggle").onclick = () => { $("sList").hidden = !$("sList").hidden; $("sToggle").textContent = $("sList").hidden ? "Show" : "Hide"; };
+$("sAnte").onclick = e => { const b = e.target.closest("[data-an]"); if (!b) return; sAnte = b.dataset.an; applyAntes(); drawLevels(); };
+$("sFrom").oninput = () => { const v = parseInt($("sFrom").value); if (v >= 1) { sFrom = v; applyAntes(); drawLevels(); } };
+$("sList").onchange = e => { const i = e.target.dataset.lv; if (i != null) { lvls[i].on = e.target.checked; applyAntes(); drawLevels(); } };
+/* Typing in a box changes that level (no redraw while typing, so the cursor stays put). */
+$("sList").oninput = e => { const d = e.target.dataset; if (d.e == null) return; const v = num(e.target.value); lvls[d.i][d.e] = d.e === "brk" ? Math.max(1, v) : v; };
+$("sList").addEventListener("click", e => { const r = e.target.closest("[data-rmlv]"); if (r) { lvls.splice(+r.dataset.rmlv, 1); applyAntes(); drawLevels(); } });
+$("sAddLv").onclick = () => { const last = [...lvls].reverse().find(l => !l.brk) || { sb: 50, bb: 100 };
+  lvls.push({ sb: last.sb * 2, bb: last.bb * 2, ante: 0, on: true }); applyAntes(); drawLevels(); };
+$("sAddBrk").onclick = () => { lvls.push({ brk: 15, on: true }); drawLevels(); };
+$("sAll").onclick = () => { lvls.forEach(l => l.on = true); applyAntes(); drawLevels(); };
+$("sToggle").onclick = () => { $("sListBox").hidden = !$("sListBox").hidden; $("sToggle").textContent = $("sListBox").hidden ? "Show" : "Hide"; };
 /* ---- Payouts: tiered; how many get paid depends on how many enter. ---- */
 let pay = { style: "standard", paid: "pct", plus: 2 };
 function drawPay() {
@@ -300,7 +325,7 @@ $("nSave").onclick = () => {
     rebuyChips: num($("nRebuyChips").value), addonChips: num($("nAddonChips").value),
     dealer: num($("nDealer").value), dealerChips: num($("nDealerChips").value), feeChips: num($("nFeeChips").value), startStack: num($("nStart").value),
     fees: fees.filter(f => f.name.trim() || f.amt || f.chips).map(f => ({ name: f.name.trim() || "Fee", amt: f.amt || 0, chips: f.chips || 0 })),
-    structure: sKey, ante: sAnte, levels: lvls.filter(l => l.on).map(({ on, ...l }) => l),
+    structure: sKey, ante: sAnte, anteFrom: sFrom, levels: lvls.filter(l => l.on).map(({ on, ...l }) => l),
     payout: { style: pay.style, paid: pay.paid, plus: pay.plus },
     notes: $("nNotes").value.trim().slice(0, 200), players: old.players || {}, at: old.at || Date.now(),
     repeat: rep.type === "once" ? { type: "once" } : { type: rep.type, days: rep.type === "daily" ? [] : rep.days, nth: rep.type === "monthly" ? rep.nth : [] } };
