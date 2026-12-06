@@ -39,6 +39,8 @@ tr.cnt td b{color:#fff}
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><div class="lbl" style="flex:1">Shifts</div><button class="btn sm" id="shAdd">+ New shift</button></div>
     <div class="shifts" id="shifts"></div>
     <div class="hint">Change a name or time and it saves. A shift can run past midnight (e.g. 4:00 PM to 12:00 AM).</div>
+    <div style="display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap"><span class="lbl">Rotation length</span>
+      <input id="rot" inputmode="numeric" style="width:90px;height:42px;text-align:center"><span class="hint">minutes per table</span><span class="hint" id="rotMarks"></span></div>
   </div>
   <div class="wk"><button class="btn ghost sm" id="prev">&lsaquo; Week</button><b id="wkLbl"></b><button class="btn ghost sm" id="next">Week &rsaquo;</button>
     <span style="flex:1"></span><button class="btn ghost sm" id="copy">Copy last week</button><button class="btn ghost sm" id="clear">Clear week</button></div>
@@ -52,8 +54,15 @@ document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p +
 const SREF = casinoDoc(fsDoc)(db, "playerTracker", "dealerSched");
 const fail = () => alert("Not syncing with the server.");
 /* Three shifts to start with (used until shifts are saved). */
-const START = { grave: { name: "Graveyard", start: "00:00", end: "08:00", color: "#c084fc", at: 1 }, day: { name: "Day", start: "08:00", end: "16:00", color: "#E3B64A", at: 2 },
-  swing: { name: "Swing", start: "16:00", end: "00:00", color: "#7dd3fc", at: 3 } };
+/* Starting shifts, staggered in on the rotation (40 min: 8:00, 8:40, 9:20, 10:00 ...). How many dealers each gets
+   in the test schedule is "need". */
+const START = {
+  grave:  { name: "Graveyard", start: "00:00", end: "08:00", color: "#c084fc", at: 1, need: 4 },
+  gmid:   { name: "Graveyard mid", start: "02:40", end: "10:40", color: "#a78bfa", at: 2, need: 1 },
+  day8:   { name: "Day 8:00", start: "08:00", end: "16:00", color: "#E3B64A", at: 3, need: 2 },
+  day920: { name: "Day 9:20", start: "09:20", end: "17:20", color: "#f59e0b", at: 4, need: 2 },
+  day10:  { name: "Day 10:00", start: "10:00", end: "18:00", color: "#fcd34d", at: 5, need: 6 },
+  swing:  { name: "Swing", start: "16:00", end: "00:00", color: "#7dd3fc", at: 6, need: 5 } };
 let data = {}, monday = mondayOf(new Date());
 const shifts = () => data.shifts || START;
 const SORTED = () => Object.entries(shifts()).filter(([, v]) => v && v.name).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
@@ -86,7 +95,7 @@ function drawGrid() {
       `<td><b>${D.filter(([n]) => (wk[n] || {})[i] === id).length}</b></td>`).join("")}</tr>`).join("");
   $("grid").innerHTML = h;
 }
-const draw = () => { drawShifts(); drawGrid(); };
+const draw = () => { drawShifts(); drawGrid(); if (typeof drawRot === "function") drawRot(); };
 
 $("shAdd").onclick = () => { ensureShifts(); const id = "s" + Date.now(); data.shifts[id] = { name: "New shift", start: "12:00", end: "20:00", color: "#4ade80", at: Date.now() };
   save({ shifts: { [id]: data.shifts[id] } }); draw(); const n = document.querySelector(`[data-sn="${id}"]`); if (n) { n.focus(); n.select(); } };
@@ -111,23 +120,31 @@ $("clear").onclick = () => { if (!confirm("Clear everyone's shifts for this week
 /* Test schedule: the first time the page opens with nothing scheduled, fill this week and the next 3.
    Dealers split across the three shifts; each works 5 days with 2 days off, staggered so every day is covered. */
 function seedSchedule() {
-  ensureShifts();
-  const ids = ["grave", "day", "swing"].filter(k => data.shifts[k]), D = Object.keys(DEALERS).sort((a, b) => DEALERS[a].localeCompare(DEALERS[b]));
-  if (!ids.length) return;
+  data.shifts = JSON.parse(JSON.stringify(START));
+  const D = Object.keys(DEALERS).sort((a, b) => DEALERS[a].localeCompare(DEALERS[b]));
+  /* hand out dealers by each shift's need, in order */
+  const slots = []; Object.entries(START).forEach(([id, v]) => { for (let k = 0; k < (v.need || 0); k++) slots.push(id); });
   const weeks = {};
   for (let w = 0; w < 4; w++) {
     const m = new Date(mondayOf(new Date())); m.setDate(m.getDate() + 7 * w); const wk = {};
-    D.forEach((num, k) => { const sh = ids[k % ids.length], off = (k * 2 + w) % 7, row = {};
-      for (let i = 0; i < 7; i++) if (i !== off && i !== (off + 1) % 7) row[i] = sh;
+    D.forEach((num, k) => { const sh = slots[k % slots.length], off = (k * 2 + w) % 7, row = {};
+      for (let i = 0; i < 7; i++) if (i !== off && i !== (off + 1) % 7) row[i] = sh;   // 5 on, 2 off in a row, staggered
       wk[num] = row; });
     weeks[iso(m)] = wk;
   }
-  data.weeks = { ...(data.weeks || {}), ...weeks }; data.seeded = true;
-  save({ weeks, seeded: true }); draw();
+  data.weeks = weeks; data.seedV = 2; if (!data.rotation) data.rotation = 40;
+  setDoc(SREF, { shifts: data.shifts, weeks, seedV: 2, rotation: data.rotation, seeded: true }).catch(fail); draw();
 }
+/* Rotation length (minutes); start times line up on it. */
+function drawRot() {
+  const r = +data.rotation || 40; if (document.activeElement !== $("rot")) $("rot").value = r;
+  const marks = []; for (let t = 8 * 60; t <= 10 * 60 + 1; t += r) marks.push(t12(String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0")));
+  $("rotMarks").textContent = "· from 8 AM: " + marks.join(", ");
+}
+$("rot").addEventListener("input", () => { const v = parseInt($("rot").value); if (v >= 5 && v <= 240) { data.rotation = v; save({ rotation: v }); drawRot(); } });
 draw();
 let first = true;
-sub(SREF, v => { data = v; draw(); if (first) { first = false; if (!data.seeded && !Object.keys(data.weeks || {}).length) seedSchedule(); } }, fail);
+sub(SREF, v => { data = v; draw(); drawRot(); if (first) { first = false; if ((data.seedV || 0) < 2) seedSchedule(); } }, fail);   // test schedule v2 (staggered shifts) replaces the first test one
 </script>
 </body>
 </html>
