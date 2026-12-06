@@ -15,7 +15,7 @@
 .wk{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
 .wk b{font-size:18px;min-width:220px;text-align:center}
 .shifts{display:grid;gap:8px;margin-bottom:14px}
-.sh{display:grid;grid-template-columns:28px minmax(0,1fr) minmax(130px,160px) minmax(130px,160px) 36px;gap:8px;align-items:center}
+.sh{display:grid;grid-template-columns:28px minmax(0,1fr) minmax(130px,160px) minmax(130px,160px) 92px 36px;gap:8px;align-items:center}
 .sh input[type=color]{width:28px;height:28px;padding:0;border:0;border-radius:50%;overflow:hidden;background:none}
 .sh input{height:42px}
 .gridwrap{overflow:auto;border:1px solid var(--line);border-radius:14px}
@@ -31,6 +31,14 @@ tr.cnt td b{color:#fff}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chip{height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:#fff;font:700 15px system-ui,sans-serif;cursor:pointer}
 .chip.on{background:var(--gold);border-color:var(--gold);color:#000}
+@media (max-width:640px){ .sh{grid-template-columns:28px 1fr 1fr 70px 30px} .sh>input[data-sn]{grid-column:2/-1} .sh>input[type=color]{grid-row:span 2} }
+.need{display:grid;gap:2px;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.need input{height:36px;text-align:center}
+tr.cnt td.short{background:rgba(248,113,113,.18)}tr.cnt td.short b{color:var(--bad)}
+tr.cnt td.over{background:rgba(227,182,74,.12)}
+tr.cnt td.ok b{color:var(--ok)}
+.gap{font-size:11px;font-weight:700}tr.cnt td.short .gap{color:var(--bad)}tr.cnt td.over .gap{color:var(--gold)}
+.warnline{color:var(--bad);font-weight:700}.okline{color:var(--ok);font-weight:600}
 .pill{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
 </style>
 </head>
@@ -42,12 +50,13 @@ tr.cnt td b{color:#fff}
   <div class="box" style="margin-bottom:14px">
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><div class="lbl" style="flex:1">Shifts</div><button class="btn sm" id="shAdd">+ New shift</button></div>
     <div class="shifts" id="shifts"></div>
-    <div class="hint">Change a name or time and it saves. A shift can run past midnight (e.g. 4:00 PM to 12:00 AM).</div>
+    <div class="hint">Need = how many people that shift should have each day; the bottom of the schedule shows who's missing. Change a name or time and it saves. A shift can run past midnight (e.g. 4:00 PM to 12:00 AM).</div>
     <div style="display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap"><span class="lbl">Rotation length</span>
       <input id="rot" inputmode="numeric" style="width:90px;height:42px;text-align:center"><span class="hint">minutes per table</span><span class="hint" id="rotMarks"></span></div>
   </div>
   <div class="wk"><button class="btn ghost sm" id="prev">&lsaquo; Week</button><b id="wkLbl"></b><button class="btn ghost sm" id="next">Week &rsaquo;</button>
     <span style="flex:1"></span><button class="btn ghost sm" id="copy">Copy last week</button><button class="btn ghost sm" id="clear">Clear week</button></div>
+  <div id="shortMsg" style="margin-bottom:8px"></div>
   <div class="gridwrap"><table id="grid"></table></div>
 </div>
 <script type="module">
@@ -96,6 +105,7 @@ function drawShifts() {
   if (document.activeElement && document.activeElement.closest && document.activeElement.closest("#shifts")) return;
   $("shifts").innerHTML = SORTED().map(([id, s]) => `<div class="sh"><input type="color" data-sc="${esc(id)}" value="${esc(s.color || "#E3B64A")}">
     <input data-sn="${esc(id)}" value="${esc(s.name)}" placeholder="Shift name"><input type="time" data-ss="${esc(id)}" value="${esc(s.start || "")}"><input type="time" data-se="${esc(id)}" value="${esc(s.end || "")}">
+    <label class="need"><span>Need</span><input data-sneed="${esc(id)}" inputmode="numeric" value="${esc(s.need ?? "")}" placeholder="0"></label>
     <button class="x" data-sx="${esc(id)}" title="Delete shift">&times;</button></div>`).join("") || `<div class="hint">No shifts. Tap + New shift.</div>`;
 }
 function drawGrid() {
@@ -110,8 +120,13 @@ function drawGrid() {
       const v = (wk[num] || {})[i] || "", s = shifts()[v];
       return `<td><select data-d="${num}" data-i="${i}" class="${v ? "" : "off"}" style="${s ? "border-color:" + esc(s.color) + ";box-shadow:inset 4px 0 0 " + esc(s.color) : ""}">${opts(v)}</select></td>`; }).join("")}</tr>`).join("");
   /* how many dealers on each shift each day */
-  h += S.map(([id, s]) => `<tr class="cnt"><td class="nm"><span class="pill" style="background:${esc(s.color)}"></span>${esc(s.name)} <span class="hint">${t12(s.start)}–${t12(s.end)}</span></td>${days.map((_, i) =>
-      `<td><b>${D.filter(([n]) => (wk[n] || {})[i] === id).length}</b></td>`).join("")}</tr>`).join("");
+  h += S.map(([id, s]) => `<tr class="cnt"><td class="nm"><span class="pill" style="background:${esc(s.color)}"></span>${esc(s.name)} <span class="hint">${t12(s.start)}–${t12(s.end)}</span></td>${days.map((_, i) => {
+      const n = D.filter(([x]) => (wk[x] || {})[i] === id).length, need = +s.need || 0, gap = n - need;
+      return `<td class="${need && gap < 0 ? "short" : need && gap > 0 ? "over" : need ? "ok" : ""}"><b>${n}</b>${need ? " / " + need : ""}${need && gap ? `<div class="gap">${gap < 0 ? "missing " + (-gap) : "+" + gap + " extra"}</div>` : ""}</td>`; }).join("")}</tr>`).join("");
+  /* shifts that are short somewhere this week */
+  const short = S.filter(([id, s]) => +s.need && days.some((_, i) => D.filter(([x]) => (wk[x] || {})[i] === id).length < +s.need));
+  $("shortMsg").innerHTML = short.length ? "Short this week: " + short.map(([, s]) => esc(s.name)).join(", ") : (S.some(([, s]) => +s.need) ? "Every shift has the people it needs this week." : "");
+  $("shortMsg").className = short.length ? "warnline" : "okline";
   $("grid").innerHTML = h;
 }
 const draw = () => { drawShifts(); drawGrid(); if (typeof drawRot === "function") drawRot(); };
@@ -120,8 +135,9 @@ $("shAdd").onclick = () => { ensureShifts(); const id = "s" + Date.now(); data.s
   save({ shifts: { [id]: data.shifts[id] } }); draw(); const n = document.querySelector(`[data-sn="${id}"]`); if (n) { n.focus(); n.select(); } };
 const timers = {};
 $("shifts").addEventListener("input", e => {
-  const d = e.target.dataset, id = d.sn || d.ss || d.se || d.sc; if (!id) return; ensureShifts();
-  const f = d.sn ? "name" : d.ss ? "start" : d.se ? "end" : "color"; data.shifts[id] = { ...data.shifts[id], [f]: e.target.value.slice(0, 30) };
+  const d = e.target.dataset, id = d.sn || d.ss || d.se || d.sc || d.sneed; if (!id) return; ensureShifts();
+  const f = d.sn ? "name" : d.ss ? "start" : d.se ? "end" : d.sneed ? "need" : "color";
+  data.shifts[id] = { ...data.shifts[id], [f]: f === "need" ? Math.max(0, parseInt(e.target.value) || 0) : e.target.value.slice(0, 30) };
   clearTimeout(timers[id]); timers[id] = setTimeout(() => { save({ shifts: { [id]: data.shifts[id] } }); drawGrid(); }, 500);
 });
 $("shifts").addEventListener("focusout", () => setTimeout(drawShifts, 0));
