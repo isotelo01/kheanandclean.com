@@ -116,7 +116,7 @@ function bush() { const g = new THREE.Group(); [[0, .5, 0, .8], [.6, .4, .2, .6]
 })();
 
 /* ---------- Theme Park: Ferris wheel, roller coaster, carousel, gate ---------- */
-let wheel;
+let wheel; const parkFrom = scene.children.length;
 (() => {
   const [x, z] = PLACES.park;
   wheel = new THREE.Group(); const rim = new THREE.Mesh(new THREE.TorusGeometry(6, .25, 8, 48), mat('#a24bd1')); wheel.add(rim);
@@ -139,6 +139,10 @@ let wheel;
   const arch = new THREE.Mesh(new THREE.BoxGeometry(7.5, 1.2, .5), mat('#d65db1')); arch.position.y = 5.2; gate.add(arch); gate.rotation.y = 1.95; put(gate, x - 4, z - 1);
 })();
 
+const PARK_OBJS = scene.children.slice(parkFrom);   // hidden while you stand inside the park (the 2D rides are drawn there)
+// a wide meadow all around, so the land never ends at the edge of the map
+{ const far = new THREE.Mesh(new THREE.CircleGeometry(700, 48), new THREE.MeshLambertMaterial({ color: '#7fd07f' })); far.rotation.x = -Math.PI / 2; far.position.y = -2.6; scene.add(far); }
+
 /* ---------- the castle on its hill ---------- */
 (() => {
   const [x, z] = PLACES.castle, g = new THREE.Group(), wall = mat('#fff0fa'), roof = mat('#d65db1', { flat: true });
@@ -154,11 +158,11 @@ let wheel;
 (() => { const [x, z] = PLACES.shop, g = new THREE.Group(); const b = new THREE.Mesh(new THREE.BoxGeometry(4, 3, 3.4), mat('#fff6d6')); b.position.y = 1.5; g.add(b);
   const r = new THREE.Mesh(new THREE.ConeGeometry(3.4, 2, 4), mat('#2fbf71', { flat: true })); r.position.y = 4; r.rotation.y = Math.PI / 4; g.add(r); g.rotation.y = 2.6; put(g, x + 3, z); })();
 /* trees and bushes sprinkled around the meadow */
-for (let i = 0; i < 70; i++) { const px = (Math.random() - .5) * 200, pz = (Math.random() - .5) * 120 + 20; const near = Object.values(PLACES).some(([a, b]) => Math.hypot(px - a, pz - b) < 12) || Math.hypot(px, pz) < 8 || Math.hypot(px - 4, pz + 30) < 17;
+for (let i = 0; i < 70; i++) { const px = (Math.random() - .5) * 200, pz = (Math.random() - .5) * 120 + 20; const near = Object.values(PLACES).some(([a, b]) => Math.hypot(px - a, pz - b) < 12) || Math.hypot(px, pz) < 8 || Math.hypot(px - 44, pz + 8) < 20 || Math.hypot(px - 4, pz + 30) < 17;
   if (!near && hgt(px, pz) < 10) put(Math.random() < .5 ? bush() : (Math.random() < .5 ? pine(.9) : blossom(.9)), px, pz); }
 /* fluffy clouds */
 const clouds = [];
-for (let i = 0; i < 10; i++) { const c = new THREE.Group(); [[0, 0, 0, 3], [2.6, .3, 0, 2.2], [-2.6, .2, 0, 2.3], [1, 1.4, 0, 2]].forEach(([a, b, d, r]) => { const s = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), mat('#ffffff', { flat: true })); s.position.set(a, b, d); c.add(s); });
+for (let i = 0; i < 10; i++) { const c = new THREE.Group(); [[0, 0, 0, 3], [2.6, .3, 0, 2.2], [-2.6, .2, 0, 2.3], [1, 1.4, 0, 2]].forEach(([a, b, d, r]) => { const s = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), mat('#ffffff', { flat: true, emissive: '#ffffff', emissiveIntensity: .85 })); s.position.set(a, b, d); c.add(s); });
   c.position.set((Math.random() - .5) * 220, 34 + Math.random() * 14, (Math.random() - .5) * 200); scene.add(c); clouds.push(c); }
 
 /* ---------- camera: slow orbit, or a flight along the roads ---------- */
@@ -176,11 +180,21 @@ function roadPath(from, to) {      // from place A back to the crossroads, then 
 addEventListener('message', ev => {
   const d = ev.data || {};
   if (d.fly) { const curve = roadPath(d.fly[0], d.fly[1]); fly = { curve, start: performance.now(), dur: Math.max(1800, Math.min(3400, curve.getLength() * 32)), to: d.fly[1] }; mode = 'fly'; }
-  if (d.orbit) { mode = 'orbit'; fly = null; }
+  if (d.orbit) { mode = 'orbit'; fly = null; standOff(); }
+  if (d.fly) standOff();
+  if (d.stand) {                         // stand inside a place and look around (the park's side arrows turn you)
+    const [x, z] = d.stand === 'park' ? [44, -8] : PLACES[d.stand], target = STAND_YAW0 - (d.view || 0) * Math.PI / 2;
+    if (mode !== 'stand' || stand.place !== d.stand) { stand = { place: d.stand, x, z, yaw: target, from: target, to: target, t: 0 }; }
+    else { let to = target; while (to - stand.yaw > Math.PI) to -= Math.PI * 2; while (to - stand.yaw < -Math.PI) to += Math.PI * 2; stand.from = stand.yaw; stand.to = to; stand.t = performance.now(); }
+    mode = 'stand'; fly = null; PARK_OBJS.forEach(o => { o.visible = d.stand !== 'park'; });
+    scene.background = new THREE.Color('#d6f0ff'); scene.fog.color.set('#d6f0ff'); scene.fog.near = 60; scene.fog.far = 230; dirty = 3;
+  }
   if (d.pause !== undefined) paused = d.pause;
 });
-let paused = false;
-function size() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+let paused = false, stand = null, dirty = 0;
+const STAND_YAW0 = Math.atan2(-44, 18) + Math.PI * 1.5;   // park view 0 looks north to the mountains; view 3 looks back toward home
+function standOff() { PARK_OBJS.forEach(o => { o.visible = true; }); scene.background = new THREE.Color('#9fd8ff'); scene.fog.color.set('#c9ecff'); scene.fog.near = 90; scene.fog.far = 210; }
+function size() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); dirty = 3; }
 addEventListener('resize', size); size();
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(now => {
@@ -190,6 +204,16 @@ renderer.setAnimationLoop(now => {
   if (window.CAROUSEL) CAROUSEL.rotation.y = t * .8;
   if (window.FALL) FALL.material.emissiveIntensity = .25 + Math.sin(t * 8) * .08;
   clouds.forEach((c, i) => { c.position.x += .02 + i * .002; if (c.position.x > 120) c.position.x = -120; });
+  if (mode === 'stand' && stand) {
+    const k = stand.t ? Math.min(1, (now - stand.t) / 700) : 1, e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    stand.yaw = stand.from + (stand.to - stand.from) * e;
+    if (k < 1) dirty = 2;
+    if (!dirty) return;              // standing still: nothing to redraw (saves the iPad's battery)
+    dirty--;
+    const y = hgt(stand.x, stand.z) + 4.2;
+    camera.position.set(stand.x, y, stand.z); camera.lookAt(stand.x + Math.sin(stand.yaw) * 10, y + .9, stand.z + Math.cos(stand.yaw) * 10);
+    renderer.render(scene, camera); return;
+  }
   if (mode === 'orbit') {
     const a = t * .05, r = 92;
     camera.position.set(Math.cos(a) * r, 46 + Math.sin(t * .1) * 4, Math.sin(a) * r + 6); camera.lookAt(0, 4, 0);
