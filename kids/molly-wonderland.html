@@ -58,6 +58,20 @@
   #loginPop button.no { background: #cdbedb; }
   #loginPop .err { color: #e8344e; font-weight: 700; min-height: 20px; font-size: 15px; }
   .item .in svg { width: 100%; height: auto; display: block; }
+  /* visiting + playing together */
+  #visitPop { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center; background: rgba(60,20,80,.45); }
+  #visitPop.on { display: flex; }
+  #visitPop .card { background: #fff; border-radius: 22px; padding: 18px; width: min(88vw, 340px); text-align: center; }
+  #visitPop h3 { margin: 0 0 8px; color: #a24bd1; font-size: 24px; }
+  #visitPop button { font: inherit; font-size: 20px; font-weight: 900; border: 0; border-radius: 14px; padding: 10px 16px; margin: 5px 0; width: 100%; color: #fff; background: #5fbf5f; }
+  #visitPop button.no { background: #cdbedb; }
+  #visitPop .online { font-size: 14px; }
+  .visitbar { display: none; text-align: center; font-weight: 900; color: #fff; background: #d65db1; padding: 6px; font-size: 18px; }
+  .visitbar.on { display: block; }
+  .visitbar button { font: inherit; font-size: 16px; font-weight: 900; border: 0; border-radius: 10px; padding: 3px 10px; margin-left: 8px; background: #fff; color: #d65db1; }
+  .guest { position: absolute; transform: translate(-50%, -100%); pointer-events: none; transition: left 1.4s linear, top 1.4s linear; z-index: 900; }
+  .guest .tag { position: absolute; left: 50%; top: -6px; transform: translate(-50%, -100%); background: #fff; color: #a24bd1; font-weight: 900; font-size: 14px; border-radius: 10px; padding: 2px 8px; white-space: nowrap; box-shadow: 0 2px 0 #d9b8f2; }
+  .item.me::after { content: attr(data-name); position: absolute; left: 50%; top: -4px; transform: translate(-50%, -100%); background: #a24bd1; color: #fff; font-weight: 900; font-size: 14px; border-radius: 10px; padding: 2px 8px; white-space: nowrap; }
   .ffi svg { width: 100%; height: auto; display: block; }
   .row button .ffi { width: 60px; }
   .sign { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 10px; margin-top: 14px; width: min(86vw, 340px); }
@@ -193,9 +207,11 @@
   <div class="bar">
     <button class="rb" data-go="home">⬅️</button>
     <h2>Wonderland</h2>
+    <button class="rb" id="visitBtn" title="Visit">🏡</button>
     <button class="rb" id="landSky">🌗</button>
     <button class="rb wandBtn">🪄</button>
   </div>
+  <div class="visitbar" id="visitBar"></div>
   <div class="scene land" id="landScene"><div class="nightstars"></div><div class="sun" id="sun"></div><div class="path"></div></div>
   <div class="tray"><div class="tabs" id="landTabs"></div><div class="row" id="landRow"></div></div>
 </section>
@@ -238,6 +254,11 @@
   <input id="lgPw" type="password" maxlength="40" placeholder="Password" autocomplete="off">
   <div class="err" id="lgErr"></div>
   <button id="lgGo">Log in</button><button class="no" id="lgOut">Log out</button><button class="no" id="lgClose">Close</button>
+</div></div>
+<div id="visitPop"><div class="card">
+  <h3>Whose world?</h3>
+  <div id="visitList"></div>
+  <button class="no" id="visitClose">Close</button>
 </div></div>
 <div id="viewer3d"><button id="close3d" aria-label="Close">✕</button><iframe title="3D"></iframe></div>
 <div class="selbar" id="selbar">
@@ -316,7 +337,11 @@ S.airfryer = 1;
 const viewOf = id => S.view[id] || 0;
 const NO_OUTFIT = () => ({ earrings: false, lashes: false, dress: 'none', crown: false, wand: false, bow: false, necklace: false, blush: false, gloss: false, shadow: false, glitter: false, glasses: false, flower: false });
 if (!S.pippiOutfit) S.pippiOutfit = Object.assign(NO_OUTFIT(), { bow: true });
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+function save() {
+  if (window.VISIT) return;                                   // visiting a sister's world: don't change mine
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+  if (window.cloudSaveLand) cloudSaveLand();
+}
 
 /* ---------- sounds ---------- */
 let AC = null;
@@ -433,6 +458,8 @@ function makeScene(name, el, tabsEl, rowEl, tabs) {
   function order() { [...el.querySelectorAll('.item')].forEach(n => { n.style.zIndex = zOf(n._it); }); }
   function itemEl(it) {
     const n = document.createElement('div'); n.className = 'item' + (it.f ? ' flip' : ''); n._it = it;
+    const kp = name === 'land' && it.k === 'molly' && window.KidVoice && KidVoice.active();
+    if (kp) { n.classList.add('me'); n.dataset.name = kp.name; }
     n.innerHTML = '<div class="in">' + art(it.k) + '</div>';
     place(n); bind(n); return n;
   }
@@ -527,7 +554,10 @@ function makeScene(name, el, tabsEl, rowEl, tabs) {
   el.addEventListener('pointerdown', ev => {
     if (ev.target.closest('.item')) return;
     deselect();
-    if (!wandOn.v) return;
+    if (!wandOn.v) {
+      if (name === 'land') { const me = [...el.querySelectorAll('.item')].find(c => c._it.k === 'molly'); if (me && !me._walking) walkMolly(me, ev.clientX, ev.clientY); }
+      return;
+    }
     const r = el.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
     snd.sparkle(); burst(el, x, y, 12);
     if (name === 'land') {
@@ -721,6 +751,7 @@ function go(id) {
   deselect();
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id));
   if (id === 'home') homeDraw();
+  if (id !== 'land' && window.VISIT) endVisit(true);
   if (id === 'land') { landS.draw(); landS.tray(); sky(); sunDraw(); }
   if (id === 'castle') { castleS.draw(); castleS.setTab(ROOM_TAB[S.room] || 0); wall(); }
   if (id === 'dress') dressDraw();
@@ -741,6 +772,123 @@ $('#lgGo').onclick = () => {
 };
 $('#lgOut').onclick = () => { try { KidVoice.logOut(); } catch (e) {} $('#loginPop').classList.remove('on'); loadKid(); };
 loadKid();
+
+/* ---------- each kid's own world in the cloud, visiting, and playing together ---------- */
+const FSD = 'https://firestore.googleapis.com/v1/projects/khean-estimator-78f3e/databases/(default)/documents/kidVoices';
+const me = () => window.KidVoice && KidVoice.active();
+let landTimer = null;
+window.cloudSaveLand = () => {
+  const p = me(); if (!p) return;
+  clearTimeout(landTimer);
+  landTimer = setTimeout(() => {
+    const body = { fields: { landJson: { stringValue: JSON.stringify({ land: S.land, outfit: S.outfit, sky: S.sky }) } } };
+    fetch(FSD + '/' + encodeURIComponent(p.id) + '?updateMask.fieldPaths=landJson', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+  }, 1500);
+};
+// first time this kid logs in on this iPad, bring her world down from the cloud
+function pullMyLand() {
+  const p = me(); if (!p) return;
+  const mark = 'mollyLandFrom:' + p.id;
+  fetch(FSD + '/' + encodeURIComponent(p.id) + '?mask.fieldPaths=landJson').then(r => r.ok ? r.json() : null).then(j => {
+    const v = j && j.fields && j.fields.landJson && j.fields.landJson.stringValue;
+    let had = null; try { had = localStorage.getItem(mark); } catch (e) {}
+    if (v && had !== '1') {
+      try { const d = JSON.parse(v); if (d.land && d.land.length) { S.land = d.land; if (d.outfit) S.outfit = d.outfit; d.land.forEach(it => { if (/^uf/.test(it.k) && !CAT[it.k]) CAT[it.k] = catFromKey(it.k); }); save(); if ($('#land').classList.contains('on')) landS.draw(); homeDraw(); } } catch (e) {}
+    } else if (!v) cloudSaveLand();
+    try { localStorage.setItem(mark, '1'); } catch (e) {}
+  }).catch(() => {});
+}
+pullMyLand();
+$('#lgGo').addEventListener('click', () => setTimeout(pullMyLand, 1200));
+
+// visiting a sister's world
+window.VISIT = null;
+let myLand = null;
+$('#visitBtn').onclick = () => {
+  snd.pop();
+  const p = me();
+  if (!p) { $('#kidChip').click(); return; }
+  $('#visitList').innerHTML = '<div style="color:#8a6aa8">Looking for friends…</div>';
+  $('#visitPop').classList.add('on');
+  fetch(FSD + '?pageSize=100&mask.fieldPaths=name&mask.fieldPaths=landJson&mask.fieldPaths=where').then(r => r.ok ? r.json() : {}).then(j => {
+    const kids = (j.documents || []).map(d => ({ id: d.name.split('/').pop(), f: d.fields || {} })).filter(k => k.f.landJson && k.id !== p.id);
+    const html = (window.VISIT ? ['<button data-v="__home">🏠 Go back to my world</button>'] : []).concat(kids.map(k => {
+      const nm = (k.f.name && k.f.name.stringValue || k.id).replace(/[<>&]/g, '');
+      let on = false; try { const w = JSON.parse(k.f.where.stringValue); on = Date.now() - w.t < 15000; } catch (e) {}
+      return '<button data-v="' + k.id + '">' + nm + "'s world" + (on ? ' <span class="online">🟢 playing now</span>' : '') + '</button>';
+    }));
+    $('#visitList').innerHTML = html.join('') || '<div style="color:#8a6aa8">No other worlds yet. When your sister logs in and plays Wonderland, hers shows up here!</div>';
+    $('#visitList').querySelectorAll('button').forEach(b => b.onclick = () => {
+      $('#visitPop').classList.remove('on');
+      if (b.dataset.v === '__home') { endVisit(); return; }
+      const k = kids.find(x => x.id === b.dataset.v); startVisit(k.id, (k.f.name && k.f.name.stringValue) || k.id, k.f.landJson.stringValue);
+    });
+  }).catch(() => { $('#visitList').innerHTML = '<div style="color:#e8344e">Can\'t reach the internet right now.</div>'; });
+};
+$('#visitClose').onclick = () => $('#visitPop').classList.remove('on');
+function startVisit(id, nm, json) {
+  let d = null; try { d = JSON.parse(json); } catch (e) {}
+  if (!d || !d.land) return;
+  if (!window.VISIT) myLand = S.land;
+  window.VISIT = { id, name: nm };
+  // their world, with you walking in it (their own character shows when she's playing too)
+  const land = d.land.filter(it => it.k !== 'molly').map(it => Object.assign({}, it));
+  land.forEach(it => { if (/^uf/.test(it.k) && !CAT[it.k]) CAT[it.k] = catFromKey(it.k); });
+  land.push({ k: 'molly', x: 50, y: 92, s: 1 });
+  S.land = land;
+  $('#visitBar').innerHTML = "Visiting " + nm.replace(/[<>&]/g, '') + "'s world 💖<button id='goHomeW'>🏠 My world</button>";
+  $('#visitBar').classList.add('on'); $('#goHomeW').onclick = () => endVisit();
+  landS.draw(); snd.sparkle(); sendWhere(); pollGuests();
+}
+function endVisit(quiet) {
+  if (!window.VISIT) return;
+  window.VISIT = null; S.land = myLand || S.land; myLand = null;
+  $('#visitBar').classList.remove('on');
+  clearGuests();
+  if (!quiet) { landS.draw(); snd.pop(); sendWhere(); pollGuests(); }
+}
+
+// playing together: everyone in the same world sees each other walk around
+const worldId = () => window.VISIT ? window.VISIT.id : (me() && me().id);
+function myPos() { const m = (S.land || []).find(it => it.k === 'molly'); return m ? { x: Math.round(m.x * 10) / 10, y: Math.round(m.y * 10) / 10 } : null; }
+let lastSent = '';
+function sendWhere(force) {
+  const p = me(), pos = myPos(); if (!p || !pos) return;
+  const inLand = $('#land').classList.contains('on');
+  const w = { w: inLand ? worldId() : '', x: pos.x, y: pos.y, o: S.outfit, t: Date.now() };
+  const sig = w.w + pos.x + ',' + pos.y;
+  if (!force && sig === lastSent && Date.now() - (sendWhere.t || 0) < 8000) return;
+  lastSent = sig; sendWhere.t = Date.now();
+  fetch(FSD + '/' + encodeURIComponent(p.id) + '?updateMask.fieldPaths=where', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { where: { stringValue: JSON.stringify(w) } } }) }).catch(() => {});
+}
+const guests = {};
+function clearGuests() { Object.keys(guests).forEach(k => { guests[k].remove(); delete guests[k]; }); }
+function pollGuests() {
+  const p = me(); if (!p || !$('#land').classList.contains('on')) { clearGuests(); return; }
+  const here = worldId();
+  fetch(FSD + '?pageSize=100&mask.fieldPaths=name&mask.fieldPaths=where').then(r => r.ok ? r.json() : {}).then(j => {
+    const seen = {};
+    (j.documents || []).forEach(d => {
+      const id = d.name.split('/').pop(), f = d.fields || {};
+      if (id === p.id || !f.where) return;
+      let w = null; try { w = JSON.parse(f.where.stringValue); } catch (e) {}
+      if (!w || w.w !== here || Date.now() - w.t > 15000) return;
+      seen[id] = 1;
+      let g = guests[id];
+      if (!g) {
+        g = document.createElement('div'); g.className = 'guest';
+        g.innerHTML = '<div class="tag">' + ((f.name && f.name.stringValue) || id).replace(/[<>&]/g, '') + '</div><div class="gb"></div>';
+        landS.el.appendChild(g); guests[id] = g; g.style.left = w.x + '%'; g.style.top = w.y + '%';
+        snd.giggle();
+      }
+      g.querySelector('.gb').innerHTML = A.molly(w.o || {});
+      g.style.width = (CAT.molly.w * Math.max(.6, Math.min(1.5, landS.el.clientWidth / 420, landS.el.clientHeight / 560))) + 'px';
+      g.style.left = w.x + '%'; g.style.top = w.y + '%';
+    });
+    Object.keys(guests).forEach(k => { if (!seen[k]) { guests[k].remove(); delete guests[k]; } });
+  }).catch(() => {});
+}
+setInterval(() => { if ($('#land').classList.contains('on')) { sendWhere(); pollGuests(); } }, 1500);
 </script>
 </body>
 </html>
