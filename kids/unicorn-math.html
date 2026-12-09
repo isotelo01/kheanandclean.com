@@ -57,6 +57,19 @@
   .pics.tiny .grp { font-size: 24px; }
   .pics .grp.zero { font-size: 20px; font-weight: 700; color: #9a86b8; padding: 14px 16px; }
   .pics .u.gone { opacity: .25; filter: grayscale(1); }
+  .pics .grp.diff { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 6px; max-width: 94vw; }
+  .pics .pair { display: inline-flex; flex-direction: column; align-items: center; border-radius: 12px; padding: 2px 2px 4px; position: relative; }
+  .pics .pair .bot { min-height: 1.1em; min-width: 1em; display: block; text-align: center; }
+  .pics .pair:not(.extra) { background: #f3ecff; }
+  .pics .pair.extra .bot { border: 2px dashed #d3b8f0; border-radius: 10px; }
+  .pics.show .pair.extra { background: #fff3b8; box-shadow: 0 0 0 2px #ffd34d; }
+  .pics .pair.count { animation: hopc .4s ease-out; }
+  .pics .pair.count::after { content: attr(data-n); position: absolute; top: -12px; right: -6px; background: #ff6fa8; color: #fff; font: 900 14px system-ui, sans-serif; border-radius: 99px; padding: 1px 6px; }
+  @keyframes hopc { 50% { transform: translateY(-10px); } }
+  .pics .dlabel { width: 100%; text-align: center; font: 800 16px system-ui, sans-serif; color: #7b5aa8; margin-top: 4px; }
+  .pics .none { font-size: 20px; font-weight: 700; color: #9a86b8; }
+  .pics.small .grp.diff, .pics.tiny .grp.diff { font-size: 26px; }
+  .diffq { font-size: 18px; font-weight: 800; color: #7b5aa8; margin-top: 2px; }
   .pics .op { font-size: 44px; font-weight: 800; color: #7b3fb5; }
   .counters { min-height: 70px; font-size: 34px; line-height: 1.3; margin-bottom: 10px; }
   .counters .gone { opacity: .25; filter: grayscale(1); }
@@ -272,8 +285,8 @@
 
       <div class="pick">
         <button class="add" data-mode="add">➕ Adding</button>
-        <button class="sub-b" data-mode="sub">➖ Taking away</button>
-        <button class="mix" data-mode="mix">🌈 Mix it up</button>
+        <button class="sub-b" data-mode="sub">➖ Difference</button>
+        <button class="mix" data-mode="mix">🌈 Mix it up ⏱</button>
       </div>
 
       <div class="label">My unicorn friends <span class="small">(tap one!)</span> <button class="prizes-btn" id="prizesBtn">🎁 Prizes</button></div>
@@ -391,7 +404,7 @@
 </div>
 
 <script src="digits.js?v=4"></script>
-<script src="voice.js?v=6"></script>
+<script src="voice.js?v=7"></script>
 <script src="molly-art.js"></script>
 <script src="fancy-friends.js?v=5"></script>
 <script>
@@ -409,19 +422,29 @@
   // Money: every finished game pays $1. Molly and Pippi are bought in the shop, so they learn to save up.
   var SHOP = [{ id: "*molly", price: 50 }, { id: "*pippi", price: 50 }];
   // Up to 5 only wins the basic unicorns; money comes from Up to 10 and Up to 20
-  // Up to 10 pays $1, Up to 20 pays $2 — for the first 10 paying games each day
+  // Up to 10 pays $1, Up to 20 pays $2. Adding and Mix it up pay for the first 10 games each day;
+  // Difference (subtraction) games always pay, because subtraction is the one to practice.
+  // Mix it up is timed: finishing pays the base, a fast time pays a bonus.
   var PAID_GAMES_PER_DAY = 10;
   function todayStr() { var d = new Date(); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
   function paidToday() { return save.paidDay === todayStr() ? (save.paidGames || 0) : 0; }
   function levelPay() { return state.max >= 20 ? 2 : state.max >= 10 ? 1 : 0; }
-  function pays() { return paidToday() < PAID_GAMES_PER_DAY ? levelPay() : 0; }
-  function payDay() {
+  function capped() { return state.mode !== "sub"; }
+  function pays() { return (!capped() || paidToday() < PAID_GAMES_PER_DAY) ? levelPay() : 0; }
+  function payDay(bonus) {
     var amt = pays(); if (!amt) return 0;
+    amt += bonus || 0;
     save.money = (save.money || 0) + amt;
-    save.paidGames = paidToday() + 1; save.paidDay = todayStr();
+    if (capped()) { save.paidGames = paidToday() + 1; save.paidDay = todayStr(); }
     return amt;
   }
-  function capLine() { return levelPay() && !pays() ? " You've earned all your money for today. Come back tomorrow for more! 🌙" : ""; }
+  function capLine() { return levelPay() && !pays() ? " You've earned all your adding money for today. ➖ Difference games still pay! 💵" : ""; }
+  // Mix it up speed bonus: seconds per question for +$2 and +$1 (Up to 20 gets a little more time)
+  function speedBonus(secs) {
+    if (!levelPay()) return 0;
+    var per = secs / ROUND, fast = state.max >= 20 ? [7, 11] : [5, 8];
+    return per <= fast[0] ? 2 : per <= fast[1] ? 1 : 0;
+  }
   function friendPool() {
     var pool = FRIEND_TIERS[5].slice();
     if (state.max >= 10) pool = pool.concat(FRIEND_TIERS[10]);
@@ -481,7 +504,7 @@
     box.appendChild(ach);
     // the shop
     var money = save.money || 0, shop = document.createElement("div"); shop.className = "ptier";
-    shop.innerHTML = "<h2>🛍️ Shop</h2><div class='how'>You have <b>$" + money + "</b>. Up to 10 games earn $1 and Up to 20 games earn $2, for up to 10 games a day. Save up!</div>";
+    shop.innerHTML = "<h2>🛍️ Shop</h2><div class='how'>You have <b>$" + money + "</b>. Up to 10 games earn $1 and Up to 20 games earn $2. Adding pays for 10 games a day, ➖ Difference games always pay, and a fast 🌈 Mix it up earns a bonus. Save up!</div>";
     var row = document.createElement("div"); row.className = "shop-row";
     SHOP.forEach(function (it) {
       var got = save.friends.indexOf(it.id) >= 0, card = document.createElement("div"); card.className = "shop-item";
@@ -728,8 +751,8 @@
     } catch (e) {}
   }
   function sayProblem() {
-    speak("What is " + state.a + (state.op === "+" ? " plus " : " take away ") + state.b + "?",
-          ["what_is", "n" + state.a, state.op === "+" ? "plus" : "take_away", "n" + state.b]);
+    if (state.op === "+") speak("What is " + state.a + " plus " + state.b + "?", ["what_is", "n" + state.a, "plus", "n" + state.b]);
+    else speak("What's the difference between " + state.a + " and " + state.b + "?", ["diff_between", "n" + state.a, "and", "n" + state.b]);
   }
 
   // ---- home controls
@@ -768,9 +791,18 @@
     pullProgress();   // pick up games paid on another iPad today
     show("game");
     if (state.timed) startTimer();
+    state.watch = state.mode === "mix" && !state.timed ? Date.now() : 0;   // Mix it up: a stopwatch
+    stopWatch(); if (state.watch) watchId = setInterval(watchTick, 250);
     next();
   }
 
+  var watchId = null;
+  function stopWatch() { if (watchId) { clearInterval(watchId); watchId = null; } }
+  function watchSecs() { return Math.round((Date.now() - state.watch) / 1000); }
+  function watchTick() {
+    if (!$("game").classList.contains("on")) { stopWatch(); return; }
+    $("count").innerHTML = "Question " + state.n + " of " + ROUND + ' &nbsp; <span class="timer">⏱ ' + watchSecs() + "s</span>";
+  }
   // ---- timed games: answer as many as you can before the clock runs out
   var timerId = null;
   function startTimer() {
@@ -807,8 +839,10 @@
     else {
       $("bar").style.width = ((state.n - 1) / ROUND * 100) + "%";
       $("count").textContent = "Question " + state.n + " of " + ROUND;
+      if (state.watch) watchTick();
     }
-    $("problem").textContent = a + " " + (op === "+" ? "+" : "−") + " " + b + " = ?";
+    $("problem").innerHTML = a + " " + (op === "+" ? "+" : "−") + " " + b + " = ?" +
+      (op === "-" ? '<div class="diffq">What\'s the difference between ' + a + ' and ' + b + '?</div>' : "");
     $("msg").textContent = "";
 
     buildPics();
@@ -854,6 +888,7 @@
       var t = pickOne(TRY);
       $("msg").textContent = t;
       speak(t);
+      if (state.op === "-") { $("msg").textContent = "Match each unicorn with a carrot. The ones with no carrot are the difference!"; teachDiff(); }
     }
   }
 
@@ -867,13 +902,25 @@
     }
     return '<div class="grp">' + h + "</div>";
   }
+  // Difference: unicorns on top, a carrot for each one below. Match them up; the unicorns with no carrot are the difference.
+  function diffGroup(a, b) {
+    var h = '<div class="grp diff">';
+    for (var i = 0; i < a; i++) h += '<span class="pair' + (i >= b ? " extra" : "") + '"><span class="top">🦄</span><span class="bot">' + (i < b ? "🥕" : "") + "</span></span>";
+    if (!a) h += '<span class="none">none</span>';
+    return h + '<div class="dlabel">🦄 ' + a + ' &nbsp;·&nbsp; 🥕 ' + b + "</div></div>";
+  }
+  function teachDiff() {
+    var ex = document.querySelectorAll("#pics .pair.extra");
+    $("pics").classList.add("show");
+    Array.prototype.forEach.call(ex, function (n, i) { setTimeout(function () { n.classList.add("count"); n.setAttribute("data-n", i + 1); }, 300 + i * 350); });
+  }
   function buildPics() {
     var a = state.a, b = state.b, pics = $("pics");
     var biggest = state.op === "+" ? Math.max(a, b) : a;
     pics.className = "pics" + (biggest > 10 ? " tiny" : biggest > 5 ? " small" : "");
     pics.innerHTML = state.op === "+"
       ? uniGroup(a) + '<span class="op">+</span>' + uniGroup(b)
-      : uniGroup(a, a - b);
+      : diffGroup(a, b);
   }
 
   // ---- finger writing pads
@@ -947,7 +994,8 @@
     } else {
       state.missed = true;
       var t = pickOne(TRY);
-      $("msg").textContent = t + " Use the unicorn to count the hops.";
+      $("msg").textContent = state.op === "-" ? "Match each unicorn with a carrot. The ones with no carrot are the difference!" : t + " Use the unicorn to count the hops.";
+      if (state.op === "-") teachDiff();
       speak(t);
       erase();
     }
@@ -994,21 +1042,23 @@
   function finish() {
     $("bar").style.width = "100%";
     var friend = newFriend();
-    var paid = payDay(); save.friends.push(friend);
+    var secs = state.watch ? watchSecs() : 0; stopWatch();
+    var bonus = state.watch && pays() ? speedBonus(secs) : 0;
+    var paid = payDay(bonus); save.friends.push(friend);
     if (state.right >= ROUND) flag("perfect");
     if (state.max >= 10) flag("ten10");
     if (state.max >= 20) flag("brave");
     if (levelPay() && !pays()) flag("payday");
     persist(); drawStars();
     revealPrize(friend, paid);
-    $("rewardText").textContent = "You got " + state.right + " out of " + ROUND + " on the first try!" + friendLine(friend) + (paid ? " You earned $" + paid + "! 💵" : capLine()) + unlockHint();
+    $("rewardText").textContent = "You got " + state.right + " out of " + ROUND + " on the first try!" + friendLine(friend) + (state.watch ? " Your time: ⏱ " + secs + " seconds." + (bonus ? " Speedy bonus +$" + bonus + "! ⚡" : levelPay() && paid ? " Go faster for a bonus!" : "") : "") + (paid ? " You earned $" + paid + "! 💵" : capLine()) + unlockHint();
     speak("Woohoo! You did it! A new friend joined your stable!");
     show("reward");
 
   }
 
   // ---- high scores (shared on the website): one per game type and clock length
-  var MODE_NAMES = { add: "Adding", sub: "Taking away", mix: "Mix it up" };
+  var MODE_NAMES = { add: "Adding", sub: "Difference", mix: "Mix it up" };
   var MODE_ICONS = { add: "➕", sub: "➖", mix: "🌈" };
   var SCORES_URL = "https://firestore.googleapis.com/v1/projects/khean-estimator-78f3e/databases/(default)/documents/unicornScores/top";
   var scores = {};

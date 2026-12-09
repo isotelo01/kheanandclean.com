@@ -15,7 +15,9 @@
   // Everything the game says, in the order they get recorded. secs = how long the recorder listens.
   var LINES = [{ key: "what_is", text: "What is", secs: 2 },
                { key: "plus", text: "plus", secs: 2 },
-               { key: "take_away", text: "take away", secs: 2 }];
+               { key: "take_away", text: "take away", secs: 2 },
+               { key: "diff_between", text: "What's the difference between", secs: 3 },
+               { key: "and", text: "and", secs: 2 }];
   for (var n = 0; n <= 20; n++) LINES.push({ key: "n" + n, text: String(n), secs: 2 });
   LINES = LINES.concat([
     { key: "p0", text: "Woohoo! You got it!", secs: 3.5 },
