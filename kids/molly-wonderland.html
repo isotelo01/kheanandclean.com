@@ -344,6 +344,24 @@
   @keyframes saypop { 0% { transform: translate(-50%, -80%) scale(.4); opacity: 0; } 12% { transform: translate(-50%, -100%) scale(1.08); opacity: 1; } 20% { transform: translate(-50%, -100%) scale(1); } 85% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -115%); } }
   .beam { position: absolute; z-index: 940; height: 10px; transform-origin: 0 50%; border-radius: 6px; pointer-events: none; background: linear-gradient(90deg, #fffbe0, #ff9ee0 40%, #b98cff 70%, #8fe3ff); box-shadow: 0 0 14px #ffb8ec, 0 0 28px #c8a6ff; animation: beam .55s ease-out forwards; }
   @keyframes beam { 0% { clip-path: inset(0 100% 0 0); opacity: 1; } 45% { clip-path: inset(0 0 0 0); opacity: 1; } 100% { clip-path: inset(0 0 0 100%); opacity: 0; } }
+  .chat { position: absolute; z-index: 945; transform: translate(-50%, -100%); max-width: 46%; background: #fff; color: #5a2d7a; font: 800 16px system-ui, sans-serif; padding: 7px 12px; border-radius: 16px; box-shadow: 0 3px 12px rgba(120,60,180,.22); pointer-events: none; text-align: center; animation: chatin .25s cubic-bezier(.2,1.6,.4,1); }
+  .chat::after { content: ''; position: absolute; left: 50%; bottom: -8px; margin-left: -7px; border: 7px solid transparent; border-top-color: #fff; border-bottom: 0; }
+  .chat.out { opacity: 0; transition: opacity .3s; }
+  @keyframes chatin { from { transform: translate(-50%, -80%) scale(.3); opacity: 0; } }
+  .item.talking .in { animation: talkbob .35s ease-in-out 3; }
+  @keyframes talkbob { 50% { transform: translateY(-5%) scale(1.03, .97); } }
+  .vpanel { max-height: 76vh; width: min(560px, 92vw); overflow-y: auto; text-align: left; }
+  .vpanel h3 { margin: 4px 0 4px; color: #a2359c; font: 900 22px system-ui, sans-serif; text-align: center; }
+  .vpanel .vsub { text-align: center; color: #6a4a8a; margin: 0 0 10px; font-size: 15px; }
+  .vconv { background: #fbf3ff; border-radius: 16px; padding: 6px 10px; margin: 8px 0; }
+  .vrow { display: flex; align-items: center; gap: 8px; padding: 5px 0; font: 700 17px system-ui, sans-serif; color: #4a2a6a; }
+  .vrow .tx { flex: 1; }
+  .vrow button { border: 0; border-radius: 999px; padding: 6px 11px; font: 800 14px system-ui, sans-serif; background: #f0dcff; color: #6a3a9a; }
+  .vrow button.rec { background: #ff6fa8; color: #fff; }
+  .recbig { font: 900 30px system-ui, sans-serif; color: #a2359c; margin: 10px 0; }
+  .reccount { font: 800 20px system-ui, sans-serif; color: #6a4a8a; min-height: 28px; }
+  .recbar { height: 10px; background: #f0dcff; border-radius: 6px; overflow: hidden; margin: 10px 0; }
+  .recbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ff6fa8, #b98cff); }
   .item.backflip .in { animation: backflip .85s cubic-bezier(.3,.7,.4,1); }
   @keyframes backflip { 0% { transform: none; } 15% { transform: scale(1.1, .85); } 55% { transform: translateY(-70%) rotate(-300deg); } 80% { transform: translateY(-10%) rotate(-360deg); } 100% { transform: rotate(-360deg); } }
   .item.flip.dance .in { animation: danceF .9s ease-in-out; }
@@ -455,6 +473,7 @@
     <button class="rb" id="meBtn" title="Who am I?">🧸</button>
     <button class="rb" id="visitBtn" title="Visit">🏡</button>
     <button class="rb" id="landSky">🌗</button>
+    <button class="rb" id="talkBtn" title="Voices">🎤</button>
     <button class="rb wandBtn">🪄</button>
   </div>
   <div class="visitbar" id="visitBar"></div>
@@ -960,6 +979,7 @@ function kidLocal(id) { try { return JSON.parse(localStorage.getItem('unicornMat
 const KID_URL = 'https://firestore.googleapis.com/v1/projects/khean-estimator-78f3e/databases/(default)/documents/kidVoices/';
 function loadKid() {
   const p = window.KidVoice && KidVoice.active();
+  if (window.KidVoice) { try { KidVoice.loadClips().catch(() => {}); } catch (e) {} }   // their recorded voice lines
   KID.friends = []; KID.money = 0;
   if (p) { const l = kidLocal(p.id); if (l) { KID.friends = l.friends || []; KID.money = l.money || 0; } }
   setFriends(KID.friends); chipDraw();
@@ -1087,7 +1107,7 @@ function makeScene(name, el, tabsEl, rowEl, tabs) {
     let pw = Promise.resolve();
     if (pip) { pip._walking = true; pw = wait(350).then(() => walkTo(pip, castle ? tx : Math.max(2, Math.min(98, tx + back)), castle ? ty : Math.min(100, ty + 2))); }
     await walkTo(n, tx, ty); line();
-    if (!castle) { await pw; n._walking = false; if (pip) pip._walking = false; save(); return; }
+    if (!castle) { await pw; n._walking = false; if (pip) pip._walking = false; save(); greetNear(el, n); return; }
     n.classList.add('enter'); snd.sparkle(); await pw;
     if (pip) { pip.classList.add('enter'); snd.chirp(); }
     await wait(700);
@@ -1908,6 +1928,133 @@ function wandBarDraw() {
   bar.classList.toggle('on', hasWand());
   $('#wandHoldBtn').textContent = wandHeld() ? '✋ Put wand away' : '🪄 Hold Crystal Wand';
   $('#wandHoldBtn').classList.toggle('held', wandHeld());
+}
+/* ---------- characters talk to each other (kids can record every line in their own voice) ---------- */
+const TALK = {
+  hello: [['Hi!', 'Hello, friend!'], ['Hey there!', 'Hi hi hi!'], ['Good morning!', 'Good morning to you!'], ['Hello! How are you?', 'I\'m super duper!']],
+  chat: [['Want to play tag?', 'Yes! You\'re it!'], ['I like your outfit!', 'Thank you! I like yours too!'], ['Let\'s go to the park!', 'Yay! The roller coaster!'],
+         ['I\'m hungry!', 'Let\'s get a snack!'], ['Look, a rainbow!', 'Ooh, so pretty!'], ['Will you be my friend?', 'Yes! Best friends forever!'],
+         ['Can you do a backflip?', 'Watch this!', 'flip'], ['Let\'s find the Crystal Wand!', 'It\'s in the secret cave!'], ['Knock knock!', 'Who\'s there?'],
+         ['Do you like to dance?', 'I love to dance!', 'dance'], ['Let\'s have a tea party!', 'In the castle!'], ['Bye bye!', 'See you later!']]
+};
+const talkKey = t => 'mw_' + t.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
+function talkerName(k) {
+  if (k === 'molly') return me() ? me().name : charName(S.me || 'molly');
+  if (k === 'pippi') return 'Pippi';
+  if (ANIMAL_NAMES[k]) return ANIMAL_NAMES[k];
+  const c = CAT[k]; if (c && c.ff && window.FancyFriends) return FancyFriends.name(c.ff);
+  return null;
+}
+const isTalker = n => n && n._it && talkerName(n._it.k) && !(n._it.k === 'molly' && wandOn.v);
+function pitchOf(k) { let h = 0; for (const ch of k) h = (h * 31 + ch.charCodeAt(0)) % 997; return 1.25 + (h % 70) / 100; }
+function speakLine(text, k) {
+  return new Promise(res => {
+    const done = () => { clearTimeout(tm); res(); }, tm = setTimeout(done, 900 + text.length * 70);
+    const key = talkKey(text);
+    if (window.KidVoice && KidVoice.has(key)) { KidVoice.play([key]).then(ok => ok ? done() : null); return; }
+    try { const u = new SpeechSynthesisUtterance(text); u.pitch = Math.min(2, pitchOf(k)); u.rate = 1.08; u.onend = done; speechSynthesis.speak(u); } catch (e) {}
+  });
+}
+function bubble(sc, n, text) {
+  const r = sc.getBoundingClientRect(), b = n.getBoundingClientRect(), d = document.createElement('div');
+  d.className = 'chat'; d.textContent = text;
+  d.style.left = Math.max(70, Math.min(r.width - 70, b.left - r.left + b.width / 2)) + 'px'; d.style.top = Math.max(40, b.top - r.top - 6) + 'px';
+  sc.appendChild(d); n.classList.add('talking');
+  return () => { d.classList.add('out'); n.classList.remove('talking'); setTimeout(() => d.remove(), 300); };
+}
+let talking = false, lastHello = 0;
+async function converse(sc, a, b, lines) {
+  if (talking) return; talking = true;
+  try {
+    for (let i = 0; i < 2; i++) {
+      const who = i ? b : a, close = bubble(sc, who, lines[i]);
+      await speakLine(lines[i], who._it.k); await wait(250); close(); await wait(150);
+    }
+    const act = lines[2];
+    if (act === 'flip') { b.classList.remove('backflip'); void b.offsetWidth; b.classList.add('backflip'); snd.sparkle(); setTimeout(() => b.classList.remove('backflip'), 900); }
+    if (act === 'dance') [a, b].forEach(x => { x.classList.remove('dance'); void x.offsetWidth; x.classList.add('dance'); setTimeout(() => x.classList.remove('dance'), 900); });
+  } finally { talking = false; }
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+function nearest(sc, n, maxPx) {
+  const b = n.getBoundingClientRect(), cx = b.left + b.width / 2, cy = b.bottom;
+  let best = null, bd = maxPx;
+  sc.querySelectorAll('.item').forEach(o => {
+    if (o === n || !isTalker(o)) return;
+    const ob = o.getBoundingClientRect(), d = Math.hypot(ob.left + ob.width / 2 - cx, ob.bottom - cy);
+    if (d < bd) { bd = d; best = o; }
+  });
+  return best;
+}
+// walk up to a friend and you say hi to each other
+function greetNear(sc, n) {
+  if (!$('#land').classList.contains('on') || Date.now() - lastHello < 4000) return;
+  const o = nearest(sc, n, Math.max(160, sc.clientWidth * .18)); if (!o) return;
+  lastHello = Date.now();
+  converse(sc, n, o, TALK.hello[Math.floor(Math.random() * TALK.hello.length)]);
+}
+// every so often two friends chat on their own
+setInterval(() => {
+  const sc = $('#landScene');
+  if (talking || document.hidden || !$('#land').classList.contains('on') || document.querySelector('.buyparty') || Math.random() < .35) return;
+  const all = [...sc.querySelectorAll('.item')].filter(isTalker); if (all.length < 2) return;
+  const a = all[Math.floor(Math.random() * all.length)], b = nearest(sc, a, sc.clientWidth * .45); if (!b) return;
+  const pool = Math.random() < .3 ? TALK.hello : TALK.chat;
+  converse(sc, a, b, pool[Math.floor(Math.random() * pool.length)]);
+}, 9000);
+
+// Voices: read each line, record it in your own voice, hear it in the game
+function talkPanel() {
+  const o = document.createElement('div'); o.className = 'buyparty';
+  const lines = [...TALK.hello, ...TALK.chat];
+  const draw = () => {
+    const p = me();
+    o.innerHTML = '<div class="bp-card vpanel"><h3>🎤 Voices</h3><p class="vsub">' + (p ? 'Read a line, tap 🎤 and say it! Your friends will talk in your voice.' : 'Log in first so your voice is saved to you.') + '</p>' +
+      lines.map((c, ci) => '<div class="vconv">' + c.slice(0, 2).map((t, ti) => '<div class="vrow"><span>' + (window.KidVoice && KidVoice.has(talkKey(t)) ? '✅' : '⬜') + '</span><span class="tx">' + t.replace(/[<>&]/g, '') + '</span>' +
+        '<button data-play="' + ci + ',' + ti + '">▶</button>' + (p ? '<button class="rec" data-rec="' + ci + ',' + ti + '">🎤</button>' : '') + '</div>').join('') + '</div>').join('') +
+      '<div style="text-align:center;margin-top:8px"><button id="vDone">Done 💖</button></div></div>';
+    o.querySelector('#vDone').onclick = () => o.remove();
+    o.querySelectorAll('[data-play]').forEach(bt => bt.onclick = () => { const [c, t] = bt.dataset.play.split(','); speechSynthesis.cancel(); speakLine(lines[c][t], t === '0' ? 'molly' : 'pippi'); });
+    o.querySelectorAll('[data-rec]').forEach(bt => bt.onclick = () => { const [c, t] = bt.dataset.rec.split(','); recordTalk(lines[c][t], draw); });
+  };
+  document.body.appendChild(o); draw();
+}
+$('#talkBtn').onclick = () => { snd.click ? snd.click() : snd.pop(); talkPanel(); };
+let micStream = null;
+function recordTalk(text, after) {
+  if (!window.MediaRecorder || !navigator.mediaDevices) { return; }
+  const o = document.createElement('div'); o.className = 'buyparty'; o.style.zIndex = 90;
+  o.innerHTML = '<div class="bp-card" style="width:min(460px,90vw)"><div class="recbig"></div><div class="reccount"></div><div class="recbar"><i></i></div><div class="rbtns" style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap"></div></div>';
+  o.querySelector('.recbig').textContent = text;
+  document.body.appendChild(o);
+  const cnt = o.querySelector('.reccount'), bar = o.querySelector('.recbar i'), btns = o.querySelector('.rbtns');
+  const setBtns = list => { btns.innerHTML = ''; list.forEach(([t, fn]) => { const b = document.createElement('button'); b.textContent = t; b.onclick = fn; btns.appendChild(b); }); };
+  const close = () => { o.remove(); after && after(); };
+  try { speechSynthesis.cancel(); } catch (e) {}
+  try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) {}
+  const mic = micStream ? Promise.resolve(micStream) : navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(s => (micStream = s));
+  mic.then(ready, () => { cnt.textContent = 'The microphone is blocked. Allow the mic in Safari, then try again.'; setBtns([['OK', close]]); });
+  function ready() { cnt.textContent = 'On three, say it!'; bar.style.width = '0'; setBtns([['Start 🎤', count], ['Cancel', close]]); }
+  function count() {
+    setBtns([]); let c = 1; cnt.textContent = '1'; tone(660, 0, .12);
+    const t = setInterval(() => { c++; if (c <= 2) { cnt.textContent = c; tone(660, 0, .12); return; } clearInterval(t); cnt.textContent = '3 — say it! 🎤'; tone(990, 0, .2); capture(); }, 800);
+  }
+  function capture() {
+    const types = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'], type = types.find(x => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(x));
+    let mr; try { mr = type ? new MediaRecorder(micStream, { mimeType: type }) : new MediaRecorder(micStream); } catch (e) { mr = new MediaRecorder(micStream); }
+    const chunks = []; mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    mr.onstop = () => {
+      const blob = new Blob(chunks, { type: mr.mimeType || type || 'audio/mp4' });
+      if (blob.size < 200) { cnt.textContent = 'Oops, I didn\'t catch that. Try again!'; setBtns([['Try again', count], ['Cancel', close]]); return; }
+      const url = URL.createObjectURL(blob); cnt.textContent = 'Listen…'; new Audio(url).play().catch(() => {});
+      setBtns([['Keep ✅', () => { setBtns([]); cnt.textContent = 'Saving…'; KidVoice.saveClip(talkKey(text), blob).then(w => { cnt.textContent = w === 'shared' ? 'Saved!' : 'Saved on this iPad'; setTimeout(close, 700); }, () => { cnt.textContent = 'Couldn\'t save'; setTimeout(close, 900); }); }],
+               ['Redo', count], ['▶ Again', () => new Audio(url).play().catch(() => {})]]);
+    };
+    mr.start();
+    const ms = 1500 + text.length * 90, t0 = Date.now();
+    setBtns([['Done', () => { if (mr.state === 'recording') mr.stop(); }]]);
+    const t = setInterval(() => { const f = Math.min(1, (Date.now() - t0) / ms); bar.style.width = f * 100 + '%'; if (f >= 1 || mr.state !== 'recording') { clearInterval(t); if (mr.state === 'recording') mr.stop(); } }, 50);
+  }
 }
 $('#wandHoldBtn').onclick = () => { setWandHeld(!wandHeld()); wandBarDraw(); landS.draw(); snd.sparkle(); };
 $('#wandWordsBtn').onclick = () => {
