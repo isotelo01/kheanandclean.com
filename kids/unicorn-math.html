@@ -397,8 +397,19 @@
   // Money: every finished game pays $1. Molly and Pippi are bought in the shop, so they learn to save up.
   var SHOP = [{ id: "*molly", price: 50 }, { id: "*pippi", price: 50 }];
   // Up to 5 only wins the basic unicorns; money comes from Up to 10 and Up to 20
-  function pays() { return state.max >= 20 ? 2 : state.max >= 10 ? 1 : 0; }   // Up to 10 pays $1, Up to 20 pays $2
-  function payDay() { save.money = (save.money || 0) + pays(); }
+  // Up to 10 pays $1, Up to 20 pays $2 — for the first 10 paying games each day
+  var PAID_GAMES_PER_DAY = 10;
+  function todayStr() { var d = new Date(); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
+  function paidToday() { return save.paidDay === todayStr() ? (save.paidGames || 0) : 0; }
+  function levelPay() { return state.max >= 20 ? 2 : state.max >= 10 ? 1 : 0; }
+  function pays() { return paidToday() < PAID_GAMES_PER_DAY ? levelPay() : 0; }
+  function payDay() {
+    var amt = pays(); if (!amt) return 0;
+    save.money = (save.money || 0) + amt;
+    save.paidGames = paidToday() + 1; save.paidDay = todayStr();
+    return amt;
+  }
+  function capLine() { return levelPay() && !pays() ? " You've earned all your money for today. Come back tomorrow for more! 🌙" : ""; }
   function friendPool() {
     var pool = FRIEND_TIERS[5].slice();
     if (state.max >= 10) pool = pool.concat(FRIEND_TIERS[10]);
@@ -453,7 +464,7 @@
     });
     // the shop
     var money = save.money || 0, shop = document.createElement("div"); shop.className = "ptier";
-    shop.innerHTML = "<h2>🛍️ Shop</h2><div class='how'>You have <b>$" + money + "</b>. Up to 10 games earn $1 and Up to 20 games earn $2. Save up!</div>";
+    shop.innerHTML = "<h2>🛍️ Shop</h2><div class='how'>You have <b>$" + money + "</b>. Up to 10 games earn $1 and Up to 20 games earn $2, for up to 10 games a day. Save up!</div>";
     var row = document.createElement("div"); row.className = "shop-row";
     SHOP.forEach(function (it) {
       var got = save.friends.indexOf(it.id) >= 0, card = document.createElement("div"); card.className = "shop-item";
@@ -915,10 +926,10 @@
   function finish() {
     $("bar").style.width = "100%";
     var friend = newFriend();
-    save.friends.push(friend); payDay();
+    var paid = payDay(); save.friends.push(friend);
     persist(); drawStars();
-    revealPrize(friend, pays());
-    $("rewardText").textContent = "You got " + state.right + " out of " + ROUND + " on the first try!" + friendLine(friend) + (pays() ? " You earned $" + pays() + "! 💵" : "") + unlockHint();
+    revealPrize(friend, paid);
+    $("rewardText").textContent = "You got " + state.right + " out of " + ROUND + " on the first try!" + friendLine(friend) + (paid ? " You earned $" + paid + "! 💵" : capLine()) + unlockHint();
     speak("Woohoo! You did it! A new friend joined your stable!");
     show("reward");
 
@@ -969,9 +980,10 @@
     var score = state.solved, key = state.mode + "_" + state.timed;
     var p = window.KidVoice && KidVoice.active(), name = p ? p.name : "A unicorn";
     var friend = newFriend();
-    if (score > 0) { save.friends.push(friend); payDay(); persist(); drawStars(); }
-    if (score > 0) revealPrize(friend, pays()); else $("newFriend").textContent = "⏱";
-    $("rewardText").textContent = "Time's up! You got " + score + " right." + (score > 0 && pays() ? " You earned $" + pays() + "! 💵" : "");
+    var paid = 0;
+    if (score > 0) { paid = payDay(); save.friends.push(friend); persist(); drawStars(); }
+    if (score > 0) revealPrize(friend, paid); else $("newFriend").textContent = "⏱";
+    $("rewardText").textContent = "Time's up! You got " + score + " right." + (paid ? " You earned $" + paid + "! 💵" : score > 0 ? capLine() : "");
     show("reward");
     speak(score > 0 ? "Woohoo! You did it! A new friend joined your stable!" : "Almost! One more try!");
     loadScores().then(function () {
