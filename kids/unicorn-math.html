@@ -149,6 +149,16 @@
   .bp-card button { font: inherit; font-size: 22px; font-weight: 800; border: 0; border-radius: 16px; padding: 10px 22px; color: #fff; }
   .confetti { position: absolute; top: -10px; width: 10px; height: 16px; border-radius: 3px; animation: confetti 2.2s ease-in forwards; }
   @keyframes confetti { to { transform: translateY(110vh) rotate(720deg); } }
+  .achtoast { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 120; display: flex; align-items: center; gap: 10px; background: linear-gradient(90deg, #ffd93d, #ffb3d9); color: #5a2a7a; border-radius: 20px; padding: 10px 18px; box-shadow: 0 6px 0 rgba(0,0,0,.15); animation: achIn .6s cubic-bezier(.2,1.6,.4,1); }
+  .achtoast.out { animation: achOut .5s ease forwards; }
+  .achtoast .ae { font-size: 44px; animation: giftShake .5s ease-in-out 3; }
+  .achtoast small { display: block; font-size: 13px; font-weight: 800; }
+  .achtoast b { font-size: 22px; }
+  @keyframes achIn { from { transform: translate(-50%, -120%) scale(.6); } to { transform: translate(-50%, 0); } }
+  @keyframes achOut { to { transform: translate(-50%, -150%); opacity: 0; } }
+  .pcard.achc .ae { font-size: 44px; line-height: 1.2; }
+  .pcard.achc .how { font-size: 11px; font-weight: 600; color: #8a6aa8; }
+  .pcard.achc.locked .ae { filter: grayscale(1); opacity: .35; }
   .cashfly { position: fixed; z-index: 99; font-size: 34px; font-weight: 900; color: #1f8a4c; pointer-events: none; transform: translate(-50%, -50%); animation: cashFly 1.3s ease-in forwards; }
   @keyframes cashFly { 0% { transform: translate(-50%, -50%) scale(.5); } 25% { transform: translate(-50%, -120%) scale(1.4); } 100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(.5); opacity: .6; } }
   .shop-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
@@ -462,6 +472,11 @@
       });
       sec.appendChild(grid); box.appendChild(sec);
     });
+    // achievements
+    var got = save.ach || [], ach = document.createElement("div"); ach.className = "ptier";
+    ach.innerHTML = "<h2>🏅 Achievements <span class='small'>(" + got.length + " of " + ACH.length + ")</span></h2><div class='pgrid'>" +
+      ACH.map(function (a) { var on = got.indexOf(a.id) >= 0; return "<div class='pcard achc" + (on ? "" : " locked") + "'><div class='ae'>" + a.e + "</div><div class='nm'>" + a.n + "</div><div class='how'>" + a.how + "</div></div>"; }).join("") + "</div>";
+    box.appendChild(ach);
     // the shop
     var money = save.money || 0, shop = document.createElement("div"); shop.className = "ptier";
     shop.innerHTML = "<h2>🛍️ Shop</h2><div class='how'>You have <b>$" + money + "</b>. Up to 10 games earn $1 and Up to 20 games earn $2, for up to 10 games a day. Save up!</div>";
@@ -478,7 +493,7 @@
         b.textContent = "Buy"; b.disabled = money < it.price;
         b.onclick = function () {
           if ((save.money || 0) < it.price) return;
-          save.money -= it.price; save.friends.push(it.id); persist(); drawStars(); drawPrizes();
+          save.money -= it.price; save.friends.push(it.id); flag("shop"); persist(); drawStars(); drawPrizes();
           speak("Woohoo! You did it! A new friend joined your stable!");
           boughtParty(it.id, it.price);
         };
@@ -539,8 +554,51 @@
   }
   loadSave();
   function persist() {
+    checkAch();
     try { localStorage.setItem(saveKey(), JSON.stringify(save)); } catch (e) {}
     pushProgress();
+  }
+  // ---- achievements: earned once, kept forever, shown on the Prizes page
+  function flag(k) { save.flags = save.flags || {}; save.flags[k] = 1; }
+  function fancyCount() { return (save.friends || []).filter(function (f) { return FF && FF.isFancy(f); }).length; }
+  var ACH = [
+    { id: "first", e: "🦄", n: "First Friend", how: "Win your first unicorn friend", ok: function () { return save.friends.length >= 1; } },
+    { id: "ten", e: "🎠", n: "Friend Collector", how: "Have 10 friends", ok: function () { return save.friends.length >= 10; } },
+    { id: "twentyfive", e: "🏰", n: "Super Stable", how: "Have 25 friends", ok: function () { return save.friends.length >= 25; } },
+    { id: "fancy", e: "🌈", n: "Fancy Pants", how: "Win a fancy friend", ok: function () { return fancyCount() >= 1; } },
+    { id: "fancy5", e: "✨", n: "So Fancy", how: "Win 5 fancy friends", ok: function () { return fancyCount() >= 5; } },
+    { id: "stars50", e: "⭐", n: "Star Power", how: "Get 50 stars", ok: function () { return (save.stars || 0) >= 50; } },
+    { id: "stars200", e: "🌟", n: "Super Star", how: "Get 200 stars", ok: function () { return (save.stars || 0) >= 200; } },
+    { id: "perfect", e: "💯", n: "Perfect Round", how: "Get all 10 right on the first try", ok: function () { return save.flags && save.flags.perfect; } },
+    { id: "ten10", e: "🔟", n: "Getting Bigger", how: "Finish an Up to 10 game", ok: function () { return save.flags && save.flags.ten10; } },
+    { id: "brave", e: "🦁", n: "Brave Brain", how: "Finish an Up to 20 game", ok: function () { return save.flags && save.flags.brave; } },
+    { id: "speedy", e: "⚡", n: "Speedy", how: "Get 10 right in a 30-second quest", ok: function () { return save.flags && save.flags.speedy; } },
+    { id: "bank10", e: "🐷", n: "Piggy Bank", how: "Save up $10", ok: function () { return (save.money || 0) >= 10; } },
+    { id: "bank50", e: "💰", n: "Big Saver", how: "Save up $50", ok: function () { return (save.money || 0) >= 50; } },
+    { id: "shop", e: "🛍️", n: "First Purchase", how: "Buy something in the shop", ok: function () { return save.flags && save.flags.shop; } },
+    { id: "payday", e: "🌙", n: "Hard Worker", how: "Earn all your money for one day", ok: function () { return save.flags && save.flags.payday; } }
+  ];
+  var achQueue = [];
+  function checkAch() {
+    save.ach = save.ach || [];
+    ACH.forEach(function (a) { if (save.ach.indexOf(a.id) < 0 && a.ok()) { save.ach.push(a.id); achQueue.push(a); } });
+    if (achQueue.length && !checkAch.busy) showAch();
+  }
+  function showAch() {
+    var a = achQueue.shift(); if (!a) { checkAch.busy = false; return; }
+    checkAch.busy = true;
+    var t = document.createElement("div"); t.className = "achtoast";
+    t.innerHTML = '<span class="ae">' + a.e + '</span><span><small>Achievement!</small><b>' + a.n + '</b></span>';
+    document.body.appendChild(t);
+    [784, 988, 1175, 1568].forEach(function (f, i) { setTimeout(function () { try { beep(f); } catch (e) {} }, i * 90); });
+    setTimeout(function () { t.classList.add("out"); }, 2600);
+    setTimeout(function () { t.remove(); showAch(); }, 3100);
+  }
+  function beep(f) {
+    var AC = window.__ac || (window.__ac = new (window.AudioContext || window.webkitAudioContext)());
+    var o = AC.createOscillator(), g = AC.createGain(); o.frequency.value = f; o.type = "triangle";
+    g.gain.setValueAtTime(.12, AC.currentTime); g.gain.exponentialRampToValueAtTime(.001, AC.currentTime + .25);
+    o.connect(g); g.connect(AC.destination); o.start(); o.stop(AC.currentTime + .26);
   }
   // Stars and friends also live on the website under the kid's profile, so nothing is lost.
   var KID_URL = "https://firestore.googleapis.com/v1/projects/khean-estimator-78f3e/databases/(default)/documents/kidVoices/";
@@ -554,9 +612,10 @@
     } };
     fetch(KID_URL + encodeURIComponent(p.id) + "?updateMask.fieldPaths=name&updateMask.fieldPaths=stars&updateMask.fieldPaths=friends",
       { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(function () {});
-    fetch(KID_URL + encodeURIComponent(p.id) + "?updateMask.fieldPaths=money&updateMask.fieldPaths=paidDay&updateMask.fieldPaths=paidGames",
+    fetch(KID_URL + encodeURIComponent(p.id) + "?updateMask.fieldPaths=money&updateMask.fieldPaths=paidDay&updateMask.fieldPaths=paidGames&updateMask.fieldPaths=ach",
       { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fields: { money: { integerValue: String(save.money || 0) },
-        paidDay: { stringValue: save.paidDay || "" }, paidGames: { integerValue: String(save.paidGames || 0) } } }) }).catch(function () {});
+        paidDay: { stringValue: save.paidDay || "" }, paidGames: { integerValue: String(save.paidGames || 0) },
+        ach: { arrayValue: { values: (save.ach || []).map(function (a) { return { stringValue: a }; }) } } } }) }).catch(function () {});
   }
   // Use whichever copy has more progress (this iPad or the website).
   function pullProgress() {
@@ -570,6 +629,8 @@
       var friends = ((f.friends && f.friends.arrayValue && f.friends.arrayValue.values) || []).map(function (v) { return v.stringValue; });
       var money = +((f.money && f.money.integerValue) || 0);
       // today's paid-game count follows the kid to every iPad: keep the higher count
+      var cAch = ((f.ach && f.ach.arrayValue && f.ach.arrayValue.values) || []).map(function (v) { return v.stringValue; });
+      save.ach = save.ach || []; cAch.forEach(function (a) { if (save.ach.indexOf(a) < 0) save.ach.push(a); });   // keep achievements from every iPad
       var cDay = f.paidDay && f.paidDay.stringValue, cGames = +((f.paidGames && f.paidGames.integerValue) || 0);
       if (cDay === todayStr() && cGames > paidToday()) { save.paidDay = cDay; save.paidGames = cGames; try { localStorage.setItem(saveKey(), JSON.stringify(save)); } catch (e) {} }
       // money can go down (shopping), so trust the copy with more friends; on a tie keep this iPad's
@@ -932,6 +993,10 @@
     $("bar").style.width = "100%";
     var friend = newFriend();
     var paid = payDay(); save.friends.push(friend);
+    if (state.right >= ROUND) flag("perfect");
+    if (state.max >= 10) flag("ten10");
+    if (state.max >= 20) flag("brave");
+    if (levelPay() && !pays()) flag("payday");
     persist(); drawStars();
     revealPrize(friend, paid);
     $("rewardText").textContent = "You got " + state.right + " out of " + ROUND + " on the first try!" + friendLine(friend) + (paid ? " You earned $" + paid + "! 💵" : capLine()) + unlockHint();
@@ -986,7 +1051,8 @@
     var p = window.KidVoice && KidVoice.active(), name = p ? p.name : "A unicorn";
     var friend = newFriend();
     var paid = 0;
-    if (score > 0) { paid = payDay(); save.friends.push(friend); persist(); drawStars(); }
+    if (state.timed === 30 && score >= 10) flag("speedy");
+    if (score > 0) { paid = payDay(); save.friends.push(friend); if (levelPay() && !pays()) flag("payday"); persist(); drawStars(); }
     if (score > 0) revealPrize(friend, paid); else $("newFriend").textContent = "⏱";
     $("rewardText").textContent = "Time's up! You got " + score + " right." + (paid ? " You earned $" + paid + "! 💵" : score > 0 ? capLine() : "");
     show("reward");
