@@ -18,6 +18,7 @@
 <script src="molly-art.js"></script>
 <script src="voice.js?v=6"></script>
 <script src="fancy-friends.js?v=5"></script>
+<script src="kawaii-friends.js?v=1"></script>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
   html, body { margin: 0; height: 100%; overflow: hidden; }
@@ -59,6 +60,15 @@
   #loginPop .err { color: #e8344e; font-weight: 700; min-height: 20px; font-size: 15px; }
   .item .in svg { width: 100%; height: auto; display: block; }
   /* visiting + playing together */
+  #mePop { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center; background: rgba(60,20,80,.45); }
+  #mePop.on { display: flex; }
+  #mePop .card { background: #fff; border-radius: 22px; padding: 16px; width: min(92vw, 460px); text-align: center; }
+  #mePop h3 { margin: 0 0 8px; color: #a24bd1; font-size: 24px; }
+  .megrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .megrid button { font: inherit; font-size: 13px; font-weight: 800; color: #7b3fb5; background: #f7efff; border: 3px solid transparent; border-radius: 16px; padding: 4px; }
+  .megrid button.on { border-color: #d65db1; background: #ffe6f4; }
+  .megrid svg { width: 100%; height: 86px; display: block; }
+  #mePop button.no { font: inherit; font-size: 19px; font-weight: 900; border: 0; border-radius: 14px; padding: 9px 16px; margin-top: 10px; color: #fff; background: #cdbedb; }
   #visitPop { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center; background: rgba(60,20,80,.45); }
   #visitPop.on { display: flex; }
   #visitPop .card { background: #fff; border-radius: 22px; padding: 18px; width: min(88vw, 340px); text-align: center; }
@@ -207,6 +217,7 @@
   <div class="bar">
     <button class="rb" data-go="home">⬅️</button>
     <h2>Wonderland</h2>
+    <button class="rb" id="meBtn" title="Who am I?">🧸</button>
     <button class="rb" id="visitBtn" title="Visit">🏡</button>
     <button class="rb" id="landSky">🌗</button>
     <button class="rb wandBtn">🪄</button>
@@ -254,6 +265,11 @@
   <input id="lgPw" type="password" maxlength="40" placeholder="Password" autocomplete="off">
   <div class="err" id="lgErr"></div>
   <button id="lgGo">Log in</button><button class="no" id="lgOut">Log out</button><button class="no" id="lgClose">Close</button>
+</div></div>
+<div id="mePop"><div class="card">
+  <h3>Who do you want to be?</h3>
+  <div class="megrid" id="meGrid"></div>
+  <button class="no" id="meClose">Close</button>
 </div></div>
 <div id="visitPop"><div class="card">
   <h3>Whose world?</h3>
@@ -384,6 +400,15 @@ const LAND_TABS = [
   ['🌈 Pretty', ['rainbow', 'castle', 'pond', 'fence', 'fountain', 'cloud', 'star', 'heart', 'balloon', 'sparkle', 'rock']],
   ['🦄 My Friends', []]
 ];
+/* ---------- who you play as ---------- */
+const KF = window.KawaiiFriends;
+const CHAR_IDS = ['molly', 'pippi'].concat(KF ? KF.ids : []);
+function charArt(id, outfit) {
+  if (id === 'pippi') return A.pippi(S.pippiOutfit || {});
+  if (id && id !== 'molly' && KF && KF.CHARS[id]) return KF.art(id);
+  return A.molly(outfit || S.outfit);
+}
+function charName(id) { return id === 'pippi' ? 'Pippi' : id === 'molly' || !id ? 'Molly' : KF.name(id); }
 /* ---------- the kid's unicorn friends + money from Unicorn Math (same login) ---------- */
 const FF = window.FancyFriends;
 const KID = { friends: [], money: 0 };
@@ -460,6 +485,7 @@ function makeScene(name, el, tabsEl, rowEl, tabs) {
     const n = document.createElement('div'); n.className = 'item' + (it.f ? ' flip' : ''); n._it = it;
     const kp = name === 'land' && it.k === 'molly' && window.KidVoice && KidVoice.active();
     if (kp) { n.classList.add('me'); n.dataset.name = kp.name; }
+    if (name === 'land' && it.k === 'molly' && S.me && S.me !== 'molly') { n.innerHTML = '<div class="in">' + charArt(S.me) + '</div>'; place(n); bind(n); return n; }
     n.innerHTML = '<div class="in">' + art(it.k) + '</div>';
     place(n); bind(n); return n;
   }
@@ -781,7 +807,7 @@ window.cloudSaveLand = () => {
   const p = me(); if (!p) return;
   clearTimeout(landTimer);
   landTimer = setTimeout(() => {
-    const body = { fields: { landJson: { stringValue: JSON.stringify({ land: S.land, outfit: S.outfit, sky: S.sky }) } } };
+    const body = { fields: { landJson: { stringValue: JSON.stringify({ land: S.land, outfit: S.outfit, sky: S.sky, me: S.me || 'molly' }) } } };
     fetch(FSD + '/' + encodeURIComponent(p.id) + '?updateMask.fieldPaths=landJson', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
   }, 1500);
 };
@@ -793,7 +819,7 @@ function pullMyLand() {
     const v = j && j.fields && j.fields.landJson && j.fields.landJson.stringValue;
     let had = null; try { had = localStorage.getItem(mark); } catch (e) {}
     if (v && had !== '1') {
-      try { const d = JSON.parse(v); if (d.land && d.land.length) { S.land = d.land; if (d.outfit) S.outfit = d.outfit; d.land.forEach(it => { if (/^uf/.test(it.k) && !CAT[it.k]) CAT[it.k] = catFromKey(it.k); }); save(); if ($('#land').classList.contains('on')) landS.draw(); homeDraw(); } } catch (e) {}
+      try { const d = JSON.parse(v); if (d.land && d.land.length) { S.land = d.land; if (d.outfit) S.outfit = d.outfit; if (d.me) S.me = d.me; d.land.forEach(it => { if (/^uf/.test(it.k) && !CAT[it.k]) CAT[it.k] = catFromKey(it.k); }); save(); if ($('#land').classList.contains('on')) landS.draw(); homeDraw(); } } catch (e) {}
     } else if (!v) cloudSaveLand();
     try { localStorage.setItem(mark, '1'); } catch (e) {}
   }).catch(() => {});
@@ -855,8 +881,8 @@ let lastSent = '';
 function sendWhere(force) {
   const p = me(), pos = myPos(); if (!p || !pos) return;
   const inLand = $('#land').classList.contains('on');
-  const w = { w: inLand ? worldId() : '', x: pos.x, y: pos.y, o: S.outfit, t: Date.now() };
-  const sig = w.w + pos.x + ',' + pos.y;
+  const w = { w: inLand ? worldId() : '', x: pos.x, y: pos.y, o: S.outfit, c: S.me || 'molly', t: Date.now() };
+  const sig = w.w + pos.x + ',' + pos.y + w.c;
   if (!force && sig === lastSent && Date.now() - (sendWhere.t || 0) < 8000) return;
   lastSent = sig; sendWhere.t = Date.now();
   fetch(FSD + '/' + encodeURIComponent(p.id) + '?updateMask.fieldPaths=where', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { where: { stringValue: JSON.stringify(w) } } }) }).catch(() => {});
@@ -881,7 +907,7 @@ function pollGuests() {
         landS.el.appendChild(g); guests[id] = g; g.style.left = w.x + '%'; g.style.top = w.y + '%';
         snd.giggle();
       }
-      g.querySelector('.gb').innerHTML = A.molly(w.o || {});
+      g.querySelector('.gb').innerHTML = w.c && w.c !== 'molly' ? charArt(w.c) : A.molly(w.o || {});
       g.style.width = (CAT.molly.w * Math.max(.6, Math.min(1.5, landS.el.clientWidth / 420, landS.el.clientHeight / 560))) + 'px';
       g.style.left = w.x + '%'; g.style.top = w.y + '%';
     });
@@ -889,6 +915,20 @@ function pollGuests() {
   }).catch(() => {});
 }
 setInterval(() => { if ($('#land').classList.contains('on')) { sendWhere(); pollGuests(); } }, 1500);
+$('#meBtn').onclick = () => {
+  snd.pop();
+  $('#meGrid').innerHTML = CHAR_IDS.map(id => '<button data-c="' + id + '" class="' + ((S.me || 'molly') === id ? 'on' : '') + '">' + charArt(id) + charName(id) + '</button>').join('');
+  $('#mePop').classList.add('on');
+};
+$('#meGrid').addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  S.me = b.dataset.c;
+  if (window.VISIT) { const vis = S.land, v = window.VISIT; S.land = myLand; window.VISIT = null; save(); window.VISIT = v; S.land = vis; }   // save my own world, not the one I'm visiting
+  else save();
+  $('#mePop').classList.remove('on'); landS.draw(); snd.sparkle(); sendWhere(true);
+  const n = [...landS.el.querySelectorAll('.item')].find(c => c._it.k === 'molly'); if (n) { const r = landS.el.getBoundingClientRect(), bb = n.getBoundingClientRect(); burst(landS.el, bb.left - r.left + bb.width / 2, bb.top - r.top + bb.height / 2, 16); }
+});
+$('#meClose').onclick = () => $('#mePop').classList.remove('on');
 </script>
 </body>
 </html>
