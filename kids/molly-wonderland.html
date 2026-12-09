@@ -16,6 +16,8 @@
 <meta property="og:url" content="https://kheanandclean.com/kids/molly-wonderland.html">
 <meta name="twitter:card" content="summary_large_image">
 <script src="molly-art.js"></script>
+<script src="voice.js?v=6"></script>
+<script src="fancy-friends.js?v=5"></script>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
   html, body { margin: 0; height: 100%; overflow: hidden; }
@@ -43,6 +45,21 @@
   .heroes { position: relative; display: flex; align-items: flex-end; gap: 4px; z-index: 2; margin-top: 6px; }
   .heroes .m { width: min(42vw, 30vh, 220px); cursor: pointer; }
   .heroes .p { width: min(22vw, 16vh, 115px); cursor: pointer; margin-bottom: 4px; }
+  /* who's playing (same login as Unicorn Math) */
+  .kidchip { position: absolute; top: 12px; left: 12px; z-index: 5; font: inherit; font-size: 18px; font-weight: 900; border: 0; border-radius: 16px; padding: 8px 14px; background: #fff; color: #a24bd1; box-shadow: 0 4px 0 #d9b8f2; }
+  .kidchip .cash { color: #1f8a4c; margin-left: 6px; }
+  #loginPop { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center; background: rgba(60,20,80,.45); }
+  #loginPop.on { display: flex; }
+  #loginPop .card { background: #fff; border-radius: 22px; padding: 18px; width: min(88vw, 340px); text-align: center; }
+  #loginPop h3 { margin: 0 0 4px; color: #a24bd1; font-size: 24px; }
+  #loginPop p { margin: 0 0 10px; color: #8a6aa8; font-size: 15px; }
+  #loginPop input { font: inherit; font-size: 20px; width: 100%; box-sizing: border-box; border: 2px solid #e2cdf5; border-radius: 12px; padding: 8px 10px; margin: 4px 0; }
+  #loginPop button { font: inherit; font-size: 19px; font-weight: 900; border: 0; border-radius: 14px; padding: 9px 16px; margin: 8px 4px 0; color: #fff; background: #a24bd1; }
+  #loginPop button.no { background: #cdbedb; }
+  #loginPop .err { color: #e8344e; font-weight: 700; min-height: 20px; font-size: 15px; }
+  .item .in svg { width: 100%; height: auto; display: block; }
+  .ffi svg { width: 100%; height: auto; display: block; }
+  .row button .ffi { width: 60px; }
   .sign { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 10px; margin-top: 14px; width: min(86vw, 340px); }
   .sign button { font-size: 26px; font-weight: 900; padding: 14px 18px; border-radius: 20px; color: #fff; text-align: left; display: flex; align-items: center; gap: 12px;
     box-shadow: 0 6px 0 rgba(0,0,0,.22); }
@@ -160,6 +177,7 @@
   <div class="bgrain" id="hRain"></div>
   <div class="bgtree" id="hTree"></div>
   <div class="bgcastle" id="hCastle"></div>
+  <button class="kidchip" id="kidChip">👤 Log in</button>
   <h1 class="title">Molly's<br>Wonderland</h1>
   <div class="stars">★ ★ ★</div>
   <div class="heroes"><div class="m" id="hMolly"></div><div class="p" id="hPippi"></div></div>
@@ -213,6 +231,14 @@
   </div>
 </section>
 
+<div id="loginPop"><div class="card">
+  <h3>Who's playing?</h3>
+  <p>Use your Unicorn Math name and password. Your unicorn friends come play here!</p>
+  <input id="lgName" maxlength="30" placeholder="Username" autocomplete="off" autocapitalize="off">
+  <input id="lgPw" type="password" maxlength="40" placeholder="Password" autocomplete="off">
+  <div class="err" id="lgErr"></div>
+  <button id="lgGo">Log in</button><button class="no" id="lgOut">Log out</button><button class="no" id="lgClose">Close</button>
+</div></div>
 <div id="viewer3d"><button id="close3d" aria-label="Close">✕</button><iframe title="3D"></iframe></div>
 <div class="selbar" id="selbar">
   <button data-a="small">➖</button>
@@ -330,8 +356,46 @@ const CAT = A.CAT; // picture catalog lives in molly-art.js so the 3D castle can
 const LAND_TABS = [
   ['🌸 Flowers', ['daisy', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'pinktree', 'f7', 'f8']],
   ['🐥 Animals', ['molly', 'pippi', 'kitten', 'puppy', 'duckling', 'butterfly', 'a1', 'a2', 'a3', 'a4', 'a5', 'a8', 'a14', 'a9', 'a15', 'a7', 'a12', 'a13', 'a16', 'a6', 'a10', 'a11']],
-  ['🌈 Pretty', ['rainbow', 'castle', 'pond', 'fence', 'fountain', 'cloud', 'star', 'heart', 'balloon', 'sparkle', 'rock']]
+  ['🌈 Pretty', ['rainbow', 'castle', 'pond', 'fence', 'fountain', 'cloud', 'star', 'heart', 'balloon', 'sparkle', 'rock']],
+  ['🦄 My Friends', []]
 ];
+/* ---------- the kid's unicorn friends + money from Unicorn Math (same login) ---------- */
+const FF = window.FancyFriends;
+const KID = { friends: [], money: 0 };
+function kidKey(f) { return 'uf' + Array.from(f).map(c => c.codePointAt(0).toString(36)).join('_'); }
+function setFriends(list) {
+  const keys = [];
+  list.forEach(f => {
+    if (f === '*molly' || f === '*pippi') return;          // Molly and Pippi already live here
+    const k = kidKey(f);
+    if (!CAT[k]) CAT[k] = FF && FF.isFancy(f) ? { ff: f, w: 90 } : { e: f, w: 54 };
+    if (!keys.includes(k)) keys.push(k);
+  });
+  LAND_TABS[3][1] = keys;
+}
+// friends already placed in the land keep showing even when someone else is logged in
+function catFromKey(k) { const f = k.slice(2).split('_').map(x => String.fromCodePoint(parseInt(x, 36))).join(''); return FF && FF.isFancy(f) ? { ff: f, w: 90 } : { e: f, w: 54 }; }
+(S.land || []).forEach(it => { if (/^uf/.test(it.k) && !CAT[it.k]) CAT[it.k] = catFromKey(it.k); });
+function kidLocal(id) { try { return JSON.parse(localStorage.getItem('unicornMath:' + id) || 'null'); } catch (e) { return null; } }
+const KID_URL = 'https://firestore.googleapis.com/v1/projects/khean-estimator-78f3e/databases/(default)/documents/kidVoices/';
+function loadKid() {
+  const p = window.KidVoice && KidVoice.active();
+  KID.friends = []; KID.money = 0;
+  if (p) { const l = kidLocal(p.id); if (l) { KID.friends = l.friends || []; KID.money = l.money || 0; } }
+  setFriends(KID.friends); chipDraw();
+  if (!p) return;
+  fetch(KID_URL + encodeURIComponent(p.id)).then(r => r.ok ? r.json() : null).then(j => {
+    const a = KidVoice.active(); if (!j || !j.fields || !a || a.id !== p.id) return;
+    const f = j.fields, fr = ((f.friends && f.friends.arrayValue && f.friends.arrayValue.values) || []).map(v => v.stringValue);
+    if (fr.length > KID.friends.length) { KID.friends = fr; KID.money = +((f.money && f.money.integerValue) || 0); }
+    setFriends(KID.friends); chipDraw();
+    if ($('#land').classList.contains('on')) landS.tray();
+  }).catch(() => {});
+}
+function chipDraw() {
+  const p = window.KidVoice && KidVoice.active();
+  $('#kidChip').innerHTML = p ? '👤 ' + p.name.replace(/[<>&]/g, '') + '<span class="cash">💵 $' + KID.money + '</span>' : '👤 Log in';
+}
 const CASTLE_TABS = [
   ['🛋️ Living', ['sofa', 'armchair', 'fireplace', 'tv', 'dresser', 'bookshelf', 'lamp', 'stairs', 'door', 'window', 'chandelier', 'rug', 'c12', 'plant2', 'c17', 'c19', 'c20', 'c18']],
   ['🛁 Bath', ['tub', 'sink', 'toilet', 'mirror', 'washer', 'soap', 'lotion', 'towel', 'a4']],
@@ -342,12 +406,13 @@ const CASTLE_TABS = [
 ];
 function art(k) {
   const c = CAT[k];
+  if (c.ff) return '<div class="ffi">' + FF.svg(c.ff) + '</div>';
   if (c.molly) return A.molly(S.outfit);
   if (c.pippi) return A.pippi(S.pippiOutfit);
   if (c.p) return A.PIECES[c.p];
   return '<div class="emo" style="--fs:' + Math.round(c.w * .9) + 'px">' + c.e + '</div>';
 }
-function icon(k) { const c = CAT[k]; return c.e ? c.e : (c.molly ? A.molly(S.outfit) : c.pippi ? A.pippi(S.pippiOutfit) : A.PIECES[c.p]); }
+function icon(k) { const c = CAT[k]; if (c.ff) return '<div class="ffi">' + FF.svg(c.ff) + '</div>'; return c.e ? c.e : (c.molly ? A.molly(S.outfit) : c.pippi ? A.pippi(S.pippiOutfit) : A.PIECES[c.p]); }
 
 /* ---------- scenes ---------- */
 const FLAT = { rug: 1, pond: 1 }; // lie on the floor, always behind standing things
@@ -481,7 +546,8 @@ function makeScene(name, el, tabsEl, rowEl, tabs) {
   let tab = 0;
   function tray() {
     tabsEl.innerHTML = tabs.map((t, i) => '<button class="' + (i === tab ? 'on' : '') + '" data-t="' + i + '">' + t[0] + '</button>').join('');
-    rowEl.innerHTML = tabs[tab][1].map(k => '<button data-k="' + k + '">' + icon(k) + '</button>').join('');
+    rowEl.innerHTML = tabs[tab][1].length ? tabs[tab][1].map(k => '<button data-k="' + k + '">' + icon(k) + '</button>').join('')
+      : '<div style="padding:14px;font-weight:800;color:#a24bd1">Log in on the home screen and win friends in Unicorn Math! 🦄</div>';
     rowEl.scrollLeft = 0;
   }
   tabsEl.addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; tab = +b.dataset.t; snd.boop(); tray(); });
@@ -662,6 +728,19 @@ function go(id) {
 document.addEventListener('click', ev => { const b = ev.target.closest('[data-go]'); if (b) { snd.pop(); go(b.dataset.go); } });
 window.addEventListener('resize', () => { landS.el.querySelectorAll('.item').forEach(n => landS.place(n)); castleS.el.querySelectorAll('.item').forEach(n => castleS.place(n)); });
 homeDraw();
+$('#kidChip').onclick = () => {
+  const p = window.KidVoice && KidVoice.active();
+  $('#lgErr').textContent = ''; $('#lgName').value = p ? p.name : ''; $('#lgPw').value = '';
+  $('#lgOut').style.display = p ? '' : 'none';
+  $('#loginPop').classList.add('on'); snd.pop();
+};
+$('#lgClose').onclick = () => $('#loginPop').classList.remove('on');
+$('#lgGo').onclick = () => {
+  $('#lgErr').textContent = '';
+  KidVoice.logIn($('#lgName').value, $('#lgPw').value).then(() => { $('#loginPop').classList.remove('on'); loadKid(); snd.sparkle(); }, e => { $('#lgErr').textContent = e.message; });
+};
+$('#lgOut').onclick = () => { try { KidVoice.logOut(); } catch (e) {} $('#loginPop').classList.remove('on'); loadKid(); };
+loadKid();
 </script>
 </body>
 </html>
