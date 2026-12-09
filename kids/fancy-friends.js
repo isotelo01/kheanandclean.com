@@ -19,6 +19,16 @@
     });
     // body
     s += '<ellipse cx="57" cy="70" rx="34" ry="21" fill="' + body + '" stroke="' + line + '" stroke-width="2"/>';
+    if (o.pinata) {
+      // paper fringe stripes, like a party piñata
+      s += '<defs><clipPath id="pinataBody"><ellipse cx="57" cy="70" rx="34" ry="21"/></clipPath></defs><g clip-path="url(#pinataBody)">';
+      for (var b = 0; b < 7; b++) {
+        var y = 49 + b * 6, c = RAINBOW[b % RAINBOW.length];
+        s += '<rect x="20" y="' + y + '" width="76" height="6" fill="' + c + '"/>';
+        for (var z = 0; z < 13; z++) s += '<path d="M' + (22 + z * 6) + ' ' + (y + 6) + ' l3 3 l3 -3" fill="' + c + '"/>';
+      }
+      s += '</g><ellipse cx="57" cy="70" rx="34" ry="21" fill="none" stroke="#fff" stroke-width="2"/>';
+    }
     if (o.spots) s += '<g fill="#fff" opacity=".9"><circle cx="45" cy="64" r="1.8"/><circle cx="60" cy="76" r="1.5"/><circle cx="70" cy="62" r="2"/><circle cx="38" cy="76" r="1.3"/><circle cx="52" cy="58" r="1.2"/><path d="M78 72 l1.5 3.5 3.5 1.5 -3.5 1.5 -1.5 3.5 -1.5 -3.5 -3.5 -1.5 3.5 -1.5z" fill="#ffe27a"/></g>';
     if (o.tutu) s += '<path d="M28 80 Q34 90 40 80 Q46 90 52 80 Q58 90 64 80 Q70 90 76 80 Q82 90 88 80 L86 72 Q57 82 30 72 Z" fill="' + o.tutu + '" stroke="#fff" stroke-width="1.5"/>';
     if (o.floatie) s += '<ellipse cx="57" cy="74" rx="40" ry="11" fill="none" stroke="#ff8fc8" stroke-width="10"/><g stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M28 72 l3 4"/><path d="M50 84 l3 -3"/><path d="M76 83 l2 -4"/><path d="M90 72 l-3 3"/></g>';
@@ -65,6 +75,7 @@
     party:   { name: "Party Pony", tier: 10, art: { body: "#d9fbea", line: "#a9e8c9", hat: "party", confetti: 1, mane: ["#ff9f40", "#ff5a7a", "#ffd93d"] } },
     ballet:  { name: "Twirly Tutu", tier: 10, art: { body: "#fff4fa", tutu: "#ffb3d9", mane: ["#ff8fc8", "#ffd1ea", "#ff8fc8"], stars: 1 }, tap: "twirl" },
     floatie: { name: "Splashy", tier: 10, art: { body: "#dff3ff", line: "#b5dff7", floatie: 1, shades: 1, mane: ["#4fb3ff", "#5fd068", "#4fb3ff"] } },
+    pinata:  { name: "Piñata Pal", tier: 10, art: { pinata: 1, body: "#ffd93d", line: "#f0c400", mane: ["#ff5a7a", "#4fb3ff", "#5fd068", "#a66bff"], hoof: "#ff5a7a", confetti: 1 }, tap: "pinata" },
     golden:  { name: "Golden Queen", tier: 20, art: { body: "#ffe9a8", line: "#f0c860", crown: 1, cape: "#c2408a", mane: ["#ffd34d", "#ff9f40", "#fff3b0"], horn: "#fff" } },
     galaxy:  { name: "Galaxy Star", tier: 20, art: { body: "#3b2f7a", line: "#2a1f5c", spots: 1, mane: ["#a66bff", "#4fb3ff", "#ff8fc8"], wings: "#b9a3ff", snout: "#6b5bb5", hoof: "#ffe27a", stars: 1 } },
     hero:    { name: "Super Hoof", tier: 20, art: { body: "#ffffff", cape: "#e8344e", mask: "#4a3fb5", mane: ["#e8344e", "#4fb3ff", "#ffd93d"] }, tap: "fly" },
