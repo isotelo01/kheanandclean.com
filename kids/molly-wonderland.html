@@ -332,6 +332,18 @@
   .item .emo { font-size: var(--fs); line-height: 1; text-align: center; }
   .item.sel { outline: 3px dashed #d65db1; outline-offset: 4px; border-radius: 12px; }
   .item.dance .in { animation: dance .9s ease-in-out; }
+  .wandbar { position: absolute; left: 10px; bottom: 10px; z-index: 900; display: none; gap: 8px; }
+  .wandbar.on { display: flex; }
+  .wandbar button { border: 0; border-radius: 999px; padding: 8px 14px; font: 900 15px system-ui, sans-serif; color: #6a3a9a; background: rgba(255,255,255,.85); box-shadow: 0 3px 0 #d6b8f0, 0 4px 12px rgba(120,60,180,.2); }
+  .wandbar button.held { background: linear-gradient(#fff3fb, #f2dcff); color: #a2359c; }
+  .item .in svg.heldWand { position: absolute; right: 12%; top: 31%; width: 22%; transform-origin: 20% 90%; transform: rotate(28deg); pointer-events: none; filter: drop-shadow(0 0 6px #fff6b0) drop-shadow(0 0 12px #ff9ee0); z-index: 2; }
+  .item .in svg.heldWand.cast { animation: wandcast .6s ease-out; }
+  @keyframes wandcast { 0% { transform: rotate(28deg); } 35% { transform: rotate(-30deg) scale(1.15); } 100% { transform: rotate(28deg); } }
+  .spellsay { position: absolute; z-index: 950; transform: translate(-50%, -100%); background: #fff; color: #a2359c; font: 900 18px system-ui, sans-serif; padding: 8px 14px; border-radius: 18px; box-shadow: 0 4px 14px rgba(120,60,180,.25); white-space: nowrap; pointer-events: none; animation: saypop 1.6s ease-out forwards; }
+  .spellsay::after { content: ''; position: absolute; left: 50%; bottom: -9px; margin-left: -8px; border: 8px solid transparent; border-top-color: #fff; border-bottom: 0; }
+  @keyframes saypop { 0% { transform: translate(-50%, -80%) scale(.4); opacity: 0; } 12% { transform: translate(-50%, -100%) scale(1.08); opacity: 1; } 20% { transform: translate(-50%, -100%) scale(1); } 85% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -115%); } }
+  .beam { position: absolute; z-index: 940; height: 10px; transform-origin: 0 50%; border-radius: 6px; pointer-events: none; background: linear-gradient(90deg, #fffbe0, #ff9ee0 40%, #b98cff 70%, #8fe3ff); box-shadow: 0 0 14px #ffb8ec, 0 0 28px #c8a6ff; animation: beam .55s ease-out forwards; }
+  @keyframes beam { 0% { clip-path: inset(0 100% 0 0); opacity: 1; } 45% { clip-path: inset(0 0 0 0); opacity: 1; } 100% { clip-path: inset(0 0 0 100%); opacity: 0; } }
   .item.backflip .in { animation: backflip .85s cubic-bezier(.3,.7,.4,1); }
   @keyframes backflip { 0% { transform: none; } 15% { transform: scale(1.1, .85); } 55% { transform: translateY(-70%) rotate(-300deg); } 80% { transform: translateY(-10%) rotate(-360deg); } 100% { transform: rotate(-360deg); } }
   .item.flip.dance .in { animation: danceF .9s ease-in-out; }
@@ -446,7 +458,8 @@
     <button class="rb wandBtn">🪄</button>
   </div>
   <div class="visitbar" id="visitBar"></div>
-  <div class="scene land" id="landScene"><div class="nightstars"></div><div class="sun" id="sun"></div><div class="path"></div></div>
+  <div class="scene land" id="landScene"><div class="nightstars"></div><div class="sun" id="sun"></div><div class="path"></div>
+    <div class="wandbar" id="wandBar"><button id="wandHoldBtn"></button><button id="wandWordsBtn">✏️ Magic words</button></div></div>
   <div class="tray"><div class="tabs" id="landTabs"></div><div class="row" id="landRow"></div></div>
 </section>
 
@@ -1002,8 +1015,9 @@ function makeScene(name, el, tabsEl, rowEl, tabs) {
     const n = document.createElement('div'); n.className = 'item' + (it.f ? ' flip' : ''); n._it = it;
     const kp = name === 'land' && it.k === 'molly' && window.KidVoice && KidVoice.active();
     if (kp) { n.classList.add('me'); n.dataset.name = kp.name; }
-    if (name === 'land' && it.k === 'molly' && S.me && S.me !== 'molly') { n.innerHTML = '<div class="in" style="position:relative">' + charArt(S.me) + wornHtml() + '</div>'; place(n); bind(n); return n; }
-    n.innerHTML = '<div class="in">' + art(it.k) + '</div>';
+    const held = name === 'land' && it.k === 'molly' && wandHeld() ? wandSvg() : '';
+    if (name === 'land' && it.k === 'molly' && S.me && S.me !== 'molly') { n.innerHTML = '<div class="in" style="position:relative">' + charArt(S.me) + wornHtml() + held + '</div>'; place(n); bind(n); return n; }
+    n.innerHTML = '<div class="in" style="position:relative">' + art(it.k) + held + '</div>';
     place(n); bind(n); return n;
   }
   function place(n) { const it = n._it; n.style.left = it.x + '%'; n.style.top = it.y + '%'; n.style.marginTop = name === 'castle' && it.h3 ? -(it.h3 * 30 * sceneScale()) + 'px' : '';   /* sits on top of a counter or table */ n.style.width = (CAT[it.k].w * it.s * sceneScale()) + 'px'; }
@@ -1091,10 +1105,8 @@ function makeScene(name, el, tabsEl, rowEl, tabs) {
     }
     if (k === 'pippi') snd.chirp(); else if (k === 'molly') snd.giggle(); else snd.boop();
     // with the Crystal Wand found in the cave, every animal does a backflip!
-    if (name === 'land' && typeof hasWand === 'function' && hasWand() && k !== 'molly') {
-      n.classList.remove('backflip'); void n.offsetWidth; n.classList.add('backflip'); setTimeout(() => n.classList.remove('backflip'), 900);
-      [523, 784, 1047].forEach((f, i) => tone(f, i * .08, .15, 'sine', .08));
-      burst(el, b.left - r.left + b.width / 2, b.top - r.top, 10, ['✨', '🪄', '⭐']);
+    if (name === 'land' && !wandOn.v && k !== 'molly' && wandHeld() && el.querySelector('.heldWand')) {
+      castSpell(el, n); return;
     } else { n.classList.remove('dance'); void n.offsetWidth; n.classList.add('dance'); setTimeout(() => n.classList.remove('dance'), 900); }
     if (wandOn.v) { snd.sparkle(); burst(el, b.left - r.left + b.width / 2, b.top - r.top + b.height / 2, 14); deselect(); return; }
     select(n);
@@ -1331,7 +1343,7 @@ function go(id) {
   if (id === 'home') homeDraw();
   if (typeof worldHome === 'function' && !flyTo) worldHome(id === 'home');
   if (id !== 'land' && window.VISIT) endVisit(true);
-  if (id === 'land') { landS.draw(); landS.tray(); sky(); sunDraw(); }
+  if (id === 'land') { landS.draw(); landS.tray(); sky(); sunDraw(); wandBarDraw(); }
   if (id === 'forest') { forestDraw(); setTimeout(() => { sendWhere(true); pollGuests(); }, 50); }
   if (id === 'park') { parkEnter(); }
   if (id === 'shop') shopDraw();
@@ -1852,6 +1864,66 @@ function goldFirstTime() {
 // the magic wand hidden in the Crystal Room: found once, kept forever
 function wandKey() { const p = me(); return 'crystalWand:' + (p ? p.id : 'guest'); }
 function hasWand() { try { return localStorage.getItem(wandKey()) === '1'; } catch (e) { return false; } }
+// holding the wand: only then does tapping an animal cast the spell
+function wandHeld() { if (!hasWand()) return false; try { return localStorage.getItem('wandHeld:' + (me() ? me().id : 'guest')) !== '0'; } catch (e) { return true; } }
+function setWandHeld(on) { try { localStorage.setItem('wandHeld:' + (me() ? me().id : 'guest'), on ? '1' : '0'); } catch (e) {} }
+// the magic words: a silly starter the kids can change to their own
+function wandWords() { try { return localStorage.getItem('wandWords:' + (me() ? me().id : 'guest')) || 'Abracadabra, flippity flop!'; } catch (e) { return 'Abracadabra, flippity flop!'; } }
+function wandSvg() { return '<svg class="heldWand" viewBox="0 0 40 100"><defs><linearGradient id="wg" x1="0" x2="1"><stop offset="0" stop-color="#ffe0f6"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#d9b8ff"/></linearGradient><linearGradient id="wc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".4" stop-color="#bfefff"/><stop offset="1" stop-color="#c49bff"/></linearGradient></defs>' +
+  '<rect x="16" y="34" width="8" height="64" rx="4" fill="url(#wg)" stroke="#c48ad8" stroke-width="1.5"/><path d="M16 80h8M16 86h8" stroke="#ff9ee0" stroke-width="2"/>' +
+  '<path d="M20 2 L32 18 L20 36 L8 18 Z" fill="url(#wc)" stroke="#9a7ad0" stroke-width="1.5"/><path d="M20 2 L20 36 M8 18 L32 18" stroke="#fff" stroke-width="1" opacity=".8"/><circle cx="15" cy="12" r="2.5" fill="#fff"/></svg>'; }
+function sayAloud(text) {
+  try { const u = new SpeechSynthesisUtterance(text); u.pitch = 1.7; u.rate = 1.05; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {}
+}
+function castSpell(sc, target) {
+  const meN = sc.querySelector('.item .heldWand'), r = sc.getBoundingClientRect();
+  const w = meN.getBoundingClientRect(), t = target.getBoundingClientRect();
+  const x1 = w.left - r.left + w.width / 2, y1 = w.top - r.top + w.height * .1;
+  const x2 = t.left - r.left + t.width / 2, y2 = t.top - r.top + t.height / 2;
+  // 1. say the magic words
+  const meItem = meN.closest('.item'), mb = meItem.getBoundingClientRect();
+  const bub = document.createElement('div'); bub.className = 'spellsay'; bub.textContent = wandWords();
+  bub.style.left = Math.max(80, Math.min(r.width - 80, mb.left - r.left + mb.width / 2)) + 'px'; bub.style.top = (mb.top - r.top - 26) + 'px';
+  sc.appendChild(bub); setTimeout(() => bub.remove(), 1700);
+  sayAloud(wandWords());
+  // 2. flick the wand and shoot the magic
+  meN.classList.remove('cast'); void meN.getBoundingClientRect(); meN.classList.add('cast');
+  [784, 988, 1175, 1568].forEach((f, i) => tone(f, .15 + i * .05, .2, 'sine', .09));
+  setTimeout(() => {
+    const bm = document.createElement('div'); bm.className = 'beam';
+    bm.style.left = x1 + 'px'; bm.style.top = (y1 - 5) + 'px'; bm.style.width = Math.hypot(x2 - x1, y2 - y1) + 'px';
+    bm.style.transform = 'rotate(' + Math.atan2(y2 - y1, x2 - x1) + 'rad)';
+    sc.appendChild(bm); setTimeout(() => bm.remove(), 600);
+    burst(sc, x1, y1, 6, ['✨', '⭐']);
+  }, 220);
+  // 3. the animal does a backflip!
+  setTimeout(() => {
+    target.classList.remove('backflip'); void target.offsetWidth; target.classList.add('backflip'); setTimeout(() => target.classList.remove('backflip'), 900);
+    [523, 659, 784, 1047].forEach((f, i) => tone(f, i * .07, .18, 'triangle', .08));
+    burst(sc, x2, y2, 14, ['✨', '💖', '⭐', '🌈', '💫']);
+  }, 480);
+}
+function wandBarDraw() {
+  const bar = $('#wandBar'); if (!bar) return;
+  bar.classList.toggle('on', hasWand());
+  $('#wandHoldBtn').textContent = wandHeld() ? '✋ Put wand away' : '🪄 Hold Crystal Wand';
+  $('#wandHoldBtn').classList.toggle('held', wandHeld());
+}
+$('#wandHoldBtn').onclick = () => { setWandHeld(!wandHeld()); wandBarDraw(); landS.draw(); snd.sparkle(); };
+$('#wandWordsBtn').onclick = () => {
+  const o = document.createElement('div'); o.className = 'buyparty';
+  o.innerHTML = '<div class="bp-card"><div class="bp-new" style="font-size:70px">🪄</div><div class="bp-txt" style="font-size:24px">Your magic words</div>' +
+    '<input id="wwIn" maxlength="34" style="font:700 20px system-ui,sans-serif;padding:10px 14px;border-radius:14px;border:2px solid #e2c6f7;width:80%;text-align:center;margin:6px 0 12px">' +
+    '<div style="display:flex;gap:10px;justify-content:center"><button id="wwTry">🔊 Hear it</button><button id="wwSave">Save 💖</button></div></div>';
+  document.body.appendChild(o);
+  const inp = o.querySelector('#wwIn'); inp.value = wandWords();
+  o.querySelector('#wwTry').onclick = () => sayAloud(inp.value || wandWords());
+  o.querySelector('#wwSave').onclick = () => {
+    const v = inp.value.trim().slice(0, 34);
+    try { if (v) localStorage.setItem('wandWords:' + (me() ? me().id : 'guest'), v); } catch (e) {}
+    o.remove(); snd.sparkle();
+  };
+};
 function findWand() {
   const sc = $('#caveScene'), r = sc.getBoundingClientRect(), b = $('#wandSpot').getBoundingClientRect(), x = b.left - r.left + b.width / 2, y = b.top - r.top + b.height * .3;
   if (hasWand()) { snd.sparkle(); burst(sc, x, y, 10, ['✨', '🌈', '💖']); return; }
@@ -1859,7 +1931,7 @@ function findWand() {
   [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, i * .1, .4, 'sine', .1));
   for (let i = 0; i < 4; i++) setTimeout(() => burst(sc, x, y, 16, ['✨', '🌈', '💖', '⭐', '🪄']), i * 250);
   const o = document.createElement('div'); o.className = 'buyparty';
-  o.innerHTML = '<div class="bp-card"><div class="bp-new popin" style="font-size:120px">🪄</div><div class="bp-txt">You found the<br>Crystal Wand!</div><p style="color:#6a4a8a;margin:0 0 10px">Now your friend carries it everywhere. Shh, it\'s magic!</p><button>Yay! 💖</button></div>';
+  o.innerHTML = '<div class="bp-card"><div class="bp-new popin" style="font-size:120px">🪄</div><div class="bp-txt">You found the<br>Crystal Wand!</div><p style="color:#6a4a8a;margin:0 0 10px">Now your friend carries it everywhere. In Wonderland, hold it and tap an animal!</p><button>Yay! 💖</button></div>';
   document.body.appendChild(o);
   for (let i = 0; i < 26; i++) { const c = document.createElement('div'); c.className = 'confetti'; c.style.left = (5 + Math.random() * 90) + '%'; c.style.background = ['#ff5a7a', '#ffd93d', '#4fb3ff', '#5fd068', '#a66bff'][i % 5]; c.style.animationDelay = (Math.random() * .4) + 's'; o.appendChild(c); }
   o.querySelector('button').onclick = () => { o.remove(); caveDraw(); };
