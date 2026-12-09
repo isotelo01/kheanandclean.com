@@ -128,6 +128,8 @@
   .chest { position: absolute; left: 50%; top: 80%; width: 22vmin; transform: translate(-50%, -100%); border: 0; background: none; padding: 0; filter: drop-shadow(0 0 16px #ffd34d); animation: chestGlow 2s ease-in-out infinite; }
   @keyframes chestGlow { 50% { filter: drop-shadow(0 0 30px #ffd34d); } }
   .chest.open #lid { transform: translate(0, -14px) rotate(-18deg); transform-origin: 4px 20px; transition: transform .5s; }
+  .pick { position: absolute; left: 88%; top: 88%; transform: translate(-50%, -100%) rotate(-25deg); border: 0; background: none; font-size: 9vmin; filter: drop-shadow(0 0 8px #ffd34d); animation: floaty 3s ease-in-out infinite; z-index: 950; }
+  .dia.ruby { filter: drop-shadow(0 0 12px #ff4f6a); }
   .bagbar button { font: inherit; font-size: 15px; font-weight: 900; border: 0; border-radius: 10px; padding: 3px 10px; margin-left: 8px; color: #fff; background: #2fbf71; }
   .bagbar { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: rgba(255,255,255,.92); color: #5b3f8f; font-weight: 900; font-size: 18px; border-radius: 14px; padding: 6px 14px; z-index: 965; white-space: nowrap; }
   .geode { position: absolute; transform: translate(-50%, -100%); border: 0; background: none; font-size: 12vmin; line-height: 1; filter: drop-shadow(0 4px 4px rgba(0,0,0,.4)); }
@@ -1342,6 +1344,16 @@ function caveDraw() {
   $('#caveL').textContent = R.l ? R.l[1] : ''; $('#caveR').textContent = R.r ? R.r[1] : '';
   $('#chest').style.display = room === 'hall' ? '' : 'none';
   $('#caveExtra').innerHTML = '';
+  if (room === 'hall' && !hasPick()) {
+    $('#caveExtra').innerHTML = '<button class="pick" id="pickBtn">⛏️</button>';
+    $('#pickBtn').onclick = () => {
+      try { localStorage.setItem(pickKey(), '1'); } catch (e) {}
+      [330, 440, 660].forEach((f, i) => tone(f, i * .1, .2, 'square', .06)); snd.sparkle();
+      const r = $('#caveScene').getBoundingClientRect(), b = $('#pickBtn').getBoundingClientRect();
+      burst($('#caveScene'), b.left - r.left + b.width / 2, b.top - r.top + b.height / 2, 14, ['✨', '⛏️', '⭐']);
+      $('#pickBtn').remove(); caveSay('You found a pickaxe! ⛏️ Now you can mine gems!');
+    };
+  }
   if (room === 'lake') {
     $('#caveExtra').innerHTML = '<button class="lakehit" id="lakeHit"></button>' +
       ['🐟', '🐠', '🐡', '🐟'].map((f, i) => '<span class="glowfish" style="left:' + (8 + i * 5) + '%;top:' + (72 + i * 6) + '%;animation-delay:-' + i * 1.7 + 's;animation-duration:' + (6 + i) + 's">' + f + '</span>').join('') +
@@ -1375,7 +1387,7 @@ function caveDraw() {
     $('#caveExtra').insertAdjacentHTML('afterbegin', GEO.map(([x, y, c], i) => '<button class="geode" data-c="' + c + '" style="left:' + x + '%;top:' + y + '%"><span class="shell">🪨</span></button>').join('') + '<div class="hint">Tap a geode to crack it open!</div>');
     $('#caveExtra').querySelectorAll('.geode').forEach(g => g.onclick = () => {
       if (g.classList.contains('cracked')) return;
-      const c = g.dataset.c; if (!roomFor(c)) return;
+      const c = g.dataset.c; if (!needPick() || !roomFor(c)) return;
       g.classList.add('cracked');
       g.innerHTML = '<span class="gem" style="--g:' + GEMS[c].col + '">' + gemSvg(GEMS[c].col) + '</span>';
       tone(180, 0, .1, 'square', .1); tone(1200, .12, .4, 'sine', .1);
@@ -1384,11 +1396,13 @@ function caveDraw() {
   }
   if (room === 'diamond') {
     const DIA = [[14, 70], [30, 82], [46, 66], [70, 80], [86, 68], [24, 46], [78, 42]];
+    const RUBY = [[38, 86], [62, 88], [92, 52], [8, 50]];
     $('#caveExtra').insertAdjacentHTML('afterbegin', DIA.map(([x, y]) => '<button class="dia" style="left:' + x + '%;top:' + y + '%">' + gemSvg('#e8f8ff', true) + '</button>').join('') +
+      RUBY.map(([x, y]) => '<button class="dia ruby" data-k="ruby" style="left:' + x + '%;top:' + y + '%">' + gemSvg('#e8344e') + '</button>').join('') +
       '<button class="smith" id="smithBtn">🔨 Jewelry Smith</button>' +
       '<button class="wandspot' + (hasWand() ? ' got' : '') + '" id="wandSpot" style="top:62%"><span class="wnd">🪄</span><div class="ped"></div></button>');
     $('#wandSpot').onclick = findWand;
-    $('#caveExtra').querySelectorAll('.dia').forEach(d => d.onclick = () => { if (d.classList.contains('took') || !roomFor('diamond')) return; d.classList.add('took'); [1568, 2093].forEach((f, i) => tone(f, i * .08, .3, 'sine', .08)); addBag('diamond', 1, d); });
+    $('#caveExtra').querySelectorAll('.dia').forEach(d => d.onclick = () => { if (d.classList.contains('took') || !needPick() || !roomFor(d.dataset.k || 'diamond')) return; d.classList.add('took'); [1568, 2093].forEach((f, i) => tone(f, i * .08, .3, 'sine', .08)); addBag(d.dataset.k || 'diamond', 1, d); });
     $('#smithBtn').onclick = openSmith;
   }
 
@@ -1436,7 +1450,7 @@ function gemSvg(c, big) { const w = big ? 64 : 48; return '<svg viewBox="0 0 40 
 function bagKey() { const p = me(); return 'caveBag:' + (p ? p.id : 'guest'); }
 function bag() { try { return JSON.parse(localStorage.getItem(bagKey()) || '{}'); } catch (e) { return {}; } }
 function setBag(b) { try { localStorage.setItem(bagKey(), JSON.stringify(b)); } catch (e) {} }
-const BAG_ICONS = [['gold', '🪙'], ['purple', '💜'], ['pink', '🩷'], ['blue', '💙'], ['diamond', '💎']];
+const BAG_ICONS = [['gold', '🪙'], ['purple', '💜'], ['pink', '🩷'], ['blue', '💙'], ['ruby', '❤️'], ['diamond', '💎']];
 // you can carry 1 of each treasure in your pockets, or 3 of each with a backpack
 const BACKPACK_PRICE = 5;
 function packKey() { const p = me(); return 'backpack:' + (p ? p.id : 'guest'); }
@@ -1457,6 +1471,10 @@ function buyPack() {
   o.querySelector('button').onclick = () => { o.remove(); caveDraw(); };
 }
 function caveSay(t) { const sc = $('#caveScene'), w = document.createElement('div'); w.className = 'whee'; w.style.fontSize = '22px'; w.textContent = t; w.style.left = '25%'; w.style.top = '40%'; sc.appendChild(w); setTimeout(() => w.remove(), 1600); }
+// a pickaxe hidden in the Cave Hall: you need it to crack geodes and mine rubies and diamonds
+function pickKey() { const p = me(); return 'pickaxe:' + (p ? p.id : 'guest'); }
+function hasPick() { try { return localStorage.getItem(pickKey()) === '1'; } catch (e) { return false; } }
+function needPick() { if (hasPick()) return true; caveSay('You need a pickaxe! Look around the cave ⛏️'); snd.boop(); return false; }
 function roomFor(k) { const b = bag(); if ((b[k] || 0) < carry()) return true; caveSay(hasPack() ? 'Your backpack is full of those!' : 'Your pockets are full! Get a backpack 🎒'); snd.boop(); return false; }
 function addBag(k, n, el) {
   const b = bag(); b[k] = Math.min(carry(), (b[k] || 0) + n); setBag(b);
@@ -1469,9 +1487,11 @@ const JEWELS = [
   { id: 'amethyst', n: 'Purple Necklace', kind: 'necklace', col: '#b77dff', need: { gold: 2, purple: 1 } },
   { id: 'rose', n: 'Pink Necklace', kind: 'necklace', col: '#ff8fc8', need: { gold: 2, pink: 1 } },
   { id: 'ocean', n: 'Blue Necklace', kind: 'necklace', col: '#6fc3ff', need: { gold: 2, blue: 1 } },
+  { id: 'rubyneck', n: 'Ruby Necklace', kind: 'necklace', col: '#e8344e', need: { gold: 2, ruby: 1 } },
   { id: 'diamondneck', n: 'Diamond Necklace', kind: 'necklace', col: '#e8f8ff', need: { gold: 3, diamond: 2 } },
   { id: 'goldring', n: 'Gold Ring', kind: 'ring', col: '#ffd34d', need: { gold: 2 } },
   { id: 'gemring', n: 'Rainbow Ring', kind: 'ring', col: '#ff8fc8', need: { gold: 1, purple: 1, pink: 1, blue: 1 } },
+  { id: 'rubyring', n: 'Ruby Ring', kind: 'ring', col: '#e8344e', need: { gold: 1, ruby: 2 } },
   { id: 'diamondring', n: 'Diamond Ring', kind: 'ring', col: '#e8f8ff', need: { gold: 2, diamond: 1 } }
 ];
 function jewelSvg(j) {
@@ -1481,7 +1501,7 @@ function jewelSvg(j) {
 function jewelKey() { const p = me(); return 'jewels:' + (p ? p.id : 'guest'); }
 function jewels() { try { return JSON.parse(localStorage.getItem(jewelKey()) || '{"have":[],"wear":{}}'); } catch (e) { return { have: [], wear: {} }; } }
 function setJewels(j) { try { localStorage.setItem(jewelKey(), JSON.stringify(j)); } catch (e) {} }
-const NEED_ICON = { gold: '🪙', purple: '💜', pink: '🩷', blue: '💙', diamond: '💎' };
+const NEED_ICON = { gold: '🪙', purple: '💜', pink: '🩷', blue: '💙', ruby: '❤️', diamond: '💎' };
 function openSmith() {
   const b = bag(), J = jewels();
   popPark('<h3>🔨 Jewelry Smith</h3><p>Use your treasure to make jewelry! Tap one you made to wear it.</p><div class="smithgrid">' + JEWELS.map(j => {
