@@ -132,6 +132,14 @@
   .quests button { font: inherit; font-size: 14px; font-weight: 700; border: 0; border-radius: 12px; padding: 8px 10px; background: #fff; color: #7b3fb5; box-shadow: 0 3px 0 #d3b8f0; text-align: left; }
   .quests button.sel { background: #7b3fb5; color: #fff; }
   .starbox { font-size: 24px; }
+  .money { margin-left: 8px; color: #1f8a4c; }
+  .shop-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
+  .shop-item { background: #fff; border-radius: 16px; padding: 8px 12px 12px; width: 150px; box-shadow: 0 3px 0 #d3b8f0; }
+  .shop-item .f { font-size: 80px; line-height: 1.1; }
+  .shop-item .price { font-size: 22px; font-weight: 900; color: #1f8a4c; }
+  .shop-item button { font: inherit; font-size: 17px; font-weight: 800; border: 0; border-radius: 12px; padding: 6px 14px; margin-top: 4px; background: #2fbf71; color: #fff; box-shadow: 0 3px 0 #1f8a4c; }
+  .shop-item button:disabled { background: #cfd6d2; box-shadow: 0 3px 0 #b5bdb8; }
+  .shop-item .need { font-size: 13px; color: #8a6aa8; margin-top: 4px; }
   /* narrower screens (iPad upright, phones): the small panel sits under the menu instead */
   @media (max-width: 1000px) {
     .side { position: static; width: auto; max-width: 440px; margin: 6px auto 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; align-items: start; }
@@ -218,7 +226,7 @@
     <button class="badge" id="badge" hidden>🏆</button>
     <button id="homeBtn" style="display:none">🏠 Home</button>
   </span>
-  <span class="starbox">⭐ <span id="stars">0</span></span>
+  <span class="starbox">⭐ <span id="stars">0</span> <span class="money">💵 $<span id="money">0</span></span></span>
 </div>
 
 <!-- HOME -->
@@ -367,7 +375,10 @@
   };
   // Fancy prize friends (pictures) only come from Up to 10 and Up to 20; Molly and Pippi are super rare (Up to 20).
   var FF = window.FancyFriends;
-  var FANCY = { 10: FF ? FF.ids(10) : [], 20: FF ? FF.ids(20) : [] }, RARE = FF ? FF.ids(20, true) : [];
+  var FANCY = { 10: FF ? FF.ids(10) : [], 20: FF ? FF.ids(20) : [] }, RARE = [];
+  // Money: every finished game pays $1. Molly and Pippi are bought in the shop, so they learn to save up.
+  var SHOP = [{ id: "*molly", price: 50 }, { id: "*pippi", price: 25 }];
+  function payDay() { save.money = (save.money || 0) + 1; }
   function friendPool() {
     var pool = FRIEND_TIERS[5].slice();
     if (state.max >= 10) pool = pool.concat(FRIEND_TIERS[10]);
@@ -401,7 +412,6 @@
       { t: "Starter friends", how: "Win these playing Up to 5", list: FRIEND_TIERS[5] },
       { t: "Up to 10 friends", how: "Play Up to 10 to win these", list: FANCY[10].concat(FRIEND_TIERS[10]) },
       { t: "Up to 20 friends", how: "Play Up to 20 to win these", list: FANCY[20].concat(FRIEND_TIERS[20]) },
-      { t: "Super rare", how: "Lucky surprises from Up to 20", list: RARE }
     ];
     var box = $("prizeList"); box.innerHTML = "";
     tiers.forEach(function (tr) {
@@ -421,6 +431,32 @@
       });
       sec.appendChild(grid); box.appendChild(sec);
     });
+    // the shop
+    var money = save.money || 0, shop = document.createElement("div"); shop.className = "ptier";
+    shop.innerHTML = "<h2>🛍️ Shop</h2><div class='how'>You have <b>$" + money + "</b>. Every game you finish earns $1. Save up!</div>";
+    var row = document.createElement("div"); row.className = "shop-row";
+    SHOP.forEach(function (it) {
+      var got = save.friends.indexOf(it.id) >= 0, card = document.createElement("div"); card.className = "shop-item";
+      var el = document.createElement("span"); el.className = "f fancy"; putFriend(el, it.id);
+      if (got) el.onclick = function () { danceFriend(el, it.id); };
+      card.appendChild(el);
+      card.insertAdjacentHTML("beforeend", "<div class='nm'><b>" + FF.name(it.id) + "</b></div><div class='price'>$" + it.price + "</div>");
+      var b = document.createElement("button");
+      if (got) { b.textContent = "Yours! 💖"; b.disabled = true; }
+      else {
+        b.textContent = "Buy"; b.disabled = money < it.price;
+        b.onclick = function () {
+          if ((save.money || 0) < it.price) return;
+          save.money -= it.price; save.friends.push(it.id); persist(); drawStars(); drawPrizes();
+          speak("Woohoo! You did it! A new friend joined your stable!");
+          setTimeout(function () { var n = document.querySelector("#prizeList .shop-item .f"); if (n) sparkle(n); }, 50);
+        };
+      }
+      card.appendChild(b);
+      if (!got && money < it.price) card.insertAdjacentHTML("beforeend", "<div class='need'>Save $" + (it.price - money) + " more</div>");
+      row.appendChild(card);
+    });
+    shop.appendChild(row); box.appendChild(shop);
   }
   function friendLine(f) { return isFancy(f) ? " " + FF.name(f) + " joined your stable!" : " A new friend joined your stable."; }
   function unlockHint() {
@@ -457,6 +493,8 @@
     } };
     fetch(KID_URL + encodeURIComponent(p.id) + "?updateMask.fieldPaths=name&updateMask.fieldPaths=stars&updateMask.fieldPaths=friends",
       { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(function () {});
+    fetch(KID_URL + encodeURIComponent(p.id) + "?updateMask.fieldPaths=money",
+      { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fields: { money: { integerValue: String(save.money || 0) } } }) }).catch(function () {});
   }
   // Use whichever copy has more progress (this iPad or the website).
   function pullProgress() {
@@ -468,6 +506,9 @@
       if (!j || !j.fields || !a || a.id !== id) return;
       var f = j.fields, stars = +((f.stars && f.stars.integerValue) || 0);
       var friends = ((f.friends && f.friends.arrayValue && f.friends.arrayValue.values) || []).map(function (v) { return v.stringValue; });
+      var money = +((f.money && f.money.integerValue) || 0);
+      // money can go down (shopping), so trust the copy with more friends; on a tie keep this iPad's
+      if (friends.length > (save.friends || []).length) save.money = money;
       if (stars > (save.stars || 0) || friends.length > (save.friends || []).length) {
         save.stars = Math.max(stars, save.stars || 0);
         if (friends.length > save.friends.length) save.friends = friends;
@@ -490,6 +531,7 @@
   function pickOne(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
   function drawStars() {
     $("stars").textContent = save.stars;
+    $("money").textContent = save.money || 0;
     ["stableHome", "stableReward"].forEach(function (id) {
       var box = $(id);
       box.innerHTML = "";
@@ -823,10 +865,10 @@
   function finish() {
     $("bar").style.width = "100%";
     var friend = newFriend();
-    save.friends.push(friend);
+    save.friends.push(friend); payDay();
     persist(); drawStars();
     putFriend($("newFriend"), friend);
-    $("rewardText").textContent = "You got " + state.right + " out of " + ROUND + " on the first try!" + friendLine(friend) + unlockHint();
+    $("rewardText").textContent = "You got " + state.right + " out of " + ROUND + " on the first try!" + friendLine(friend) + " You earned $1! 💵" + unlockHint();
     speak("Woohoo! You did it! A new friend joined your stable!");
     show("reward");
     for (var i = 0; i < 3; i++) setTimeout(function () { sparkle($("newFriend")); }, i * 300);
@@ -877,9 +919,9 @@
     var score = state.solved, key = state.mode + "_" + state.timed;
     var p = window.KidVoice && KidVoice.active(), name = p ? p.name : "A unicorn";
     var friend = newFriend();
-    if (score > 0) { save.friends.push(friend); persist(); drawStars(); }
+    if (score > 0) { save.friends.push(friend); payDay(); persist(); drawStars(); }
     if (score > 0) putFriend($("newFriend"), friend); else $("newFriend").textContent = "⏱";
-    $("rewardText").textContent = "Time's up! You got " + score + " right.";
+    $("rewardText").textContent = "Time's up! You got " + score + " right." + (score > 0 ? " You earned $1! 💵" : "");
     show("reward");
     speak(score > 0 ? "Woohoo! You did it! A new friend joined your stable!" : "Almost! One more try!");
     loadScores().then(function () {
