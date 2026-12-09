@@ -1,0 +1,113 @@
+// 3D figures for the playable characters (Peaches, Biscuit, Bamboo, Puddles, Cloudy) — big heads, tiny bodies.
+import * as THREE from "three";
+
+const mat = (c, x = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .55, ...x });
+function ball(g, r, c, pos, sc = [1, 1, 1], rot) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 32, 24), typeof c === 'string' ? mat(c) : c);
+  m.position.set(...pos); m.scale.set(...sc); if (rot) m.rotation.set(...rot); m.castShadow = true; g.add(m); return m;
+}
+function stick(g, r, len, c, pos, rot) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 10), mat(c));
+  m.position.set(...pos); if (rot) m.rotation.set(...rot); g.add(m); return m;
+}
+function smile(g, y, z) {  // little "w" mouth
+  [-1, 1].forEach(sd => {
+    const t = new THREE.Mesh(new THREE.TorusGeometry(.07, .022, 8, 16, Math.PI), mat('#2b1d22'));
+    t.rotation.z = Math.PI; t.position.set(sd * .07, y, z); g.add(t);
+  });
+}
+// the shared chibi body: big round head, tiny body, arms, feet, eyes and rosy cheeks
+function chibi(o) {
+  const g = new THREE.Group();
+  const fur = mat(o.fur), limb = o.limb ? mat(o.limb) : fur;
+  ball(g, .62, fur, [0, .85, 0], [1, 1.02, .95]);                    // body
+  if (o.belly) ball(g, .42, o.belly, [0, .8, .3], [1, 1, .55]);
+  ball(g, .22, limb, [-.62, .95, .12], [.8, 1.15, .8], [0, 0, .5]);  // arms
+  ball(g, .22, limb, [.62, .95, .12], [.8, 1.15, .8], [0, 0, -.5]);
+  ball(g, .24, limb, [-.3, .14, .12], [1, .55, 1.3]);                // feet
+  ball(g, .24, limb, [.3, .14, .12], [1, .55, 1.3]);
+  const head = ball(g, 1.05, fur, [0, 2.25, 0], [1.2, 1, 1.05]);
+  head.receiveShadow = true;
+  [-1, 1].forEach(sd => {
+    ball(g, .13, '#2b1d22', [sd * .4, 2.32, 1.0], [1, 1.25, .5]);     // eyes
+    ball(g, .045, '#ffffff', [sd * .4 + .04, 2.39, 1.07]);            // shine
+    ball(g, .17, '#ff9ec4', [sd * .68, 2.05, .86], [1, .6, .3], [0, sd * .5, 0]);   // cheeks
+  });
+  return g;
+}
+
+const BUILD = {
+  kitty() {
+    const g = chibi({ fur: '#ffd7b5', belly: '#fff1e4' });
+    [-1, 1].forEach(sd => {
+      const e = new THREE.Mesh(new THREE.ConeGeometry(.34, .62, 24), mat('#ffd7b5')); e.position.set(sd * .7, 3.12, 0); e.rotation.z = -sd * .35; g.add(e);
+      const i = new THREE.Mesh(new THREE.ConeGeometry(.2, .38, 24), mat('#ffb3c8')); i.position.set(sd * .7, 3.08, .16); i.rotation.z = -sd * .35; g.add(i);
+      [.0, .1].forEach((dy, k) => stick(g, .012, .5, '#c98a5e', [sd * 1.15, 2.12 - dy, .8], [0, 0, Math.PI / 2 + sd * (k ? -.12 : .12)]));
+    });
+    [-.18, 0, .18].forEach(x => stick(g, .045, .28, '#f0a060', [x, 3.12, .72], [.6, 0, 0]));   // forehead stripes
+    ball(g, .06, '#ff7aa8', [0, 2.15, 1.1], [1.3, .9, .8]); smile(g, 2.02, 1.08);
+    const fl = new THREE.Group(); fl.position.set(.62, 3.0, .62); g.add(fl);
+    for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; ball(fl, .12, '#8fd3ff', [Math.cos(a) * .14, Math.sin(a) * .14, 0], [1, 1, .5]); }
+    ball(fl, .09, '#ffe27a', [0, 0, .04]);
+    const tail = new THREE.Mesh(new THREE.TorusGeometry(.4, .08, 10, 24, Math.PI * 1.2), mat('#ffd7b5')); tail.position.set(.35, 1.0, -.55); tail.rotation.set(0, Math.PI / 2, .6); g.add(tail);
+    return g;
+  },
+  puppy() {
+    const g = chibi({ fur: '#fff3df', belly: '#ffffff' });
+    [-1, 1].forEach(sd => ball(g, .3, '#c98a5e', [sd * 1.22, 2.1, .05], [.75, 1.6, .5], [0, 0, sd * .2]));   // floppy ears
+    ball(g, .26, '#e8c49a', [.4, 2.34, .92], [1, 1, .4]);                       // eye patch
+    ball(g, .13, '#2b1d22', [.4, 2.32, 1.02], [1, 1.25, .5]);                   // redraw the eye on top
+    ball(g, .045, '#ffffff', [.44, 2.39, 1.09]);
+    ball(g, .12, '#2b1d22', [0, 2.1, 1.12], [1.3, .9, .8]); smile(g, 1.95, 1.09);
+    ball(g, .06, '#ff7aa8', [0, 1.88, 1.07], [1, 1.3, .6]);                     // little tongue
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(.48, .07, 10, 32), mat('#4fb3ff')); collar.position.set(0, 1.38, 0); collar.rotation.x = Math.PI / 2; g.add(collar);
+    ball(g, .1, mat('#ffd34d', { metalness: .6, roughness: .25 }), [0, 1.25, .5]);
+    const tail = ball(g, .14, '#fff3df', [0, .9, -.65], [.8, .8, 1.6], [.6, 0, 0]);
+    return g;
+  },
+  panda() {
+    const g = chibi({ fur: '#ffffff', limb: '#3a3340' });
+    [-1, 1].forEach(sd => {
+      ball(g, .34, '#3a3340', [sd * .78, 3.05, -.1], [1, 1, .7]);              // ears
+      ball(g, .27, '#3a3340', [sd * .4, 2.3, .9], [1, 1.3, .4], [0, 0, sd * .5]);   // eye patches
+      ball(g, .11, '#ffffff', [sd * .4, 2.34, 1.0], [1, 1.2, .4]);             // white eye ring
+      ball(g, .08, '#2b1d22', [sd * .4, 2.33, 1.05], [1, 1.2, .5]);
+      ball(g, .03, '#ffffff', [sd * .4 + .03, 2.37, 1.09]);
+    });
+    ball(g, .1, '#2b1d22', [0, 2.08, 1.1], [1.3, .9, .8]); smile(g, 1.95, 1.08);
+    const bam = new THREE.Group(); bam.position.set(.7, 1.05, .35); bam.rotation.z = -.3; g.add(bam);
+    stick(bam, .06, 1.3, '#6cc96c', [0, .3, 0]);
+    [0, .35, .7].forEach(y => stick(bam, .075, .04, '#4fa84f', [0, y, 0]));
+    ball(bam, .16, '#8ee08e', [.14, .95, 0], [1.4, .35, .6], [0, 0, .6]);
+    return g;
+  },
+  duck() {
+    const g = chibi({ fur: '#ffe46b', belly: '#fff3b0', limb: '#ffd21f' });
+    ball(g, .26, '#ff9a2e', [0, 2.0, 1.08], [1.25, .4, .7]);                    // beak
+    [-1, 1].forEach(sd => ball(g, .28, '#ffd21f', [sd * .68, .95, 0], [.45, 1, .9], [0, 0, sd * .5]));   // wings
+    [-.12, .1].forEach((x, i) => stick(g, .04, .35, '#f0c400', [x, 3.42, 0], [0, 0, i ? -.4 : .4]));     // tuft
+    const hat = new THREE.Mesh(new THREE.SphereGeometry(.62, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), mat('#4fb3ff')); hat.position.set(0, 3.05, 0); g.add(hat);
+    const brim = new THREE.Mesh(new THREE.TorusGeometry(.62, .09, 10, 32), mat('#ffffff')); brim.position.set(0, 3.06, 0); brim.rotation.x = Math.PI / 2; g.add(brim);
+    // orange feet instead of round ones
+    g.children.filter(c => Math.abs(c.position.y - .14) < .01).forEach(f => f.material = mat('#ff9a2e'));
+    return g;
+  },
+  lamb() {
+    const g = chibi({ fur: '#fff1f4', limb: '#a9879a' });
+    const wool = mat('#fffaf2', { roughness: .9 });
+    for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; ball(g, .32, wool, [Math.cos(a) * 1.05, 2.75 + Math.sin(a * 2) * .1 + (Math.sin(a) > 0 ? .25 : 0), Math.sin(a) * .7 - .1]); }
+    [[0, 3.3, .2], [-.35, 3.2, .45], [.35, 3.2, .45], [0, 3.15, .65]].forEach(p => ball(g, .3, wool, p));
+    for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; ball(g, .28, wool, [Math.cos(a) * .48, .9 + Math.sin(i) * .15, Math.sin(a) * .42]); }
+    [-1, 1].forEach(sd => ball(g, .2, '#fff1f4', [sd * 1.25, 2.3, 0], [1.4, .6, .6], [0, 0, -sd * .4]));   // ears
+    ball(g, .07, '#ff7aa8', [0, 2.12, 1.1], [1.3, .9, .8]); smile(g, 2.0, 1.08);
+    [-1, 1].forEach(sd => ball(g, .1, '#ff8fc8', [.45 + sd * .13, 3.38, .55], [1, .7, .5]));   // little bow
+    ball(g, .06, '#ff6fb1', [.45, 3.38, .58]);
+    return g;
+  }
+};
+
+export function makeKawaii(id) {
+  const group = BUILD[id] ? BUILD[id]() : new THREE.Group();
+  return { group, spinners: [], floaters: [] };
+}
+export const KAWAII_IDS = Object.keys(BUILD);
