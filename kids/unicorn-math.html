@@ -142,6 +142,19 @@
   }
   /* tap a unicorn friend to make it dance */
   .stable .f { display: inline-block; cursor: pointer; }
+  /* fancy prize friends are pictures, sized like the emoji friends */
+  .f svg, .big-unicorn svg { width: 1.25em; height: 1.25em; vertical-align: -0.25em; }
+  .f.fancy { filter: drop-shadow(0 0 4px #ffe27a); }
+  .f.zoom { animation: fZoom 1.2s ease; }
+  .f.burp { animation: fBurp 1s ease; }
+  .f.twirl { animation: fTwirl 1.1s ease; }
+  .f.fly { animation: fFly 1.3s ease; }
+  @keyframes fZoom { 0% { transform: translateX(0) scale(1); } 40% { transform: translateX(140px) scale(1.6); } 41% { transform: translateX(-140px) scale(1.6); } 100% { transform: translateX(0) scale(1); } }
+  @keyframes fBurp { 0%,100% { transform: scale(1); } 30% { transform: scale(1.5, 1.2); } 45% { transform: scale(2.1) rotate(-8deg); } 70% { transform: scale(1.4); } }
+  @keyframes fTwirl { 0% { transform: scale(1) rotate(0); } 50% { transform: scale(1.9) rotate(540deg) translateY(-10px); } 100% { transform: scale(1) rotate(1080deg); } }
+  @keyframes fFly { 0%,100% { transform: translate(0,0) scale(1); } 40% { transform: translate(60px,-120px) scale(1.8) rotate(-15deg); } 70% { transform: translate(-40px,-80px) scale(1.6) rotate(10deg); } }
+  .burp-word { position: fixed; font-weight: 900; font-size: 34px; color: #c2408a; pointer-events: none; z-index: 60; animation: burpWord 1.2s ease forwards; }
+  @keyframes burpWord { 0% { transform: scale(.3); opacity: 0; } 25% { transform: scale(1.3); opacity: 1; } 100% { transform: translateY(-60px) scale(1); opacity: 0; } }
   .f.spin { animation: fSpin 1s ease; }
   .f.bounce { animation: fBounce 1s ease; }
   .f.dance { animation: fDance 1.1s ease; }
@@ -323,6 +336,8 @@
 
 <script src="digits.js?v=4"></script>
 <script src="voice.js?v=6"></script>
+<script src="molly-art.js"></script>
+<script src="fancy-friends.js?v=1"></script>
 <script>
 (function () {
   var ROUND = 10;
@@ -332,20 +347,40 @@
     10: ["🧁", "🌙", "💖", "🎀", "🍦", "🐬", "🐰", "🦊"],
     20: ["🌟", "🪄", "🍓", "👑", "🐉", "🧚", "🦚", "🪐"]
   };
+  // Fancy prize friends (pictures) only come from Up to 10 and Up to 20; Molly and Pippi are super rare (Up to 20).
+  var FF = window.FancyFriends;
+  var FANCY = { 10: FF ? FF.ids(10) : [], 20: FF ? FF.ids(20) : [] }, RARE = FF ? FF.ids(20, true) : [];
   function friendPool() {
     var pool = FRIEND_TIERS[5].slice();
     if (state.max >= 10) pool = pool.concat(FRIEND_TIERS[10]);
     if (state.max >= 20) pool = pool.concat(FRIEND_TIERS[20]);
     return pool;
   }
-  // a friend she doesn't have yet if there is one, from the friends this level unlocks
+  function fancyPool() {
+    var pool = [];
+    if (state.max >= 10) pool = pool.concat(FANCY[10]);
+    if (state.max >= 20) pool = pool.concat(FANCY[20]);
+    return pool;
+  }
+  function freshOf(pool) { return pool.filter(function (f) { return save.friends.indexOf(f) < 0; }); }
+  // a friend she doesn't have yet if there is one; harder levels usually give a fancy one
   function newFriend() {
-    var pool = friendPool(), fresh = pool.filter(function (f) { return save.friends.indexOf(f) < 0; });
+    if (state.max >= 20) {
+      var rare = freshOf(RARE);
+      if (rare.length && Math.random() < 0.15) return pickOne(rare);
+    }
+    var fancy = freshOf(fancyPool());
+    if (fancy.length && Math.random() < 0.7) return pickOne(fancy);
+    var pool = friendPool(), fresh = freshOf(pool);
+    if (!fresh.length && fancy.length) return pickOne(fancy);
     return pickOne(fresh.length ? fresh : pool);
   }
+  function isFancy(f) { return !!(FF && FF.isFancy(f)); }
+  function putFriend(el, f) { if (isFancy(f)) el.innerHTML = FF.svg(f); else el.textContent = f; }
+  function friendLine(f) { return isFancy(f) ? " " + FF.name(f) + " joined your stable!" : " A new friend joined your stable."; }
   function unlockHint() {
-    if (state.max < 10) return " Play Up to 10 to unlock new friends!";
-    if (state.max < 20) return " Play Up to 20 to unlock even more friends!";
+    if (state.max < 10) return " Play Up to 10 to win fancy friends!";
+    if (state.max < 20) return " Play Up to 20 for super fancy friends and secret surprises!";
     return "";
   }
   var PRAISE = ["Woohoo! You got it!","Yay! That's magical!","Amazing! Super star!","Wow! Rainbow power!","Yes! You did it!","Sparkly! Great job!"];
@@ -417,8 +452,9 @@
       box.style.fontSize = "";
       save.friends.forEach(function (f) {
         var el = document.createElement("span");
-        el.className = "f"; el.textContent = f;
-        el.onclick = function () { danceFriend(el); };
+        el.className = "f" + (isFancy(f) ? " fancy" : ""); putFriend(el, f);
+        if (isFancy(f)) el.title = FF.name(f);
+        el.onclick = function () { danceFriend(el, f); };
         box.appendChild(el);
         box.appendChild(document.createTextNode(" "));
       });
@@ -701,12 +737,19 @@
   };
 
   var MOVES = ["spin", "bounce", "dance", "flip"];
-  function danceFriend(el) {
+  function danceFriend(el, f) {
     if (el.dancing) return;
     el.dancing = true;
-    var m = pickOne(MOVES);
+    var m = (isFancy(f) && FF.tap(f)) || pickOne(MOVES);
     el.classList.add(m);
-    sparkle(el);
+    if (m === "burp") {
+      var r = el.getBoundingClientRect(), w = document.createElement("div");
+      w.className = "burp-word"; w.textContent = "BURP!";
+      w.style.left = (r.right - 10) + "px"; w.style.top = (r.top - 20) + "px";
+      document.body.appendChild(w);
+      setTimeout(function () { w.remove(); }, 1300);
+      sparkle(el); setTimeout(function () { sparkle(el); }, 250);
+    } else sparkle(el);
     el.addEventListener("animationend", function done() {
       el.classList.remove(m); el.dancing = false;
       el.removeEventListener("animationend", done);
@@ -734,8 +777,8 @@
     var friend = newFriend();
     save.friends.push(friend);
     persist(); drawStars();
-    $("newFriend").textContent = friend;
-    $("rewardText").textContent = "You got " + state.right + " out of " + ROUND + " on the first try! A new friend joined your stable." + unlockHint();
+    putFriend($("newFriend"), friend);
+    $("rewardText").textContent = "You got " + state.right + " out of " + ROUND + " on the first try!" + friendLine(friend) + unlockHint();
     speak("Woohoo! You did it! A new friend joined your stable!");
     show("reward");
     for (var i = 0; i < 3; i++) setTimeout(function () { sparkle($("newFriend")); }, i * 300);
@@ -787,7 +830,7 @@
     var p = window.KidVoice && KidVoice.active(), name = p ? p.name : "A unicorn";
     var friend = newFriend();
     if (score > 0) { save.friends.push(friend); persist(); drawStars(); }
-    $("newFriend").textContent = score > 0 ? friend : "⏱";
+    if (score > 0) putFriend($("newFriend"), friend); else $("newFriend").textContent = "⏱";
     $("rewardText").textContent = "Time's up! You got " + score + " right.";
     show("reward");
     speak(score > 0 ? "Woohoo! You did it! A new friend joined your stable!" : "Almost! One more try!");
