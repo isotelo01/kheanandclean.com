@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Sensor Test</title>
+<style>
+/* Player Tracker: live readout for the seat modules (XIAO ESP32-C3 + GY-906).
+   Reads playerTracker/sensors (temps every 10 s) and playerTracker/heat (seated / empty). Linked from player-tracker-hardware.html. */
+:root{--navy:#172239;--gold:#E3B64A;--ok:#4ade80;--bad:#f87171;--warm:#fb923c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--navy);color:#fff;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top) + 12px) 16px 48px}
+.wrap{max-width:820px;margin:0 auto}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+h1{margin:0;font-size:26px;color:var(--gold)}
+h2{font-size:13px;color:var(--gold);text-transform:uppercase;letter-spacing:.12em;margin:22px 0 8px}
+.btn{display:inline-block;background:none;color:var(--gold);border:1px solid var(--gold);border-radius:999px;padding:6px 12px;font:700 14px system-ui,sans-serif;text-decoration:none;cursor:pointer}
+.card{background:#0b1220;border:1px solid rgba(255,255,255,.15);border-radius:14px;padding:16px;margin-bottom:16px}
+.head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.seat{font-size:20px;font-weight:700}
+.pill{border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700}
+.on{background:var(--ok);color:#000}.off{background:var(--bad);color:#000}
+.state{margin:14px 0;padding:18px;border-radius:12px;text-align:center;font-size:30px;font-weight:800;letter-spacing:.04em}
+.state.warm{background:var(--warm);color:#000}.state.cold{background:#1e293b;color:#cbd5e1}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:rgba(255,255,255,.05);border-radius:10px;padding:10px 12px}
+.stat .k{font-size:12px;color:rgba(255,255,255,.6);text-transform:uppercase;letter-spacing:.08em}
+.stat .v{font-size:24px;font-weight:700}
+.stat .s{font-size:13px;color:rgba(255,255,255,.6)}
+.bar{height:10px;background:rgba(255,255,255,.1);border-radius:6px;margin-top:6px;position:relative;overflow:hidden}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:var(--warm);border-radius:6px}
+.bar b{position:absolute;top:-2px;bottom:-2px;width:2px;background:#fff}
+canvas{width:100%;height:160px;display:block;margin-top:10px;background:rgba(255,255,255,.03);border-radius:10px}
+.legend{font-size:13px;color:rgba(255,255,255,.7);margin-top:4px}
+.legend span{margin-right:14px}
+.log{max-height:240px;overflow:auto;font-size:14px}
+.log div{padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)}
+.muted{color:rgba(255,255,255,.65);font-size:14px}
+a{color:var(--gold)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><a class="btn" href="./player-tracker-hardware.html">&lsaquo; Hardware</a><h1>Sensor Test</h1><button class="btn" id="unit" style="margin-left:auto">&deg;F</button></div>
+  <p class="muted" id="msg">Waiting for a seat module to report&hellip; (each board sends its temps every 10 seconds)</p>
+  <div id="cards"></div>
+  <h2>Sit / leave log (since this page opened)</h2>
+  <div class="card log" id="log"><div class="muted">Nothing yet.</div></div>
+</div>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
+import { getFirestore as fsGetFirestore, initializeFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+const app = initializeApp({
+  apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg",
+  authDomain: "khean-estimator-78f3e.firebaseapp.com",
+  projectId: "khean-estimator-78f3e",
+  storageBucket: "khean-estimator-78f3e.firebasestorage.app",
+  messagingSenderId: "581692353222",
+  appId: "1:581692353222:web:21f62f057ac5506bbb45c7"
+});
+const getFirestore = a => { try { return initializeFirestore(a, /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ? { experimentalForceLongPolling: true } : {}); } catch (e) { return fsGetFirestore(a); } };
+const db = getFirestore(app);
+
+let sensors = {}, heat = {}, hist = {}, lastWarm = {}, logRows = [];
+let useF = true;
+try { useF = localStorage.getItem("sensorTest.unit") !== "C"; } catch (e) {}
+const $ = id => document.getElementById(id);
+const T = c => useF ? c * 9 / 5 + 32 : c;            // temperature
+const D = c => useF ? c * 9 / 5 : c;                 // temperature difference
+const U = () => useF ? "°F" : "°C";
+const ago = ms => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 60 ? s + " s ago" : s < 3600 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago"; };
+const label = k => { const [t, s] = k.split("_"); return "Table " + t + " · Seat " + s; };
+const bars = r => r >= -55 ? "Strong" : r >= -67 ? "Good" : r >= -75 ? "Fair" : "Weak";
+const upTime = s => s < 3600 ? Math.floor(s / 60) + " min" : Math.floor(s / 3600) + " h " + Math.floor(s % 3600 / 60) + " min";
+const clock = ms => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+
+$("unit").textContent = U();
+$("unit").onclick = () => { useF = !useF; try { localStorage.setItem("sensorTest.unit", useF ? "F" : "C"); } catch (e) {} $("unit").textContent = U(); render(); };
+
+function render() {
+  const keys = [...new Set([...Object.keys(sensors), ...Object.keys(heat)])].sort();
+  $("msg").style.display = keys.length ? "none" : "block";
+  $("cards").innerHTML = keys.map(k => {
+    const s = sensors[k] || {}, h = heat[k] || {};
+    const online = s.at && Date.now() - s.at < 30000;
+    const warm = s.at ? !!s.warm : !!h.warm;
+    const diff = (s.obj || 0) - (s.amb || 0), thr = s.delta || 2;
+    const pct = Math.max(0, Math.min(100, diff / (thr * 3) * 100)), mark = 100 / 3;
+    return `<div class="card">
+      <div class="head"><span class="seat">${label(k)}</span>
+        <span class="pill ${online ? "on" : "off"}">${online ? "Online" : "Offline"}</span>
+        <span class="muted" style="margin-left:auto">${s.at ? "Last report " + ago(s.at) : "No temps yet"}</span></div>
+      <div class="state ${warm ? "warm" : "cold"}">${warm ? "SEATED" : "EMPTY"}</div>
+      ${s.sensor === false ? `<p style="color:var(--bad);margin:0 0 10px"><b>Heat sensor not found.</b> Check the 4 wires (VIN, GND, SDA&rarr;D4, SCL&rarr;D5).</p>` : ""}
+      <div class="grid">
+        <div class="stat"><div class="k">Aimed spot</div><div class="v">${s.at ? T(s.obj).toFixed(1) + U() : "—"}</div><div class="s">what the sensor sees</div></div>
+        <div class="stat"><div class="k">Room</div><div class="v">${s.at ? T(s.amb).toFixed(1) + U() : "—"}</div><div class="s">sensor's own temp</div></div>
+        <div class="stat"><div class="k">Difference</div><div class="v">${s.at ? (diff >= 0 ? "+" : "") + D(diff).toFixed(1) + U() : "—"}</div>
+          <div class="s">seated above +${D(thr).toFixed(1)}${U()}</div>
+          <div class="bar"><i style="width:${pct}%"></i><b style="left:${mark}%"></b></div></div>
+        <div class="stat"><div class="k">Wi-Fi</div><div class="v">${s.rssi != null ? bars(s.rssi) : "—"}</div><div class="s">${s.rssi != null ? s.rssi + " dBm" : ""}</div></div>
+        <div class="stat"><div class="k">Board</div><div class="v" style="font-size:18px">${s.ip || "—"}</div><div class="s">${s.up != null ? "running " + upTime(s.up) : ""}</div></div>
+        <div class="stat"><div class="k">Seat status saved</div><div class="v" style="font-size:18px">${h.at ? (h.warm ? "Warm" : "Cold") : "—"}</div><div class="s">${h.at ? clock(h.at) : ""}</div></div>
+      </div>
+      <canvas data-k="${k}"></canvas>
+      <div class="legend"><span style="color:var(--warm)">&#9632; aimed spot</span><span style="color:#93c5fd">&#9632; room</span><span>since this page opened</span></div>
+    </div>`;
+  }).join("");
+  document.querySelectorAll("canvas[data-k]").forEach(draw);
+}
+
+function draw(cv) {
+  const pts = hist[cv.dataset.k] || [];
+  const w = cv.width = cv.clientWidth * devicePixelRatio, h = cv.height = cv.clientHeight * devicePixelRatio;
+  const g = cv.getContext("2d");
+  g.font = `${11 * devicePixelRatio}px system-ui`; g.fillStyle = "rgba(255,255,255,.5)";
+  if (pts.length < 2) { g.fillText("Chart fills in as readings come in…", 10 * devicePixelRatio, 20 * devicePixelRatio); return; }
+  const vals = pts.flatMap(p => [T(p.obj), T(p.amb)]);
+  let lo = Math.min(...vals) - 1, hi = Math.max(...vals) + 1;
+  const x = i => 30 * devicePixelRatio + i / (pts.length - 1) * (w - 40 * devicePixelRatio);
+  const y = v => h - 8 * devicePixelRatio - (v - lo) / (hi - lo) * (h - 16 * devicePixelRatio);
+  g.fillText(hi.toFixed(0), 4, 14 * devicePixelRatio); g.fillText(lo.toFixed(0), 4, h - 6 * devicePixelRatio);
+  for (const [key, col] of [["amb", "#93c5fd"], ["obj", "#fb923c"]]) {
+    g.strokeStyle = col; g.lineWidth = 2 * devicePixelRatio; g.beginPath();
+    pts.forEach((p, i) => i ? g.lineTo(x(i), y(T(p[key]))) : g.moveTo(x(i), y(T(p[key]))));
+    g.stroke();
+  }
+}
+
+function renderLog() {
+  $("log").innerHTML = logRows.length ? logRows.map(r => `<div><b>${clock(r.t)}</b> &nbsp; ${label(r.k)} &mdash; ${r.warm ? "sat down" : "got up"}</div>`).join("") : `<div class="muted">Nothing yet.</div>`;
+}
+
+onSnapshot(doc(db, "playerTracker", "sensors"), snap => {
+  sensors = snap.exists() ? snap.data() : {};
+  for (const [k, s] of Object.entries(sensors)) {
+    const a = hist[k] || (hist[k] = []);
+    if (s.sensor !== false && s.at && (!a.length || a[a.length - 1].at !== s.at)) { a.push({ at: s.at, obj: s.obj, amb: s.amb }); if (a.length > 180) a.shift(); }
+  }
+  render();
+}, () => { $("msg").textContent = "Can't read the sensor data. Check your connection."; });
+
+onSnapshot(doc(db, "playerTracker", "heat"), snap => {
+  heat = snap.exists() ? snap.data() : {};
+  for (const [k, h] of Object.entries(heat)) {
+    if (k in lastWarm && lastWarm[k] !== !!h.warm) { logRows.unshift({ t: h.at || Date.now(), k, warm: !!h.warm }); logRows = logRows.slice(0, 100); renderLog(); }
+    lastWarm[k] = !!h.warm;
+  }
+  render();
+}, () => {});
+
+setInterval(render, 5000);   // keeps "x s ago" and Online/Offline fresh
+addEventListener("resize", () => document.querySelectorAll("canvas[data-k]").forEach(draw));
+</script>
+</body>
+</html>
