@@ -20,6 +20,7 @@ const getFirestore = a => { try { return initializeFirestore(a, /iPhone|iPad|iPo
 export const db = getFirestore(app);
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 export const TREF = doc(db, "playerTracker", "tournaments"), CLOCKREF = doc(db, "playerTracker", "tclock");
+export const CALREF = doc(db, "playerTracker", "calendar");   // Casino Calendar: { id: { name, kind, date, repeat, from, to, note } }
 export const ROSTREF = doc(db, "playerTracker", "roster"), PROFREF = doc(db, "playerTracker", "profiles");
 
 export const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));

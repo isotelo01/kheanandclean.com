@@ -6,10 +6,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#172239">
 <meta name="robots" content="noindex, nofollow">
-<title>Tournament Calendar</title>
+<title>Casino Calendar</title>
 <link rel="stylesheet" href="./tourney.css">
 <style>
-/* Tournament Calendar: month view of the tournaments; tap a day to see that day's tournaments. */
+/* Casino Calendar: month view of the casino's dates (promo days, hourly promos, events, holidays/closures) and its
+   tournaments (one-time and repeating). Tap a day to see everything on it; + Add date puts a casino date on the calendar.
+   Casino dates: playerTracker/calendar { id: { name, kind, date, repeat: { type, days }, from, to, note, at } } */
 .mh{display:flex;align-items:center;gap:10px;margin-bottom:12px}
 .mh b{flex:1;font-size:20px;text-align:center}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
@@ -21,6 +23,14 @@
 .d .n{font-size:13px;font-weight:700}
 .d .ev{font-size:11px;line-height:1.2;background:var(--gold);color:#000;border-radius:5px;padding:1px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700}
 .d .dot{display:none}
+.d .ev.k-promo{background:var(--ok)}.d .ev.k-hourly{background:#7dd3fc}.d .ev.k-event{background:#d8b4fe}.d .ev.k-closed{background:var(--bad)}.d .ev.k-other{background:#cbd5e1}
+.tag{display:inline-block;font-size:11px;font-weight:800;border-radius:6px;padding:1px 6px;color:#000;background:var(--gold);margin-right:6px;vertical-align:1px}
+.tag.k-promo{background:var(--ok)}.tag.k-hourly{background:#7dd3fc}.tag.k-event{background:#d8b4fe}.tag.k-closed{background:var(--bad)}.tag.k-other{background:#cbd5e1}
+.key{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.f2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.f2 label,.f1 label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+.f1{display:grid;gap:10px}
+.wd{display:flex;gap:4px;flex-wrap:wrap}.wd button{flex:1;min-width:40px;height:38px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:#fff;font:700 13px system-ui,sans-serif;cursor:pointer}
+.wd button.on{background:var(--gold);color:#000;border-color:var(--gold)}
 @media (max-width:560px){ .d{min-height:48px} .d .ev{display:none} .d .dot{display:block;width:7px;height:7px;border-radius:50%;background:var(--gold)} }
 #day{margin-top:14px}
 .row a{color:#fff;text-decoration:none}
@@ -29,43 +39,86 @@
 <body>
 <div class="wrap">
   <a class="back" data-p="tournament-hub.html" href="./tournament-hub.html">&lsaquo; Tournaments</a>
-  <div class="top"><h1>Tournament Calendar</h1><a class="btn" data-p="tournaments.html" href="./tournaments.html">+ New</a></div>
+  <div class="top"><h1>Casino Calendar</h1><button class="btn" id="addBtn">+ Add date</button><a class="btn ghost" data-p="tournaments.html" href="./tournaments.html">+ Tournament</a></div>
+  <div class="box" id="form" hidden style="margin-bottom:14px"><div class="f1">
+    <label>What<input id="eName" placeholder="e.g. Double Free Play Tuesday, $2 an hour poker, New Year's Eve party"></label>
+    <div class="f2"><label>Type<select id="eKind"><option value="promo">Promo day</option><option value="hourly">Hourly promo</option><option value="event">Event</option><option value="closed">Holiday / closed</option><option value="other">Other</option></select></label>
+      <label>Repeats<select id="eRep"><option value="once">One day</option><option value="weekly">Every week</option><option value="daily">Every day</option></select></label></div>
+    <label id="eDateL">Date<input id="eDate" type="date"></label>
+    <div id="eWdL" hidden><div class="hint" style="margin-bottom:4px">Which days</div><div class="wd" id="eWd"></div></div>
+    <div class="f2"><label>From (optional)<input id="eFrom" type="time"></label><label>To (optional)<input id="eTo" type="time"></label></div>
+    <label>Notes<input id="eNote" placeholder="Rules, games it counts on, who to tell"></label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ok" id="eSave">Save</button><button class="btn ghost" id="eCancel">Cancel</button><button class="btn bad" id="eDel" hidden>Delete</button></div>
+  </div></div>
   <div class="box">
     <div class="mh"><button class="btn ghost sm" id="prev">&lsaquo;</button><b id="mon"></b><button class="btn ghost sm" id="nxt">&rsaquo;</button></div>
     <div class="cal" id="cal"></div>
+    <div class="key"><span class="tag">Tournament</span><span class="tag k-promo">Promo day</span><span class="tag k-hourly">Hourly promo</span><span class="tag k-event">Event</span><span class="tag k-closed">Holiday / closed</span><span class="tag k-other">Other</span></div>
   </div>
   <div class="box" id="day"></div>
 </div>
 <script type="module">
 import { CASINO } from "./pt-people.js";
-import { TREF, sub, esc, money, entries, view, $ } from "./tourney.js";
-import { runsOn, repeatText } from "./repeat.js";
+import { TREF, CALREF, setDoc, deleteField, sub, esc, money, entries, view, $ } from "./tourney.js";
+import { runsOn, repeatText, DAYS } from "./repeat.js";
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
 const iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
-let tours = {}, view = new Date(), sel = iso(new Date());
-view.setDate(1);
+let tours = {}, cal = {}, mv = new Date(), sel = iso(new Date()), editId = null, wd = [];   // mv = month on screen
+mv.setDate(1);
+const KIND = { promo: "Promo day", hourly: "Hourly promo", event: "Event", closed: "Holiday / closed", other: "Other" };
+const tm = (k, t) => t ? new Date(k + "T" + t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
 function draw() {
-  /* Every day on screen, which tournaments run (one-time ones on their date, repeats on each day they repeat). */
-  const T = Object.entries(tours).filter(([, t]) => t && t.name), by = {}, at = k => by[k] || (by[k] = T.filter(([, t]) => runsOn(t, k)).sort((x, y) => (x[1].time || "").localeCompare(y[1].time || "")));
-  $("mon").textContent = view.toLocaleString([], { month: "long", year: "numeric" });
-  const start = new Date(view), today = iso(new Date()); start.setDate(1 - start.getDay());
+  /* Every day on screen: the casino dates and the tournaments on it (one-time ones on their date, repeats on each day they repeat). */
+  const T = Object.entries(tours).filter(([, t]) => t && t.name), C = Object.entries(cal).filter(([, e]) => e && e.name), by = {}, cby = {},
+    at = k => by[k] || (by[k] = T.filter(([, t]) => runsOn(t, k)).sort((x, y) => (x[1].time || "").localeCompare(y[1].time || ""))),
+    cat = k => cby[k] || (cby[k] = C.filter(([, e]) => runsOn(e, k)).sort((x, y) => (x[1].from || "").localeCompare(y[1].from || "")));
+  $("mon").textContent = mv.toLocaleString([], { month: "long", year: "numeric" });
+  const start = new Date(mv), today = iso(new Date()); start.setDate(1 - start.getDay());
   let h = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(d => `<div class="dow">${d}</div>`).join("");
   for (let i = 0; i < 42; i++) {
-    const d = new Date(start); d.setDate(start.getDate() + i); const k = iso(d), ev = at(k);
-    h += `<div class="d${d.getMonth() !== view.getMonth() ? " off" : ""}${k === today ? " today" : ""}${k === sel ? " sel" : ""}" data-d="${k}">
-      <span class="n">${d.getDate()}</span>${ev.length ? `<span class="dot"></span>` : ""}${ev.slice(0, 2).map(([, t]) => `<span class="ev">${esc(t.name)}</span>`).join("")}${ev.length > 2 ? `<span class="hint" style="font-size:11px">+${ev.length - 2} more</span>` : ""}</div>`;
+    const d = new Date(start); d.setDate(start.getDate() + i); const k = iso(d);
+    const ev = [...cat(k).map(([, e]) => [e.name, "k-" + e.kind]), ...at(k).map(([, t]) => [t.name, ""])];
+    h += `<div class="d${d.getMonth() !== mv.getMonth() ? " off" : ""}${k === today ? " today" : ""}${k === sel ? " sel" : ""}" data-d="${k}">
+      <span class="n">${d.getDate()}</span>${ev.length ? `<span class="dot"></span>` : ""}${ev.slice(0, 3).map(([n, c]) => `<span class="ev ${c}">${esc(n)}</span>`).join("")}${ev.length > 3 ? `<span class="hint" style="font-size:11px">+${ev.length - 3} more</span>` : ""}</div>`;
   }
   $("cal").innerHTML = h;
-  const list = at(sel);
+  const list = at(sel), clist = cat(sel);
   $("day").innerHTML = `<div class="lbl" style="margin-bottom:6px">${esc(new Date(sel + "T12:00").toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }))}</div>` +
-    (list.length ? list.map(([id, t]) => `<div class="row"><div class="nm"><b>${esc(t.name)}</b><div class="hint">${repeatText(t) ? esc(repeatText(t)) + " &middot; " : ""}${t.time ? esc(new Date(sel + "T" + t.time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) + " &middot; " : ""}${esc(t.game)} &middot; ${money(t.buyIn)} buy-in &middot; ${entries(view(tours, id + "|" + sel))} signed up</div></div>
+    clist.map(([id, e]) => `<div class="row"><div class="nm"><b><span class="tag k-${esc(e.kind)}">${esc(KIND[e.kind] || "Other")}</span>${esc(e.name)}</b><div class="hint">${[repeatText(e), e.from ? tm(sel, e.from) + (e.to ? " to " + tm(sel, e.to) : "") : "", e.note].filter(Boolean).map(esc).join(" &middot; ")}</div></div>
+      <button class="btn sm ghost" data-edit="${esc(id)}">Edit</button></div>`).join("") +
+    (list.length ? list.map(([id, t]) => `<div class="row"><div class="nm"><b><span class="tag">Tournament</span>${esc(t.name)}</b><div class="hint">${repeatText(t) ? esc(repeatText(t)) + " &middot; " : ""}${t.time ? esc(new Date(sel + "T" + t.time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) + " &middot; " : ""}${esc(t.game)} &middot; ${money(t.buyIn)} buy-in &middot; ${entries(view(tours, id + "|" + sel))} signed up</div></div>
       <a class="btn sm ghost" href="./tournament-signups.html?casino=${CASINO}&t=${encodeURIComponent(id)}&d=${sel}">Sign-ups</a></div>`).join("")
-    : `<div class="hint">No tournaments this day.</div>`);
+    : clist.length ? "" : `<div class="hint">Nothing on this day.</div>`);
 }
 $("cal").onclick = e => { const d = e.target.closest("[data-d]"); if (d) { sel = d.dataset.d; draw(); } };
-$("prev").onclick = () => { view.setMonth(view.getMonth() - 1); draw(); };
-$("nxt").onclick = () => { view.setMonth(view.getMonth() + 1); draw(); };
-draw(); sub(TREF, v => { tours = v; draw(); });
+$("prev").onclick = () => { mv.setMonth(mv.getMonth() - 1); draw(); };
+$("nxt").onclick = () => { mv.setMonth(mv.getMonth() + 1); draw(); };
+/* + Add date / Edit: casino dates (promo days, hourly promos, events, closures). */
+function drawWd() { $("eWd").innerHTML = DAYS.map((d, i) => `<button type="button" data-wd="${i}" class="${wd.includes(i) ? "on" : ""}">${d}</button>`).join(""); }
+function syncRep() { const r = $("eRep").value; $("eWdL").hidden = r !== "weekly"; $("eDateL").firstChild.textContent = r === "once" ? "Date" : "Starts"; }
+function openForm(id) {
+  const e = (id && cal[id]) || { kind: "promo", date: sel, repeat: { type: "once" } };
+  editId = id || null; $("form").hidden = false; $("eDel").hidden = !id;
+  $("eName").value = e.name || ""; $("eKind").value = e.kind || "promo"; $("eRep").value = (e.repeat && e.repeat.type) || "once";
+  $("eDate").value = e.date || sel; $("eFrom").value = e.from || ""; $("eTo").value = e.to || ""; $("eNote").value = e.note || "";
+  wd = [...((e.repeat && e.repeat.days) || [new Date((e.date || sel) + "T12:00").getDay()])]; drawWd(); syncRep();
+  $("form").scrollIntoView({ behavior: "smooth", block: "start" }); $("eName").focus();
+}
+$("addBtn").onclick = () => openForm();
+$("eCancel").onclick = () => { $("form").hidden = true; };
+$("eRep").onchange = syncRep;
+$("eWd").onclick = e => { const b = e.target.closest("[data-wd]"); if (!b) return; const i = +b.dataset.wd; wd = wd.includes(i) ? wd.filter(x => x !== i) : [...wd, i]; drawWd(); };
+$("day").addEventListener("click", e => { const b = e.target.closest("[data-edit]"); if (b) openForm(b.dataset.edit); });
+$("eSave").onclick = () => {
+  const name = $("eName").value.trim(); if (!name) { $("eName").focus(); return; }
+  const r = $("eRep").value; if (r === "weekly" && !wd.length) return;
+  const id = editId || "e" + Date.now().toString(36);
+  const ev = { name, kind: $("eKind").value, date: $("eDate").value || sel, repeat: r === "once" ? { type: "once" } : { type: r, days: r === "weekly" ? wd.slice().sort() : [] },
+    from: $("eFrom").value, to: $("eTo").value, note: $("eNote").value.trim(), at: Date.now() };
+  cal[id] = ev; setDoc(CALREF, { [id]: ev }, { merge: true }).catch(() => {}); $("form").hidden = true; sel = ev.date; draw();
+};
+$("eDel").onclick = () => { if (!editId) return; delete cal[editId]; setDoc(CALREF, { [editId]: deleteField() }, { merge: true }).catch(() => {}); $("form").hidden = true; draw(); };
+draw(); sub(TREF, v => { tours = v; draw(); }); sub(CALREF, v => { cal = v; draw(); });
 </script>
 </body>
 </html>
