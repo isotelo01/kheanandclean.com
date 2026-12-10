@@ -94,11 +94,11 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--gold) 50%),l
 .lvls{margin-top:8px;border-top:1px solid var(--line)}
 .lv{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:15px;cursor:pointer;font-variant-numeric:tabular-nums}
 .lv:last-child{border-bottom:0}
-.lv{gap:6px;padding:6px 10px;cursor:default}
-.lv input.ck{width:20px;height:20px;accent-color:var(--gold);flex:none;display:inline-block;-webkit-appearance:checkbox;appearance:auto}
-.lv input.v{height:36px;border-radius:8px;padding:0 6px;font-size:14px;text-align:right;flex:1;min-width:0}
+.lv{gap:4px;padding:6px 6px 6px 10px;cursor:default}
+.lv input.v{height:36px;border-radius:8px;padding:0 3px;font-size:14px;text-align:center;flex:1;min-width:0}
 .lv .s{color:var(--muted);font-size:13px;flex:none}
-.lv .n{width:30px;color:var(--muted);font-size:13px;flex:none}
+.lv .n{width:24px;color:var(--muted);font-size:13px;flex:none}
+.lv .x{padding:2px 4px;flex:none}
 .lv .b{flex:1;font-weight:600}
 .lv .a{color:var(--muted);font-size:13px}
 .lv.brk .b{color:var(--gold);flex:none;font-weight:600}
@@ -179,15 +179,14 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--gold) 50%),l
       <label class="w">Starting stack <span class="hint" style="font-weight:400" id="ssHint">adds up the chips above (not rebuy or add-on); you can change it</span><input id="nStart" inputmode="numeric" placeholder="0"><span id="rbSum" style="font-weight:600;color:var(--gold)"></span></label>
     </div></div>
     <div class="sec"><div class="st">Structure</div><div class="f">
-      <label class="w">Structure template<select id="sPick"></select><span class="hint" id="sDesc" style="font-weight:400"></span></label>
+      <label class="w">Copy a structure from<select id="sPick"></select><span class="hint" id="sDesc" style="font-weight:400"></span></label>
       <div class="w anterow" style="grid-column:1/-1"><span class="al">Antes</span><div class="chips seg3" id="sAnte"><button type="button" class="chip" data-an="bb">BB ante</button><button type="button" class="chip" data-an="classic">Classic</button><button type="button" class="chip" data-an="none">No ante</button></div>
         <span class="lvlfrom">from lvl<input id="sFrom" inputmode="numeric" value="1"></span></div>
       <div class="w" style="grid-column:1/-1"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:13px;font-weight:600;color:var(--muted);flex:1">Levels <span class="hint" id="sCount"></span></span>
-          <button type="button" class="btn ghost sm" id="sAll">All on</button><button type="button" class="btn ghost sm" id="sToggle">Hide</button></div>
-        <div id="sListBox"><div class="hint" style="margin-top:6px">Tap a number to change it. Swipe a level left to delete it. Untick to leave it out. ⋯ adds a level or break.</div><div id="sList" class="lvls"></div>
+          <button type="button" class="btn ghost sm" id="sToggle">Hide</button></div>
+        <div id="sListBox"><div class="hint" style="margin-top:6px">Tap a number to change it. Swipe a level left to delete it. ⋯ adds a level or break.</div><div id="sList" class="lvls"></div>
           <div class="lvadd"><button type="button" class="btn ghost sm" id="sAddLv">+ Add level</button><button type="button" class="btn ghost sm" id="sAddBrk">+ Add break</button></div>
-          <div class="tplbar"><input id="tplName" placeholder="Name this structure, e.g. Friday Deep Stack"><button type="button" class="btn sm" id="tplSave">Save template</button>
-            <button type="button" class="btn ghost sm" id="tplNew">Save as new</button><button type="button" class="btn ghost sm" id="tplDel">Delete</button></div><div class="hint" id="tplMsg"></div></div></div>
+</div></div>
       <label>Level minutes<input id="nLevel" inputmode="numeric" placeholder="20"></label>
       <label>Max players<input id="nMax" inputmode="numeric" placeholder="No limit"></label>
       <label class="w">Notes<input id="nNotes" placeholder="Optional"></label>
@@ -245,7 +244,7 @@ const resetForm = () => {
   if (typeof drawRebuyMax === "function") { rebuyUnl = false; drawRebuyMax(); rbWhen = "any"; $("rbBelow").value = ""; $("rbText").value = ""; drawRbRules(); }
   if (typeof drawAllExtras === "function") { extras = { buy: [], rebuy: [], addon: [] }; drawAllExtras(); }
   $("nDate").value = isoOf(new Date()); $("nTime").value = "12:00";
-  loadStructure(firstTemplate(), true); pay = { style: "standard", paid: "pct", plus: 2 }; $("pPlus").value = 2; drawPay();
+  buildStructure(); pay = { style: "standard", paid: "pct", plus: 2 }; $("pPlus").value = 2; drawPay();
   $("formTitle").textContent = "New tournament"; $("nSave").textContent = "Create tournament";
 };
 $("newT").onclick = () => { const open = $("newBox").hidden || editId; resetForm(); $("newBox").hidden = !open; if (open) $("nName").focus(); };
@@ -261,7 +260,7 @@ function editT(id) {
   $("nDate").value = t.date || isoOf(new Date()); $("nTime").value = t.time || "12:00"; if (t.game) $("nGame").value = t.game;
   const r = t.repeat || {}; rep = { type: r.type || "once", days: [...(r.days || [])], nth: [...(r.nth || [])] };
   fees = (t.fees || []).map(f => ({ ...f })); drawRep(); drawFees();
-  if (t.levels && t.levels.length) { sKey = templates[t.structure] ? t.structure : "new"; $("tplName").value = templates[sKey] ? templates[sKey].name : ""; sAnte = t.ante || "bb"; lvls = t.levels.map(l => ({ ...l, on: true })); sFrom = t.anteFrom || firstAnte(); drawLevels(); }
+  if (t.levels && t.levels.length) { sKey = "new"; sAnte = t.ante || "bb"; lvls = t.levels.map(l => ({ ...l, on: true })); sFrom = t.anteFrom || firstAnte(); drawLevels(); }
   pay = { style: "standard", paid: "pct", plus: 2, ...(t.payout || {}) }; $("pPlus").value = pay.plus; drawPay();
   $("formTitle").textContent = "Edit tournament"; $("nSave").textContent = "Save changes";
   $("newBox").hidden = false; window.scrollTo({ top: 0, behavior: "smooth" });
@@ -303,20 +302,20 @@ $("feeList").onclick = e => { const x = e.target.closest("[data-fx]"); if (x) { 
 /* ---- Structure templates: build a structure (levels, breaks, antes, level minutes), name it and save it; pick a
    template for a tournament, then change anything for that tournament. sKey = the template id, or "new". ---- */
 let sKey = "new", sAnte = "bb", lvls = [], templates = {};   // lvls: [{ sb, bb, ante, on } or { brk, on }]
-const tplSorted = () => Object.entries(templates).filter(([, v]) => v && v.name).sort((a, b) => a[1].name.localeCompare(b[1].name));
+/* Presets = the structures of tournaments already built (one per name). Picking one copies its levels into this tournament. */
+const presets = () => { const seen = {}; return Object.entries(tours || {}).filter(([id, t]) => t && t.name && t.levels && t.levels.length && id !== editId)
+  .sort((a, b) => a[1].name.localeCompare(b[1].name)).filter(([, t]) => seen[t.name] ? false : (seen[t.name] = true)); };
 function drawPick() {
-  $("sPick").innerHTML = tplSorted().map(([id, v]) => `<option value="${esc(id)}">${esc(v.name)}</option>`).join("") + `<option value="new">+ New structure</option>`;
-  $("sPick").value = templates[sKey] ? sKey : "new";
+  $("sPick").innerHTML = `<option value="new">Build from scratch</option>` + presets().map(([id, t]) => `<option value="t:${esc(id)}">${esc(t.name)}</option>`).join("");
+  $("sPick").value = sKey.startsWith("t:") && tours[sKey.slice(2)] ? sKey : "new";
 }
 function loadStructure(k, keepFields) {
-  const T = templates[k];
-  if (!T) { buildStructure(); return; }
-  sKey = k; sAnte = T.ante || "bb"; lvls = (T.levels || []).map(l => ({ ...l, on: true })); sFrom = T.anteFrom || firstAnte();
-  if (!keepFields && T.min) $("nLevel").value = T.min;
-  $("tplName").value = T.name; $("tplMsg").textContent = "";
+  const T = k && k.startsWith("t:") ? tours[k.slice(2)] : null;
+  if (!T || !T.levels) { buildStructure(); return; }
+  sKey = k; sAnte = T.ante || "bb"; lvls = T.levels.map(l => ({ ...l, on: true })); sFrom = T.anteFrom || firstAnte();
+  if (!keepFields && T.level) $("nLevel").value = T.level;
   drawLevels();
 }
-const firstTemplate = () => (tplSorted()[0] || [])[0];
 /* Antes: style (big blind ante / classic / none) and the level they start at (playing levels, counting the ticked ones). */
 let sFrom = 1;
 const classicAnte = bb => Math.max(25, Math.round(bb / 8 / 25) * 25);
@@ -329,14 +328,14 @@ const firstAnte = () => { let n = 0; for (const l of lvls) { if (l.brk || !l.on)
 let lvMenu = -1;   // which level row has its … menu open
 function drawLevels() {
   drawPick();
-  $("sDesc").textContent = templates[sKey] ? "Changes here are for this tournament. Save template to keep them in \"" + templates[sKey].name + "\"." : "Build it below: change any level, + Add level / + Add break, ⋯ to add above or below, swipe left to delete. Name it and Save template.";
+  $("sDesc").textContent = sKey.startsWith("t:") ? "Copied. Changes here are only for this tournament." : "Build it below, or pick a tournament you've made to copy its structure.";
   document.querySelectorAll("[data-an]").forEach(b => b.classList.toggle("on", b.dataset.an === sAnte));
   if (document.activeElement !== $("sFrom")) $("sFrom").value = sFrom;
   $("sFrom").disabled = sAnte === "none";
   let n = 0;
   $("sList").innerHTML = lvls.map((l, i) => l.brk
-    ? `<div class="sw" data-sw="${i}"><span class="swdel">Delete</span><div class="lv brk${l.on ? "" : " off"}"><input class="ck" type="checkbox" data-lv="${i}"${l.on ? " checked" : ""}><span class="n"></span><span class="b">Break</span><input class="v" data-e="brk" data-i="${i}" inputmode="numeric" value="${l.brk}"><span class="s">min</span><span style="flex:1"></span><button type="button" class="x" data-lvm="${i}" title="More">&#8943;</button></div></div>${lvMenu === i ? menuRow(i) : ""}`
-    : `<div class="sw" data-sw="${i}"><span class="swdel">Delete</span><div class="lv${l.on ? "" : " off"}"><input class="ck" type="checkbox" data-lv="${i}"${l.on ? " checked" : ""}><span class="n">${l.on ? "L" + (++n) : ""}</span>
+    ? `<div class="sw" data-sw="${i}"><span class="swdel">Delete</span><div class="lv brk${l.on ? "" : " off"}"><span class="n"></span><span class="b">Break</span><input class="v" data-e="brk" data-i="${i}" inputmode="numeric" value="${l.brk}"><span class="s">min</span><span style="flex:1"></span><button type="button" class="x" data-lvm="${i}" title="More">&#8943;</button></div></div>${lvMenu === i ? menuRow(i) : ""}`
+    : `<div class="sw" data-sw="${i}"><span class="swdel">Delete</span><div class="lv${l.on ? "" : " off"}"><span class="n">${l.on ? "L" + (++n) : ""}</span>
         <input class="v" data-e="sb" data-i="${i}" inputmode="numeric" value="${l.sb}"><span class="s">/</span><input class="v" data-e="bb" data-i="${i}" inputmode="numeric" value="${l.bb}">
         <span class="s">ante</span><input class="v" data-e="ante" data-i="${i}" inputmode="numeric" value="${l.ante || 0}"><button type="button" class="x" data-lvm="${i}" title="More">&#8943;</button></div></div>${lvMenu === i ? menuRow(i) : ""}`).join("");
   const on = lvls.filter(l => l.on && !l.brk).length, br = lvls.filter(l => l.on && l.brk).length;
@@ -344,22 +343,10 @@ function drawLevels() {
 }
 /* Build a structure: start from one level (25/50) and add your own with + Add level / ⋯. */
 function buildStructure() {
-  sKey = "new"; sAnte = "bb"; sFrom = 1; lvls = [{ sb: 25, bb: 50, ante: 50, on: true }]; applyAntes(); lvMenu = -1; $("tplName").value = ""; $("tplMsg").textContent = "";
+  sKey = "new"; sAnte = "bb"; sFrom = 1; lvls = [{ sb: 25, bb: 50, ante: 50, on: true }]; applyAntes(); lvMenu = -1;
   $("sListBox").hidden = false; $("sToggle").textContent = "Hide"; drawLevels();
 }
 $("sPick").onchange = () => { if ($("sPick").value === "new") { buildStructure(); return; } loadStructure($("sPick").value); };
-/* Save the levels as a template (update this one, or a new one). */
-function saveTemplate(asNew) {
-  const name = $("tplName").value.trim().slice(0, 60); if (!name) { $("tplName").focus(); $("tplMsg").textContent = "Give the structure a name."; return; }
-  const id = !asNew && templates[sKey] ? sKey : "st" + Date.now();
-  templates[id] = { name, levels: lvls.filter(l => l.on).map(({ on, ...l }) => l), ante: sAnte, anteFrom: sFrom, min: num($("nLevel").value) || 20, at: Date.now() };
-  setDoc(TPLREF, { [id]: templates[id] }, { merge: true }).catch(fail);
-  sKey = id; drawLevels(); $("tplMsg").textContent = "Saved \"" + name + "\".";
-}
-$("tplSave").onclick = () => saveTemplate(false);
-$("tplNew").onclick = () => saveTemplate(true);
-$("tplDel").onclick = () => { const T = templates[sKey]; if (!T) { buildStructure(); return; } if (!confirm("Delete the template \"" + T.name + "\"? Tournaments already made keep their levels.")) return;
-  delete templates[sKey]; setDoc(TPLREF, { [sKey]: deleteField() }, { merge: true }).catch(fail); sKey = "new"; $("tplName").value = ""; drawLevels(); $("tplMsg").textContent = "Deleted."; };
 $("sAnte").onclick = e => { const b = e.target.closest("[data-an]"); if (!b) return; sAnte = b.dataset.an; applyAntes(); drawLevels(); };
 $("sFrom").oninput = () => { const v = parseInt($("sFrom").value); if (v >= 1) { sFrom = v; applyAntes(); drawLevels(); } };
 $("sList").onchange = e => { const i = e.target.dataset.lv; if (i != null) { lvls[i].on = e.target.checked; applyAntes(); drawLevels(); } };
@@ -414,7 +401,6 @@ $("sList").addEventListener("click", e => {
 $("sAddLv").onclick = () => { const last = [...lvls].reverse().find(l => !l.brk) || { sb: 50, bb: 100 };
   lvls.push({ sb: last.sb * 2, bb: last.bb * 2, ante: 0, on: true }); applyAntes(); drawLevels(); };
 $("sAddBrk").onclick = () => { lvls.push({ brk: 15, on: true }); drawLevels(); };
-$("sAll").onclick = () => { lvls.forEach(l => l.on = true); applyAntes(); drawLevels(); };
 $("sToggle").onclick = () => { $("sListBox").hidden = !$("sListBox").hidden; $("sToggle").textContent = $("sListBox").hidden ? "Show" : "Hide"; };
 /* ---- Payouts: tiered; how many get paid depends on how many enter. ---- */
 let pay = { style: "standard", paid: "pct", plus: 2 };
@@ -553,19 +539,7 @@ onAuthStateChanged(getAuth(app), u => {
   /* No login for now (Player Tracker is open to anyone with the link while testing). */
   document.body.style.visibility = "visible";
   draw();
-  let tplFirst = true;
-  onSnapshot(TPLREF, snap => {
-    templates = snap.exists() ? snap.data() : {};
-    if (tplFirst) { tplFirst = false;
-      if (!Object.keys(templates).length) {   // first time: start the list with the House ladder
-        const H = STRUCTURES.house; templates.house = { name: H.name, levels: H.levels(), ante: H.ante, anteFrom: 4, min: H.min, at: Date.now() };
-        setDoc(TPLREF, { house: templates.house }, { merge: true }).catch(fail);
-      }
-      if (sKey === "new" && $("newBox").hidden && firstTemplate()) loadStructure(firstTemplate(), true);
-    }
-    drawLevels(); draw();
-  }, () => {});
-  onSnapshot(TREF, snap => { $("warn").style.display = "none"; tours = snap.exists() ? snap.data() : {}; draw(); }, fail);
+  onSnapshot(TREF, snap => { $("warn").style.display = "none"; tours = snap.exists() ? snap.data() : {}; drawPick(); draw(); }, fail);
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
 });
