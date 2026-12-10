@@ -782,10 +782,11 @@ function realVisits(c) {
   let cur = null;
   for (const e of ev) {
     if (/^Seated at seat/.test(e.a || "")) { if (!cur) cur = { start: e.t, game: (TABLES[e.tb || 1] || {}).game || "" }; }
+    else if (/^Wager \$/.test(e.a || "") && cur) (cur.bets = cur.bets || []).push(parseFloat(e.a.slice(8).replace(/,/g, "")) || 0);   // dealer enters wagers on Dealer Control
     else if (/^Logged out/.test(e.a || "") && cur) { out.push({ ...cur, end: e.t }); cur = null; }
   }
   if (cur) out.push({ ...cur, end: Date.now() });
-  return out.filter(v => v.end - v.start >= 10 * 60000);
+  return out.filter(v => v.end - v.start >= 10 * 60000).map(v => ({ ...v, bet: v.bets && v.bets.length ? v.bets.reduce((a, b) => a + b, 0) / v.bets.length : 0 }));
 }
 function sampleVisits(c) {   // made-up history from the test player's type (PLAYER_TYPES in pt-people.js)
   let x = parseInt(c, 10) || 7; const rnd = () => (x = (x * 9301 + 49297) % 233280) / 233280;
@@ -818,7 +819,7 @@ function drawPattern(c, pr) {
   const span = Math.max(1, (Date.now() - vs[0].start) / (7 * 86400000)), perWk = vs.length / span;
   const ptype = PLAYER_TYPES[(pr && pr.type) || TEST_TYPE[c]], bets = vs.filter(v => v.bet), stk = topOf(vs.map(v => v.stake).filter(Boolean));
   const avgBet = bets.length ? bets.reduce((a, v) => a + v.bet, 0) / bets.length : 0;
-  const size = stk[0] ? stk[0][0] + " poker" : "";   // games only for now (bets/buy-ins aren't tracked)
+  const size = [avgBet ? "$" + Math.round(avgBet).toLocaleString() + " average bet" : "", stk[0] ? stk[0][0] + " poker" : ""].filter(Boolean).join(" · ");   // bets tracked; buy-ins not yet
   $("pfPat").innerHTML = (sample ? `<div class="note" style="margin:0 0 10px">Sample pattern (test player, not real visits yet).</div>` : "") +
     `<div class="days">${DAYN.map((d, i) => `<div class="${topDays.includes(i) ? "hi" : ""}"><b>${dayCount[i]}</b>${d}</div>`).join("")}</div>
     <div class="lg"><span>Usual days</span><b>${topDays.map(i => DAYL[i]).join(", ")}</b></div>
@@ -833,7 +834,7 @@ function drawPattern(c, pr) {
   const P = Object.entries(promos).filter(([, v]) => v && v.name).map(([, v]) => v);
   const find = (re, type, game) => P.find(v => re.test(v.name + " " + (v.desc || "")) && (!game || !(v.games || []).length || (v.games || []).includes(game))) || (type && P.find(v => v.type === type && (!game || (v.games || []).includes(game))));
   const recs = [], add = (v, why, idea) => { if (v && recs.some(r => r.v === v)) return; recs.push({ v, why, idea }); };
-  if (ptype && /Whale|High roller/.test(ptype.name)) add(find(/big buy-in|high|vip|1,000/i), ptype.name + ".", "VIP host / big buy-in bonus");
+  if (ptype && /Whale|High roller/.test(ptype.name)) add(find(/big buy-in|high|vip|1,000/i), ptype.name + (avgBet ? ", about $" + Math.round(avgBet).toLocaleString() + " a bet." : "."), "VIP host / big buy-in bonus");
   const bd = pr.bday || (TEST_INFO[c] || {}).bday;
   if (bd) { const b = new Date(bd + "T12:00"), n = new Date(); b.setFullYear(n.getFullYear()); if (b < n - 86400000) b.setFullYear(n.getFullYear() + 1);
     const dd = Math.round((b - n) / 86400000); if (dd <= 30) add(find(/birthday/i), "Birthday is " + (dd <= 0 ? "today" : "in " + dd + " days") + ".", "Birthday free play"); }
