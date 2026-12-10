@@ -412,9 +412,11 @@ function buildItem(it) {
 }
 // the characters and furniture are drawn smaller than the house, so every room is roomier to walk around in
 const K = .68;
+let furnBoxV = 0, furnBoxAt = -1, furnBoxList = [];
 function place(g) {
   const it = g.userData.it, s = (it.s || 1) * K;
   g.position.set(it.x, (it.f ? UP : 0) + (it.y || 0), it.z); g.rotation.y = it.r || 0; g.scale.setScalar(s);
+  if (!(walker && walker.g === g)) furnBoxV++;   // furniture moved: its solid box changes
   g.visible = it.f === 0 || floorShown === 1 || !!walker;   // walking inside: the whole castle is there
 }
 function rebuild() { furn.clear(); spinners.length = 0; items.forEach(buildItem); }
@@ -561,10 +563,23 @@ function groundAt(x, z, f) {             // which floor and how high you'd stand
   return { f: 0, y: 0 };
 }
 function hitsWall(x, z, f) { return COLL[f].some(b => x > b.x0 - RAD && x < b.x1 + RAD && z > b.z0 - RAD && z < b.z1 + RAD); }
+// furniture is solid too: she walks around sofas, beds and tables (rugs and wall pictures don't block)
+function furnBoxes() {
+  if (furnBoxAt === furnBoxV) return furnBoxList;
+  furnBoxAt = furnBoxV; const bx = new THREE.Box3();
+  furnBoxList = furn.children.filter(g => { const it = g.userData.it, F = FURN[it.t]; return it && it.t !== 'sprite' && F && !F.flat && !F.fig && !(it.y > 2.5); })
+    .map(g => { bx.setFromObject(g); return { g, f: g.userData.it.f, x0: bx.min.x + .25, x1: bx.max.x - .25, z0: bx.min.z + .25, z1: bx.max.z - .25 }; })
+    .filter(b => b.x1 > b.x0 && b.z1 > b.z0);
+  return furnBoxList;
+}
+function hitsFurn(x, z, f) {
+  const skip = walker && walker.pending;
+  return furnBoxes().some(b => b.f === f && b.g !== skip && x > b.x0 - RAD && x < b.x1 + RAD && z > b.z0 - RAD && z < b.z1 + RAD);
+}
 function canStand(x, z, from, stuck) {
   const g = groundAt(x, z, from.f); if (!g) return null;
   if (g.f === from.f && g.y - (from.y || 0) > 1.3) return null;        // too big a step up
-  if (!stuck && hitsWall(x, z, g.f)) return null;                       // (if she's already touching a wall, let her walk away from it)
+  if (!stuck && (hitsWall(x, z, g.f) || hitsFurn(x, z, g.f))) return null;   // (if she's already touching something, let her walk away from it)
   return g;
 }
 function figureItem(kind) {
@@ -747,7 +762,7 @@ function walkStep(dt, t) {
     return;
   }
   const step = Math.min(len, 1) * SPEED * dt, dx = mx / len * step, dz = mz / len * step;
-  const from = { f: it.f, y: it.y || 0 }, stuck = hitsWall(it.x, it.z, it.f);
+  const from = { f: it.f, y: it.y || 0 }, stuck = hitsWall(it.x, it.z, it.f) || hitsFurn(it.x, it.z, it.f);
   let ok = canStand(it.x + dx, it.z + dz, from, stuck), nx = it.x + dx, nz = it.z + dz;
   if (!ok) { ok = canStand(it.x + dx, it.z, from, stuck); nx = it.x + dx; nz = it.z; }      // slide along walls
   if (!ok) { ok = canStand(it.x, it.z + dz, from, stuck); nx = it.x; nz = it.z + dz; }
