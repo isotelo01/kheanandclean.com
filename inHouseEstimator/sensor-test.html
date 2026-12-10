@@ -40,14 +40,24 @@ canvas{width:100%;height:160px;display:block;margin-top:10px;background:rgba(255
 .log div{padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)}
 .muted{color:rgba(255,255,255,.65);font-size:14px}
 a{color:var(--gold)}
+.row{display:flex;align-items:center;gap:10px;width:100%;background:#0b1220;border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:12px 14px;margin-bottom:8px;color:#fff;font:inherit;text-align:left;cursor:pointer}
+.row .nm{font-weight:700;font-size:18px;min-width:84px}
+.row .sub{color:rgba(255,255,255,.65);font-size:14px}
+.row .chev{margin-left:auto;color:var(--gold);font-size:20px}
+.tag{border-radius:8px;padding:3px 10px;font-weight:800;font-size:14px}
+.tag.warm{background:var(--warm);color:#000}.tag.cold{background:#1e293b;color:#cbd5e1}.tag.gone{background:#3f1d1d;color:#fca5a5}
+.mini{display:flex;flex-direction:column;align-items:flex-end;font-size:13px;color:rgba(255,255,255,.75);margin-left:auto;line-height:1.3}
+.mini b{color:#fff;font-size:15px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.open .card{border-color:var(--gold)}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="top"><a class="btn" href="./player-tracker-hardware.html">&lsaquo; Hardware</a><h1>Sensor Test</h1><button class="btn" id="unit" style="margin-left:auto">&deg;F</button></div>
+  <div class="top"><a class="btn" id="back" href="./player-tracker-hardware.html">&lsaquo; Hardware</a><h1 id="title">Sensor Test</h1><button class="btn" id="unit" style="margin-left:auto">&deg;F</button></div>
   <p class="muted" id="msg">Waiting for a seat module to report&hellip; (each board sends its temps every 10 seconds)</p>
   <div id="cards"></div>
-  <h2>Sit / leave log (since this page opened)</h2>
+  <h2 id="logH">Sit / leave log (since this page opened)</h2>
   <div class="card log" id="log"><div class="muted">Nothing yet.</div></div>
 </div>
 <script type="module">
@@ -80,16 +90,20 @@ const clock = ms => new Date(ms).toLocaleTimeString([], { hour: "numeric", minut
 $("unit").textContent = U();
 $("unit").onclick = () => { useF = !useF; try { localStorage.setItem("sensorTest.unit", useF ? "F" : "C"); } catch (e) {} $("unit").textContent = U(); render(); };
 
-function render() {
-  const keys = [...new Set([...Object.keys(sensors), ...Object.keys(heat).filter(k => !(heat[k] && heat[k].sim))])].sort();   // skip the Casino Simulator's pretend sensors
-  $("msg").style.display = keys.length ? "none" : "block";
-  $("cards").innerHTML = keys.map(k => {
-    const s = sensors[k] || {}, h = heat[k] || {};
-    const online = s.at && Date.now() - s.at < 30000;
-    const warm = s.at ? !!s.warm : !!h.warm;
-    const diff = (s.obj || 0) - (s.amb || 0), thr = s.delta || 2;
-    const pct = Math.max(0, Math.min(100, diff / (thr * 3) * 100)), mark = 100 / 3;
-    return `<div class="card">
+/* Three levels: all tables -> one table's seats (quick: seated / empty, difference, Wi-Fi) -> tap a seat for everything. */
+let openSeat = null;
+const route = () => { const m = location.hash.match(/t=([^&]+)/); return m ? decodeURIComponent(m[1]) : null; };
+addEventListener("hashchange", () => { openSeat = null; render(); scrollTo(0, 0); });
+const seatInfo = k => {
+  const s = sensors[k] || {}, h = heat[k] || {};
+  const online = s.at && Date.now() - s.at < 30000, warm = s.at ? !!s.warm : !!h.warm;
+  return { s, h, online, warm, diff: (s.obj || 0) - (s.amb || 0), thr: s.delta || 2 };
+};
+const wifiCol = r => r == null ? "#64748b" : r >= -55 ? "#4ade80" : r >= -67 ? "#a3e635" : r >= -75 ? "#facc15" : "#f87171";
+function detail(k) {
+  const { s, h, online, warm, diff, thr } = seatInfo(k);
+  const pct = Math.max(0, Math.min(100, diff / (thr * 3) * 100)), mark = 100 / 3;
+  return `<div class="card">
       <div class="head"><span class="seat">${label(k)}</span>
         <span class="pill ${online ? "on" : "off"}">${online ? "Online" : "Offline"}</span>
         <span class="muted" style="margin-left:auto">${s.at ? "Last report " + ago(s.at) : "No temps yet"}</span></div>
@@ -108,8 +122,35 @@ function render() {
       <canvas data-k="${k}"></canvas>
       <div class="legend"><span style="color:var(--warm)">&#9632; aimed spot</span><span style="color:#93c5fd">&#9632; room</span><span>since this page opened</span></div>
     </div>`;
-  }).join("");
+}
+function render() {
+  const keys = [...new Set([...Object.keys(sensors), ...Object.keys(heat).filter(k => !(heat[k] && heat[k].sim))])].filter(k => k.includes("_"));   // skip the Casino Simulator's pretend sensors
+  const num = x => parseFloat(x) || 0, tableOf = k => k.split("_")[0], seatOf = k => k.split("_")[1];
+  const tables = [...new Set(keys.map(tableOf))].sort((a, b) => num(a) - num(b) || String(a).localeCompare(b));
+  const t = route();
+  $("msg").style.display = keys.length ? "none" : "block";
+  if (!t) {   // every table
+    $("title").textContent = "Sensor Test"; $("back").href = "./player-tracker-hardware.html"; $("back").innerHTML = "&lsaquo; Hardware";
+    $("cards").innerHTML = tables.map(tb => {
+      const ks = keys.filter(k => tableOf(k) === tb), seated = ks.filter(k => seatInfo(k).warm).length, on = ks.filter(k => seatInfo(k).online).length;
+      return `<a class="row" href="#t=${encodeURIComponent(tb)}" style="text-decoration:none"><span class="nm">Table ${tb}</span>
+        <span class="sub">${seated} of ${ks.length} seated &middot; <span style="color:${on === ks.length ? "var(--ok)" : "var(--bad)"}">${on}/${ks.length} online</span></span><span class="chev">&rsaquo;</span></a>`;
+    }).join("");
+    renderLog(); return;
+  }
+  // one table: quick rows for every seat, tap one to open its details
+  $("title").textContent = "Table " + t; $("back").href = "#"; $("back").innerHTML = "&lsaquo; Tables";
+  const ks = keys.filter(k => tableOf(k) === t).sort((a, b) => num(seatOf(a)) - num(seatOf(b)));
+  $("cards").innerHTML = ks.length ? ks.map(k => {
+    const { s, online, warm, diff } = seatInfo(k), o = openSeat === k;
+    return `<div class="${o ? "open" : ""}"><button class="row" data-seat="${k}"><span class="nm">Seat ${seatOf(k)}</span>
+      <span class="tag ${!online && s.at ? "gone" : warm ? "warm" : "cold"}">${!online && s.at ? "OFFLINE" : warm ? "SEATED" : "EMPTY"}</span>
+      <span class="mini"><b>${s.at ? (diff >= 0 ? "+" : "") + D(diff).toFixed(1) + U() : "—"}</b><span><i class="dot" style="background:${wifiCol(s.rssi)}"></i>${s.rssi != null ? bars(s.rssi) + " " + s.rssi + " dBm" : "no Wi-Fi yet"}</span></span>
+      <span class="chev" style="margin-left:6px">${o ? "&#8964;" : "&rsaquo;"}</span></button>${o ? detail(k) : ""}</div>`;
+  }).join("") : `<p class="muted">No seat modules reporting at this table yet.</p>`;
+  document.querySelectorAll("[data-seat]").forEach(b => b.onclick = () => { openSeat = openSeat === b.dataset.seat ? null : b.dataset.seat; render(); });
   document.querySelectorAll("canvas[data-k]").forEach(draw);
+  renderLog();
 }
 
 function draw(cv) {
@@ -131,7 +172,8 @@ function draw(cv) {
 }
 
 function renderLog() {
-  $("log").innerHTML = logRows.length ? logRows.map(r => `<div><b>${clock(r.t)}</b> &nbsp; ${label(r.k)} &mdash; ${r.warm ? "sat down" : "got up"}</div>`).join("") : `<div class="muted">Nothing yet.</div>`;
+  const t = route(), rows = t ? logRows.filter(r => r.k.split("_")[0] === t) : logRows;
+  $("log").innerHTML = rows.length ? rows.map(r => `<div><b>${clock(r.t)}</b> &nbsp; ${label(r.k)} &mdash; ${r.warm ? "sat down" : "got up"}</div>`).join("") : `<div class="muted">Nothing yet.</div>`;
 }
 
 onSnapshot(doc(db, "playerTracker", "sensors"), snap => {
