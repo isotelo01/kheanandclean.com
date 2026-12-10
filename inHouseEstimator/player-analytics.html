@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Casino Analytics</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Casino Analytics (Player Tracker): how busy a day was, next to the same day last year (same weekday, 52 weeks back)
+   and the last 4 of that weekday; hour by hour; weekly trend vs last year; busiest weekdays; and how many tables and
+   dealers each shift needs, from the last 8 of that weekday. Built from the seat log (playerTracker/log: each seating
+   until the next log out). Until there's enough real history it uses made-up sample history, and says so.
+   Also shows what was on the Casino Calendar that day (promos, events, tournaments) so busy days can be explained. */
+.dh{display:flex;align-items:center;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+.dh input{width:auto;flex:none}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.cards .box{padding:14px}
+.cards b{display:block;font-size:28px;line-height:1.2}
+.up{color:var(--ok);font-size:13px;font-weight:700}.dn{color:var(--bad);font-size:13px;font-weight:700}.fl{color:var(--muted);font-size:13px}
+.sec{margin-bottom:14px}
+.bars{display:grid;grid-template-columns:repeat(24,1fr);gap:2px;align-items:end;height:150px}
+.bars div{position:relative;display:flex;gap:1px;align-items:end;height:100%}
+.bars i{flex:1;background:var(--gold);border-radius:3px 3px 0 0;min-height:1px}
+.bars i.ly{background:rgba(255,255,255,.3)}
+.hrs{display:grid;grid-template-columns:repeat(24,1fr);gap:2px;font-size:10px;color:var(--muted);text-align:center;margin-top:4px}
+.leg{display:flex;gap:14px;font-size:13px;color:var(--muted);margin-top:8px}.leg span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;background:var(--gold)}.leg span.ly::before{background:rgba(255,255,255,.3)}
+.wk{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.wk div{text-align:center;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:8px 2px;font-size:12px;color:var(--muted)}
+.wk div b{display:block;font-size:20px;color:#fff}.wk div.hi{border-color:var(--gold);background:rgba(227,182,74,.14)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}th{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+td.n,th.n{text-align:right}
+svg{display:block;width:100%;height:auto}
+.note{background:rgba(227,182,74,.12);border:1px solid rgba(227,182,74,.4);border-radius:10px;padding:8px 12px;font-size:14px;margin-bottom:14px}
+.tag{display:inline-block;font-size:11px;font-weight:800;border-radius:6px;padding:1px 6px;color:#000;background:var(--gold);margin-right:6px}
+.tag.k-promo{background:var(--ok)}.tag.k-hourly{background:#7dd3fc}.tag.k-event{background:#d8b4fe}.tag.k-closed{background:var(--bad)}.tag.k-other{background:#cbd5e1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" data-p="player-tracker-hub.html" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a>
+  <div class="top"><h1>Casino Analytics</h1></div>
+  <div id="sample" class="note" hidden>Sample history (made up) until there are enough real visits. Real numbers take over on their own.</div>
+  <div class="dh"><button class="btn ghost sm" id="prev">&lsaquo;</button><input id="day" type="date"><button class="btn ghost sm" id="next">&rsaquo;</button><button class="btn ghost sm" id="today">Today</button><b id="dayLbl" style="margin-left:6px"></b></div>
+  <div class="cards" id="cards"></div>
+  <div class="box sec"><div class="lbl" style="margin-bottom:6px">On the calendar</div><div id="onCal"></div></div>
+  <div class="box sec"><div class="lbl" style="margin-bottom:10px">Players seated, hour by hour</div><div class="bars" id="bars"></div><div class="hrs" id="hrs"></div>
+    <div class="leg"><span>This day</span><span class="ly" id="lyLeg">Same day last year</span></div></div>
+  <div class="box sec"><div class="lbl" style="margin-bottom:10px">Staffing for <span id="wdName"></span>s</div><div id="staff"></div>
+    <div class="hint" style="margin-top:8px">From the last 8 <span id="wdName2"></span>s: busiest hour in each shift, 7 players to a table, plus 1 relief dealer for every 3 tables.</div></div>
+  <div class="box sec"><div class="lbl" style="margin-bottom:10px">Busiest days of the week (last 8 weeks, average players)</div><div class="wk" id="wk"></div></div>
+  <div class="box sec"><div class="lbl" style="margin-bottom:10px">Player hours by week</div><div id="trend"></div>
+    <div class="leg"><span>Last 12 weeks</span><span class="ly">Same weeks last year</span></div></div>
+</div>
+<script type="module">
+import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { CASINO, ROSTER, casinoDoc } from "./pt-people.js";
+import { db, TREF, CALREF, sub, esc, $ } from "./tourney.js";
+import { runsOn, isoOf, DAYS_FULL } from "./repeat.js";
+document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
+const LOGREF = casinoDoc(fsDoc)(db, "playerTracker", "log");
+const KIND = { promo: "Promo day", hourly: "Hourly promo", event: "Event", closed: "Holiday / closed", other: "Other" };
+const H = 36e5, D = 864e5;
+let events = [], cal = {}, tours = {}, sel = isoOf(new Date());
+
+/* Sessions from the log: each "Seated at seat" until that player's next "Logged out". */
+function realSessions() {
+  const by = {}, out = [];
+  [...events].sort((a, b) => a.t - b.t).forEach(e => {
+    if (/^Seated at seat/.test(e.a || "")) { if (!by[e.c]) by[e.c] = e.t; }
+    else if (/^Logged out/.test(e.a || "") && by[e.c]) { out.push({ c: e.c, s: by[e.c], e: e.t }); delete by[e.c]; }
+  });
+  Object.entries(by).forEach(([c, s]) => out.push({ c, s, e: Date.now() }));
+  return out.filter(v => v.e - v.s >= 10 * 60000);
+}
+/* Made-up history: 15 months, busier weekends and evenings, a summer bump, and a bit more each year. */
+let SAMPLE = null;
+function sampleSessions() {
+  if (SAMPLE) return SAMPLE;
+  let x = 12345; const r = () => (x = (x * 9301 + 49297) % 233280) / 233280;
+  const cards = Object.keys(ROSTER), out = [], now = Date.now(), dayW = [1.25, .7, .75, .85, 1, 1.45, 1.6];
+  const hourW = [.5, .35, .2, .1, .05, .05, .05, .1, .2, .35, .5, .7, .9, 1, 1, 1, 1.05, 1.2, 1.45, 1.6, 1.6, 1.4, 1.1, .8];
+  const hsum = hourW.reduce((a, b) => a + b, 0);
+  for (let k = 460; k >= 0; k--) {
+    const d = new Date(now - k * D); d.setHours(0, 0, 0, 0);
+    const season = 1 + .15 * Math.sin((d.getMonth() - 3) / 12 * 2 * Math.PI), growth = 1 + (460 - k) / 460 * .15;
+    const n = Math.round(60 * dayW[d.getDay()] * season * growth * (.85 + r() * .3));
+    for (let i = 0; i < n; i++) {
+      let p = r() * hsum, h = 0; while ((p -= hourW[h]) > 0 && h < 23) h++;
+      const s = +d + h * H + r() * H, len = (.75 + r() * r() * 6) * H;
+      if (s < now) out.push({ c: cards[Math.floor(r() * cards.length)], s, e: Math.min(s + len, now) });
+    }
+  }
+  return SAMPLE = out;
+}
+function sessions() { const real = realSessions(); const useSample = real.length < 50; $("sample").hidden = !useSample; return useSample ? sampleSessions() : real; }
+
+/* Seated count per hour for a day: minutes seated in each hour / 60 (average people seated that hour). */
+function dayStats(S, iso) {
+  const d0 = +new Date(iso + "T00:00"), d1 = d0 + D, hr = new Array(24).fill(0), who = new Set();
+  let ms = 0;
+  for (const v of S) {
+    if (v.e <= d0 || v.s >= d1) continue;
+    const a = Math.max(v.s, d0), b = Math.min(v.e, d1); ms += b - a; who.add(v.c);
+    for (let t = a; t < b;) { const h = Math.floor((t - d0) / H), end = Math.min(b, d0 + (h + 1) * H); hr[h] += (end - t) / H; t = end; }
+  }
+  const peak = Math.max(...hr), ph = hr.indexOf(peak);
+  return { players: who.size, hours: ms / H, hr, peak, ph };
+}
+const shift = (iso, days) => { const d = new Date(iso + "T12:00"); d.setDate(d.getDate() + days); return isoOf(d); };
+const pct = (a, b) => !b ? `<span class="fl">no data</span>` : (() => { const p = Math.round((a - b) / b * 100); return `<span class="${p > 0 ? "up" : p < 0 ? "dn" : "fl"}">${p > 0 ? "+" : ""}${p}%</span>`; })();
+const hrLbl = h => (h % 12 || 12) + (h < 12 ? "a" : "p");
+const fmtH = n => n >= 100 ? Math.round(n).toLocaleString() : n.toFixed(1);
+
+function draw() {
+  const S = sessions(), today = isoOf(new Date());
+  $("day").value = sel;
+  const wd = new Date(sel + "T12:00").getDay();
+  $("dayLbl").textContent = new Date(sel + "T12:00").toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  const cur = dayStats(S, sel), lyIso = shift(sel, -364), ly = dayStats(S, lyIso);
+  const prev4 = [1, 2, 3, 4].map(w => dayStats(S, shift(sel, -7 * w))), avg4 = k => prev4.reduce((a, s) => a + s[k], 0) / 4;
+  const lyTxt = new Date(lyIso + "T12:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  const card = (t, v, a, b) => `<div class="box"><div class="hint">${t}</div><b>${v}</b><div>${pct(a, ly[b])} <span class="fl">vs last year</span></div><div>${pct(a, avg4(b))} <span class="fl">vs last 4 ${DAYS_FULL[wd]}s</span></div></div>`;
+  $("cards").innerHTML = card("Players", cur.players, cur.players, "players") + card("Player hours", fmtH(cur.hours), cur.hours, "hours") +
+    `<div class="box"><div class="hint">Busiest hour</div><b>${cur.peak ? hrLbl(cur.ph) + "m" : "—"}</b><div class="fl">${cur.peak.toFixed(1)} seated on average</div><div class="fl">Last year: ${ly.peak ? hrLbl(ly.ph) + "m, " + ly.peak.toFixed(1) : "no data"}</div></div>` +
+    `<div class="box"><div class="hint">Same day last year</div><b style="font-size:20px">${lyTxt}</b><div class="fl">${ly.players} players &middot; ${fmtH(ly.hours)} hours</div></div>`;
+  $("lyLeg").textContent = "Same day last year (" + lyTxt + ")";
+  /* On the calendar: casino dates + tournaments that day. */
+  const ce = Object.values(cal).filter(e => e && e.name && runsOn(e, sel)), te = Object.values(tours).filter(t => t && t.name && runsOn(t, sel));
+  $("onCal").innerHTML = ce.map(e => `<div style="padding:4px 0"><span class="tag k-${esc(e.kind)}">${esc(KIND[e.kind] || "Other")}</span>${esc(e.name)}</div>`).join("") +
+    te.map(t => `<div style="padding:4px 0"><span class="tag">Tournament</span>${esc(t.name)}</div>`).join("") || `<div class="hint">Nothing on the Casino Calendar.</div>`;
+  /* Hour by hour. */
+  const mx = Math.max(1, ...cur.hr, ...ly.hr);
+  $("bars").innerHTML = cur.hr.map((v, h) => `<div title="${hrLbl(h)}m: ${v.toFixed(1)} seated (last year ${ly.hr[h].toFixed(1)})"><i style="height:${v / mx * 100}%"></i><i class="ly" style="height:${ly.hr[h] / mx * 100}%"></i></div>`).join("");
+  $("hrs").innerHTML = cur.hr.map((_, h) => `<span>${h % 3 ? "" : hrLbl(h)}</span>`).join("");
+  /* Staffing for this weekday from the last 8 of it (not counting a future day). */
+  $("wdName").textContent = $("wdName2").textContent = DAYS_FULL[wd];
+  const base = sel > today ? sel : shift(sel, 0), past = [1, 2, 3, 4, 5, 6, 7, 8].map(w => dayStats(S, shift(base, -7 * w))).filter(s => s.players);
+  const avgHr = new Array(24).fill(0).map((_, h) => past.length ? past.reduce((a, s) => a + s.hr[h], 0) / past.length : 0);
+  const SH = [["Graveyard", 0, 8], ["Day", 8, 16], ["Swing", 16, 24]];
+  $("staff").innerHTML = `<table><tr><th>Shift</th><th class="n">Busiest hour</th><th class="n">Avg seated</th><th class="n">Tables</th><th class="n">Dealers</th></tr>` +
+    SH.map(([n, a, b]) => { const sl = avgHr.slice(a, b), m = Math.max(...sl), h = a + sl.indexOf(m), tb = Math.ceil(m / 7), dl = tb + Math.ceil(tb / 3);
+      return `<tr><td>${n} <span class="fl">${hrLbl(a)}m–${hrLbl(b % 24)}m</span></td><td class="n">${m ? hrLbl(h) + "m" : "—"}</td><td class="n">${m.toFixed(1)}</td><td class="n"><b>${tb}</b></td><td class="n"><b>${dl}</b></td></tr>`; }).join("") + `</table>`;
+  /* Busiest weekdays, last 8 weeks. */
+  const wkAvg = [0, 1, 2, 3, 4, 5, 6].map(w => { let n = 0, c = 0; for (let k = 1; k <= 56; k++) { const iso = shift(today, -k); if (new Date(iso + "T12:00").getDay() === w) { n += dayStats(S, iso).players; c++; } } return c ? n / c : 0; });
+  const top = Math.max(...wkAvg);
+  $("wk").innerHTML = wkAvg.map((v, i) => `<div class="${v === top && v ? "hi" : ""}"><b>${Math.round(v)}</b>${DAYS_FULL[i].slice(0, 3)}</div>`).join("");
+  /* Weekly player hours, last 12 weeks vs the same weeks a year earlier. */
+  const weekHours = endIso => { let h = 0; for (let k = 0; k < 7; k++) h += dayStats(S, shift(endIso, -k)).hours; return h; };
+  const W = [...Array(12)].map((_, i) => { const end = shift(sel > today ? today : sel, -7 * (11 - i)); return { end, now: weekHours(end), ly: weekHours(shift(end, -364)) }; });
+  const wm = Math.max(1, ...W.map(w => Math.max(w.now, w.ly))), X = i => 30 + i * (560 / 11), Y = v => 170 - v / wm * 150;
+  const line = (k, c, dash) => `<polyline fill="none" stroke="${c}" stroke-width="3" ${dash ? 'stroke-dasharray="6 5"' : ""} points="${W.map((w, i) => X(i) + "," + Y(w[k])).join(" ")}"/>`;
+  $("trend").innerHTML = `<svg viewBox="0 0 620 200">${[0, .5, 1].map(f => `<line x1="30" x2="590" y1="${Y(wm * f)}" y2="${Y(wm * f)}" stroke="rgba(255,255,255,.1)"/><text x="0" y="${Y(wm * f) + 4}" fill="rgba(255,255,255,.5)" font-size="11">${Math.round(wm * f)}</text>`).join("")}
+    ${line("ly", "rgba(255,255,255,.4)", true)}${line("now", "#E3B64A")}${W.map((w, i) => `<circle cx="${X(i)}" cy="${Y(w.now)}" r="3.5" fill="#E3B64A"><title>Week ending ${w.end}: ${Math.round(w.now)} h (last year ${Math.round(w.ly)} h)</title></circle>`).join("")}
+    ${W.map((w, i) => i % 2 ? "" : `<text x="${X(i)}" y="195" fill="rgba(255,255,255,.5)" font-size="11" text-anchor="middle">${new Date(w.end + "T12:00").toLocaleDateString([], { month: "short", day: "numeric" })}</text>`).join("")}</svg>`;
+}
+$("day").onchange = () => { if ($("day").value) { sel = $("day").value; draw(); } };
+$("prev").onclick = () => { sel = shift(sel, -1); draw(); };
+$("next").onclick = () => { sel = shift(sel, 1); draw(); };
+$("today").onclick = () => { sel = isoOf(new Date()); draw(); };
+draw();
+sub(LOGREF, v => { events = v.events || []; draw(); }); sub(CALREF, v => { cal = v; draw(); }); sub(TREF, v => { tours = v; draw(); });
+</script>
+</body>
+</html>
