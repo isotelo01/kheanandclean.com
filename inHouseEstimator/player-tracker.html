@@ -77,6 +77,13 @@ textarea{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border
 input:disabled{opacity:.6}
 .lg{display:flex;gap:12px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.12);font-size:15px}
 .lg:last-child{border-bottom:0}
+/* Profile: visit pattern (days of the week) and recommended promotions */
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:10px}
+.days div{text-align:center;border:1px solid rgba(255,255,255,.15);border-radius:8px;padding:6px 0;font-size:13px;color:rgba(255,255,255,.6)}
+.days div b{display:block;font-size:17px;color:#fff}
+.days div.hi{border-color:var(--gold);background:rgba(227,182,74,.15);color:var(--gold)}
+.rec{padding:10px 0;border-bottom:1px solid rgba(255,255,255,.12)}.rec:last-child{border-bottom:0}
+.rec b{color:var(--gold)}.rec div{font-size:14px;color:rgba(255,255,255,.7)}
 .lg span:first-child{width:130px;flex:none;color:rgba(255,255,255,.65)}
 input{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:10px;padding:12px;font:inherit;width:100%}
 input[type=date]{-webkit-appearance:none;appearance:none;box-sizing:border-box;min-width:0;max-width:100%;display:block;text-align:left;min-height:46px}
@@ -148,6 +155,10 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
     </div>
     <h2>Today</h2>
     <div class="box" id="pfNow"></div>
+    <div id="pfPatBox"><h2>Pattern</h2>
+    <div class="box" id="pfPat"></div>
+    <h2>Recommended promotions</h2>
+    <div class="box" id="pfRec"></div></div>
     <h2>Log</h2>
     <div class="box" id="pfLog"></div>
   </div>
@@ -745,6 +756,7 @@ function renderProfile() {
        ${p.status === "wait" ? `<button class="btn sm ghost" data-a="out" data-c="${c}">Remove from list</button>` : ""}`;
   $("pfNow").innerHTML = `<div class="lg"><span>Status</span><b>${st}</b></div><div class="lg"><span>Hours today</span><b>${fmtHrs(liveMs(p))}</b></div>
     <div class="row" style="border:0;padding-bottom:0">${btns}</div>`;
+  $("pfPatBox").hidden = isD; if (!isD) drawPattern(c, pr);
   const mine = events.filter(e => e.c === c).sort((a, b) => b.t - a.t);
   $("pfLog").innerHTML = mine.length ? mine.map(e => `<div class="lg"><span>${fmtWhen(e.t)}</span>${esc(e.a)}</div>`).join("")
     : `<div class="note" style="margin:0">No log ins yet.</div>`;
@@ -760,6 +772,74 @@ $("pfSave").onclick = () => {
   setDoc(PROFREF, { [c]: pr }, { merge: true }).catch(() => { $("warn").style.display = "block"; });
   render();
 };
+
+/* ---- Player pattern + recommended promotions (profile). Visits come from the log: each seating until the next
+   log out. Test players with under 3 real visits get a made-up sample pattern so the page has something to show. ---- */
+const DAYN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], DAYL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+let promos = {};   // playerTracker/promos { id: { name, type, amount, games, desc } }
+function realVisits(c) {
+  const ev = events.filter(e => e.c === c).sort((a, b) => a.t - b.t), out = [];
+  let cur = null;
+  for (const e of ev) {
+    if (/^Seated at seat/.test(e.a || "")) { if (!cur) cur = { start: e.t, game: (TABLES[e.tb || 1] || {}).game || "" }; }
+    else if (/^Logged out/.test(e.a || "") && cur) { out.push({ ...cur, end: e.t }); cur = null; }
+  }
+  if (cur) out.push({ ...cur, end: Date.now() });
+  return out.filter(v => v.end - v.start >= 10 * 60000);
+}
+function sampleVisits(c) {
+  let x = parseInt(c, 10) || 7; const rnd = () => (x = (x * 9301 + 49297) % 233280) / 233280;
+  const games = ["Poker", "Blackjack", "Baccarat", "Three Card Poker", "Ultimate Texas Hold'em"];
+  const d1 = Math.floor(rnd() * 7), d2 = (d1 + 2 + Math.floor(rnd() * 3)) % 7, hr = [10, 14, 18, 21][Math.floor(rnd() * 4)];
+  const g1 = games[Math.floor(rnd() * 5)], g2 = games[Math.floor(rnd() * 5)], len = 1 + rnd() * 4, gap = Math.floor(rnd() * 20), out = [];
+  for (let w = 0; w < 10; w++) for (const d of [d1, d2]) {
+    if (rnd() < .3) continue;
+    const t = new Date(); t.setHours(hr + Math.floor(rnd() * 3), Math.floor(rnd() * 60), 0, 0); t.setDate(t.getDate() - gap - w * 7 - ((t.getDay() - d + 7) % 7));
+    out.push({ start: +t, end: +t + (len + rnd() - .5) * 3600000, game: rnd() < .75 ? g1 : g2 });
+  }
+  return out.filter(v => v.end < Date.now()).sort((a, b) => a.start - b.start);
+}
+const partOf = h => h < 5 ? "Late night" : h < 12 ? "Morning" : h < 17 ? "Afternoon" : h < 21 ? "Evening" : "Night";
+const topOf = arr => { const m = {}; arr.forEach(k => m[k] = (m[k] || 0) + 1); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
+function drawPattern(c, pr) {
+  let vs = realVisits(c), sample = false;
+  if (vs.length < 3 && ROSTER[c]) { vs = sampleVisits(c); sample = true; }
+  if (!vs.length) { $("pfPat").innerHTML = `<div class="note" style="margin:0">No visits yet. Their pattern shows up after they've played a few times.</div>`; $("pfRec").innerHTML = `<div class="note" style="margin:0">Nothing yet.</div>`; return; }
+  const dayCount = [0, 0, 0, 0, 0, 0, 0]; vs.forEach(v => dayCount[new Date(v.start).getDay()]++);
+  const maxD = Math.max(...dayCount), topDays = dayCount.map((n, i) => [n, i]).filter(([n]) => n && n >= maxD * .6).sort((a, b) => b[0] - a[0]).map(([, i]) => i);
+  const part = (topOf(vs.map(v => partOf(new Date(v.start).getHours())))[0] || [""])[0];
+  const avgH = vs.reduce((a, v) => a + (v.end - v.start), 0) / vs.length / 3600000;
+  const games = topOf(vs.map(v => v.game).filter(Boolean)), fav = (games[0] || [""])[0];
+  const last = vs[vs.length - 1].start, since = Math.floor((Date.now() - last) / 86400000);
+  const span = Math.max(1, (Date.now() - vs[0].start) / (7 * 86400000)), perWk = vs.length / span;
+  $("pfPat").innerHTML = (sample ? `<div class="note" style="margin:0 0 10px">Sample pattern (test player, not real visits yet).</div>` : "") +
+    `<div class="days">${DAYN.map((d, i) => `<div class="${topDays.includes(i) ? "hi" : ""}"><b>${dayCount[i]}</b>${d}</div>`).join("")}</div>
+    <div class="lg"><span>Usual days</span><b>${topDays.map(i => DAYL[i]).join(", ")}</b></div>
+    <div class="lg"><span>Usual time</span><b>${part}</b></div>
+    <div class="lg"><span>Favorite game</span><b>${esc(fav || "—")}${games[1] ? `<span class="note"> then ${esc(games[1][0])}</span>` : ""}</b></div>
+    <div class="lg"><span>Average session</span><b>${avgH.toFixed(1)} hours</b></div>
+    <div class="lg"><span>Visits</span><b>${vs.length} (about ${perWk < 1 ? (perWk * 4.3).toFixed(1) + " a month" : perWk.toFixed(1) + " a week"})</b></div>
+    <div class="lg"><span>Last visit</span><b>${since === 0 ? "Today" : since === 1 ? "Yesterday" : since + " days ago"}</b></div>`;
+  /* Recommendations: match what they do to the casino's promotions (Promotions page); no match = a general idea. */
+  const P = Object.entries(promos).filter(([, v]) => v && v.name).map(([, v]) => v);
+  const find = (re, type, game) => P.find(v => re.test(v.name + " " + (v.desc || "")) && (!game || !(v.games || []).length || (v.games || []).includes(game))) || (type && P.find(v => v.type === type && (!game || (v.games || []).includes(game))));
+  const recs = [], add = (v, why, idea) => { if (v && recs.some(r => r.v === v)) return; recs.push({ v, why, idea }); };
+  const bd = pr.bday || (TEST_INFO[c] || {}).bday;
+  if (bd) { const b = new Date(bd + "T12:00"), n = new Date(); b.setFullYear(n.getFullYear()); if (b < n - 86400000) b.setFullYear(n.getFullYear() + 1);
+    const dd = Math.round((b - n) / 86400000); if (dd <= 30) add(find(/birthday/i), "Birthday is " + (dd <= 0 ? "today" : "in " + dd + " days") + ".", "Birthday free play"); }
+  if (since >= 14) add(find(/come back|return|miss/i, "freeplay"), "Hasn't been in for " + since + " days.", "Free play to bring them back");
+  if (vs.length <= 3) add(find(/new member|sign ?up|welcome/i, "freeplay"), "Still new, only " + vs.length + " visits.", "Welcome free play");
+  if (/poker$/i.test(fav) && fav === "Poker") add(find(/poker|hour/i, "hourly", "Poker"), "Plays mostly poker.", "Hourly poker rewards");
+  else if (fav) add(find(new RegExp(fav.replace(/[^a-z ]/gi, ""), "i"), "", fav) || find(/table game|buy-in|match/i), "Favorite game is " + fav + ".", fav + " bonus or match play");
+  if (avgH >= 3) add(find(/3 hours|4 hours|weekly|earn|comp/i, "food"), "Plays long sessions (" + avgH.toFixed(1) + " h on average).", "Comp for long sessions");
+  else if (avgH < 1.5) add(find(/2 hours|come back|hot seat/i, "food"), "Short sessions; give a reason to stay longer.", "Play-longer bonus");
+  if (part === "Afternoon" && topDays.some(i => i > 0 && i < 6)) add(find(/happy hour/i), "Comes in weekday afternoons.", "Weekday afternoon special");
+  if (perWk >= 1.5) add(find(/weekly|earn it|hot seat|drawing/i, "freeplay"), "Regular, about " + perWk.toFixed(1) + " visits a week.", "Weekly loyalty reward");
+  const when = topDays.length ? "Best day to reach them: " + DAYL[topDays[0]] + (part ? " " + part.toLowerCase() : "") + "." : "";
+  $("pfRec").innerHTML = (when ? `<div class="note" style="margin:0 0 6px">${when}</div>` : "") + (recs.length ? recs.slice(0, 4).map(r =>
+    `<div class="rec"><b>${esc(r.v ? r.v.name : r.idea)}</b>${r.v && r.v.amount ? " &middot; $" + r.v.amount : ""}${r.v ? "" : ' <span class="note">(not set up on Promotions yet)</span>'}<div>${esc(r.why)}</div></div>`).join("")
+    : `<div class="note" style="margin:0">No promotions stand out yet.</div>`);
+}
 
 function render() { sync11(); if (myCard) renderPlayer(); else if (profId) renderProfile(); else renderFloor(); }
 
@@ -1054,6 +1134,7 @@ function start() {
   if (!myCard) onSnapshot(GUESTREF, snap => { guests = snap.exists() ? snap.data() : {}; render(); }, () => {});
   if (!myCard) onSnapshot(HEATREF, snap => { heat = snap.exists() ? snap.data() : {}; render(); }, () => {});   // 1.1 heat sensors
   if (!myCard) onSnapshot(doc(db, "playerTracker", "tables"), snap => { tables = snap.exists() ? snap.data() : {}; }, () => {});   // hours only at an open table
+  if (profId) onSnapshot(doc(db, "playerTracker", "promos"), snap => { promos = snap.exists() ? snap.data() : {}; render(); }, () => {});
   if (!myCard) onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; profLoaded = true; render(); }, () => { profLoaded = true; render(); });   // phones/emails: staff pages only
   setInterval(render, 30000);   // keep the hours ticking
 }
