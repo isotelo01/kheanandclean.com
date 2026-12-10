@@ -72,8 +72,8 @@ export const left = t => Object.values(t.players || {}).filter(p => !p.out).leng
 /* Rebuys / add-ons taken: each player's record has r (rebuys) and a (add-ons). */
 export const rebuys = t => Object.values(t.players || {}).reduce((x, p) => x + (p.r || 0), 0);
 export const addons = t => Object.values(t.players || {}).reduce((x, p) => x + (p.a || 0), 0);
-/* Prize pool: buy-ins + rebuys + add-ons (their prize-pool part). */
-export const pool = t => (t.buyIn || 0) * entries(t) + (t.rebuy || 0) * rebuys(t) + (t.addon || 0) * addons(t);
+/* Prize pool: buy-ins + rebuys + add-ons (their prize-pool part) + added money; never less than the guarantee. */
+export const pool = t => Math.max(t.gtd || 0, (t.buyIn || 0) * entries(t) + (t.rebuy || 0) * rebuys(t) + (t.addon || 0) * addons(t) + (t.added || 0));
 /* What the house keeps: house fees and extra fees on each buy-in, rebuy and add-on. */
 const extra = a => (a || []).reduce((x, f) => x + (f.amt || 0), 0);
 export const houseTake = t => ((t.fee || 0) + extra(t.buyFees)) * entries(t) + ((t.rebuyFee || 0) + extra(t.rebuyFees)) * rebuys(t) + ((t.addonFee || 0) + extra(t.addonFees)) * addons(t);
