@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Casino Simulator</title>
+<style>
+/* Player Tracker: casino simulator. Test players walk in, sit at random open seats at open tables, play,
+   take breaks, leave, and some come back. Seats them for real (playerTracker/poc + log) and plays the
+   heat sensor at each seat (playerTracker/heat, marked sim). Runs only while this page is open. */
+:root{--navy:#172239;--gold:#E3B64A;--ok:#4ade80;--bad:#f87171;--warm:#fb923c;--brk:#60a5fa}
+*{box-sizing:border-box}
+body{margin:0;background:var(--navy);color:#fff;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top) + 12px) 16px 48px}
+.wrap{max-width:900px;margin:0 auto}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+h1{margin:0;font-size:26px;color:var(--gold)}
+h2{font-size:13px;color:var(--gold);text-transform:uppercase;letter-spacing:.12em;margin:22px 0 8px}
+.btn{display:inline-block;background:none;color:var(--gold);border:1px solid var(--gold);border-radius:999px;padding:6px 12px;font:700 14px system-ui,sans-serif;text-decoration:none;cursor:pointer}
+.btn.big{font-size:18px;padding:10px 22px}
+.btn.on{background:var(--gold);color:#000}
+.card{background:#0b1220;border:1px solid rgba(255,255,255,.15);border-radius:14px;padding:16px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.stat{background:rgba(255,255,255,.05);border-radius:10px;padding:10px 12px}
+.stat .k{font-size:12px;color:rgba(255,255,255,.6);text-transform:uppercase;letter-spacing:.08em}
+.stat .v{font-size:26px;font-weight:700}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tbl{margin:8px 0}
+.tbl b{display:inline-block;min-width:200px}
+.seat{display:inline-block;width:30px;height:30px;line-height:30px;text-align:center;border-radius:8px;margin:2px;font-weight:700;font-size:14px;background:#1e293b;color:#94a3b8}
+.seat.warm{background:var(--warm);color:#000}.seat.brk{background:var(--brk);color:#000}.seat.real{background:var(--ok);color:#000}
+.log{max-height:320px;overflow:auto;font-size:14px}
+.log div{padding:5px 0;border-bottom:1px solid rgba(255,255,255,.08)}
+.muted{color:rgba(255,255,255,.65);font-size:14px}
+.warn{background:#7f1d1d;border-radius:10px;padding:10px 12px;margin:10px 0;display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><a class="btn" id="back" href="./player-tracker-hub.html">&lsaquo; Back</a><h1>Casino Simulator</h1></div>
+  <p class="muted">Test players come and go on their own: they walk in, sit at an open seat at an open table, play, take breaks, and leave. Regulars come in often and stay long; others show up once in a while. Away from the seat more than 15 minutes = logged out. They're seated for real (Floor, Dealer Control, the 3D tables) and they warm up the heat sensor at their seat. Runs only while this page is open.</p>
+  <div class="warn" id="warn"></div>
+  <div class="card">
+    <div class="row"><button class="btn big" id="go">Start</button>
+      <span class="muted">Speed</span>
+      <span id="speeds"></span></div>
+    <p class="muted" id="status" style="margin:10px 0 0">Stopped.</p>
+  </div>
+  <div class="grid">
+    <div class="stat"><div class="k">Playing</div><div class="v" id="nPlay">0</div></div>
+    <div class="stat"><div class="k">On break</div><div class="v" id="nBrk">0</div></div>
+    <div class="stat"><div class="k">Coming back</div><div class="v" id="nBack">0</div></div>
+    <div class="stat"><div class="k">Open tables</div><div class="v" id="nOpen">0</div></div>
+  </div>
+  <h2>Tables</h2>
+  <div class="card" id="tables"><div class="muted">Loading&hellip;</div></div>
+  <p class="muted">Orange = playing (sensor warm) · blue = on break (sensor cold, seat held) · green = someone not from the simulator · gray = open</p>
+  <h2>What's happening</h2>
+  <div class="card log" id="feed"><div class="muted">Nothing yet.</div></div>
+  <div class="row"><button class="btn" id="clearOut">Log out all simulated players</button></div>
+</div>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
+import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
+import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot, arrayUnion } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { ROSTER, CASINO, casinoDoc, clockStart } from "./pt-people.js";
+const doc = casinoDoc(fsDoc);
+const app = initializeApp({
+  apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg",
+  authDomain: "khean-estimator-78f3e.firebaseapp.com",
+  projectId: "khean-estimator-78f3e",
+  storageBucket: "khean-estimator-78f3e.firebasestorage.app",
+  messagingSenderId: "581692353222",
+  appId: "1:581692353222:web:21f62f057ac5506bbb45c7"
+});
+const getFirestore = a => { try { return initializeFirestore(a, /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ? { experimentalForceLongPolling: true } : {}); } catch (e) { return fsGetFirestore(a); } };
+const db = getFirestore(app);
+const $ = id => document.getElementById(id);
+$("back").href = "./player-tracker-hub.html?casino=" + CASINO;
+const REF = doc(db, "playerTracker", "poc"), LOGREF = doc(db, "playerTracker", "log"), HEATREF = doc(db, "playerTracker", "heat");
+
+/* Same starter tables as the other pages; the Floor page's tablelist overrides them. */
+const BASE = CASINO !== "edh" ? {} : {
+  1: { game: "Blackjack", seats: [1, 2, 3, 4, 5, 6, 7] }, 2: { game: "Baccarat", seats: [1, 2, 3, 5, 6, 7, 8] },
+  3: { game: "Poker", seats: [1, 2, 3, 4, 5, 6, 7, 8, 9] }, 4: { game: "Three Card Poker", seats: [1, 2, 3, 4, 5, 6, 7] },
+  5: { game: "Ultimate Texas Hold'em", seats: [1, 2, 3, 4, 5, 6, 7] } };
+const REAL_SENSOR = new Set(["1_1", "4_1"]);   // the real seat module reports here: the simulator leaves these seats alone
+let tablelist = {}, open = {}, state = {}, heat = {}, guests = {};
+const TABLES = () => { const t = {}; for (const [n, b] of Object.entries(BASE)) t[n] = b;
+  for (const [n, x] of Object.entries(tablelist)) { if (!x) continue; if (x.deleted) { delete t[n]; continue; }
+    const seats = Array.isArray(x.seats) ? x.seats.map(Number) : (BASE[n] || {}).seats; if ((x.game || (BASE[n] || {}).game) && seats) t[n] = { game: x.variant || x.game || BASE[n].game, seats }; }
+  return t; };
+const isOpen = n => !!(open[n] && open[n].open);
+
+/* Players: the 200 test players. About one in five is a regular: comes in often, stays long, usually comes back. */
+const CARDS = Object.keys(ROSTER);
+const hash = c => { let h = 7; for (const ch of c) h = (h * 31 + ch.charCodeAt(0)) % 1000; return h; };
+const regular = c => hash(c) % 5 === 0;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pickW = items => { const tot = items.reduce((s, [, w]) => s + w, 0); let r = Math.random() * tot; for (const [v, w] of items) if ((r -= w) <= 0) return v; return items.length ? items[items.length - 1][0] : null; };
+
+let speed = 10, running = false, timer = 0;
+try { speed = Math.min(10, +localStorage.getItem("casinoSim.speed") || 10); } catch (e) {}
+const SPEEDS = [1, 5, 10];   // faster fills the shared log too quickly
+const simMin = m => m * 60000 / speed;   // simulated minutes -> real ms
+/* sim[card] = { phase: "play"|"break"|"back", until, endAt, tb, sn } (only players this page is running) */
+const sim = {};
+const feed = [];
+function say(txt) { feed.unshift({ t: Date.now(), txt }); feed.length = Math.min(feed.length, 80); renderFeed(); }
+const nm = c => ROSTER[c] || c;
+
+function warn(m) { $("warn").textContent = m; $("warn").style.display = m ? "block" : "none"; }
+const fail = () => warn("Couldn't save to the database. Check your connection or log in on the hub.");
+function logEvent(c, a, w) { setDoc(LOGREF, { events: arrayUnion({ c, a, t: Date.now(), sim: true, ...(w || {}) }) }, { merge: true }).catch(fail); }
+function save(c, p) { state[c] = p; setDoc(REF, { [c]: p }, { merge: true }).catch(fail); }
+function setHeat(tb, sn, warm) { const k = tb + "_" + sn; if (REAL_SENSOR.has(k)) return; heat[k] = { warm, at: Date.now(), sim: true }; setDoc(HEATREF, { [k]: heat[k] }, { merge: true }).catch(fail); }
+const liveMs = p => (p.totalMs || 0) + (p.status === "seated" && p.since ? Date.now() - p.since : 0);
+const seatedMs = p => (p.sessionMs || 0) + (p.since ? Date.now() - p.since : 0);
+const fmtM = ms => Math.round(ms * speed / 60000) + " min";
+
+function openSeats() {
+  const out = [];
+  for (const [n, t] of Object.entries(TABLES())) {
+    if (!isOpen(n)) continue;
+    for (const s of t.seats) {
+      if (REAL_SENSOR.has(n + "_" + s)) continue;
+      const taken = Object.values(state).some(p => p && p.status === "seated" && (p.table || 1) === +n && p.seat === s)
+        || Object.values(guests).some(g => g && !g.end && +g.t === +n && g.s === s);
+      if (!taken) out.push([+n, s]);
+    }
+  }
+  return out;
+}
+
+/* Walk in: sit at a random open seat. */
+function arrive(c) {
+  const seats = openSeats(); if (!seats.length) return false;
+  const [tb, sn] = seats[Math.floor(Math.random() * seats.length)], p = state[c] || { status: "out", totalMs: 0 };
+  save(c, { ...p, status: "seated", seat: sn, table: tb, since: clockStart(open, tb), waitAt: null, breakAt: null, sessionMs: 0, chair: null, sim: true });
+  logEvent(c, "Seated at seat " + sn, { tb, sn });
+  setHeat(tb, sn, true);
+  const len = regular(c) ? rnd(90, 300) : rnd(20, 120);   // how long they'll play this visit
+  sim[c] = { phase: "play", tb, sn, endAt: Date.now() + simMin(len), until: Date.now() + simMin(rnd(20, 90)) };
+  say(nm(c) + (regular(c) ? " (regular)" : "") + " sat down at table " + tb + ", seat " + sn + " for about " + Math.round(len) + " min");
+  return true;
+}
+/* Leave the casino: log out; roll whether they come back, and when. */
+function leave(c, why) {
+  const p = state[c], s = sim[c];
+  if (p && p.status === "seated") {
+    save(c, { status: "out", totalMs: liveMs(p), seat: null, since: null, waitAt: null, breakAt: null, chair: null });
+    logEvent(c, "Logged out" + (why ? " (" + why + ")" : ""));
+    setHeat(p.table || 1, p.seat, false);
+  }
+  const back = Math.random() < (regular(c) ? 0.6 : 0.15);
+  if (back) { const m = rnd(15, 90); sim[c] = { phase: "back", until: Date.now() + simMin(m) }; say(nm(c) + " left" + (why ? " (" + why + ")" : "") + ", back in about " + Math.round(m) + " min"); }
+  else { delete sim[c]; say(nm(c) + " left" + (why ? " (" + why + ")" : "") + " and went home"); }
+}
+function startBreak(c) {
+  const p = state[c], s = sim[c];
+  save(c, { ...p, totalMs: liveMs(p), sessionMs: seatedMs(p), since: null, breakAt: Date.now() });
+  logEvent(c, "Heat sensor: left seat " + p.seat + ", on break, seat held");
+  setHeat(p.table || 1, p.seat, false);
+  const m = Math.random() < 0.75 ? rnd(2, 12) : rnd(16, 30);   // most breaks are short; some run past 15 min
+  s.phase = "break"; s.back = Date.now() + simMin(m); s.until = Math.min(s.back, Date.now() + simMin(15));
+  say(nm(c) + " went on break at table " + p.table + ", seat " + p.seat);
+}
+function endBreak(c) {
+  const p = state[c], s = sim[c];
+  save(c, { ...p, breakAt: null, since: clockStart(open, p.table || 1) });
+  logEvent(c, "Heat sensor: back at seat " + p.seat + " (table " + (p.table || 1) + ")", { tb: p.table || 1, sn: p.seat });
+  setHeat(p.table || 1, p.seat, true);
+  s.phase = "play"; s.until = Date.now() + simMin(rnd(20, 90));
+  say(nm(c) + " came back from break");
+}
+
+function tick() {
+  if (!running) return;
+  const now = Date.now();
+  for (const [c, s] of Object.entries(sim)) {
+    const p = state[c];
+    if (s.phase !== "back" && !(p && p.status === "seated" && p.sim)) { delete sim[c]; continue; }   // someone else moved or logged them out
+    if (s.phase === "play" && now >= s.endAt) leave(c);
+    else if (s.phase === "play" && now >= s.until) { if (Math.random() < 0.5) startBreak(c); else s.until = now + simMin(rnd(20, 90)); }
+    else if (s.phase === "break" && now >= s.until) { if (now >= s.back && s.back <= s.until) endBreak(c); else leave(c, "away 15 min"); }
+    else if (s.phase === "back" && now >= s.until) {
+      const home = !state[c] || !state[c].status || state[c].status === "out";
+      if (!home) delete sim[c];                       // someone else seated them meanwhile
+      else if (!arrive(c)) s.until = now + simMin(5); // no open seat yet: try again in a bit
+    }
+  }
+  /* New walk-ins: on average one every couple of minutes, regulars far more likely to be the one. */
+  if (Math.random() < Math.min(1, speed / 60 / 2)) {
+    const home = CARDS.filter(c => !sim[c] && (!state[c] || !state[c].status || state[c].status === "out"));
+    const c = pickW(home.map(c => [c, regular(c) ? 8 : 1]));
+    if (c) arrive(c);
+  }
+  render();
+}
+
+/* Pick up players the simulator seated before (page reloaded): give them a fresh visit. */
+function adopt() {
+  for (const [c, p] of Object.entries(state)) {
+    if (!p || !p.sim || p.status !== "seated" || sim[c]) continue;
+    sim[c] = p.breakAt ? { phase: "break", tb: p.table, sn: p.seat, back: Date.now() + simMin(rnd(1, 8)), until: Date.now() + simMin(rnd(1, 8)) }
+      : { phase: "play", tb: p.table, sn: p.seat, endAt: Date.now() + simMin(rnd(20, 120)), until: Date.now() + simMin(rnd(10, 60)) };
+  }
+}
+
+function render() {
+  const T = TABLES(), vals = Object.entries(sim);
+  $("nPlay").textContent = vals.filter(([, s]) => s.phase === "play").length;
+  $("nBrk").textContent = vals.filter(([, s]) => s.phase === "break").length;
+  $("nBack").textContent = vals.filter(([, s]) => s.phase === "back").length;
+  $("nOpen").textContent = Object.keys(T).filter(isOpen).length;
+  $("tables").innerHTML = Object.entries(T).map(([n, t]) => `<div class="tbl"><b>Table ${n} · ${t.game}${isOpen(n) ? "" : " (closed)"}</b> ${t.seats.map(s => {
+    const c = Object.keys(state).find(k => state[k] && state[k].status === "seated" && (state[k].table || 1) === +n && state[k].seat === s), p = c && state[c];
+    const cls = !p ? "" : !p.sim ? "real" : p.breakAt ? "brk" : "warm";
+    return `<span class="seat ${cls}" title="${c ? nm(c) : "Open"}">${s}</span>`; }).join("")}</div>`).join("") || `<div class="muted">No tables.</div>`;
+  $("status").textContent = running ? "Running at " + speed + "x" + (Object.keys(T).some(isOpen) ? "" : " — no tables are open. Open some on the Floor page so players can sit.") : "Stopped. Players already seated stay where they are.";
+}
+function renderFeed() {
+  const clock = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+  $("feed").innerHTML = feed.length ? feed.map(f => `<div><b>${clock(f.t)}</b> &nbsp; ${f.txt}</div>`).join("") : `<div class="muted">Nothing yet.</div>`;
+}
+$("speeds").innerHTML = SPEEDS.map(s => `<button class="btn ${s === speed ? "on" : ""}" data-s="${s}">${s}x</button>`).join(" ");
+$("speeds").onclick = e => { const b = e.target.closest("[data-s]"); if (!b) return; speed = +b.dataset.s; try { localStorage.setItem("casinoSim.speed", speed); } catch (x) {}
+  $("speeds").querySelectorAll("[data-s]").forEach(x => x.classList.toggle("on", +x.dataset.s === speed)); render(); };
+$("go").onclick = () => { running = !running; $("go").textContent = running ? "Stop" : "Start"; $("go").classList.toggle("on", running);
+  if (running) { adopt(); timer = setInterval(tick, 1000); say("Simulator started at " + speed + "x"); } else { clearInterval(timer); say("Simulator stopped"); } render(); };
+$("clearOut").onclick = () => {
+  let n = 0;
+  for (const [c, p] of Object.entries(state)) if (p && p.sim && p.status === "seated") { leave(c, "simulator cleared"); delete sim[c]; n++; }
+  for (const c of Object.keys(sim)) delete sim[c];
+  say(n ? "Logged out " + n + " simulated players" : "No simulated players were seated");
+  render();
+};
+
+onAuthStateChanged(getAuth(app), () => {   // the database needs the signed-in login, same as the other pages
+  onSnapshot(REF, snap => { state = snap.exists() ? snap.data() : {}; render(); }, fail);
+  onSnapshot(doc(db, "playerTracker", "tablelist"), snap => { tablelist = snap.exists() ? snap.data() : {}; render(); }, () => {});
+  onSnapshot(doc(db, "playerTracker", "tables"), snap => { open = snap.exists() ? snap.data() : {}; render(); }, () => {});
+  onSnapshot(HEATREF, snap => { heat = snap.exists() ? snap.data() : {}; }, () => {});
+  onSnapshot(doc(db, "playerTracker", "guests"), snap => { guests = snap.exists() ? snap.data() : {}; }, () => {});
+});
+render();
+</script>
+</body>
+</html>
