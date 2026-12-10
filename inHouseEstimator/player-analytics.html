@@ -47,6 +47,7 @@ svg{display:block;width:100%;height:auto}
   <div class="dh"><button class="btn ghost sm" id="prev">&lsaquo;</button><input id="day" type="date"><button class="btn ghost sm" id="next">&rsaquo;</button><button class="btn ghost sm" id="today">Today</button><b id="dayLbl" style="margin-left:6px"></b></div>
   <div class="cards" id="cards"></div>
   <div class="box sec"><div class="lbl" style="margin-bottom:6px">On the calendar</div><div id="onCal"></div></div>
+  <div class="box sec"><div class="lbl" style="margin-bottom:10px">Player mix this day</div><div id="mix"></div></div>
   <div class="box sec"><div class="lbl" style="margin-bottom:10px">Players seated, hour by hour</div><div class="bars" id="bars"></div><div class="hrs" id="hrs"></div>
     <div class="leg"><span>This day</span><span class="ly" id="lyLeg">Same day last year</span></div></div>
   <div class="box sec"><div class="lbl" style="margin-bottom:10px">Staffing for <span id="wdName"></span>s</div><div id="staff"></div>
@@ -57,7 +58,7 @@ svg{display:block;width:100%;height:auto}
 </div>
 <script type="module">
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { CASINO, ROSTER, casinoDoc } from "./pt-people.js";
+import { CASINO, ROSTER, TEST_TYPE, PLAYER_TYPES, casinoDoc } from "./pt-people.js";
 import { db, TREF, CALREF, sub, esc, $ } from "./tourney.js";
 import { runsOn, isoOf, DAYS_FULL } from "./repeat.js";
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
@@ -81,17 +82,21 @@ let SAMPLE = null;
 function sampleSessions() {
   if (SAMPLE) return SAMPLE;
   let x = 12345; const r = () => (x = (x * 9301 + 49297) % 233280) / 233280;
-  const cards = Object.keys(ROSTER), out = [], now = Date.now(), dayW = [1.25, .7, .75, .85, 1, 1.45, 1.6];
+  /* Who shows up: each test player weighted by how often their type comes in (grinders a lot, casuals rarely). */
+  const cards = [], out = [], now = Date.now(), dayW = [1.25, .7, .75, .85, 1, 1.45, 1.6];
   const hourW = [.5, .35, .2, .1, .05, .05, .05, .1, .2, .35, .5, .7, .9, 1, 1, 1, 1.05, 1.2, 1.45, 1.6, 1.6, 1.4, 1.1, .8];
   const hsum = hourW.reduce((a, b) => a + b, 0);
+  Object.keys(ROSTER).forEach(c => { const T = PLAYER_TYPES[TEST_TYPE[c]] || PLAYER_TYPES.casual; for (let i = 0; i < Math.round(T.perWk * 4); i++) cards.push(c); });
   for (let k = 460; k >= 0; k--) {
     const d = new Date(now - k * D); d.setHours(0, 0, 0, 0);
     const season = 1 + .15 * Math.sin((d.getMonth() - 3) / 12 * 2 * Math.PI), growth = 1 + (460 - k) / 460 * .15;
     const n = Math.round(60 * dayW[d.getDay()] * season * growth * (.85 + r() * .3));
     for (let i = 0; i < n; i++) {
       let p = r() * hsum, h = 0; while ((p -= hourW[h]) > 0 && h < 23) h++;
-      const s = +d + h * H + r() * H, len = (.75 + r() * r() * 6) * H;
-      if (s < now) out.push({ c: cards[Math.floor(r() * cards.length)], s, e: Math.min(s + len, now) });
+      const c = cards[Math.floor(r() * cards.length)], T = PLAYER_TYPES[TEST_TYPE[c]] || PLAYER_TYPES.casual;
+      if (T.days && !T.days.includes(d.getDay()) && r() < .8) continue;   // weekend players mostly come on weekends
+      const s = +d + h * H + r() * H, len = (T.hrs[0] + r() * (T.hrs[1] - T.hrs[0])) * H;
+      if (s < now) out.push({ c, s, e: Math.min(s + len, now) });
     }
   }
   return SAMPLE = out;
@@ -100,15 +105,17 @@ function sessions() { const real = realSessions(); const useSample = real.length
 
 /* Seated count per hour for a day: minutes seated in each hour / 60 (average people seated that hour). */
 function dayStats(S, iso) {
-  const d0 = +new Date(iso + "T00:00"), d1 = d0 + D, hr = new Array(24).fill(0), who = new Set();
+  const d0 = +new Date(iso + "T00:00"), d1 = d0 + D, hr = new Array(24).fill(0), who = new Set(), byType = {};
   let ms = 0;
   for (const v of S) {
     if (v.e <= d0 || v.s >= d1) continue;
-    const a = Math.max(v.s, d0), b = Math.min(v.e, d1); ms += b - a; who.add(v.c);
+    const a = Math.max(v.s, d0), b = Math.min(v.e, d1); ms += b - a;
+    const ty = TEST_TYPE[v.c] || "other", bt = byType[ty] || (byType[ty] = { who: new Set(), h: 0 }); bt.who.add(v.c); bt.h += (b - a) / H;
+    who.add(v.c);
     for (let t = a; t < b;) { const h = Math.floor((t - d0) / H), end = Math.min(b, d0 + (h + 1) * H); hr[h] += (end - t) / H; t = end; }
   }
   const peak = Math.max(...hr), ph = hr.indexOf(peak);
-  return { players: who.size, hours: ms / H, hr, peak, ph };
+  return { players: who.size, hours: ms / H, hr, peak, ph, byType };
 }
 const shift = (iso, days) => { const d = new Date(iso + "T12:00"); d.setDate(d.getDate() + days); return isoOf(d); };
 const pct = (a, b) => !b ? `<span class="fl">no data</span>` : (() => { const p = Math.round((a - b) / b * 100); return `<span class="${p > 0 ? "up" : p < 0 ? "dn" : "fl"}">${p > 0 ? "+" : ""}${p}%</span>`; })();
@@ -132,6 +139,11 @@ function draw() {
   const ce = Object.values(cal).filter(e => e && e.name && runsOn(e, sel)), te = Object.values(tours).filter(t => t && t.name && runsOn(t, sel));
   $("onCal").innerHTML = ce.map(e => `<div style="padding:4px 0"><span class="tag k-${esc(e.kind)}">${esc(KIND[e.kind] || "Other")}</span>${esc(e.name)}</div>`).join("") +
     te.map(t => `<div style="padding:4px 0"><span class="tag">Tournament</span>${esc(t.name)}</div>`).join("") || `<div class="hint">Nothing on the Casino Calendar.</div>`;
+  /* Player mix: who came in by type, their share of the hours. */
+  const rows = [...Object.entries(PLAYER_TYPES), ["other", { name: "Not typed", color: "#94a3b8" }]].map(([k, T]) => [T, cur.byType[k]]).filter(([, b]) => b);
+  $("mix").innerHTML = rows.length ? `<table><tr><th>Type</th><th class="n">Players</th><th class="n">Hours</th><th class="n">Share of hours</th></tr>` + rows.map(([T, b]) =>
+    `<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${T.color};margin-right:8px"></span>${esc(T.name)}</td><td class="n">${b.who.size}</td><td class="n">${fmtH(b.h)}</td><td class="n">${Math.round(b.h / (cur.hours || 1) * 100)}%</td></tr>`).join("") + `</table>`
+    : `<div class="hint">No players this day.</div>`;
   /* Hour by hour. */
   const mx = Math.max(1, ...cur.hr, ...ly.hr);
   $("bars").innerHTML = cur.hr.map((v, h) => `<div title="${hrLbl(h)}m: ${v.toFixed(1)} seated (last year ${ly.hr[h].toFixed(1)})"><i style="height:${v / mx * 100}%"></i><i class="ly" style="height:${ly.hr[h] / mx * 100}%"></i></div>`).join("");

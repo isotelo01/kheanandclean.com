@@ -42,6 +42,29 @@ for (let i = 1; i <= 200; i++) {
   };
 }
 
+/* ---- Player types for the test players (made-up history uses these). Percent of players; how often they come in
+   (visits a week), how long they play (hours), and how big they play: table-game average bet range and poker stakes.
+   Each test player gets one type; the shuffle is fixed so the same player keeps the same type. ---- */
+export const PLAYER_TYPES = {
+  whale:   { name: "Whale",          pct: 2,  color: "#c084fc", perWk: 1,   hrs: [4, 9],   bet: [500, 5000], stakes: ["10/20", "25/50"], games: ["Baccarat", "Blackjack", "Poker"] },
+  high:    { name: "High roller",    pct: 10, color: "#E3B64A", perWk: 1.5, hrs: [3, 6],   bet: [100, 500],  stakes: ["5/10", "10/20"],  games: ["Baccarat", "Blackjack", "Ultimate Texas Hold'em", "Poker"] },
+  grinder: { name: "Poker grinder",  pct: 8,  color: "#7dd3fc", perWk: 4,   hrs: [5, 10],  bet: [0, 0],      stakes: ["1/3", "2/5"],     games: ["Poker"] },
+  regular: { name: "Regular",        pct: 25, color: "#4ade80", perWk: 2.5, hrs: [2, 4],   bet: [25, 100],   stakes: ["1/3", "2/5"],     games: ["Blackjack", "Poker", "Three Card Poker", "Ultimate Texas Hold'em"] },
+  weekend: { name: "Weekend player", pct: 25, color: "#fb923c", perWk: 1,   hrs: [2, 5],   bet: [15, 50],    stakes: ["1/2", "1/3"],     games: ["Blackjack", "Three Card Poker", "Poker"], days: [5, 6, 0] },
+  casual:  { name: "Casual",         pct: 30, color: "#cbd5e1", perWk: .4,  hrs: [.75, 2], bet: [10, 25],    stakes: ["1/2", "1/3"],     games: ["Blackjack", "Three Card Poker", "Ultimate Texas Hold'em"] }
+};
+export const TEST_TYPE = {};
+{
+  const cards = Object.keys(ROSTER); let x = 777;
+  const r = () => (x = (x * 9301 + 49297) % 233280) / 233280;
+  for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; }
+  let k = 0;
+  Object.entries(PLAYER_TYPES).forEach(([t, v], n, all) => {
+    const cnt = n === all.length - 1 ? cards.length - k : Math.round(cards.length * v.pct / 100);
+    cards.slice(k, k + cnt).forEach(c => TEST_TYPE[c] = t); k += cnt;
+  });
+}
+
 /* ---- Casinos. Each casino has its own tables, seats, wait list, calls, floor plan, building and log.
    Players (roster, profiles, phone sign-in) are shared, so one player works at every casino.
    EDH keeps the original documents (playerTracker/poc ...); Capitol's get a prefix (playerTracker/capitol_poc ...).

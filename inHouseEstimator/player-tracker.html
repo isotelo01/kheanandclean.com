@@ -179,7 +179,7 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, arrayUnion, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { ROSTER, TEST_PHONES, TEST_INFO, DEALERS, CASINO, casinoDoc, withCasino, chairForSeat, clockStart } from "./pt-people.js";
+import { ROSTER, TEST_PHONES, TEST_INFO, TEST_TYPE, PLAYER_TYPES, DEALERS, CASINO, casinoDoc, withCasino, chairForSeat, clockStart } from "./pt-people.js";
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 const app = initializeApp({
   apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg",
@@ -787,15 +787,19 @@ function realVisits(c) {
   if (cur) out.push({ ...cur, end: Date.now() });
   return out.filter(v => v.end - v.start >= 10 * 60000);
 }
-function sampleVisits(c) {
+function sampleVisits(c) {   // made-up history from the test player's type (PLAYER_TYPES in pt-people.js)
   let x = parseInt(c, 10) || 7; const rnd = () => (x = (x * 9301 + 49297) % 233280) / 233280;
-  const games = ["Poker", "Blackjack", "Baccarat", "Three Card Poker", "Ultimate Texas Hold'em"];
-  const d1 = Math.floor(rnd() * 7), d2 = (d1 + 2 + Math.floor(rnd() * 3)) % 7, hr = [10, 14, 18, 21][Math.floor(rnd() * 4)];
-  const g1 = games[Math.floor(rnd() * 5)], g2 = games[Math.floor(rnd() * 5)], len = 1 + rnd() * 4, gap = Math.floor(rnd() * 20), out = [];
-  for (let w = 0; w < 10; w++) for (const d of [d1, d2]) {
-    if (rnd() < .3) continue;
-    const t = new Date(); t.setHours(hr + Math.floor(rnd() * 3), Math.floor(rnd() * 60), 0, 0); t.setDate(t.getDate() - gap - w * 7 - ((t.getDay() - d + 7) % 7));
-    out.push({ start: +t, end: +t + (len + rnd() - .5) * 3600000, game: rnd() < .75 ? g1 : g2 });
+  const T = PLAYER_TYPES[TEST_TYPE[c]] || PLAYER_TYPES.casual, G = T.games;
+  const d1 = T.days ? T.days[Math.floor(rnd() * T.days.length)] : Math.floor(rnd() * 7), hr = [10, 14, 18, 21][Math.floor(rnd() * 4)];
+  const g1 = G[Math.floor(rnd() * G.length)], g2 = G[Math.floor(rnd() * G.length)], gap = Math.floor(rnd() * (T.perWk < 1 ? 30 : 10)), out = [];
+  const bet = Math.round((T.bet[0] + rnd() * (T.bet[1] - T.bet[0])) / 5) * 5, stake = T.stakes[Math.floor(rnd() * T.stakes.length)];
+  for (let k = 0; k < 70; k++) {   // ten weeks back
+    const t = new Date(); t.setDate(t.getDate() - gap - k); const wd = t.getDay();
+    const likes = T.days ? T.days.includes(wd) : true, p = (T.perWk / 7) * (wd === d1 ? 2.2 : likes ? 1 : .15);
+    if (rnd() > p) continue;
+    t.setHours(hr + Math.floor(rnd() * 3), Math.floor(rnd() * 60), 0, 0);
+    const len = T.hrs[0] + rnd() * (T.hrs[1] - T.hrs[0]), game = rnd() < .75 ? g1 : g2;
+    out.push({ start: +t, end: +t + len * 3600000, game, bet: game === "Poker" ? 0 : Math.round(bet * (.7 + rnd() * .6) / 5) * 5, stake: game === "Poker" ? stake : "" });
   }
   return out.filter(v => v.end < Date.now()).sort((a, b) => a.start - b.start);
 }
@@ -812,11 +816,16 @@ function drawPattern(c, pr) {
   const games = topOf(vs.map(v => v.game).filter(Boolean)), fav = (games[0] || [""])[0];
   const last = vs[vs.length - 1].start, since = Math.floor((Date.now() - last) / 86400000);
   const span = Math.max(1, (Date.now() - vs[0].start) / (7 * 86400000)), perWk = vs.length / span;
+  const ptype = PLAYER_TYPES[(pr && pr.type) || TEST_TYPE[c]], bets = vs.filter(v => v.bet), stk = topOf(vs.map(v => v.stake).filter(Boolean));
+  const avgBet = bets.length ? bets.reduce((a, v) => a + v.bet, 0) / bets.length : 0;
+  const size = [avgBet ? "$" + Math.round(avgBet).toLocaleString() + " average bet" : "", stk[0] ? stk[0][0] + " poker" : ""].filter(Boolean).join(" · ");
   $("pfPat").innerHTML = (sample ? `<div class="note" style="margin:0 0 10px">Sample pattern (test player, not real visits yet).</div>` : "") +
     `<div class="days">${DAYN.map((d, i) => `<div class="${topDays.includes(i) ? "hi" : ""}"><b>${dayCount[i]}</b>${d}</div>`).join("")}</div>
     <div class="lg"><span>Usual days</span><b>${topDays.map(i => DAYL[i]).join(", ")}</b></div>
     <div class="lg"><span>Usual time</span><b>${part}</b></div>
     <div class="lg"><span>Favorite game</span><b>${esc(fav || "—")}${games[1] ? `<span class="note"> then ${esc(games[1][0])}</span>` : ""}</b></div>
+    ${ptype ? `<div class="lg"><span>Player type</span><b><span style="color:${ptype.color}">${esc(ptype.name)}</span></b></div>` : ""}
+    ${size ? `<div class="lg"><span>Plays</span><b>${size}</b></div>` : ""}
     <div class="lg"><span>Average session</span><b>${avgH.toFixed(1)} hours</b></div>
     <div class="lg"><span>Visits</span><b>${vs.length} (about ${perWk < 1 ? (perWk * 4.3).toFixed(1) + " a month" : perWk.toFixed(1) + " a week"})</b></div>
     <div class="lg"><span>Last visit</span><b>${since === 0 ? "Today" : since === 1 ? "Yesterday" : since + " days ago"}</b></div>`;
@@ -824,6 +833,7 @@ function drawPattern(c, pr) {
   const P = Object.entries(promos).filter(([, v]) => v && v.name).map(([, v]) => v);
   const find = (re, type, game) => P.find(v => re.test(v.name + " " + (v.desc || "")) && (!game || !(v.games || []).length || (v.games || []).includes(game))) || (type && P.find(v => v.type === type && (!game || (v.games || []).includes(game))));
   const recs = [], add = (v, why, idea) => { if (v && recs.some(r => r.v === v)) return; recs.push({ v, why, idea }); };
+  if (ptype && /Whale|High roller/.test(ptype.name)) add(find(/big buy-in|high|vip|1,000/i), ptype.name + (avgBet ? ", about $" + Math.round(avgBet).toLocaleString() + " a hand." : "."), "VIP host / big buy-in bonus");
   const bd = pr.bday || (TEST_INFO[c] || {}).bday;
   if (bd) { const b = new Date(bd + "T12:00"), n = new Date(); b.setFullYear(n.getFullYear()); if (b < n - 86400000) b.setFullYear(n.getFullYear() + 1);
     const dd = Math.round((b - n) / 86400000); if (dd <= 30) add(find(/birthday/i), "Birthday is " + (dd <= 0 ? "today" : "in " + dd + " days") + ".", "Birthday free play"); }
