@@ -65,6 +65,31 @@ export const TEST_TYPE = {};
   });
 }
 
+/* ---- Each test player's own profile: when they like to come in, what they play, how long they stick around, and a
+   short made-up backstory. Fixed per player (same every load); the always-running test casino (pt-sim.js) uses the
+   time window so they show up when they usually do. when: [from hour, to hour] (to past 24 = after midnight). ---- */
+export const TEST_STORY = {};
+{
+  const WHEN = { morning: ["Mornings", 8, 13], afternoon: ["Afternoons", 12, 18], evening: ["Evenings", 17, 23], late: ["Late nights", 21, 28] };
+  const STORIES = {
+    whale:   ["Owns a chain of car washes; plays big when a deal closes.", "Retired surgeon who treats baccarat like a hobby.", "Real estate developer; brings a friend and plays every hand.", "Flies in from Reno once a month and stays all day."],
+    high:    ["Contractor who celebrates every finished job at the tables.", "Restaurant owner; comes in after closing up for the night.", "Day trader who plays like they trade: fast and big.", "Retired pilot; likes the bigger games and a quiet table.", "Sells boats; busy season means bigger bets."],
+    grinder: ["Plays poker for a living; keeps a notebook on everybody.", "College dropout grinding 1/3 to pay rent.", "Ex-accountant who quit to play full time.", "Plays six days a week; always asks for seat 9.", "Night-shift nurse who grinds on days off."],
+    regular: ["Retired mailman; knows every dealer by name.", "Comes in after work to unwind before going home.", "Plays with a brother-in-law every week.", "Teacher who plays a few hours on days off.", "Truck driver; stops in between routes.", "Likes the free coffee and the friendly table."],
+    weekend: ["Works Monday to Friday; weekends are for cards.", "Brings their partner on Saturday nights for dinner and blackjack.", "Comes in with friends before or after the game.", "Saves up during the week for a Saturday session."],
+    casual:  ["First time in a while; a friend talked them into it.", "Celebrating a birthday with the family.", "In town visiting relatives.", "Saw the promo on Facebook and came to check it out.", "Waiting for a table at the restaurant.", "Just learned blackjack on YouTube."]
+  };
+  const PREF = { whale: ["evening", "late", "afternoon"], high: ["evening", "late", "afternoon"], grinder: ["afternoon", "evening", "morning"],
+    regular: ["afternoon", "evening", "morning"], weekend: ["evening", "afternoon"], casual: ["evening", "afternoon", "late"] };
+  let x = 4242; const r = () => (x = (x * 9301 + 49297) % 233280) / 233280;
+  for (const c of Object.keys(ROSTER)) {
+    const t = TEST_TYPE[c] || "casual", T = PLAYER_TYPES[t], w = WHEN[PREF[t][Math.floor(r() * PREF[t].length)]];
+    const stay = T.hrs[0] + r() * (T.hrs[1] - T.hrs[0]);
+    TEST_STORY[c] = { story: STORIES[t][Math.floor(r() * STORIES[t].length)], when: [w[1], w[2]], whenName: w[0],
+      game: T.games[Math.floor(r() * T.games.length)], stay: Math.round(stay * 2) / 2 };
+  }
+}
+
 /* ---- Casinos. Each casino has its own tables, seats, wait list, calls, floor plan, building and log.
    Players (roster, profiles, phone sign-in) are shared, so one player works at every casino.
    EDH keeps the original documents (playerTracker/poc ...); Capitol's get a prefix (playerTracker/capitol_poc ...).

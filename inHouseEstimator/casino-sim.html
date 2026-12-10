@@ -53,13 +53,15 @@ h2{font-size:13px;color:var(--gold);text-transform:uppercase;letter-spacing:.12e
   <h2>Tables</h2>
   <div class="card" id="tables"><div class="muted">Loading&hellip;</div></div>
   <p class="muted">Orange = playing · blue = walking around (seat held) · green = a real player · gray = open</p>
+  <h2>What's happening</h2>
+  <div class="card log" id="feed"><div class="muted">Nothing yet.</div></div>
   <div class="row"><button class="btn" id="clearOut">Log out all simulated players</button></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { ROSTER, DEALERS, CASINO, casinoDoc } from "./pt-people.js";
+import { ROSTER, DEALERS, CASINO, TEST_STORY, casinoDoc } from "./pt-people.js";
 import { startSim } from "./pt-sim.js";
 const doc = casinoDoc(fsDoc);
 const app = initializeApp({
@@ -97,6 +99,13 @@ function render() {
   $("go").textContent = lock.off ? "Off — turn on" : "On — turn off"; $("go").classList.toggle("on", !lock.off);
   $("status").textContent = lock.off ? "Off. Nothing moves until you turn it back on." : st.driving ? "Running from this page. Aiming for about " + st.target + " players right now." : "Running (another open page is driving it).";
 }
+/* What's happening: the test casino's latest moves (newest first), with a line about who the player is. */
+let lastStory = {};
+function renderFeed(ev) {
+  const clock = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const rows = ev.filter(e => e && e.sim && ROSTER[e.c]).slice(-60).reverse();
+  $("feed").innerHTML = rows.length ? rows.map(e => `<div><b>${clock(e.t)}</b> &nbsp; ${ROSTER[e.c]}: ${e.a}${TEST_STORY[e.c] && /^Seated|^Registered|^Won/.test(e.a) ? ` <span class="muted">— ${TEST_STORY[e.c].story}</span>` : ""}</div>`).join("") : `<div class="muted">Nothing yet.</div>`;
+}
 $("go").onclick = () => { if (sim) sim.setOff(!lock.off); lock.off = !lock.off; render(); };
 $("clearOut").onclick = () => {
   if (!confirm("Log out every simulated player and clear their wait list spots?")) return;
@@ -113,6 +122,7 @@ onAuthStateChanged(getAuth(app), () => {
   onSnapshot(doc(db, "playerTracker", "tablelist"), snap => { tablelist = snap.exists() ? snap.data() : {}; render(); }, () => {});
   onSnapshot(doc(db, "playerTracker", "tables"), snap => { open = snap.exists() ? snap.data() : {}; render(); }, () => {});
   onSnapshot(doc(db, "playerTracker", "waitlist"), snap => { wait = snap.exists() ? snap.data() : {}; render(); }, () => {});
+  onSnapshot(doc(db, "playerTracker", "log"), snap => renderFeed((snap.exists() && snap.data().events) || []), () => {});
   onSnapshot(doc(db, "playerTracker", "simlock"), snap => { lock = snap.exists() ? snap.data() : {}; render(); }, () => {});
 });
 render();

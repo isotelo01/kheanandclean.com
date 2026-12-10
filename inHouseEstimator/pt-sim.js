@@ -13,13 +13,14 @@
    Dealers: each open table gets a dealer who's on shift now (Dealer Schedule), else any free dealer.
    Turn it off: Casino Simulator page (playerTracker/simlock { off: true }). */
 import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { ROSTER, DEALERS, TEST_TYPE, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired } from "./pt-people.js";
+import { ROSTER, DEALERS, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired } from "./pt-people.js";
+import { runsOn, isoOf } from "./repeat.js";
 
 const BASE = CASINO !== "edh" ? {} : {
   1: { game: "Blackjack", seats: [1, 2, 3, 4, 5, 6, 7] }, 2: { game: "Baccarat", seats: [1, 2, 3, 5, 6, 7, 8] },
   3: { game: "Poker", seats: [1, 2, 3, 4, 5, 6, 7, 8, 9] }, 4: { game: "Three Card Poker", seats: [1, 2, 3, 4, 5, 6, 7] },
   5: { game: "Ultimate Texas Hold'em", seats: [1, 2, 3, 4, 5, 6, 7] } };
-const HOUR_W = [.5, .35, .2, .1, .05, .05, .05, .1, .2, .35, .5, .7, .9, 1, 1, 1, 1.05, 1.2, 1.45, 1.6, 1.6, 1.4, 1.1, .8];
+const HOUR_W = [.5, .35, .2, .1, .05, .05, .05, .1, .2, .3, .45, .6, .75, .8, .8, .8, 1.05, 1.25, 1.5, 1.65, 1.65, 1.45, 1.15, .8];   // swing (4 PM-12 AM) busier than days
 const DAY_W = [1.25, .7, .75, .85, 1, 1.45, 1.6];
 const POKER_OPEN = 9, POKER_BREAK = 4;           // open a poker game at 9 waiting; break it under 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
@@ -42,7 +43,7 @@ export function startSim(dbIn, onStatus) {
     const TABLES = () => { const t = {}; for (const [n, b] of Object.entries(BASE)) t[n] = { ...b };
       for (const [n, x] of Object.entries(tablelist)) { if (!x) continue; if (x.deleted) { delete t[n]; continue; }
         const seats = Array.isArray(x.seats) ? x.seats.map(Number) : (BASE[n] || {}).seats, g = x.game || (BASE[n] || {}).game;
-        if (g && seats) t[n] = { game: g, variant: x.variant || "", stakes: x.stakes || "", seats }; }
+        if (g && seats) t[n] = { game: g, variant: x.variant || "", stakes: x.stakes || "", seats, tourney: !!x.simTourney }; }
       for (const t2 of Object.values(t)) { t2.poker = isPokerName(t2.game) || !!t2.variant; t2.gname = t2.variant ? (t2.stakes ? t2.stakes + " " : "") + t2.variant : t2.game; }
       return t; };
     const isOpen = n => !!(open[n] && open[n].open);
@@ -89,16 +90,123 @@ export function startSim(dbIn, onStatus) {
       return out;
     }
 
+    /* ---- Day-shift tournament. Today's tournament that starts between 8 AM and 4 PM (if there isn't one, it makes a
+       daily "Noon Daily (test)"). Players register from an hour before; late registration runs an hour after the
+       start; when it's full, extra players are alternates and get in as seats open (alternates left at the end of late
+       reg are sent home). At the start the clock starts and the tournament takes over tables: the poker table first,
+       then table-game tables (one table game always stays open for cash). Players bust out over time (about half the
+       field an hour), tables break as the field shrinks (players move to open seats), and it ends with a winner. ---- */
+    let tours = {}, clocks = {};
+    const tourneyCards = () => { const k = todayKey(); return new Set(k ? Object.entries(tPlayers(k[0], k[1])).filter(([, p]) => !p.out).map(([c]) => c) : []); };
+    const startOfT = t => +new Date(isoOf(new Date()) + "T" + (t.time || "12:00"));
+    function todayKey() {
+      const iso = isoOf(new Date()), e = Object.entries(tours).find(([, t]) => t && t.name && t.time >= "08:00" && t.time <= "16:00" && runsOn(t, iso));
+      return e ? [e[0], iso] : null;
+    }
+    const tPlayers = (id, iso) => { const t = tours[id] || {}; return t.repeat && t.repeat.type && t.repeat.type !== "once" ? (((t.runs || {})[iso] || {}).players || {}) : (t.players || {}); };
+    const tPatch = (id, iso, card, v) => { const t = tours[id] || {}, rep = t.repeat && t.repeat.type && t.repeat.type !== "once";
+      const P = rep ? ((((t.runs = t.runs || {})[iso] = t.runs[iso] || {}).players = t.runs[iso].players || {})) : (t.players = t.players || {});
+      if (v === null) delete P[card]; else P[card] = { ...(P[card] || {}), ...v };
+      const val = v === null ? deleteField() : v;
+      setDoc(R("tournaments"), rep ? { [id]: { runs: { [iso]: { players: { [card]: val } } } } } : { [id]: { players: { [card]: val } } }, { merge: true }).catch(fail); };
+    const levelLen = (t, i) => { const L = (t.levels || [])[i]; return (L && L.brk ? L.brk : Math.max(1, +t.level || 20)) * MIN; };
+    const nLevels = t => (t.levels && t.levels.length) || 24;
+    function takeTable(n, T) {   // the tournament takes this table
+      const x = tablelist[n] || {}, v = { variant: "Tournament", stakes: "", simTourney: true, prevVariant: x.variant || "", prevStakes: x.stakes || "" };
+      tablelist[n] = { ...x, ...v }; setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail);
+      players(n).forEach(([c]) => leave(c, "table taken for the tournament"));
+      open[n] = { ...(open[n] || {}), open: true, sim: true }; setDoc(R("tables"), { [n]: open[n] }, { merge: true }).catch(fail);
+      T[n].tourney = true;
+    }
+    function giveBack(n) {   // the tournament is done with this table: back to its own game
+      const x = tablelist[n] || {}, v = { variant: x.prevVariant || deleteField(), stakes: x.prevStakes || deleteField(), simTourney: deleteField(), prevVariant: deleteField(), prevStakes: deleteField() };
+      tablelist[n] = { ...x, variant: x.prevVariant || "", stakes: x.prevStakes || "" }; delete tablelist[n].simTourney;
+      setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail);
+      open[n] = { ...(open[n] || {}), open: false }; setDoc(R("tables"), { [n]: open[n] }, { merge: true }).catch(fail);
+    }
+    function tourneyTick(now, T) {
+      let k = todayKey();
+      if (!k && !Object.values(tours).some(t => t && t.sim)) {   // no day tournament at all: make a daily one
+        const id = "simdaily", t = { name: "Noon Daily (test)", date: isoOf(new Date()), time: "12:00", game: "No-Limit Hold'em", buyIn: 100, fee: 20, stack: 20000, level: 20, max: 30, repeat: { type: "daily", days: [] }, sim: true, at: now };
+        tours[id] = t; setDoc(R("tournaments"), { [id]: t }, { merge: true }).catch(fail); k = todayKey();
+      }
+      const held = Object.keys(T).filter(n => T[n].tourney);
+      if (!k || (lock.tdone || {})[k.join("|")]) { held.forEach(giveBack); return; }
+      const [id, iso] = k, t = tours[id], key = id + "|" + iso, st = startOfT(t), P = tPlayers(id, iso);
+      if (now < st - 60 * MIN) { held.forEach(giveBack); return; }
+      const lateEnd = st + 60 * MIN, cash1 = Object.keys(T).find(n => !T[n].poker && !T[n].tourney);   // one table game stays for cash
+      const realPoker = n => isPokerName(T[n].game) || (T[n].poker && !T[n].tourney && T[n].variant);   // a real poker table (not one the tournament borrowed)
+      const cand = [...Object.keys(T).filter(realPoker), ...Object.keys(T).filter(n => !realPoker(n) && n !== cash1)];   // poker table(s) first, so the final table is on poker
+      const capacity = [...new Set(cand)].reduce((a, n) => a + T[n].seats.length, 0), cap = Math.min(+t.max || capacity, capacity);
+      let x2 = +iso.replace(/-/g, ""); const field = 18 + (x2 * 7919) % 20;   // how many show up today (18-37)
+      const reg = Object.entries(P), active = reg.filter(([, p]) => !p.out && !p.alt && p.place !== 1), alts = reg.filter(([, p]) => p.alt && !p.out);
+      /* Registration (an hour before to the end of late reg). */
+      if (now < lateEnd && reg.length < field && Math.random() < .5) {
+        const pool = Object.keys(ROSTER).filter(c => !P[c] && home(c) && !onList(c).length && typeOf(c).games.includes("Poker"));
+        const c = pool[Math.floor(Math.random() * pool.length)];
+        if (c) { const alt = active.length >= cap; tPatch(id, iso, c, { name: ROSTER[c], at: now, sim: true, ...(alt ? { alt: true } : {}) }); log(c, alt ? "Registered as an alternate: " + t.name : "Registered: " + t.name); }
+      }
+      if (now < st) return;
+      /* Clock: start it at the start time; move up a level when one runs out. */
+      let c = clocks[key];
+      if (!c) { c = { level: 0, running: true, endsAt: st + levelLen(t, 0), left: null, sim: true }; clocks[key] = c; setDoc(R("tclock"), { [key]: c }, { merge: true }).catch(fail); }
+      else if (c.sim && c.running && c.endsAt <= now && c.level < nLevels(t) - 1) { c = { ...c, level: c.level + 1, endsAt: c.endsAt + levelLen(t, c.level + 1) }; clocks[key] = c; setDoc(R("tclock"), { [key]: c }, { merge: true }).catch(fail); }
+      /* Busts (from 20 minutes in): about half the field an hour. Alternates get the open seats during late reg. */
+      const live = Object.entries(tPlayers(id, iso)).filter(([, p]) => !p.out && !p.alt && p.place !== 1);
+      if (now > st + 20 * MIN && live.length > 1) {
+        const rate = 1 - Math.pow(.5, TICK / (70 * MIN));
+        let left = live.length;
+        for (const [card] of live) if (left > 1 && Math.random() < rate) {
+          tPatch(id, iso, card, { out: now, place: left }); log(card, "Busted out of " + t.name + " in " + left + (left === 2 ? "nd" : left === 3 ? "rd" : "th") + " place");
+          if (state[card] && state[card].tourney) save(card, { status: "out", totalMs: liveMs(state[card]), seat: null, since: null, breakAt: null, tourney: null });
+          left--;
+          const a = Object.entries(tPlayers(id, iso)).filter(([, p]) => p.alt && !p.out).sort((x, y) => x[1].at - y[1].at)[0];
+          if (a && now < lateEnd) { tPatch(id, iso, a[0], { alt: deleteField() }); delete tPlayers(id, iso)[a[0]].alt; log(a[0], "Alternate got a seat in " + t.name); left++; }
+        }
+      }
+      if (now >= lateEnd) for (const [card] of Object.entries(tPlayers(id, iso)).filter(([, p]) => p.alt && !p.out)) { tPatch(id, iso, card, null); log(card, "Alternate didn't get in; went home"); }
+      const still = Object.entries(tPlayers(id, iso)).filter(([, p]) => !p.out && !p.alt && p.place !== 1);
+      /* Winner: last one standing once late reg is over. */
+      if (now >= lateEnd && still.length === 1) {
+        const [w] = still[0]; tPatch(id, iso, w, { place: 1, out: now }); log(w, "Won " + t.name + "!");
+        if (state[w] && state[w].tourney) save(w, { status: "out", totalMs: liveMs(state[w]), seat: null, since: null, tourney: null });
+        lock.tdone = { ...(lock.tdone || {}), [key]: true }; setDoc(R("simlock"), { tdone: { [key]: true } }, { merge: true }).catch(fail);
+        if (c.sim) setDoc(R("tclock"), { [key]: { ...c, running: false, left: 0 } }, { merge: true }).catch(fail);
+        Object.keys(T).filter(n => T[n].tourney).forEach(giveBack); return;
+      }
+      /* Tables: as many as the field needs (9 to the poker table, 7 to a table game); break the extras. */
+      const order = [...new Set(cand)];
+      let need = 0, seats = 0; for (const n of order) { if (seats >= still.length) break; seats += T[n].seats.length; need++; }
+      const want = order.slice(0, Math.max(1, need));
+      for (const n of want) if (!T[n].tourney && !players(n).some(([, p]) => !p.sim)) takeTable(n, T);
+      for (const n of Object.keys(T).filter(n => T[n].tourney && !want.includes(n))) {   // break this table: its players move
+        players(n).forEach(([card, p]) => { save(card, { ...p, status: "seated", seat: null }); });
+        giveBack(n); T[n].tourney = false;
+      }
+      /* Seat everyone still in who isn't sitting at a tournament table. */
+      for (const [card] of still) {
+        const p = state[card];
+        if (p && p.status === "seated" && p.seat && T[p.table] && T[p.table].tourney) continue;
+        const n = want.find(n => T[n].tourney && freeSeats(n, T[n]).length); if (!n) break;
+        const fs = freeSeats(n, T[n]), sn = fs[Math.floor(Math.random() * fs.length)];
+        save(card, { ...(p || { totalMs: 0 }), status: "seated", table: +n, seat: sn, since: clockStart(open, n), breakAt: null, sim: true, tourney: key });
+        log(card, (p && p.tourney ? "Moved to table " + n + ", seat " + sn : "Seated for " + t.name + ": table " + n + ", seat " + sn), { tb: +n, sn });
+      }
+    }
+
     function tick() {
       if (lock.off) { onStatus && onStatus({ off: true }); return; }
       if (lock.owner !== me && Date.now() - (lock.at || 0) < LOCK_MS) { onStatus && onStatus({ driving: false }); return; }
       lock = { ...lock, owner: me, at: Date.now() }; setDoc(R("simlock"), { owner: me, at: lock.at }, { merge: true }).catch(fail);
       const now = Date.now(), d = new Date(), T = TABLES(), events = [];
       const target = Math.max(2, Math.round(14 * DAY_W[d.getDay()] * HOUR_W[d.getHours()]));
-      const simSeated = Object.entries(state).filter(([c, p]) => p && p.sim && p.status === "seated" && !DEALERS[c]);
+      const simSeated = Object.entries(state).filter(([c, p]) => p && p.sim && p.status === "seated" && !DEALERS[c] && !p.tourney);
+      tourneyTick(now, T);   // the day-shift tournament (below): takes over tables while it runs
+      for (const k of Object.keys(T)) if (T[k].tourney) delete T[k];   // the cash game logic leaves tournament tables alone
 
       /* 1. Seated sim players: walk around (break), come back, or go home. */
-      for (const [c, p] of simSeated) {
+      for (const [c] of simSeated) {
+        const p = state[c]; if (!p || p.status !== "seated" || p.tourney) continue;   // (the tournament may have just moved them)
         if (p.breakAt) { if (now >= p.simBack) { if (p.simBack - p.breakAt > 15 * MIN) leave(c, "away 15 min"); else { save(c, { ...p, breakAt: null, simBack: null, since: clockStart(open, p.table), simNext: now + rnd(20, 70) * MIN }); log(c, "Back at seat " + p.seat + " (table " + p.table + ")", { tb: p.table, sn: p.seat }); } } continue; }
         if (now >= (p.simEnd || 0)) { leave(c); continue; }
         if (now >= (p.simNext || 0)) {
@@ -115,11 +223,13 @@ export function startSim(dbIn, onStatus) {
         players(cl[0]).forEach(([c]) => leave(c, "table closed")); open[cl[0]] = { ...open[cl[0]], open: false }; setDoc(R("tables"), { [cl[0]]: open[cl[0]] }, { merge: true }).catch(fail); } }
 
       /* 3. Poker: open at 9 waiting, break under 4 (players back on the list, up front). Poker tables need a game picked. */
+      const hr = d.getHours(), marathon = (+isoOf(d).replace(/-/g, "")) % 4 === 0;   // about one day in four a poker game runs all night
+      const breakAt = hr >= 1 && hr < 10 && !marathon ? 6 : POKER_BREAK;              // overnight, short games break sooner
       for (const [n, t] of Object.entries(T).filter(([, t]) => t.poker)) {
         if (!t.variant) { const v = { variant: "No-Limit Hold'em", stakes: "1/3" }; tablelist[n] = { ...(tablelist[n] || {}), ...v }; setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail); t.variant = v.variant; t.stakes = v.stakes; t.gname = "1/3 No-Limit Hold'em"; }
         const gid = gidFor(t.gname), L = listOf(gid).filter(([, v]) => !v.call), pl = players(n);
         if (!isOpen(n) && L.length >= POKER_OPEN) { open[n] = { ...(open[n] || {}), open: true, sim: true }; setDoc(R("tables"), { [n]: open[n] }, { merge: true }).catch(fail); }
-        else if (isOpen(n) && open[n].sim && pl.length < POKER_BREAK && pl.every(([, p]) => p.sim) && now - (open[n].simAt || 0) > 20 * MIN) {
+        else if (isOpen(n) && open[n].sim && pl.length < breakAt && pl.every(([, p]) => p.sim) && now - (open[n].simAt || 0) > 20 * MIN) {
           pl.forEach(([c], i) => { leave(c, "game broke"); addWait(c, gid, false, 1 + i); });
           open[n] = { ...open[n], open: false }; setDoc(R("tables"), { [n]: open[n] }, { merge: true }).catch(fail);
         }
@@ -136,11 +246,12 @@ export function startSim(dbIn, onStatus) {
       /* 4. New arrivals until the room hits the target (a few per tick when it's way under). */
       const inRoom = simSeated.length + Object.values(wait).filter(v => v && v.sim).length;
       let arrivals = inRoom < target ? Math.min(4, Math.ceil((target - inRoom) / 3)) : (Math.random() < .15 ? 1 : 0);
-      const pool = Object.keys(ROSTER).filter(c => home(c) && !onList(c).length);
+      const inT = tourneyCards(), pool = Object.keys(ROSTER).filter(c => home(c) && !onList(c).length && !inT.has(c));
+      const inWin = c => { const w = (TEST_STORY[c] || {}).when; if (!w) return true; const h = hr < w[0] && hr + 24 < w[1] ? hr + 24 : hr; return h >= w[0] && h < w[1]; };
       while (arrivals-- > 0 && pool.length) {
-        const wts = pool.map(c => { const Ty = typeOf(c); return Ty.perWk * (Ty.days && !Ty.days.includes(d.getDay()) ? .2 : 1); });
+        const wts = pool.map(c => { const Ty = typeOf(c); return Ty.perWk * (Ty.days && !Ty.days.includes(d.getDay()) ? .2 : 1) * (inWin(c) ? 3 : .3); });   // they come in at their usual time
         let r = Math.random() * wts.reduce((a, b) => a + b, 0), i = 0; while ((r -= wts[i]) > 0 && i < pool.length - 1) i++;
-        const c = pool.splice(i, 1)[0], Ty = typeOf(c), wantsPoker = Ty.games.includes("Poker") && Math.random() < (Ty.games.length === 1 ? 1 : .35);
+        const c = pool.splice(i, 1)[0], Ty = typeOf(c), wantsPoker = Ty.games.includes("Poker") && Math.random() < (Ty.games.length === 1 ? 1 : .35) * (hr >= 2 && hr < 9 ? .1 : 1);   // poker players don't come in overnight
         if (wantsPoker) {
           const pk = Object.entries(T).find(([, t]) => t.poker); if (!pk) continue;
           const [n, t] = pk, gid = gidFor(t.gname), fs = isOpen(n) ? freeSeats(n, t) : [];
@@ -183,6 +294,7 @@ export function startSim(dbIn, onStatus) {
 
     on("poc", v => state = v); on("tables", v => open = v); on("tablelist", v => tablelist = v); on("waitgames", v => games = v);
     on("waitlist", v => wait = v); on("dealerSched", v => sched = v); on("simlock", v => lock = v); on("guests", v => guests = v); on("rotation", v => rot = v);
+    on("tournaments", v => tours = v); on("tclock", v => clocks = v);
     setTimeout(() => { tick(); timer = setInterval(tick, TICK); }, 4000);   // give the listeners a moment to load
     return { stop: () => clearInterval(timer), setOff: off => { lock.off = off; setDoc(R("simlock"), { off }, { merge: true }).catch(fail); } };
   })();
