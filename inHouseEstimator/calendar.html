@@ -96,6 +96,14 @@ body.dayMode #backBtn{display:inline-flex}
 .b-misc{background:#eaf4ff;border-color:#3d8fe0;color:#1b4a7a}
 .b-job{background:#e4f5e8;border-color:#2e9e4f;color:#17603a}
 .b-edh{background:#fcf0c8;border-color:var(--gold);color:#6b4e0e}
+/* Work shift at Cordova (saved as an all-day Misc so booking stays blocked): purple. */
+.b-cordova{background:#efe6fb;border-color:#8b5cf6;color:#4c1d95}
+.dview .dcard.b-cordova{background:#efe6fb}
+.wsdays{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:8px 0}
+.wsdays button{padding:8px 0;border-radius:10px;border:1px solid #c9b6f0;background:#fff;color:#4c1d95;font:600 13px system-ui,sans-serif;cursor:pointer;line-height:1.2}
+.wsdays button.on{background:#8b5cf6;border-color:#8b5cf6;color:#fff}
+.wsdays button.has{opacity:.45;cursor:default}
+.wsdays .wd{font-size:11px;color:#777;text-align:center;font-weight:700}
 /* From his personal Google Calendar (read only): grey. */
 .gev{background:#eef0f3;border-color:#8a94a6;color:#3b4250}
 .dview .dcard.gev{background:#2a3140}
@@ -409,6 +417,7 @@ dialog::backdrop{background:rgba(10,14,22,.55)}
   <div class="bar">
     <button type="button" class="ghost" id="viewBtn">Month</button>
     <button type="button" class="ghost" id="backBtn">Open month</button>
+    <button type="button" class="ghost" id="shiftBtn" style="margin-left:auto;background:#8b5cf6;border-color:#8b5cf6;color:#fff" title="Add Cordova graveyard days (blocks the day)">+ Work shift</button>
   </div>
   <div id="note" class="msg" hidden></div>
   <div id="view"><div class="msg">Loading&hellip;</div></div>
@@ -667,8 +676,9 @@ function chip(j, full){
 }
 
 /* Misc / Job / EDH on the calendar. A late EDH shift also shows on the next morning (dashed). */
-const blkChip = (b, full) => '<button type="button" class="job blk b-' + b.kind + '" data-blk="' + esc(b.id) + '">' +
-  '<span class="tm">' + spanText(b) + '</span>' + (b.kind === "edh" ? "EDH" : esc(b.note || (b.kind === "job" ? "Job" : "Misc"))) +
+const isShift = b => b.shift === "cordova";   // Work shift (Cordova graveyard): an all-day Misc underneath
+const blkChip = (b, full) => '<button type="button" class="job blk b-' + (isShift(b) ? "cordova" : b.kind) + '" data-blk="' + esc(b.id) + '">' +
+  (isShift(b) ? '<span class="tm">All day</span>Cordova' : '<span class="tm">' + spanText(b) + '</span>' + (b.kind === "edh" ? "EDH" : esc(b.note || (b.kind === "job" ? "Job" : "Misc")))) +
   (full ? '<span class="sub">' + esc(ruleOf(b)) + '</span>' : '') + '</button>';
 const carryChip = (b, full) => '<button type="button" class="job blk b-edh carry" data-blk="' + esc(b.id) + '">' +
   '<span class="tm">AM</span>Blocked' + (full ? '<span class="sub">EDH ' + time12(b.time) + ' shift the night before</span>' : '') + '</button>';
@@ -836,9 +846,9 @@ const refLine = b => {
   return '<div class="dcrow">#' + esc(b.ref) + (j ? ' \u00b7 <a href="./quote.html?id=' + encodeURIComponent(j.id) +
     '" target="_blank" rel="noopener">Open quote</a> \u00b7 <a href="./job-sheet.html?id=' + encodeURIComponent(j.id) + '">Job sheet</a>' : '') + '</div>';
 };
-const blkCard = b => '<article class="dcard blk b-' + b.kind + '">' +
-  '<div class="dctime">' + spanText(b) + '</div>' +
-  '<div><button type="button" class="dcname" data-blk="' + esc(b.id) + '">' + KINDS[b.kind] + '</button>' +
+const blkCard = b => '<article class="dcard blk b-' + (isShift(b) ? "cordova" : b.kind) + '">' +
+  '<div class="dctime">' + (isShift(b) ? "All day" : spanText(b)) + '</div>' +
+  '<div><button type="button" class="dcname" data-blk="' + esc(b.id) + '">' + (isShift(b) ? "Work shift" : KINDS[b.kind]) + '</button>' +
     (b.note ? '<div class="dcrow">' + esc(b.note) + '</div>' : '') + refLine(b) +
     '<div class="dcsvc">' + esc(ruleOf(b)) + '</div>' +
     '<div class="blkacts"><button type="button" class="ghost" data-editblk="' + esc(b.id) + '">Edit</button>' +
@@ -1226,10 +1236,45 @@ async function saveBlock(kind){
   else { const d = fromKey(date); month = new Date(d.getFullYear(), d.getMonth(), 1); renderMonth(); }
 }
 
+/* ---- Work shift: Cordova graveyard, set for now. Tap the days he works (next 5 weeks) and it blocks each whole day.
+   Saved as { kind: "misc", time "01:00", end "24:00", note "Cordova graveyard", shift: "cordova" } so the booking
+   rules (Misc across AM and PM = whole day) keep customers off those days. ---- */
+function showShiftForm(){
+  const start = fromKey(todayKey()); start.setDate(start.getDate() - start.getDay());   // from this week's Sunday
+  const picked = new Set(), has = k => (blocksByDay.get(k) || []).some(isShift);
+  const draw = () => {
+    let h = ["S","M","T","W","T","F","S"].map(d => '<div class="wd">' + d + '</div>').join("");
+    for (let i = 0; i < 35; i++) { const d = addDays(start, i), k = keyOf(d), past = k < todayKey();
+      h += '<button type="button" data-wsd="' + k + '" class="' + (has(k) ? "has" : picked.has(k) ? "on" : "") + '"' + (past || has(k) ? ' disabled' : '') +
+        (past ? ' style="opacity:.3"' : '') + '>' + (d.getDate() === 1 || i === 0 ? d.toLocaleDateString(undefined, { month: "short" }) + " " : "") + d.getDate() + '</button>'; }
+    document.getElementById("wsGrid").innerHTML = h;
+    document.getElementById("wsSave").textContent = picked.size ? "Add " + picked.size + (picked.size > 1 ? " shifts" : " shift") : "Tap the days you work";
+    document.getElementById("wsSave").disabled = !picked.size;
+  };
+  openDlg('<h3>Work shift</h3><p class="state">Cordova &middot; graveyard &middot; blocks the whole day. Tap the days you work. Faded = already on.</p>' +
+    '<div class="wsdays" id="wsGrid"></div><p class="err" id="sErr" role="alert"></p>' +
+    '<div class="acts"><button type="button" class="new" id="wsSave">Tap the days you work</button><button type="button" class="ghost" data-close>Cancel</button></div>');
+  document.getElementById("wsGrid").onclick = e => { const x = e.target.closest("[data-wsd]"); if (!x || x.disabled) return; const k = x.dataset.wsd; picked.has(k) ? picked.delete(k) : picked.add(k); draw(); };
+  document.getElementById("wsSave").onclick = async () => {
+    const btn = document.getElementById("wsSave"); btn.disabled = true;
+    try {
+      for (const date of [...picked].sort()) {
+        const b = { kind: "misc", date, time: "01:00", end: "24:00", note: "Cordova graveyard", shift: "cordova" };
+        const ref = await addDoc(collection(db, "calendarBlocks"), { ...b, createdAt: serverTimestamp() });
+        blocks.push({ ...b, id: ref.id });
+      }
+    } catch (e) { console.error(e); document.getElementById("sErr").textContent = "Could not save: " + e.message; btn.disabled = false; return; }
+    index(); dlg.close();
+    if (dayKey) setDay(dayKey); else if (phone()) showWeek(todayKey()); else renderMonth();
+  };
+  draw();
+}
+document.getElementById("shiftBtn").addEventListener("click", showShiftForm);
+
 function showBlock(b){
   const next = carries(b) ? " (" + shortDay(addDays(fromKey(b.date), 1)) + ")" : "";
-  openDlg('<h3>' + KINDS[b.kind] + '</h3>' +
-    '<p class="when">' + esc(longDay(b.date)) + (b.kind === "edh" ? ' at ' + time12(b.time) : ', ' + spanText(b)) + '</p>' +
+  openDlg('<h3>' + (isShift(b) ? "Work shift" : KINDS[b.kind]) + '</h3>' +
+    '<p class="when">' + esc(longDay(b.date)) + (isShift(b) ? ', all day' : b.kind === "edh" ? ' at ' + time12(b.time) : ', ' + spanText(b)) + '</p>' +
     '<p class="state">' + esc(ruleOf(b) + next) + '</p>' +
     rrow("Note", b.note ? esc(b.note) : "") + refLine(b) +
     '<p class="err" id="sErr" role="alert"></p>' +
