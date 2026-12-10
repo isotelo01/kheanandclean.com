@@ -410,8 +410,10 @@ function buildItem(it) {
   g.traverse(o => { if (o.isMesh) { o.castShadow = !F.flat; o.receiveShadow = true; } });
   g.userData.it = it; place(g); furn.add(g); return g;
 }
+// the characters and furniture are drawn smaller than the house, so every room is roomier to walk around in
+const K = .68;
 function place(g) {
-  const it = g.userData.it, s = it.s || 1;
+  const it = g.userData.it, s = (it.s || 1) * K;
   g.position.set(it.x, (it.f ? UP : 0) + (it.y || 0), it.z); g.rotation.y = it.r || 0; g.scale.setScalar(s);
   g.visible = it.f === 0 || floorShown === 1 || !!walker;   // walking inside: the whole castle is there
 }
@@ -543,7 +545,7 @@ const isFloorish = h => { let o = h.object; while (o.parent && o.parent !== furn
 
 /* ---------- walk around as Molly or Pippi (third person) ---------- */
 let walker = null, walkTarget = null, joyV = { x: 0, y: 0 }, lastSave = 0, dot = null;
-const SPEED = 9, RAD = .8;
+const SPEED = 7.5, RAD = .8 * K;
 function groundAt(x, z, f) {             // which floor and how high you'd stand at x,z (null = can't stand there)
   if (f === 1) {
     if (Math.abs(x) < 6 && z > 2.05) {   // the open Grand Hall below the balcony
@@ -584,7 +586,7 @@ function startWalk(kind) {
   document.getElementById('joy').classList.add('on');
   curRoom = null; showFloor(0);
   // third person: camera close behind her, a little above her head
-  const tgt = new THREE.Vector3(it.x, (it.f ? UP : 0) + (it.y || 0) + 3, it.z);
+  const tgt = new THREE.Vector3(it.x, (it.f ? UP : 0) + (it.y || 0) + 3 * K, it.z);
   const behind = new THREE.Vector3(-Math.sin(it.r), 0, -Math.cos(it.r)).multiplyScalar(CAM_D * .93).add(new THREE.Vector3(0, CAM_D * .36, 0));
   fly = { t0: performance.now(), a: [controls.target.clone(), camera.position.clone()], b: [tgt, tgt.clone().add(behind)] };
   controls.enableZoom = false; controls.minDistance = 1; controls.maxDistance = 100; controls.minPolarAngle = .35; controls.maxPolarAngle = 1.62;
@@ -599,7 +601,7 @@ function stopWalk() {
 }
 
 /* ---------- third-person camera: stays behind her, never goes through walls, ceilings or the roof ---------- */
-const CAM_D = 8.5;                        // how far behind her the camera sits
+const CAM_D = 7;                        // how far behind her the camera sits
 let camD = CAM_D;                         // pinch / mouse wheel changes it while walking
 const camRay = new THREE.Raycaster();
 let blockers = null;                      // every solid piece of the house (walls, trim, stairs, ceilings, roof); not the glass
@@ -652,7 +654,7 @@ function standUp(g) {
   if (!g) return; const it = g.userData.it, fig = g.children[0];
   if (fig) { fig.rotation.x = 0; fig.position.z = 0; }
   if (walker && walker.sat) {
-    const f = walker.sat; it.x = f.x + Math.sin(f.r || 0) * 2.6; it.z = f.z + Math.cos(f.r || 0) * 2.6; it.y = 0;
+    const f = walker.sat; it.x = f.x + Math.sin(f.r || 0) * 2.6 * K; it.z = f.z + Math.cos(f.r || 0) * 2.6 * K; it.y = 0;
     const ok = groundAt(it.x, it.z, it.f); if (!ok || hitsWall(it.x, it.z, it.f)) { it.x = f.x; it.z = f.z; }
     walker.sat = null; place(g);
   }
@@ -661,7 +663,7 @@ function useThing(g) {
   const f = g.userData.it, a = ACT[f.t] || {}, it = walker.it, s = f.s || 1;
   if (a.sit || a.lie) {                   // sit on it / lie down on it
     standUp(walker.g); walker.sat = f; walkTarget = null; if (dot) dot.visible = false;
-    it.x = f.x; it.z = f.z; it.f = f.f; it.y = (f.y || 0) + (a.sit || a.lie) * s; it.r = f.r || 0;
+    it.x = f.x; it.z = f.z; it.f = f.f; it.y = (f.y || 0) + (a.sit || a.lie) * s * K; it.r = f.r || 0;
     const fig = walker.g.children[0]; if (a.lie && fig) { fig.rotation.x = -Math.PI / 2; fig.position.z = .6; }   // head on the pillow
     place(walker.g); snd('sit'); return;
   }
@@ -686,7 +688,7 @@ function teleport(r) {
   const it = walker.it; it.x = (r.x[0] + r.x[1]) / 2; it.z = (r.z[0] + r.z[1]) / 2; it.f = r.f; it.y = 0;
   if (r.id === 'foyer') { it.x = 0; it.z = 16; it.y = (18 - 16) / 6 * 5; }
   walkTarget = null; relink(); it.moved = 1; save(); place(walker.g);
-  const tgt = new THREE.Vector3(it.x, (it.f ? UP : 0) + it.y + 3, it.z);
+  const tgt = new THREE.Vector3(it.x, (it.f ? UP : 0) + it.y + 3 * K, it.z);
   fly = { t0: performance.now(), a: [controls.target.clone(), camera.position.clone()], b: [tgt, tgt.clone().add(new THREE.Vector3(0, camD * .42, camD * .9))] };
   showFloor(it.f); updateLabel();
 }
@@ -763,7 +765,7 @@ function walkStep(dt, t) {
   const showUp = it.f === 1 || it.y > 6.5 ? 1 : 0; if (showUp !== floorShown) showFloor(showUp);
   if (t - lastSave > 1.5) { lastSave = t; if (relink()) it.moved = 1; save(); updateLabel(); }
   // camera follows
-  const tgt = new THREE.Vector3(it.x, (it.f ? UP : 0) + it.y + 3, it.z), delta = tgt.clone().sub(controls.target);
+  const tgt = new THREE.Vector3(it.x, (it.f ? UP : 0) + it.y + 3 * K, it.z), delta = tgt.clone().sub(controls.target);
   if (!fly) { controls.target.add(delta); camera.position.add(delta); }
 }
 selEl.addEventListener('click', ev => {
@@ -802,7 +804,7 @@ renderer.setAnimationLoop(() => {
   if (walker) {
     walkStep(dt, t);
     if (!fly) {                           // camera keeps her head in the middle (also when she sits or lies down)
-      const it = walker.it, head = new THREE.Vector3(it.x, (it.f ? UP : 0) + (it.y || 0) + 3, it.z), d = head.sub(controls.target);
+      const it = walker.it, head = new THREE.Vector3(it.x, (it.f ? UP : 0) + (it.y || 0) + 3 * K, it.z), d = head.sub(controls.target);
       controls.target.add(d); camera.position.add(d); thirdPerson();
     }
   }
