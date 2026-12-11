@@ -342,6 +342,11 @@ function avalancheBody(truck, t) {
   // front: headlamps, grille, bumper (drawn), with a little depth for the grille bar
   const fH = (46 - 16) * s, front = new THREE.Mesh(new THREE.PlaneGeometry(BW + .03, fH), new THREE.MeshStandardMaterial({ map: svgTexture(avalancheFrontSVG(t), 1064, 400), roughness: .35, metalness: .2 }));
   front.position.set(X(0) + .022, Y(31), 0); front.rotation.y = Math.PI / 2; truck.add(front);
+  [1, -1].forEach(sd => {   // headlights on
+    const z = sd * (BW / 2 - .16), y = Y(40.5), x = X(0) + .035;
+    const lens = mesh(new THREE.BoxGeometry(.02, .15, .2), LIT, false); lens.position.set(x, y, z); truck.add(lens);
+    lampGlow(truck, x + .06, y, z, .6); lampBeam(truck, x + .05, y, z, 3, .5, .1);
+  });
   // sides: door seams, handles, name
   [1, -1].forEach(sd => {
     const tex = svgTexture(avalancheSideSVG(t, sd > 0), 2216, 350);
@@ -509,6 +514,62 @@ function fireBody(truck, t) {
   return stacks;
 }
 
+// lights that are on: a soft glow around the lamp and a faint beam of light shining forward
+let glowTexC = null;
+function glowTex() {
+  if (glowTexC) return glowTexC;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d');
+  const g = c.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.25, 'rgba(255,240,180,.75)'); g.addColorStop(1, 'rgba(255,220,120,0)');
+  c.fillStyle = g; c.fillRect(0, 0, 128, 128); glowTexC = new THREE.CanvasTexture(cv); return glowTexC;
+}
+function lampGlow(parent, x, y, z, size = .7, color = '#fff2b0') {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  sp.position.set(x, y, z); sp.scale.set(size, size, 1); parent.add(sp); return sp;
+}
+function lampBeam(parent, x, y, z, len = 3.2, r = .9, tilt = .12, width = 1) {
+  const geo = new THREE.ConeGeometry(r, len, 24, 1, true); geo.translate(0, -len / 2, 0);   // tip at the lamp
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#fff3c4', transparent: true, opacity: .07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  m.position.set(x, y, z); m.rotation.z = Math.PI / 2 - tilt; m.scale.z = width; parent.add(m); return m;   // point forward (+x), a little down
+}
+function underglowTex() {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 192; const c = cv.getContext('2d');
+  const g = c.createRadialGradient(128, 96, 10, 128, 96, 120); g.addColorStop(0, 'rgba(255,255,255,.9)'); g.addColorStop(.5, 'rgba(255,255,255,.35)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g; c.fillRect(0, 0, 256, 192); return new THREE.CanvasTexture(cv);
+}
+// name lettering for the tailgate, styled to each truck
+const TAILGATE_STYLE = {
+  flames:  { font: 'italic 900 150px Futura, "Arial Black", sans-serif', fill: ['#ffd60a', '#ff6a00'], stroke: '#111' },
+  skull:   { font: '400 150px Chalkduster, "Chalkboard SE", "Comic Sans MS", cursive', fill: ['#f5f5f0', '#cfd8c8'], stroke: '#000', glow: '#9be564' },
+  bolt:    { font: 'italic 900 150px "Futura-CondensedExtraBold", Impact, "Arial Black", sans-serif', fill: ['#fff7a0', '#ffd60a'], stroke: '#0b2d6b', glow: '#bde8ff' },
+  dragon:  { font: '700 140px Papyrus, Copperplate, Georgia, serif', fill: ['#d6ff6a', '#3aa13a'], stroke: '#0e3d14' },
+  mad:     { font: '900 150px "Marker Felt", Impact, "Arial Black", sans-serif', fill: ['#ff3b30', '#b00000'], stroke: '#111', shake: true },
+  rainbow: { font: '900 140px "Arial Rounded MT Bold", "Chalkboard SE", sans-serif', rainbow: true, stroke: '#fff' },
+  fire:    { font: '700 120px Copperplate, Georgia, serif', fill: ['#f6d365', '#e0a020'], stroke: '#7a0000' },
+  tow:     { font: '700 130px "American Typewriter", "Courier New", monospace', fill: ['#111', '#111'], stroke: '#f2c94c', plate: '#f2c94c' }
+};
+function tailgateTex(t) {
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256; const c = cv.getContext('2d');
+  const st = TAILGATE_STYLE[t.deco] || { font: '900 140px "Arial Black", sans-serif', fill: ['#fff', '#ddd'], stroke: '#111' };
+  if (st.plate) { c.fillStyle = st.plate; c.beginPath(); c.roundRect(40, 30, 944, 196, 26); c.fill(); c.lineWidth = 10; c.strokeStyle = '#111'; c.stroke(); }
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  const name = t.name.toUpperCase(); let size = parseInt(st.font.match(/(\d+)px/)[1], 10);
+  c.font = st.font; while (c.measureText(name).width > 900 && size > 40) { size -= 6; c.font = st.font.replace(/\d+px/, size + 'px'); }   // shrink to fit
+  if (st.glow) { c.shadowColor = st.glow; c.shadowBlur = 24; }
+  c.lineJoin = 'round'; c.lineWidth = 16; c.strokeStyle = st.stroke;
+  if (st.rainbow) {   // every letter a different mane color
+    const cols = ['#ff6fb1', '#ff9f43', '#ffd23f', '#3fbf73', '#3f9be0', '#9b6cff'], w = c.measureText(name).width; let x = 512 - w / 2;
+    c.textAlign = 'left'; [...name].forEach((ch, i) => { c.strokeText(ch, x, 132); c.fillStyle = cols[i % cols.length]; c.fillText(ch, x, 132); x += c.measureText(ch).width; });
+  } else if (st.shake) {   // mad: letters jumping around
+    const w = c.measureText(name).width; let x = 512 - w / 2; c.textAlign = 'left';
+    [...name].forEach((ch, i) => { const dy = (i % 2 ? -1 : 1) * 10, r = (i % 3 - 1) * .08; c.save(); c.translate(x, 132 + dy); c.rotate(r); c.strokeText(ch, 0, 0); const g = c.createLinearGradient(0, -60, 0, 60); g.addColorStop(0, st.fill[0]); g.addColorStop(1, st.fill[1]); c.fillStyle = g; c.fillText(ch, 0, 0); c.restore(); x += c.measureText(ch).width; });
+  } else {
+    c.strokeText(name, 512, 132);
+    const g = c.createLinearGradient(0, 60, 0, 200); g.addColorStop(0, st.fill[0]); g.addColorStop(1, st.fill[1]); c.fillStyle = g; c.fillText(name, 512, 132);
+  }
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8; return tx;
+}
+const LIT = std('#fff6c8', { emissive: '#ffe48a', emissiveIntensity: 2.2 });
+
 export function buildTruck(t) {
   const truck = new THREE.Group(), wheels = [];
   const bodyMat = std(t.body, { metalness: .35, roughness: .35 });
@@ -612,15 +673,15 @@ export function buildTruck(t) {
       const puff = mesh(new THREE.SphereGeometry(.24, 20, 14), std(MANE[i % 3], { roughness: .7 }));
       puff.position.set(P(130 + i * 5.5, 0).x, roofY + .1, (i % 2 ? .28 : -.28)); truck.add(puff);
     }
-  } else if (t.deco === 'dragon') {
-    for (let x = 116; x <= 172; x += 14) {
+  } else {
+    if (t.deco === 'dragon') for (let x = 116; x <= 160; x += 14) {   // spikes down the roof, light bar up front
       const sp = mesh(new THREE.ConeGeometry(.13, .38, 4), accentMat);
       sp.position.set(P(x, 0).x, roofY + .19, 0); truck.add(sp);
     }
-  } else {
-    const bar = mesh(new THREE.BoxGeometry(.9, .07, W - .3), BLACK); bar.position.set(P(153, 0).x, roofY, 0); truck.add(bar);
-    const lightMat = std('#ffd60a', { emissive: '#ffb300', emissiveIntensity: .6 });
-    [-0.5, -0.17, 0.17, 0.5].forEach(z => { const l = mesh(new THREE.BoxGeometry(.16, .14, .18), lightMat); l.position.set(P(153, 0).x + .25, roofY + .1, z); truck.add(l); });
+    const bx = P(t.deco === 'dragon' ? 172 : 153, 0).x;
+    const bar = mesh(new THREE.BoxGeometry(t.deco === 'dragon' ? .4 : .9, .07, W - .3), BLACK); bar.position.set(bx, roofY, 0); truck.add(bar);
+    const lx = bx + (t.deco === 'dragon' ? .1 : .25);
+    [-0.5, -0.17, 0.17, 0.5].forEach(z => { const l = mesh(new THREE.BoxGeometry(.16, .14, .18), LIT); l.position.set(lx, roofY + .1, z); truck.add(l); lampGlow(truck, lx + .1, roofY + .1, z, .55); });   // roof lights on
   }
 
   if (t.deco === 'tow') {
@@ -642,6 +703,23 @@ export function buildTruck(t) {
     const tip = new THREE.Object3D(); tip.position.set(ex.position.x, ex.position.y + .38, ex.position.z); truck.add(tip); stacks.push(tip);   // where smoke comes out
   });
   }   // end of the cartoon body
+
+  // each truck's name on its tailgate, small, in lettering that fits its personality
+  {
+    const rear = t.real === 'avalanche' ? { x: -1.766 - .03, y: BODY_Y + .61, w: 1.1 }
+      : t.real === 'firetruck' ? { x: (36 - 275) * (2.4 / 280) - .05, y: 2.12 + 25 * (2.4 / 280), w: 1.25 }
+      : { x: P(30, 0).x - .06, y: BODY_Y + P(0, 76).y, w: W * .85 };
+    const tg = new THREE.Mesh(new THREE.PlaneGeometry(rear.w, rear.w / 4), new THREE.MeshStandardMaterial({ map: tailgateTex(t), transparent: true, roughness: .45, depthWrite: false }));
+    tg.position.set(rear.x, rear.y, 0); tg.rotation.y = -Math.PI / 2; tg.renderOrder = 2; truck.add(tg);
+  }
+  if (t.deco === 'rainbow') {
+    // pink underglow: neon tubes under the body and a pink pool of light on the ground
+    const neon = std('#ff4fb0', { emissive: '#ff3aa8', emissiveIntensity: 2.4 });
+    [1, -1].forEach(sd => { const tube = mesh(new THREE.CylinderGeometry(.03, .03, P(214, 0).x - P(40, 0).x, 8), neon, false); tube.rotation.z = Math.PI / 2; tube.position.set((P(214, 0).x + P(40, 0).x) / 2, BODY_Y - .03, sd * (W / 2 - .12)); truck.add(tube); });
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 3.4), new THREE.MeshBasicMaterial({ map: underglowTex(), color: '#ff5cb8', transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false }));
+    pool.rotation.x = -Math.PI / 2; pool.position.set((P(214, 0).x + P(40, 0).x) / 2, .03, 0); pool.renderOrder = 1; truck.add(pool);
+    lampGlow(truck, P(127, 0).x, BODY_Y - .15, 0, 2.2, '#ff6cc0');
+  }
 
   // chassis, axles, springs
   const chassis = mesh(new THREE.BoxGeometry(3.1, .2, 1.1), std('#444', { metalness: .6 }));
