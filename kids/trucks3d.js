@@ -422,15 +422,16 @@ export function buildTruck(t) {
   const chassis = mesh(new THREE.BoxGeometry(3.1, .2, 1.1), std('#444', { metalness: .6 }));
   chassis.position.set(0, BODY_Y - .2, 0); truck.add(chassis);
   const WX = [-1.2, 1.2];
+  const unsprung = new Set(), coils = [], shocks = [], shafts = [];   // the parts that stay with the wheels when the body moves on its springs
   WX.forEach(x => {
     const axle = mesh(new THREE.CylinderGeometry(.09, .09, 2.5, 12), std('#555', { metalness: .7 }));
-    axle.rotation.x = Math.PI / 2; axle.position.set(x, TIRE_R, 0); truck.add(axle);
+    axle.rotation.x = Math.PI / 2; axle.position.set(x, TIRE_R, 0); truck.add(axle); unsprung.add(axle);
     [1, -1].forEach(side => {
       const spring = mesh(new THREE.TubeGeometry(new Helix(.12, BODY_Y - .2 - TIRE_R, 6), 80, .03, 6), accentMat);
-      spring.position.set(x, TIRE_R, side * .55); truck.add(spring);
+      spring.position.set(x, TIRE_R, side * .55); truck.add(spring); coils.push(spring);
       const shock = mesh(new THREE.CylinderGeometry(.045, .045, BODY_Y - TIRE_R, 8), std('#ddd', { metalness: .8 }));
-      shock.position.set(x, (BODY_Y + TIRE_R) / 2 - .1, side * .55); truck.add(shock);
-      const w = tire(t); w.position.set(x, TIRE_R, side * (W / 2 + TIRE_W / 2 + .05)); truck.add(w); wheels.push(w);
+      shock.position.set(x, (BODY_Y + TIRE_R) / 2 - .1, side * .55); truck.add(shock); shocks.push(shock);
+      const w = tire(t); w.position.set(x, TIRE_R, side * (W / 2 + TIRE_W / 2 + .05)); truck.add(w); wheels.push(w); unsprung.add(w);
     });
   });
 
@@ -453,18 +454,41 @@ export function buildTruck(t) {
   WX.forEach(x => {
     const s = Math.sign(x);                           // +1 front axle, -1 rear axle
     // axle housing tubes out to each wheel
-    [1, -1].forEach(side => rod(V(x, TIRE_R, side * .2), V(x, TIRE_R, side * 1.25), .13, iron));
+    [1, -1].forEach(side => unsprung.add(rod(V(x, TIRE_R, side * .2), V(x, TIRE_R, side * 1.25), .13, iron)));
     // differential "pumpkin" with its cover facing the middle of the truck
-    const diff = ball(V(x, TIRE_R, 0), .3, iron); diff.scale.set(1, 1, .85);
+    const diff = ball(V(x, TIRE_R, 0), .3, iron); diff.scale.set(1, 1, .85); unsprung.add(diff);
     const cover = mesh(new THREE.CylinderGeometry(.22, .22, .07, 18), steel);
-    cover.rotation.z = Math.PI / 2; cover.position.set(x + s * .28, TIRE_R, 0); truck.add(cover);
+    cover.rotation.z = Math.PI / 2; cover.position.set(x + s * .28, TIRE_R, 0); truck.add(cover); unsprung.add(cover);
     // pinion snout pointing at the transmission, then the driveshaft with U-joints
     const pinionEnd = V(x - s * .42, TIRE_R + .02, 0);
-    rod(V(x - s * .2, TIRE_R, 0), pinionEnd, .09, iron);
+    unsprung.add(rod(V(x - s * .2, TIRE_R, 0), pinionEnd, .09, iron));
     const transEnd = s > 0 ? V(.47, TRANS_Y - .02, 0) : V(-.39, TRANS_Y - .08, 0);
-    ball(pinionEnd, .075, steel); ball(transEnd, .075, steel);
-    rod(pinionEnd, transEnd, .055, steel);
+    unsprung.add(ball(pinionEnd, .075, steel)); ball(transEnd, .075, steel);
+    const shaft = rod(pinionEnd, transEnd, .055, steel); shafts.push({ m: shaft, a: pinionEnd, b: transEnd, len: pinionEnd.distanceTo(transEnd) });
   });
+
+  // suspension: the body (everything but the axles, wheels and drivetrain under them) rides on the springs
+  const body = new THREE.Group(), special = new Set([...coils, ...shocks, ...shafts.map(f => f.m)]);
+  [...truck.children].forEach(o => { if (!unsprung.has(o) && !special.has(o)) body.add(o); });
+  truck.add(body);
+  const COIL_L = BODY_Y - .2 - TIRE_R, SHOCK_L = BODY_Y - TIRE_R, SHOCK_BOT = (BODY_Y + TIRE_R) / 2 - .1 - SHOCK_L / 2;
+  const tb = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  truck.userData.susp = {
+    cF: 0, cR: 0, vF: 0, vR: 0, air: false,
+    apply() {                      // cF / cR: how far each end of the body has sunk on its springs (- = wheels hanging down)
+      const { cF, cR } = this, at = x => x > 0 ? cF : cR;
+      body.position.y = -(cF + cR) / 2; body.rotation.z = -Math.atan2(cF - cR, 2.4);
+      coils.forEach(c => { c.scale.y = Math.max(.08, (COIL_L - at(c.position.x)) / COIL_L); });
+      shocks.forEach(m => { const top = SHOCK_BOT + SHOCK_L - at(m.position.x); m.scale.y = Math.max(.1, (top - SHOCK_BOT) / SHOCK_L); m.position.y = (top + SHOCK_BOT) / 2; });
+      body.updateMatrix();
+      shafts.forEach(f => {
+        tb.copy(f.b).applyMatrix4(body.matrix);
+        f.m.position.copy(f.a).add(tb).multiplyScalar(.5);
+        f.m.quaternion.setFromUnitVectors(up, tb.clone().sub(f.a).normalize());
+        f.m.scale.y = f.a.distanceTo(tb) / f.len;
+      });
+    }
+  };
 
   truck.userData.wheels = wheels;
   truck.userData.stacks = stacks;
@@ -485,34 +509,144 @@ export const busParts = {
   glass: std('#1f3550', { metalness: .3, roughness: .15 }),
   red: std('#e53935', { emissive: '#b71c1c', emissiveIntensity: .4 }),
   amber: std('#ffb300', { emissive: '#ff8f00', emissiveIntensity: .4 }),
-  sign: new THREE.MeshStandardMaterial({ map: textTex('SCHOOL BUS', 512, 96, '#f7b500', '#111'), roughness: .5 })
+  sign: new THREE.MeshStandardMaterial({ map: textTex('SCHOOL BUS', 512, 96, '#f7b500', '#111'), roughness: .5 }),
+  chrome: std('#d9d9d9', { metalness: .9, roughness: .2 }),
+  hub: std('#c8c8c8', { metalness: .7, roughness: .3 }),
+  head: std('#fff7c2', { emissive: '#fff2a0', emissiveIntensity: .5 }),
+  white: std('#f4f4f4', { roughness: .5 })
 };
+function busSideTex() {          // black lettering painted on the yellow side, under the windows
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 96;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#111'; c.font = '900 54px Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText('MONSTER SCHOOL DISTRICT', 512, 50);
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8; return tx;
+}
+function stopSignTex() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const c = cv.getContext('2d'), oct = (r, fill) => {
+    c.beginPath(); for (let i = 0; i < 8; i++) { const a = (i + .5) / 8 * Math.PI * 2; c.lineTo(128 + Math.cos(a) * r, 128 + Math.sin(a) * r); }
+    c.closePath(); c.fillStyle = fill; c.fill();
+  };
+  oct(126, '#fff'); oct(114, '#d01818');
+  c.fillStyle = '#fff'; c.font = '900 78px Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('STOP', 128, 132);
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; return tx;
+}
+function crackedTex() {          // smashed windows: white cracks spidering out from a hit point
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const c = cv.getContext('2d'); c.fillStyle = '#2a4260'; c.fillRect(0, 0, 256, 256);
+  c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineCap = 'round';
+  const cx = 110, cy = 120;
+  for (let i = 0; i < 14; i++) {
+    let a = i / 14 * Math.PI * 2 + Math.random() * .3, x = cx, y = cy;
+    c.lineWidth = 3; c.beginPath(); c.moveTo(x, y);
+    for (let s = 0; s < 6; s++) { a += (Math.random() - .5) * .5; x += Math.cos(a) * 28; y += Math.sin(a) * 28; c.lineTo(x, y); }
+    c.stroke();
+  }
+  c.lineWidth = 2;
+  [30, 62, 100].forEach(r => { c.beginPath(); for (let i = 0; i <= 16; i++) { const a = i / 16 * Math.PI * 2, rr = r * (.85 + Math.random() * .3); c.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } c.stroke(); });
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; return tx;
+}
+let busTex = null;
+function busTextures() {
+  if (!busTex) busTex = {
+    side: new THREE.MeshStandardMaterial({ map: busSideTex(), transparent: true, roughness: .5, depthWrite: false }),
+    stop: new THREE.MeshStandardMaterial({ map: stopSignTex(), transparent: true, side: THREE.DoubleSide, roughness: .5 }),
+    cracked: new THREE.MeshStandardMaterial({ map: crackedTex(), metalness: .2, roughness: .4 })
+  };
+  return busTex;
+}
+// A school bus to jump over and smash. Long side faces the jump; front hood points +z.
+// bus.userData.smash(k): 0 = brand new, 1 = flattened (roof caved in, windows cracked, sides bulged).
+// bus.userData.topY(): roof height right now, so a truck can ride on top of it.
 export function schoolBus() {
-  // long side faces the jump; front hood points +z
-  const g = new THREE.Group(), M = busParts;
-  const BW = 1.6, BH = 1.8, BASE = .45, BL = 5.5, BZ = -.55; // box body
-  const front = BZ + BL / 2;
-  const add = (geo, mat, x, y, z) => { const m = mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
-  add(new THREE.BoxGeometry(BW, BH, BL), M.yellow, 0, BASE + BH / 2, BZ);
-  add(new THREE.BoxGeometry(BW * .92, .14, BL * .98), M.yellow, 0, BASE + BH + .07, BZ);
-  add(new THREE.BoxGeometry(BW * .88, .85, 1.1), M.yellow, 0, BASE + .42, front + .55);
-  add(new THREE.BoxGeometry(BW * .7, .5, .05), M.black, 0, BASE + .45, front + 1.11);
-  add(new THREE.BoxGeometry(BW + .1, .2, .14), M.black, 0, BASE + .12, front + 1.16);
-  add(new THREE.BoxGeometry(BW + .1, .2, .14), M.black, 0, BASE + .12, BZ - BL / 2 - .05);
-  [.55, 1.0].forEach(y => add(new THREE.BoxGeometry(BW + .03, .06, BL), M.black, 0, BASE + y, BZ));
-  for (let i = 0; i < 8; i++) add(new THREE.BoxGeometry(BW + .04, .55, .5), M.glass, 0, BASE + 1.38, BZ - BL / 2 + .55 + i * .64);
-  add(new THREE.BoxGeometry(BW * .86, .62, .05), M.glass, 0, BASE + 1.3, front + .01);
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(BW * .9, .26), M.sign);
-  sign.position.set(0, BASE + BH - .16, front + .03); g.add(sign);
-  const back = sign.clone(); back.position.z = BZ - BL / 2 - .03; back.rotation.y = Math.PI; g.add(back);
-  [-1, 1].forEach(s => {
-    add(new THREE.BoxGeometry(.18, .14, .06), M.amber, s * .55, BASE + BH - .16 + .0, front + .02).position.x = s * .66;
-    add(new THREE.BoxGeometry(.18, .14, .06), M.red, s * .66, BASE + BH - .16, BZ - BL / 2 - .02);
-    [front + .6, BZ - BL / 2 + 1.1].forEach(z => {
-      const w = add(new THREE.CylinderGeometry(.45, .45, .32, 20), M.black, s * (BW / 2 - .1), .45, z);
-      w.rotation.z = Math.PI / 2;
-    });
+  const g = new THREE.Group(), M = busParts, T = busTextures();
+  const BW = 1.6, BH = 1.8, BASE = .45, BL = 5.5, BZ = -.55;   // box body (same footprint as before)
+  const front = BZ + BL / 2, rear = BZ - BL / 2, BELT = BASE + 1.02, TOP = BASE + BH;
+  const lower = new THREE.Group(), upper = new THREE.Group();   // upper = windows + roof (the part that caves in)
+  upper.position.y = BELT; g.add(lower, upper);
+  const add = (p, geo, mat, x, y, z) => { const m = mesh(geo, mat); m.position.set(x, y, z); p.add(m); return m; };
+  const box = (w, h, l) => new THREE.BoxGeometry(w, h, l);
+
+  /* lower body */
+  add(lower, box(BW, BELT - BASE, BL), M.yellow, 0, (BASE + BELT) / 2, BZ);
+  [.2, .58, BELT - BASE - .03].forEach(y => add(lower, box(BW + .04, .06, BL + .02), M.black, 0, BASE + y, BZ));   // rub rails
+  add(lower, box(BW - .1, .14, BL - .2), M.black, 0, BASE - .05, BZ);                                               // skirt
+  [1, -1].forEach(s => {
+    const t = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 3.0 * 96 / 1024), T.side);
+    t.position.set(s * (BW / 2 + .012), BASE + .4, -.3); t.rotation.y = s * Math.PI / 2; lower.add(t);
   });
+  /* hood, grille, headlights, bumpers */
+  add(lower, box(BW * .86, .78, 1.1), M.yellow, 0, BASE + .4, front + .55);
+  const hoodTop = add(lower, box(BW * .82, .1, 1.05), M.yellow, 0, BASE + .82, front + .52); hoodTop.rotation.x = .1;
+  add(lower, box(BW * .62, .5, .05), M.black, 0, BASE + .45, front + 1.11);
+  for (let i = 0; i < 5; i++) add(lower, box(BW * .58, .035, .06), M.chrome, 0, BASE + .26 + i * .095, front + 1.13);
+  [1, -1].forEach(s => {
+    const hl = add(lower, new THREE.CylinderGeometry(.11, .11, .06, 16), M.head, s * .56, BASE + .55, front + 1.12); hl.rotation.x = Math.PI / 2;
+    add(lower, box(.1, .08, .05), M.amber, s * .56, BASE + .36, front + 1.12);
+  });
+  add(lower, box(BW + .14, .2, .16), M.black, 0, BASE + .1, front + 1.17);
+  add(lower, box(BW + .14, .2, .16), M.black, 0, BASE + .1, rear - .06);
+  /* front door (right side, -x) and rear emergency door outline */
+  [front - .25, front - .62].forEach(z => add(lower, box(.03, .8, .34), M.glass, -(BW / 2 + .005), BASE + .55, z));
+  add(lower, box(BW * .5, .04, .03), M.black, 0, BASE + .2, rear - .01);
+  /* wheels */
+  const wheels = [];
+  [1, -1].forEach(s => [front + .6, rear + 1.1].forEach(z => {
+    const w = new THREE.Group(); w.position.set(s * (BW / 2 - .1), .45, z); g.add(w); wheels.push(w);
+    const tire = mesh(new THREE.CylinderGeometry(.45, .45, .32, 22), M.black); tire.rotation.z = Math.PI / 2; w.add(tire);
+    const hub = mesh(new THREE.CylinderGeometry(.22, .22, .34, 16), M.hub); hub.rotation.z = Math.PI / 2; w.add(hub);
+    const cap = mesh(new THREE.CylinderGeometry(.08, .08, .36, 10), M.black); cap.rotation.z = Math.PI / 2; w.add(cap);
+  }));
+  /* stop sign arm on the driver side (+x): folded flat against the bus */
+  const arm = new THREE.Group(); arm.position.set(BW / 2 + .04, BASE + .8, front - 1.0); g.add(arm);
+  const stop = new THREE.Mesh(new THREE.PlaneGeometry(.42, .42), T.stop); stop.rotation.y = Math.PI / 2; stop.position.z = -.2; arm.add(stop);
+
+  /* upper: windows, pillars, windshield, roof (y measured from the belt line) */
+  const UH = TOP - BELT, windows = [];
+  const glassGeo = new THREE.BoxGeometry(BW - .04, UH - .12, BL - .04, 1, 1, 30);
+  const glassBand = add(upper, glassGeo, M.glass, 0, (UH - .12) / 2, BZ); windows.push(glassBand);
+  const glassRest = Float32Array.from(glassGeo.attributes.position.array), pillars = [];
+  const N = 8, pitch = (BL - .3) / N;
+  for (let i = 0; i <= N; i++) pillars.push(add(upper, box(BW + .03, UH - .12, .1), M.yellow, 0, (UH - .12) / 2, rear + .15 + i * pitch));   // pillars
+  add(upper, box(BW + .03, .12, BL), M.yellow, 0, .06, BZ);                       // window sills
+  [1, -1].forEach(s => add(upper, box(.08, UH - .12, .1), M.yellow, s * (BW / 2 - .04), (UH - .12) / 2, front - .05));
+  const roofGeo = new THREE.BoxGeometry(BW + .04, .16, BL + .02, 6, 1, 30);
+  const roof = add(upper, roofGeo, M.yellow, 0, UH - .04, BZ);
+  const restY = Float32Array.from(roofGeo.attributes.position.array);
+  const hatches = [BZ + .9, BZ - 1.5].map(z => add(upper, box(.5, .05, .5), M.white, 0, UH + .06, z));   // roof hatches
+  [front + .03, rear - .03].forEach((z, k) => {
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.04, 1.04 * 96 / 512), M.sign);
+    sign.position.set(0, UH - .2, z); if (k) sign.rotation.y = Math.PI; upper.add(sign);
+    [-1, 1].forEach(s => [.73, .6].forEach((x, j) => add(upper, box(.11, .12, .06), j ? M.amber : M.red, s * x, UH - .2, z)));   // 8-way lights
+  });
+
+  /* smash: 0..1 */
+  let K = 0;
+  const DENT_Z = BZ, hw = (BW + .04) / 2;
+  function smash(k) {
+    K = Math.max(0, Math.min(1, k));
+    upper.scale.set(1 + .07 * K, 1 - .62 * K, 1);
+    upper.rotation.z = .05 * K;
+    lower.scale.set(1 + .06 * K, 1 - .14 * K, 1 + .01 * K);
+    g.position.y = 0;
+    wheels.forEach(w => { w.rotation.z = Math.sign(w.position.x) * .28 * K; w.position.y = .45 - .1 * K; });   // tires splay out
+    lower.position.y = -.08 * K; upper.position.y = BELT * (1 - .14 * K) - .08 * K;
+    const sy = Math.max(.38, 1 - .62 * K), dent = (x, z) => .38 * K * Math.exp(-((z - DENT_Z) ** 2) / 2.2) * (1 - .35 * (x / hw) ** 2) / sy;
+    const pos = roofGeo.attributes.position;                                          // roof caves in where the truck lands
+    for (let i = 0; i < pos.count; i++) pos.setY(i, restY[i * 3 + 1] - dent(restY[i * 3], restY[i * 3 + 2] + BZ));
+    pos.needsUpdate = true; roofGeo.computeVertexNormals();
+    const gp = glassGeo.attributes.position;                                         // windows and pillars sink with the roof so nothing pokes through
+    for (let i = 0; i < gp.count; i++) gp.setY(i, glassRest[i * 3 + 1] - (glassRest[i * 3 + 1] > 0 ? dent(0, glassRest[i * 3 + 2] + BZ) : 0));
+    gp.needsUpdate = true;
+    const PH = UH - .12;
+    pillars.forEach(p => { const h = Math.max(.05, PH - dent(0, p.position.z)); p.scale.y = h / PH; p.position.y = h / 2; });
+    hatches.forEach(h => { h.position.y = UH + .06 - dent(0, h.position.z); });
+    windows.forEach(w => { w.material = K > .08 ? T.cracked : M.glass; });
+    arm.rotation.y = -1.3 * Math.min(1, K * 2);                                        // stop sign flops out
+  }
+  g.userData.smash = smash;
+  g.userData.topY = () => upper.position.y + (UH + .04) * upper.scale.y - .38 * K;
   g.traverse(o => { o.receiveShadow = false; });   // buses still cast shadows; skipping self-shadow avoids roof blotches
   return g;
 }
@@ -551,6 +685,44 @@ export function car3d(color, label) {
     g.userData.sign = [sign, post];
   }
   return g;
+}
+
+/* ---------- suspension: long-travel springs on every truck ----------
+   suspKick(truck, v): a hit that squashes the springs (front / rear 0..1 pick the end).
+   suspUpdate(truck, dt, inAir): call every frame, after the truck is placed. In the air the wheels hang down;
+   on landing the springs cushion it, then push back up so the truck bounces boom, boom, boom and settles.
+   setBounceSound(fn): plays on every bounce. */
+const SUSP = { K: 120, D: 7, COMP: .45, DROOP: .55, G: 26, HOP: 4.2, KEEP: .45 };
+let bounceSound = null;
+export function setBounceSound(fn) { bounceSound = fn; }
+export function suspKick(truck, v, front = 1, rear = 1) { const s = truck.userData.susp; if (s) { s.vF += v * front; s.vR += v * rear; } }
+export function suspUpdate(truck, dt, inAir = false) {
+  const s = truck.userData.susp; if (!s) return;
+  if (s.hy === undefined) { s.hy = 0; s.hv = 0; s.pend = 0; }
+  if (s.air && !inAir) { suspKick(truck, 8); s.pend = SUSP.HOP; }   // touchdown: squash first, bounce when the springs push back
+  if (inAir) { s.hy = 0; s.hv = 0; s.pend = 0; }
+  s.air = inAir;
+  const tgt = inAir ? -SUSP.DROOP : 0, n = Math.ceil(dt / .01), h = dt / n;
+  for (let i = 0; i < n; i++) {
+    for (const k of ['F', 'R']) {
+      let c = s['c' + k], v = s['v' + k];
+      v += (-SUSP.K * (c - tgt) - SUSP.D * v) * h; c += v * h;
+      if (c > SUSP.COMP) { c = SUSP.COMP; v = Math.min(0, -v * .25); }
+      if (c < -SUSP.DROOP) { c = -SUSP.DROOP; v = Math.max(0, -v * .25); }
+      s['c' + k] = c; s['v' + k] = v;
+    }
+    if (s.pend && s.vF + s.vR < 0) { s.hv = s.pend; s.pend = 0; }   // springs at full squash and pushing back: up it goes
+    if (s.hy > 0 || s.hv > 0) {
+      s.hv -= SUSP.G * h; s.hy += s.hv * h;
+      if (s.hy <= 0) {
+        s.hy = 0;
+        if (s.hv < -1.4) { const hit = -s.hv; s.hv = hit * SUSP.KEEP; suspKick(truck, hit * 1.3); if (bounceSound) bounceSound(); }
+        else s.hv = 0;
+      }
+    }
+  }
+  truck.position.y += s.hy;
+  s.apply();
 }
 
 /* ---------- engine rumble: little bumps while idling, bigger ones while driving ---------- */
