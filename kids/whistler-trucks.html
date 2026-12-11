@@ -128,6 +128,14 @@
   #viewer3d iframe { width: 100%; height: 100%; border: 0; display: block; }
   #close3d { position: absolute; top: 12px; right: 12px; width: 58px; height: 58px; border-radius: 50%; border: none; background: #fff; font-family: inherit; font-size: 30px; font-weight: 900; line-height: 1; color: #1a1a1a; box-shadow: 0 4px 0 rgba(0,0,0,.3); cursor: pointer; z-index: 2; }
   #confetti { position: fixed; inset: 0; pointer-events: none; z-index: 30; }
+  /* title screen: little race along the bottom, trucks jump school buses; stays low and behind the buttons */
+  #miniTrack { position: absolute; left: 0; right: 0; bottom: 0; height: 96px; pointer-events: none; z-index: 0; overflow: hidden; }
+  #home > *:not(#miniTrack) { position: relative; z-index: 1; }
+  #home > #gear { position: absolute; z-index: 2; }
+  #miniTrack .mt-road { position: absolute; left: 0; right: 0; bottom: 6px; height: 14px; background: repeating-linear-gradient(90deg, #4a2f18 0 18px, #5a3a1f 18px 36px); border-top: 3px solid #3a2410; border-radius: 3px; }
+  #miniTrack .mt-truck { position: absolute; bottom: 16px; left: 0; width: 72px; height: 62px; will-change: transform; }
+  #miniTrack .mt-truck svg { width: 72px; height: 62px; display: block; }
+  #miniTrack svg.mt-set { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); width: 230px; height: 40px; }
   #startTap { position: absolute; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 40; }
   #startTap button { font: inherit; font-size: 40px; font-weight: 900; padding: 24px 44px; border: none; border-radius: 24px; background: #ffd60a; box-shadow: 0 8px 0 #1a1a1a; cursor: pointer; }
 </style>
@@ -137,6 +145,7 @@
 <div id="startTap"><button id="startBtn">🏁 Let's Go!</button></div>
 
 <section id="home" class="screen">
+  <div id="miniTrack" aria-hidden="true"></div>
   <button id="gear" aria-label="Voice recordings">⚙️</button>
   <h1>Whistler's Monster Trucks</h1>
   <div class="pick-label">Pick your truck</div>
@@ -887,6 +896,37 @@ fit(); loop();
 window.Yard3D = { setTruck, setCars, reset, driveTo, smash, backUp, wiggle, bigJump, rect, onTap: fn => { tapFn = fn; } };
 setTruck(0);
 window.__yardResolve();
+</script>
+<script>
+// ---- title screen mini race: every truck drives across the bottom, 2 seconds apart, jumping over 3 school buses ----
+(function () {
+  const box = document.getElementById('miniTrack'); if (!box) return;
+  const bus = x => `<g transform="translate(${x} 10)"><rect x="0" y="0" width="44" height="22" rx="4" fill="#f7b500" stroke="#111" stroke-width="2"/>
+    <rect x="5" y="4" width="8" height="7" fill="#bfe9ff"/><rect x="16" y="4" width="8" height="7" fill="#bfe9ff"/><rect x="27" y="4" width="8" height="7" fill="#bfe9ff"/>
+    <rect x="0" y="14" width="44" height="2.5" fill="#111"/><circle cx="10" cy="23" r="4" fill="#111"/><circle cx="34" cy="23" r="4" fill="#111"/></g>`;
+  box.innerHTML = `<div class="mt-road"></div>
+    <svg class="mt-set" viewBox="0 0 230 40"><path d="M0 40 L38 10 L42 10 L42 40 Z" fill="#8a8a8a" stroke="#111" stroke-width="2"/>${bus(44)}${bus(93)}${bus(142)}
+    <path d="M230 40 L192 10 L188 10 L188 40 Z" fill="#8a8a8a" stroke="#111" stroke-width="2"/></svg>`;
+  const trucks = TRUCKS.map((t, i) => { const d = document.createElement('div'); d.className = 'mt-truck'; d.innerHTML = truckSVG(i); box.appendChild(d); return d; });
+  const SPEED = 170, GAP = 2;   // pixels per second, seconds between trucks
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const home = document.getElementById('home'); if (!home.classList.contains('on')) return;
+    const W = box.clientWidth, t = now / 1000, travel = (W + 150) / SPEED, P = Math.max(trucks.length * GAP, travel + .5);
+    const r0 = W / 2 - 115, r1 = r0 + 42, l0 = W / 2 + 73, l1 = r0 + 230;   // ramp up, flight over the buses, ramp down
+    trucks.forEach((el, i) => {
+      const k = ((t - i * GAP) % P + P) % P, x = k * SPEED - 80;   // left edge; off the left, across, off the right
+      if (k > travel) { el.style.visibility = 'hidden'; return; }
+      el.style.visibility = 'visible';
+      const cx = x + 36; let y = 0, rot = 0;
+      if (cx > r0 && cx <= r1) { y = (cx - r0) / (r1 - r0) * 30; rot = -30; }                          // up the ramp
+      else if (cx > r1 && cx < l0) { const u = (cx - r1) / (l0 - r1); y = 30 + Math.sin(u * Math.PI) * 14; rot = -22 + u * 44; }   // flying (kept low)
+      else if (cx >= l0 && cx < l1) { y = (1 - (cx - l0) / (l1 - l0)) * 30; rot = 25; }               // down the landing ramp
+      el.style.transform = `translate(${x}px, ${-y}px) rotate(${rot}deg)`;
+    });
+  }
+  requestAnimationFrame(frame);
+})();
 </script>
 </body>
 </html>
