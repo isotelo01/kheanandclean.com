@@ -77,7 +77,7 @@ try { localStorage.setItem('trucksProfiles', JSON.stringify([{ id: 'whistler', n
 <script type="module">
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { TRUCKS, std, mesh, buildTruck, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump } from "./trucks3d.js?v=5";
+import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump } from "./trucks3d.js?v=6";
 
 
 /* ---------- scene ---------- */
@@ -128,7 +128,7 @@ let current = null;
 const pick = document.getElementById('pick');
 TRUCKS.forEach((t, i) => {
   const b = document.createElement('button');
-  b.textContent = t.name; b.style.background = t.body;
+  b.textContent = t.name; b.style.background = t.btn || t.body;
   b.onclick = () => show(i);
   pick.appendChild(b);
 });
@@ -324,7 +324,7 @@ function poseTruck(truck, p, z, dt, scale, tau) {
   truck.position.set(p.x, p.y, z);
   truck.rotation.set(0, 0, p.pitch);
   if (!p.inAir && p.speed > 0) { const b = bump(tau, true); truck.position.y += b.y; truck.rotation.x = b.rx; truck.rotation.z += b.rz; }   // bump along
-  truck.userData.wheels.forEach(w => w.rotation.z -= dt * scale * p.speed / TIRE_R);
+  truck.userData.wheels.forEach(w => w.rotation.z -= dt * scale * p.speed / TIRE_R); muddy(truck, dt * scale * p.speed);
 }
 function stuntStep(dt) {
   const s = stunt;
@@ -392,7 +392,7 @@ function rideCars(truck, x, speed, cars, st, dt, tau, z) {
   truck.position.set(x, st.y + Math.abs(shake), z);
   truck.rotation.set(shake * .5, 0, st.p);
   if (speed) { const b = bump(tau, true); truck.position.y += b.y * .7; truck.rotation.x += b.rx; truck.rotation.z += b.rz; }
-  truck.userData.wheels.forEach(w => w.rotation.z -= dt * speed / TIRE_R);
+  truck.userData.wheels.forEach(w => w.rotation.z -= dt * speed / TIRE_R); muddy(truck, dt * speed);
   return crushed;
 }
 function crushStep(dt) {
@@ -606,7 +606,7 @@ function raceStep(dt) {
     r.wob *= Math.max(0, 1 - dt * 4);
     r.truck.position.set(p.x, r.y + hop + (moving ? b.y : 0), p.z);
     r.truck.rotation.set(roll + (moving ? b.rx : 0), p.yaw - Math.atan2(r.latV, Math.max(4, r.v)) + r.wob, r.pitch + (moving ? b.rz : 0));
-    r.truck.userData.wheels.forEach(w => w.rotation.z -= r.v * dt / TIRE_R);
+    r.truck.userData.wheels.forEach(w => w.rotation.z -= r.v * dt / TIRE_R); muddy(r.truck, r.v * dt);
     r.smoke.update(dt, r.truck, r.nitro > 0 ? 40 : moving ? 24 : 7);
     r.flame.visible = r.nitro > 0; if (r.nitro > 0) r.flame.scale.set(1 + Math.random() * .5, 1, 1);
     if (moving && r.y < .3 && r.s - r.markAt > .7) { r.markAt = r.s; addMark(R0.s0 + r.s - 1.2, r.lat - 1.27); addMark(R0.s0 + r.s - 1.2, r.lat + 1.27); }   // tire marks
@@ -656,7 +656,7 @@ function drawRp() { [...rpList.children].forEach(b => b.classList.toggle('on', r
 document.getElementById('race').onclick = () => {
   if (stunt || race) return;
   rpSel = [curIdx, (curIdx + 1) % TRUCKS.length];
-  rpList.innerHTML = TRUCKS.map((t, i) => `<button data-i="${i}" style="background:${t.body}">${t.name}</button>`).join('');
+  rpList.innerHTML = TRUCKS.map((t, i) => `<button data-i="${i}" style="background:${t.btn || t.body}">${t.name}</button>`).join('');
   drawRp(); rp.classList.add('on'); sayVO('race_pick');
 };
 rpList.onclick = e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i; rpSel = rpSel.includes(i) ? rpSel.filter(x => x !== i) : [...rpSel, i]; drawRp(); };
@@ -681,7 +681,7 @@ function loop() {
       lapA += dt * LAP_V / LAP_R;
       current.position.x = LAP_R * Math.sin(lapA); current.position.z = LAP_R * Math.cos(lapA);
       current.rotation.y = lapA;
-      u.wheels.forEach(w => w.rotation.z -= dt * LAP_V / TIRE_R);
+      u.wheels.forEach(w => w.rotation.z -= dt * LAP_V / TIRE_R); muddy(current, dt * LAP_V);
     }
     if (wh) {
       // tip up around the back wheels: ease up, wobble while balancing, then drop

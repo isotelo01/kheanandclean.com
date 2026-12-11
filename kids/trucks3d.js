@@ -9,7 +9,10 @@ export const TRUCKS = [
   { name: 'Thunder Bolt',  body: '#1565c0', accent: '#ffd60a', rim: '#c0c0c0', deco: 'bolt' },
   { name: 'Dragon Roar',   body: '#1d7a2e', accent: '#a0e426', rim: '#ff6f00', deco: 'dragon' },
   // shaped like a later (2007+) Avalanche: long crew cab, short bed, body-color sail panels, blunt front, no gray trim
-  { name: 'Tyda Mad',      body: '#c9a66b', accent: '#d62828', rim: '#c0c0c0', deco: 'mad', shape: 'avalanche', real: 'avalanche' }   // 2.0: realistic body
+  { name: 'Tyda Mad',      body: '#c9a66b', accent: '#d62828', rim: '#c0c0c0', deco: 'mad', shape: 'avalanche', real: 'avalanche' },  // 2.0: realistic body
+  // Rainbow the alicorn from Molly's Wonderland as a truck: white, pink/green/blue mane, gold horn, happy face
+  { name: 'Rainbow',       body: '#ffffff', accent: '#ffffff', rim: '#ff6fb1', tire: '#f4f4f4', mud: true, deco: 'rainbow', face: 'happy',
+    btn: 'linear-gradient(90deg, #ff6fb1, #3fbf73, #3f9be0)' }   // white body, so her button gets her mane colors
 ];
 // side outline for each body shape (2D drawing coordinates; front is on the right)
 export const SHAPES = {
@@ -58,7 +61,26 @@ export function decoSVG(t) {
       d += `<path d="M${x - 8} ${66 + row * 12} a8 8 0 0 0 16 0" fill="${t.accent}" stroke="#111" stroke-width="1.5"/>`;
   }
   else if (t.deco === 'mad') d = madDeco(t);
+  else if (t.deco === 'rainbow') d = rainbowDeco();
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="30 52 160 48" width="1280" height="384">${d}</svg>`;
+}
+
+// Rainbow: her pink, green and blue mane flowing down the side, with her name
+export function rainbowDeco() {
+  const band = (dy, c) => `<path d="M34 ${60 + dy} C70 ${50 + dy} 100 ${72 + dy} 140 ${58 + dy} S180 ${56 + dy} 188 ${62 + dy} L188 ${71 + dy} C172 ${65 + dy} 152 ${67 + dy} 140 ${68 + dy} C100 ${82 + dy} 70 ${60 + dy} 34 ${70 + dy} Z" fill="${c}" stroke="#111" stroke-width="2"/>`;
+  return band(0, '#ff8fc8') + band(10, '#7fe0a0') + band(20, '#7cc4ff') +
+    `<text x="112" y="97" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="12" fill="#fff" stroke="#ff4f9a" stroke-width="3" paint-order="stroke" letter-spacing="1">RAINBOW</text>`;
+}
+
+// happy face for Rainbow: big sparkly eyes, rosy cheeks, open smile
+export function happyFaceSVG() {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 104" width="800" height="416">
+    <ellipse cx="52" cy="32" rx="17" ry="20" fill="#2b1d22"/><ellipse cx="148" cy="32" rx="17" ry="20" fill="#2b1d22"/>
+    <circle cx="58" cy="24" r="6" fill="#fff"/><circle cx="154" cy="24" r="6" fill="#fff"/><circle cx="46" cy="40" r="3" fill="#fff"/><circle cx="142" cy="40" r="3" fill="#fff"/>
+    <ellipse cx="22" cy="62" rx="14" ry="8" fill="#ff9ec4"/><ellipse cx="178" cy="62" rx="14" ry="8" fill="#ff9ec4"/>
+    <path d="M62 56 Q100 100 138 56 Z" fill="#8a2342" stroke="#111" stroke-width="4" stroke-linejoin="round"/>
+    <ellipse cx="100" cy="80" rx="14" ry="8" fill="#ff7fa8"/>
+  </svg>`;
 }
 
 // Tyda Mad: name in big letters with cartoon "mad" marks
@@ -97,6 +119,15 @@ export function faceSVG() {
     <path d="M10 8 L88 26 M190 8 L112 26" stroke="#111" stroke-width="10" stroke-linecap="round"/>
     <rect x="10" y="64" width="180" height="38" rx="6" fill="#111"/>${teeth}
   </svg>`;
+}
+
+// muddy tires: the more a truck drives, the more its (white) tires turn mud brown
+const MUD = new THREE.Color('#6b4a2b');
+export function muddy(obj, dist) {
+  const ws = obj && obj.userData.wheels, w0 = ws && ws[0];
+  if (!w0 || !w0.userData.mudMats) return;
+  const m = w0.userData.mud = Math.min(.85, (w0.userData.mud || 0) + Math.abs(dist) * .012);
+  ws.forEach(w => w.userData.mudMats.forEach(mt => mt.color.copy(mt.userData.base).lerp(MUD, m)));
 }
 
 /* ---------- truck builder ---------- */
@@ -183,7 +214,8 @@ export function tire(t) {
     prof.push(new THREE.Vector2(ROUT - shoulder * .17, z));
   }
   prof.unshift(new THREE.Vector2(RIN, -hw)); prof.push(new THREE.Vector2(RIN, hw));
-  const rubber = mesh(new THREE.LatheGeometry(prof, 56), std('#1c1c1c', { roughness: .85 }));
+  const rubberMat = std(t.tire || '#1c1c1c', { roughness: .85 });
+  const rubber = mesh(new THREE.LatheGeometry(prof, 56), rubberMat);
   rubber.rotation.x = Math.PI / 2; g.add(rubber);
   // white "WHISTLER" lettering around both sidewalls
   const SW_OUT = ROUT - .17, swGeo = new THREE.RingGeometry(.44, SW_OUT, 64), swMat = new THREE.MeshStandardMaterial({ map: sidewallTex(SW_OUT), roughness: .85 });
@@ -194,7 +226,9 @@ export function tire(t) {
   });
   // real monster-truck "V" tread: long slanted bars from each shoulder, left and right staggered and
   // overlapping a little in the middle; deeper in the center, lower on the shoulders, plus shoulder blocks
-  g.add(mesh(treadGeo(ROUT, hw), std('#141414', { roughness: .9 })));
+  const treadMat = std(t.tire ? '#e6e6e6' : '#141414', { roughness: .9 });
+  g.add(mesh(treadGeo(ROUT, hw), treadMat));
+  if (t.mud) g.userData.mudMats = [rubberMat, treadMat].map(m => { m.userData.base = m.color.clone(); return m; });   // tires that get muddy
   const rimMat = std(t.rim, { metalness: .5, roughness: .3 });
   [1, -1].forEach(side => {
     const rim = mesh(new THREE.CylinderGeometry(.42, .42, .08, 24), rimMat);
@@ -352,12 +386,20 @@ export function buildTruck(t) {
   // angry face on the front
   const chevy = shape.face === 'chevy';
   const fTop = P(222, shape.faceTop || 58), fBot = P(222, 100);
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(chevy ? W + .06 : W - .1, fTop.y - fBot.y), new THREE.MeshStandardMaterial({ map: svgTexture(chevy ? chevyFaceSVG() : faceSVG(), 800, 416), transparent: true, roughness: .4 }));
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(chevy ? W + .06 : W - .1, fTop.y - fBot.y), new THREE.MeshStandardMaterial({ map: svgTexture(chevy ? chevyFaceSVG() : t.face === 'happy' ? happyFaceSVG() : faceSVG(), 800, 416), transparent: true, roughness: .4 }));
   face.position.set(fTop.x + .056, BODY_Y + (fTop.y + fBot.y) / 2, 0); face.rotation.y = Math.PI / 2; truck.add(face);
 
-  // roof: light bar, or dragon spikes
+  // roof: light bar, dragon spikes, or Rainbow's horn and mane
   const roofY = BODY_Y + P(0, 22).y + .05;
-  if (t.deco === 'dragon') {
+  if (t.deco === 'rainbow') {
+    const gold = std('#ffd23f', { metalness: .6, roughness: .25, emissive: '#ffb800', emissiveIntensity: .2 });
+    const horn = mesh(new THREE.ConeGeometry(.16, .9, 24), gold); horn.position.set(P(176, 0).x + .12, roofY + .4, 0); horn.rotation.z = -.45; truck.add(horn);
+    const MANE = ['#ff8fc8', '#7fe0a0', '#7cc4ff'];
+    for (let i = 0; i < 8; i++) {
+      const puff = mesh(new THREE.SphereGeometry(.24, 20, 14), std(MANE[i % 3], { roughness: .7 }));
+      puff.position.set(P(130 + i * 5.5, 0).x, roofY + .1, (i % 2 ? .28 : -.28)); truck.add(puff);
+    }
+  } else if (t.deco === 'dragon') {
     for (let x = 116; x <= 172; x += 14) {
       const sp = mesh(new THREE.ConeGeometry(.13, .38, 4), accentMat);
       sp.position.set(P(x, 0).x, roofY + .19, 0); truck.add(sp);
