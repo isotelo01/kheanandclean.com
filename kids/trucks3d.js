@@ -1,11 +1,12 @@
 // Shared 3D monster trucks, school bus and cars for Whistler's Monster Trucks.
 // Used by whistler-trucks-3d.html (garage + stunts) and whistler-trucks.html (the game).
 import * as THREE from "three";
+import { makeKawaii } from "./kawaii-figures3d.js";
 
 // Same four trucks as the 2D game.
 export const TRUCKS = [
   { name: 'Flame Fang',    body: '#d62828', accent: '#ff8c1a', rim: '#ffd60a', deco: 'flames' },
-  { name: 'Skull Crusher', body: '#2b2b2b', accent: '#9be564', rim: '#9be564', deco: 'skull' },
+  { name: 'Bone Crusher', body: '#2b2b2b', accent: '#9be564', rim: '#9be564', deco: 'skull' },
   { name: 'Thunder Bolt',  body: '#1565c0', accent: '#ffd60a', rim: '#c0c0c0', deco: 'bolt' },
   { name: 'Dragon Roar',   body: '#1d7a2e', accent: '#a0e426', rim: '#ff6f00', deco: 'dragon' },
   // shaped like a later (2007+) Avalanche: long crew cab, short bed, body-color sail panels, blunt front, no gray trim
@@ -359,12 +360,25 @@ export function buildTruck(t) {
   // body: the 2D side outline, pushed out into 3D
   const shape = SHAPES[t.shape] || SHAPES.pickup;
   const pts = shape.body.map(p => P(...p));
-  const body = mesh(new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: W, bevelEnabled: true, bevelSize: .05, bevelThickness: .05, bevelSegments: 3 }), bodyMat);
+  const driver = t.deco === 'rainbow' ? 'alicorn' : null;   // Rainbow drives her own truck
+  const bodyShape = new THREE.Shape(pts);
+  if (driver) shape.windows.forEach(wp => bodyShape.holes.push(new THREE.Path(wp.map(p => P(...p)))));   // open cab so you can see in
+  const body = mesh(new THREE.ExtrudeGeometry(bodyShape, { depth: W, bevelEnabled: true, bevelSize: .05, bevelThickness: .05, bevelSegments: 3 }), bodyMat);
   body.position.set(0, BODY_Y, -W / 2); truck.add(body);
 
   // windows (side and front)
   const glass = std('#bfe9ff', { metalness: .2, roughness: .1 });
-  shape.windows.forEach(wp => {
+  if (driver) {
+    // see-through side windows, and the driver sitting inside with her head in the window
+    const clear = new THREE.MeshStandardMaterial({ color: '#bfe9ff', metalness: .2, roughness: .05, transparent: true, opacity: .22, depthWrite: false });
+    shape.windows.forEach(wp => [1, -1].forEach(sd => {
+      const pane = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(wp.map(p => P(...p))), { depth: .02, bevelEnabled: false }), clear);
+      pane.position.set(0, BODY_Y, sd * (W / 2 + .06) - .01); truck.add(pane);
+    }));
+    const d = makeKawaii(driver).group, ds = .31; d.scale.setScalar(ds); d.rotation.y = Math.PI / 2 + .45;   // facing forward, turned a little toward the driver's window
+    d.position.set(P(156, 0).x, BODY_Y + P(0, 38).y - 2.3 * ds, -.32); truck.add(d);
+    const wheelRing = mesh(new THREE.TorusGeometry(.13, .025, 8, 20), std('#222')); wheelRing.position.set(P(176, 0).x, BODY_Y + P(0, 44).y, -.3); wheelRing.rotation.y = Math.PI / 2; wheelRing.rotation.x = .5; truck.add(wheelRing);
+  } else shape.windows.forEach(wp => {
     const win = mesh(new THREE.ExtrudeGeometry(new THREE.Shape(wp.map(p => P(...p))), { depth: W + .14, bevelEnabled: false }), glass, false);
     win.position.set(0, BODY_Y, -(W + .14) / 2); truck.add(win);
   });
