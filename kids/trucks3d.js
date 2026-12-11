@@ -673,11 +673,19 @@ export function buildTruck(t) {
   const roofY = BODY_Y + P(0, driver ? -6 : 22).y + .05;
   if (t.deco === 'rainbow') {
     const gold = std('#ffd23f', { metalness: .6, roughness: .25, emissive: '#ffb800', emissiveIntensity: .2 });
-    const horn = mesh(new THREE.ConeGeometry(.16, .9, 24), gold); horn.position.set(P(176, 0).x + .12, roofY + .4, 0); horn.rotation.z = -.45; truck.add(horn);
+    const hornGeo = new THREE.ConeGeometry(.17, .95, 40, 48), hp = hornGeo.attributes.position;   // a twisted unicorn horn: two spiral ridges winding up to the tip
+    for (let i = 0; i < hp.count; i++) { const x = hp.getX(i), y = hp.getY(i), z = hp.getZ(i), ang = Math.atan2(z, x), k = 1 + .16 * Math.sin(ang * 2 + y * 22);
+      hp.setXYZ(i, x * k, y, z * k); }
+    hornGeo.computeVertexNormals();
+    const horn = mesh(hornGeo, gold); horn.position.set(P(176, 0).x + .12, roofY + .4, 0); horn.rotation.z = -.45; truck.add(horn);
     const MANE = ['#ff8fc8', '#7fe0a0', '#7cc4ff'];
     for (let i = 0; i < 8; i++) {
       const puff = mesh(new THREE.SphereGeometry(.24, 20, 14), std(MANE[i % 3], { roughness: .7 }));
       puff.position.set(P(130 + i * 5.5, 0).x, roofY + .1, (i % 2 ? .28 : -.28)); truck.add(puff);
+    }
+    for (let i = 0; i < 7; i++) {   // and it keeps flowing down the back of the cab (outside, behind the back window), getting a little smaller
+      const k = (i + 1) / 7, puff = mesh(new THREE.SphereGeometry(.24 - k * .07, 18, 12), std(MANE[(i + 8) % 3], { roughness: .7 }));
+      puff.position.set(P(119 - k * 12, 0).x, BODY_Y + P(0, -2 + k * 44).y, (i % 2 ? .3 : -.3) * (1 + k * .25)); truck.add(puff);   // just outside the back window
     }
   } else {
     if (t.deco === 'dragon') for (let x = 116; x <= 160; x += 14) {   // spikes down the roof, light bar up front
@@ -741,6 +749,30 @@ export function buildTruck(t) {
     const pool = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 3.4), new THREE.MeshBasicMaterial({ map: underglowTex(), color: '#ff5cb8', transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false }));
     pool.rotation.x = -Math.PI / 2; pool.position.set((P(214, 0).x + P(40, 0).x) / 2, .03, 0); pool.renderOrder = 1; truck.add(pool);
     lampGlow(truck, P(127, 0).x, BODY_Y - .15, 0, 2.2, '#ff6cc0');
+  }
+
+  if (t.deco === 'dragon') {
+    // big bat-style dragon wings: bony fingers with green skin stretched between them (lighter green on the inside), scalloped edge, orange claws
+    const K = 1.15, wrist = [-.25, 1.15], tips = [[-1.85, 1.5], [-1.9, .95], [-1.55, .42], [-.95, .08]];
+    const skin = () => { const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(.15 * K, .55 * K); sh.lineTo(wrist[0] * K, wrist[1] * K);
+      sh.lineTo(tips[0][0] * K, tips[0][1] * K);
+      tips.slice(1).concat([[0, 0]]).forEach(([x, y], i) => { const [px, py] = tips[i];   // each edge bows in toward the wrist
+        sh.quadraticCurveTo(((px + x) / 2 * .62 + wrist[0] * .38) * K, ((py + y) / 2 * .62 + wrist[1] * .38) * K, x * K, y * K); });
+      return sh; };
+    const bone = std('#0e3d14', { roughness: .5 }), claw = std(t.rim, { roughness: .4 });
+    const boneBetween = (g, a, b, r) => { const dx = (b[0] - a[0]) * K, dy = (b[1] - a[1]) * K, L = Math.hypot(dx, dy);
+      const m = mesh(new THREE.CylinderGeometry(r * .7, r, L, 6), bone, false); m.position.set((a[0] + b[0]) / 2 * K, (a[1] + b[1]) / 2 * K, 0); m.rotation.z = Math.atan2(dy, dx) - Math.PI / 2; g.add(m); };
+    truck.userData.wings = [];
+    [1, -1].forEach(sd => {
+      const wing = new THREE.Group(); wing.position.set(P(118, 0).x, BODY_Y + P(0, 56).y, sd * (W / 2 + .03)); wing.rotation.x = sd * .55; truck.add(wing);
+      truck.userData.wings.push({ g: wing, sd, a: .55, v: 0 });
+      [[t.body, 1], [t.accent, -1]].forEach(([c, face]) => {   // dark green outside, light green inside
+        const m = mesh(new THREE.ShapeGeometry(skin()), std(c, { roughness: .7, side: THREE.DoubleSide }), false); m.position.z = face * sd * .012; wing.add(m); });
+      boneBetween(wing, [0, 0], [.15, .55], .07); boneBetween(wing, [.15, .55], wrist, .07);
+      tips.forEach(tp => boneBetween(wing, wrist, tp, .045));
+      const c = mesh(new THREE.ConeGeometry(.07, .28, 6), claw, false); c.position.set(wrist[0] * K, wrist[1] * K + .13, 0); wing.add(c);   // claw on the wrist
+      tips.slice(0, 3).forEach(([x, y]) => { const tc = mesh(new THREE.ConeGeometry(.04, .16, 5), claw, false); tc.position.set(x * K, y * K, 0); tc.rotation.z = Math.atan2(y - wrist[1], x - wrist[0]) - Math.PI / 2; wing.add(tc); });
+    });
   }
 
   // chassis, axles, springs
@@ -818,6 +850,7 @@ export function buildTruck(t) {
 
   truck.userData.wheels = wheels;
   truck.userData.stacks = stacks;
+  if (t.deco === 'rainbow') truck.userData.sparkle = true;   // Rainbow's exhaust is rainbow sparkles, not smoke
   return truck;
 }
 
@@ -1084,7 +1117,7 @@ export function suspUpdate(truck, dt, inAir = false) {
   s.apply();
   if (truck.userData.wings) wingPhysics(truck, s, dt);
 }
-// Rainbow's wings: springy feathers. Bumps and landings bounce them, turns lean them, speed sweeps them back, and in the air they flap
+// Rainbow's and Dragon Roar's wings: springy feathers. Bumps and landings bounce them, turns lean them, speed sweeps them back, and in the air they flap
 function wingPhysics(truck, s, dt) {
   const t = performance.now() / 1000, n = Math.ceil(dt / .01), h = dt / n, sp = Math.min(30, s.speed || 0);
   truck.userData.wings.forEach(w => {
@@ -1147,6 +1180,17 @@ function smokeTex() {
   c.fillStyle = g; c.fillRect(0, 0, 64, 64);
   smokeTexture = new THREE.CanvasTexture(cv); return smokeTexture;
 }
+const SPARK_COLORS = ['#ff5fa8', '#ffd23f', '#5fe08a', '#5fb8ff', '#b47cff', '#ffffff'];
+let _sparkTex = null;
+function sparkleTex() {   // a four-point twinkle star
+  if (_sparkTex) return _sparkTex;
+  const S = 64, cv = document.createElement('canvas'); cv.width = cv.height = S; const c = cv.getContext('2d');
+  const g = c.createRadialGradient(32, 32, 0, 32, 32, 14); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g; c.fillRect(0, 0, S, S); c.fillStyle = '#fff'; c.beginPath();
+  for (let k = 0; k < 8; k++) { const r = k % 2 ? 5 : 31, a = k * Math.PI / 4; c.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); }
+  c.closePath(); c.fill();
+  _sparkTex = new THREE.CanvasTexture(cv); _sparkTex.colorSpace = THREE.SRGBColorSpace; return _sparkTex;
+}
 export class Exhaust {
   constructor(scene) { this.scene = scene; this.pool = []; this.live = []; this.acc = 0; this.v = new THREE.Vector3(); }
   // rate = puffs per second from each stack
@@ -1154,18 +1198,19 @@ export class Exhaust {
     if (truck && truck.parent && truck.userData.stacks) {
       this.acc += dt * rate;
       if (this.acc >= 1) truck.updateMatrixWorld(true);
-      while (this.acc >= 1) { this.acc -= 1; truck.userData.stacks.forEach(s => this.spawn(s.getWorldPosition(this.v), rate)); }
+      while (this.acc >= 1) { this.acc -= 1; truck.userData.stacks.forEach(s => this.spawn(s.getWorldPosition(this.v), rate, truck.userData.sparkle)); }
     }
     for (let i = this.live.length - 1; i >= 0; i--) {
       const p = this.live[i]; p.age += dt;
       const f = p.age / p.life;
-      if (f >= 1) { p.s.visible = false; this.pool.push(p); this.live.splice(i, 1); continue; }
+      if (f >= 1) { p.s.visible = false; (p.spark ? p.home : this.pool).push(p); this.live.splice(i, 1); continue; }
       p.s.position.addScaledVector(p.vel, dt); p.vel.y += dt * .25; p.vel.multiplyScalar(1 - dt * .6);
-      const sc = p.size * (1 + f * 2.2); p.s.scale.set(sc, sc, sc);
+      const sc = p.spark ? p.size * (1 - f * .5) * (.75 + .25 * Math.sin(p.age * 22 + p.ph)) : p.size * (1 + f * 2.2); p.s.scale.set(sc, sc, sc);   // sparkles twinkle and shrink
       p.s.material.opacity = p.alpha * (1 - f);
     }
   }
-  spawn(pos, rate) {
+  spawn(pos, rate, spark) {
+    if (spark) return this.spawnSpark(pos);
     const p = this.pool.pop() || (() => {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex(), color: '#6b6b6b', transparent: true, depthWrite: false }));
       this.scene.add(s); return { s, vel: new THREE.Vector3() };
@@ -1175,7 +1220,21 @@ export class Exhaust {
     p.vel.set((Math.random() - .5) * .3 - (heavy ? .5 : .1), 1.1 + Math.random() * .5, (Math.random() - .5) * .3);
     p.age = 0; p.life = 1 + Math.random() * .6; p.size = heavy ? .38 : .26; p.alpha = heavy ? .6 : .38;
     p.s.material.color.set(heavy ? '#4a4a4a' : '#7a7a7a');
-    this.live.push(p);
+    p.spark = false; this.live.push(p);
+  }
+  spawnSpark(pos) {   // a few colored star sparkles instead of one puff of smoke
+    this.sparks = this.sparks || [];
+    for (let k = 0; k < 3; k++) {
+      const p = this.sparks.pop() || (() => {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: sparkleTex(), transparent: true, depthWrite: false }));
+        this.scene.add(s); return { s, vel: new THREE.Vector3(), spark: true, home: this.sparks };
+      })();
+      p.s.visible = true; p.s.position.copy(pos);
+      p.vel.set((Math.random() - .5) * 1.2 - .3, 1 + Math.random() * 1.2, (Math.random() - .5) * 1.2);
+      p.age = 0; p.life = .9 + Math.random() * .7; p.size = .22 + Math.random() * .14; p.alpha = 1; p.ph = Math.random() * 6.3;
+      p.s.material.color.set(SPARK_COLORS[Math.floor(Math.random() * SPARK_COLORS.length)]);
+      this.live.push(p);
+    }
   }
 }
 
@@ -1266,8 +1325,14 @@ export function buildArena(R = 40) {
   }
   const outer = R + .3 + ROWS * STEP;
   prof.push(new THREE.Vector2(outer, BASE + ROWS * RISE + 1.4), new THREE.Vector2(outer + .4, BASE + ROWS * RISE + 1.4), new THREE.Vector2(outer + .4, 0));
-  const stands = new THREE.Mesh(new THREE.LatheGeometry(prof, 128), new THREE.MeshStandardMaterial({ color: '#9aa3ad', roughness: .9, side: THREE.DoubleSide }));
-  g.add(stands);
+  // stands in 32 pie slices, so just the slices between the camera and the track can be hidden
+  const standMat = new THREE.MeshStandardMaterial({ color: '#9aa3ad', roughness: .9, side: THREE.DoubleSide }), SLICES = 32, slices = [];
+  for (let k = 0; k < SLICES; k++) {
+    const p0 = k / SLICES * Math.PI * 2, pl = Math.PI * 2 / SLICES, sl = new THREE.Mesh(new THREE.LatheGeometry(prof, 4, p0, pl), standMat);
+    sl.userData.a = Math.atan2(Math.cos(p0 + pl / 2), Math.sin(p0 + pl / 2)); g.add(sl); slices.push(sl);   // lathe puts x = sin, z = cos
+  }
+  let hideA = null;   // angle of the camera when it's back in the stands (null: show everybody)
+  const near = a => hideA !== null && Math.abs(Math.atan2(Math.sin(a - hideA), Math.cos(a - hideA))) < .8;
   // fans: one body + one head per seat (instanced so it stays fast)
   const seats = [];
   for (let r = 0; r < ROWS; r++) {
@@ -1291,6 +1356,7 @@ export function buildArena(R = 40) {
   g.add(bodies, heads);
   function place(t) {
     seats.forEach((s, i) => {
+      if (near(s.a)) { m.makeScale(0, 0, 0); bodies.setMatrixAt(i, m); heads.setMatrixAt(i, m); return; }   // in front of the camera: out of the way
       const hop = s.jump ? Math.max(0, Math.sin(t * s.sp + s.ph)) * .35 : Math.abs(Math.sin(t * s.sp * .5 + s.ph)) * .06;
       m.compose(pos.set(s.x, s.y + .43 + hop, s.z), s.q, one); bodies.setMatrixAt(i, m);
       m.compose(pos.set(s.x, s.y + 1.07 + hop, s.z), s.q, one); heads.setMatrixAt(i, m);
@@ -1308,7 +1374,11 @@ export function buildArena(R = 40) {
   let last = 0;
   g.userData.update = (t, cam) => {
     if (t - last > 1 / 30) { last = t; place(t); }   // cheer at 30 fps to save battery
-    if (cam) { const show = Math.hypot(cam.position.x, cam.position.z) < R - 1; stands.visible = bodies.visible = heads.visible = show; }   // camera swung into the stands: hide the crowd so it doesn't block the view
+    if (cam) {   // camera swung into the stands: hide only the part of the crowd between the camera and the track
+      const was = hideA; hideA = Math.hypot(cam.position.x, cam.position.z) < R - 1 ? null : Math.atan2(cam.position.z, cam.position.x);
+      slices.forEach(sl => { sl.visible = !near(sl.userData.a); });
+      if ((was === null) !== (hideA === null) || (hideA !== null && Math.abs(hideA - was) > .02)) place(t);
+    }
   };
   return g;
 }
