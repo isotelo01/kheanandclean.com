@@ -225,7 +225,7 @@ export function tire(t) {
   [1, -1].forEach(side => {
     const sw = new THREE.Mesh(swGeo, swMat);
     sw.position.z = side * (hw + .004); if (side < 0) sw.rotation.y = Math.PI;
-    g.add(sw);
+    sw.userData.sidewall = side; g.add(sw);
   });
   // real monster-truck "V" tread: long slanted bars from each shoulder, left and right staggered and
   // overlapping a little in the middle; deeper in the center, lower on the shoulders, plus shoulder blocks
@@ -237,10 +237,10 @@ export function tire(t) {
     const rim = mesh(new THREE.CylinderGeometry(.42, .42, .08, 24), rimMat);
     rim.rotation.x = Math.PI / 2; rim.position.z = side * (TIRE_W / 2 + .01); g.add(rim);
     const hub = mesh(new THREE.CylinderGeometry(.13, .13, .14, 16), BLACK);
-    hub.rotation.x = Math.PI / 2; hub.position.z = side * (TIRE_W / 2 + .03); g.add(hub);
+    hub.rotation.x = Math.PI / 2; hub.position.z = side * (TIRE_W / 2 + .03); hub.userData.sidewall = side; g.add(hub);   // hub + lug nuts: hidden on the inside of the tire
     for (let b = 0; b < 5; b++) {
       const a = b / 5 * Math.PI * 2, bolt = mesh(new THREE.CylinderGeometry(.04, .04, .12, 8), BLACK);
-      bolt.rotation.x = Math.PI / 2; bolt.position.set(Math.cos(a) * .27, Math.sin(a) * .27, side * (TIRE_W / 2 + .03)); g.add(bolt);
+      bolt.rotation.x = Math.PI / 2; bolt.position.set(Math.cos(a) * .27, Math.sin(a) * .27, side * (TIRE_W / 2 + .03)); bolt.userData.sidewall = side; g.add(bolt);
     }
   });
   return g;
@@ -544,25 +544,28 @@ export function buildTruck(t) {
       const m = mesh(new THREE.ExtrudeGeometry(new THREE.Shape(p2.map(p => P(...p))), { depth, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2 }), mat);
       m.position.set(0, BODY_Y, z - depth / 2); truck.add(m); return m;
     };
-    piece([[124, 22], [178, 22], [186, 27], [121, 27]], W, 0, bodyMat, .04);                          // roof
+    // the cab is a little taller than a real one so her head, horn and mane fit inside without poking through the roof
+    piece([[124, -6], [178, -6], [187, -1], [121, -1]], W, 0, bodyMat, .04);                            // roof
     [1, -1].forEach(sd => {
       const z = sd * (W / 2 - .04);
-      piece([[112, 52], [124, 22], [130, 22], [119, 52]], .1, z);                                       // rear pillar
-      piece([[172, 23], [189, 30], [196, 52], [189, 52], [183, 32], [170, 27]], .1, z);                 // front pillar
-      const side = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([[119, 52], [128, 27], [181, 27], [190, 52]].map(p => P(...p)))), clear);
+      piece([[108, 52], [124, -6], [130, -6], [115, 52]], .1, z);                                         // rear pillar
+      piece([[172, -5], [191, 22], [196, 52], [189, 52], [185, 24], [170, -1]], .1, z);                  // front pillar
+      const side = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([[115, 52], [127, -1], [182, -1], [190, 52]].map(p => P(...p)))), clear);
       side.position.set(0, BODY_Y, sd * (W / 2 - .01)); side.renderOrder = 2; truck.add(side);          // side glass
     });
     const pane = (a2, b2) => {                                                                          // full-width slanted glass
       const a = P(...a2), b = P(...b2), g = new THREE.Mesh(new THREE.BoxGeometry(.01, a.distanceTo(b), W - .1), clear);
       g.position.set((a.x + b.x) / 2, BODY_Y + (a.y + b.y) / 2, 0); g.rotation.z = Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2; g.renderOrder = 2; truck.add(g);
     };
-    pane([185, 27], [193, 52]);   // windshield
-    pane([118, 52], [126, 27]);   // back window
+    pane([184, -1], [193, 52]);   // windshield
+    pane([114, 52], [126, -1]);   // back window
     const dash = mesh(new THREE.BoxGeometry(.28, .12, W - .2), std('#ff9ec4', { roughness: .7 })); dash.position.set(P(184, 0).x, BODY_Y + P(0, 49).y, 0); truck.add(dash);
     const seat = mesh(new THREE.BoxGeometry(.16, .5, W - .2), std('#ff7fb8', { roughness: .8 })); seat.position.set(P(128, 0).x, BODY_Y + P(0, 40).y, 0); truck.add(seat);
-    const d = makeKawaii(driver).group, ds = .31; d.scale.setScalar(ds); d.rotation.y = Math.PI / 2 + .25;   // facing forward, turned a little toward the driver's window
-    d.position.set(P(154, 0).x, BODY_Y + P(0, 35).y - 2.3 * ds, -.32); truck.add(d);
-    const wheelRing = mesh(new THREE.TorusGeometry(.13, .025, 8, 20), std('#222')); wheelRing.position.set(P(177, 0).x, BODY_Y + P(0, 47).y, -.3); wheelRing.rotation.y = Math.PI / 2; wheelRing.rotation.x = .5; truck.add(wheelRing);
+    // monster trucks have one seat in the middle: she sits centered, facing forward
+    const d = makeKawaii(driver).group, ds = .3; d.scale.setScalar(ds); d.rotation.y = Math.PI / 2;
+    d.children.forEach(o => { if (o.isGroup && Math.abs(o.position.y - 1.2) < .01 && o.position.z < 0) { o.position.set(o.position.x * 2.4, 2.15, -.7); o.scale.setScalar(2.3); } });   // wings raised up behind her head so they show in the windows
+    d.position.set(P(152, 0).x, BODY_Y + P(0, 32).y - 2.3 * ds, 0); truck.add(d);
+    const wheelRing = mesh(new THREE.TorusGeometry(.13, .025, 8, 20), std('#222')); wheelRing.position.set(P(176, 0).x, BODY_Y + P(0, 45).y, 0); wheelRing.rotation.y = Math.PI / 2; wheelRing.rotation.x = .5; truck.add(wheelRing);
   } else shape.windows.forEach(wp => {
     const win = mesh(new THREE.ExtrudeGeometry(new THREE.Shape(wp.map(p => P(...p))), { depth: W + .14, bevelEnabled: false }), glass, false);
     win.position.set(0, BODY_Y, -(W + .14) / 2); truck.add(win);
@@ -581,6 +584,7 @@ export function buildTruck(t) {
     // double-sided so the far side shows a mirror image with the paint still facing forward
     const m = new THREE.Mesh(decoGeo, new THREE.MeshStandardMaterial({ map: decoTex, transparent: true, roughness: .4, side: THREE.DoubleSide }));
     m.position.set((dTL.x + dBR.x) / 2, BODY_Y + (dTL.y + dBR.y) / 2, side * (W / 2 + .056));
+    if (t.deco === 'rainbow' && side < 0) m.rotation.y = Math.PI;   // her name reads the right way on both sides
     truck.add(m);
   });
 
@@ -591,7 +595,7 @@ export function buildTruck(t) {
   face.position.set(fTop.x + .056, BODY_Y + (fTop.y + fBot.y) / 2, 0); face.rotation.y = Math.PI / 2; truck.add(face);
 
   // roof: light bar, dragon spikes, or Rainbow's horn and mane
-  const roofY = BODY_Y + P(0, 22).y + .05;
+  const roofY = BODY_Y + P(0, driver ? -6 : 22).y + .05;
   if (t.deco === 'rainbow') {
     const gold = std('#ffd23f', { metalness: .6, roughness: .25, emissive: '#ffb800', emissiveIntensity: .2 });
     const horn = mesh(new THREE.ConeGeometry(.16, .9, 24), gold); horn.position.set(P(176, 0).x + .12, roofY + .4, 0); horn.rotation.z = -.45; truck.add(horn);
@@ -633,6 +637,7 @@ export function buildTruck(t) {
       const shock = mesh(new THREE.CylinderGeometry(.045, .045, BODY_Y - TIRE_R, 8), std('#ddd', { metalness: .8 }));
       shock.position.set(x, (BODY_Y + TIRE_R) / 2 - .1, side * .55); truck.add(shock); shocks.push(shock);
       const w = tire(t); w.position.set(x, TIRE_R, side * (W / 2 + TIRE_W / 2 + .05)); truck.add(w); wheels.push(w); unsprung.add(w);
+      w.traverse(o => { if (o.userData.sidewall && o.userData.sidewall !== side) o.visible = false; });   // lettering and lug nuts only on the outside of the tire
     });
   });
 
@@ -678,9 +683,9 @@ export function buildTruck(t) {
     cF: 0, cR: 0, vF: 0, vR: 0, air: false,
     apply() {                      // cF / cR: how far each end of the body has sunk on its springs (- = wheels hanging down)
       const { cF, cR } = this, at = x => x > 0 ? cF : cR;
-      body.position.y = -(cF + cR) / 2; body.rotation.z = -Math.atan2(cF - cR, 2.4);
-      coils.forEach(c => { c.scale.y = Math.max(.08, (COIL_L - at(c.position.x)) / COIL_L); });
-      shocks.forEach(m => { const top = SHOCK_BOT + SHOCK_L - at(m.position.x); m.scale.y = Math.max(.1, (top - SHOCK_BOT) / SHOCK_L); m.position.y = (top + SHOCK_BOT) / 2; });
+      body.position.y = -(cF + cR) / 2; body.rotation.z = -Math.atan2(cF - cR, 2.4); const roll = this.roll || 0; body.rotation.x = roll; body.position.z = -1.4 * Math.sin(roll);   // roll: tall trucks lean in turns, rolling about the frame (not the ground)
+      coils.forEach(c => { c.scale.y = Math.max(.08, (COIL_L - at(c.position.x) - c.position.z * roll) / COIL_L); });   // outside springs squash, inside ones stretch
+      shocks.forEach(m => { const top = SHOCK_BOT + SHOCK_L - at(m.position.x) - m.position.z * roll; m.scale.y = Math.max(.1, (top - SHOCK_BOT) / SHOCK_L); m.position.y = (top + SHOCK_BOT) / 2; });
       body.updateMatrix();
       shafts.forEach(f => {
         tb.copy(f.b).applyMatrix4(body.matrix);
@@ -923,8 +928,8 @@ export function suspUpdate(truck, dt, inAir = false) {
     }
   }
   truck.position.y += s.hy;
-  s.apply();
   steer4(truck, s, dt);
+  s.apply();
 }
 // realistic four-wheel steering, worked out from how the truck is actually moving and turning:
 // each axle's wheels point the way that axle is travelling, so in a turn the fronts steer in and the rears steer the other way,
@@ -943,7 +948,16 @@ function steer4(truck, s, dt) {
       const back = vf < 0 ? -1 : 1; vf = Math.abs(vf);
       tf = back * Math.atan2(w * HALF_WB - vl, vf); tr = back * Math.atan2(-w * HALF_WB - vl, vf);
       tf = Math.max(-STEER_MAX, Math.min(STEER_MAX, tf)); tr = Math.max(-STEER_MAX, Math.min(STEER_MAX, tr));
-    }
+      // body roll: sideways pull (turning + sliding) leans the tall body out of the turn
+      s.vlS = (s.vlS ?? vl) + (vl - (s.vlS ?? vl)) * Math.min(1, dt * 10);
+      const az = (s.vlS - (s.vlP ?? s.vlS)) / dt - w * vf * back;
+      s.vlP = s.vlS; s.rollT = Math.max(-.22, Math.min(.22, -az * .012));
+    } else s.rollT = 0;
+  } else s.rollT = 0;
+  {   // roll springs toward the target with a little overshoot, like a top-heavy truck
+    const n = Math.ceil(dt / .01), h = dt / n;
+    for (let i = 0; i < n; i++) { s.rollV = (s.rollV || 0) + ((-70 * ((s.roll || 0) - s.rollT)) - 7 * (s.rollV || 0)) * h; s.roll = (s.roll || 0) + s.rollV * h; }
+    s.roll = Math.max(-.3, Math.min(.3, s.roll));
   }
   s.px = x; s.pz = z; s.yaw = yaw;
   const k = Math.min(1, dt * 7);

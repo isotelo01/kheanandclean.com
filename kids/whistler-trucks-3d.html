@@ -87,7 +87,7 @@ try { localStorage.setItem('trucksProfiles', JSON.stringify([{ id: 'whistler', n
 <script type="module">
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound } from "./trucks3d.js?v=11";
+import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound } from "./trucks3d.js?v=13";
 
 
 /* ---------- scene ---------- */
@@ -580,7 +580,9 @@ function tryBoost(r) {
   });
 }
 const clearAhead = (r, rs) => rs.every(o => o === r || o.done || !(o.s - r.s > 0 && o.s - r.s < 10 && Math.abs(o.lat - r.lat) < 2.6));
-function startFlip(r) { if (!r || r.done || r.flip || r.air) return; r.flip = { t: 0, dir: Math.random() < .5 ? -1 : 1 }; r.nitro = 0; thud(); }
+function goWild(r) { if (!r || r.done || r.flip) return; r.wild = { t: 0, dur: 1.8, dir: Math.random() < .5 ? -1 : 1 }; }
+const crashOrSave = r => Math.random() < .5 ? startFlip(r) : goWild(r);
+function startFlip(r) { if (!r || r.done || r.flip || r.air) return; r.flip = { t: 0, dir: Math.random() < .5 ? -1 : 1 }; r.wild = null; r.nitro = 0; thud(); }
 function startRace(list) {
   if (stunt || race || list.length < 2) return;
   ovalSet = ovalSet || buildOvalSet(); scene.add(ovalSet); ring.visible = false; ground.visible = false;
@@ -650,7 +652,7 @@ function raceStep(dt) {
     r.phf = hf; r.phr = hr;
     if (r.air) {
       r.vy -= G_RACE * dt; r.y += r.vy * dt; r.pitch = Math.atan2(r.vy, Math.max(4, r.v)) * .8;
-      if (r.y <= g && r.vy < 0) { r.air = false; suspKick(r.truck, Math.min(6, -r.vy * .35)); r.y = g; thud(); if (Math.random() < .3) startFlip(r); }   // a bad landing rolls the truck
+      if (r.y <= g && r.vy < 0) { r.air = false; suspKick(r.truck, Math.min(6, -r.vy * .35)); r.y = g; thud(); if (Math.random() < .3) crashOrSave(r); }   // a bad landing: half the time it rolls, half the time the driver saves it
     } else if (!r.flip) { r.y += (g - r.y) * Math.min(1, dt * 18); r.pitch += (Math.atan2(hf - hr, 2.4) - r.pitch) * Math.min(1, dt * 14); }
     // crash: barrel roll, land back on the wheels, then nitro to catch up
     let roll = 0, hop = 0;
@@ -663,6 +665,11 @@ function raceStep(dt) {
     // put the truck there; it turns a little while it steers back into its lane
     const p = ovalAt(R0.s0 + r.s, r.lat), moving = r.v > .5 && !r.air && !r.flip, b = bump(R0.t * 1.3 + r.ti, moving);
     r.wob *= Math.max(0, 1 - dt * 4);
+    if (r.wild) {   // a save: the truck kicks out to one side, the driver catches it and steers it back (it can bump trucks next to it)
+      const w = r.wild; w.t += dt; const k = Math.exp(-w.t * 2.2);
+      r.wob = w.dir * Math.sin(w.t * 5.5) * .32 * k; r.latV += w.dir * Math.cos(w.t * 5.5) * 9 * k * dt; r.v *= 1 - dt * .15;
+      if (w.t >= w.dur) r.wild = null;
+    }
     r.truck.position.set(p.x, r.y + hop + (moving ? b.y : 0), p.z);
     r.truck.rotation.set(roll + (moving ? b.rx : 0), p.yaw - Math.atan2(r.latV, Math.max(4, r.v)) + r.wob, r.pitch + (moving ? b.rz : 0));
     r.truck.userData.wheels.forEach(w => w.rotation.z -= r.v * dt / TIRE_R); muddy(r.truck, r.v * dt);
@@ -686,7 +693,7 @@ function raceStep(dt) {
       if (back.nitro > 0 && back.v - front.v > 3 && !back.done && !front.done) {
         const kick = dL >= 0 ? (back === a ? -1 : 1) : (back === a ? 1 : -1);   // shove the hit truck away from the one that hit it
         thud(); thud(); front.wob = kick * .45; front.v = Math.max(front.v, back.v * .9) + 2; front.latV = (front.latV || 0) + kick * 7;
-        back.v = front.v * .5; startFlip(back); continue;
+        back.v = front.v * .5; crashOrSave(back); continue;
       }
     }
     const sg = dL >= 0 ? 1 : -1, push = (2.6 - Math.abs(dL)) * .5;
@@ -695,7 +702,7 @@ function raceStep(dt) {
     if (!R0.hitCool[key] || R0.t - R0.hitCool[key] > .7) {
       R0.hitCool[key] = R0.t; thud(); a.wob = sg * .35; c.wob = -sg * .35; a.v *= .93; c.v *= .93;
       a.swerve = c.swerve = 0; a.latT = a.d; c.latT = c.d;
-      if (going && Math.random() < .12) startFlip(dS < 0 ? a : c);
+      if (going && Math.random() < .12) crashOrSave(dS < 0 ? a : c);
     }
   }
   let lead = rs[0]; rs.forEach(r => { if (r.s > lead.s) lead = r; });
