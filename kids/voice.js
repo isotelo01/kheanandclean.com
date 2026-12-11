@@ -312,6 +312,7 @@
   function signUp(name, pw) {
     name = String(name || "").trim();
     if (!name) return Promise.reject(new Error("Type a username"));
+    if (!String(pw || "").trim()) return Promise.reject(new Error("Make a password too!"));
     return siteKids().then(function (kids) {
       if (findKid(kids, name)) throw new Error("That name is taken. Try another, or log in.");
       var id = slug(name), base = id, n = 2;
@@ -324,6 +325,7 @@
       var k = findKid(kids, name);
       if (!k) throw new Error("No one has that username yet. Tap Sign up.");
       if (k.password && k.password !== String(pw || "")) throw new Error("Wrong password. Try again!");
+      if (!k.password && !String(pw || "").trim()) throw new Error("You need a password! Type one in the password box and tap Log in.");
       var done = k.password ? Promise.resolve() : patchKid(k.id, { password: pw || "" });   // older profile: first login sets it
       return done.then(function () { return remember(k.id, k.name); });
     });
@@ -344,6 +346,14 @@
     }).then(function () {
       setProfiles(getProfiles().map(function (q) { return q.id === p.id ? { id: q.id, name: newName } : q; }));
     });
+  }
+
+  function setPassword(pw) {
+    var p = active();
+    pw = String(pw || "").trim();
+    if (!p) return Promise.reject(new Error("Log in first"));
+    if (!pw) return Promise.reject(new Error("Type a password"));
+    return patchKid(p.id, { password: pw });
   }
 
   // admin: delete a whole kid profile (recordings, stars, friends) from the website
@@ -473,7 +483,7 @@
     has: function (k) { return !!clips[k]; },
     ownerOf: function (k) { return owner[k] || null; },
     mine: function (k) { return !!clips[k] && !owner[k]; }, signedIn: signedIn, signIn: signIn,
-    siteKids: siteKids, syncProfiles: syncProfiles, registerKid: registerKid, deleteClip: deleteClip, deleteKid: deleteKid, signUp: signUp, logIn: logIn, logOut: logOut, rename: rename, FB: FB
+    siteKids: siteKids, syncProfiles: syncProfiles, registerKid: registerKid, deleteClip: deleteClip, deleteKid: deleteKid, signUp: signUp, logIn: logIn, logOut: logOut, rename: rename, setPassword: setPassword, FB: FB
   };
   // ?kid=<id> opens that kid's profile (used by the admin page's Re-record button)
   try {
