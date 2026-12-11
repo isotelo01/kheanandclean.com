@@ -17,7 +17,7 @@ export const TRUCKS = [
   // Five Alarm: a friendly ladder fire engine on monster truck running gear, flashing siren lights
   { name: 'Five Alarm',    body: '#d62828', accent: '#f2c94c', rim: '#d62828', deco: 'fire', real: 'firetruck' },
   // Stinger: a Case-yellow backhoe monster truck: springy front loader bucket, backhoe arm folded over the bed
-  { name: 'Stinger',       body: '#f2a900', accent: '#1a1a1a', rim: '#1a1a1a', deco: 'backhoe' }
+  { name: 'Stinger',       body: '#f2a900', accent: '#1a1a1a', rim: '#1a1a1a', deco: 'backhoe', face: 'mouth', wsEyes: true }   // his eyes are in the windshield, his grin is on the grille
 ];
 // Big Tow: a good-guy tow truck monster truck (boom, hook, light bar). Not pickable yet; he watches races from the infield
 export const BIG_TOW = { name: 'Big Tow', body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' };
@@ -85,6 +85,31 @@ export function rainbowDeco() {
 }
 
 // happy face for Rainbow: big sparkly eyes, rosy cheeks, open smile
+// grille grin only (for a truck whose eyes are up in the windshield)
+export function mouthSVG() {
+  let teeth = '';
+  for (let x = 30; x < 170; x += 14) teeth += `<path d="M${x} 52 l7 12 l7 -12 z M${x} 92 l7 -11 l7 11 z" fill="#fff"/>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 104" width="800" height="416">
+    <path d="M20 46 Q100 40 180 46 L172 96 Q100 104 28 96 Z" fill="#111" stroke="#111" stroke-width="4" stroke-linejoin="round"/>${teeth}
+  </svg>`;
+}
+// Stinger's eyes in the windshield: big cartoon eyes on dark glass, heavy yellow lids for a tough, happy look
+let _wsEyes = null;
+function wsEyesTex(body) {
+  if (_wsEyes) return _wsEyes;
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; const c = cv.getContext('2d');
+  c.fillStyle = '#11161c'; c.fillRect(0, 0, 512, 256);
+  c.fillStyle = 'rgba(255,255,255,.08)'; c.beginPath(); c.moveTo(30, 0); c.lineTo(90, 0); c.lineTo(20, 256); c.lineTo(-40, 256); c.fill();
+  [[150, 1], [362, -1]].forEach(([cx, sd]) => {
+    c.fillStyle = '#ffffff'; c.strokeStyle = '#111'; c.lineWidth = 8; c.beginPath(); c.ellipse(cx, 140, 92, 100, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.fillStyle = '#3a8fd8'; c.beginPath(); c.ellipse(cx + sd * 18, 150, 48, 54, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#0b0b0b'; c.beginPath(); c.ellipse(cx + sd * 20, 152, 26, 30, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(cx + sd * 6, 128, 12, 0, Math.PI * 2); c.fill(); c.beginPath(); c.arc(cx + sd * 32, 172, 5, 0, Math.PI * 2); c.fill();
+    c.fillStyle = body; c.strokeStyle = '#111'; c.lineWidth = 8; c.beginPath();   // eyelid slanting down toward the middle
+    c.moveTo(cx - 105, 30); c.lineTo(cx + 105, 30); c.lineTo(cx + 105, sd > 0 ? 92 : 70); c.quadraticCurveTo(cx, sd > 0 ? 66 : 92, cx - 105, sd > 0 ? 70 : 92); c.closePath(); c.fill(); c.stroke();
+  });
+  _wsEyes = new THREE.CanvasTexture(cv); _wsEyes.colorSpace = THREE.SRGBColorSpace; return _wsEyes;
+}
 export function happyFaceSVG() {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 104" width="800" height="416">
     <ellipse cx="52" cy="32" rx="17" ry="20" fill="#2b1d22"/><ellipse cx="148" cy="32" rx="17" ry="20" fill="#2b1d22"/>
@@ -667,9 +692,15 @@ export function buildTruck(t) {
     win.position.set(0, BODY_Y, -(W + .14) / 2); truck.add(win);
   });
   if (!driver) {   // solid windshield (a driver's open cab has its own clear one)
-    const [wa, wb] = shape.ws || [[176, 29], [184, 50]], a = P(...wa), b = P(...wb);
+    const [wa, wb] = shape.ws || [[188.5, 29], [195.5, 50]], a = P(...wa), b = P(...wb);   // on the slanted front face of the cab
     const ws = mesh(new THREE.BoxGeometry(.04, a.distanceTo(b) * .95, W - .16), glass, false);   // the whole slanted front of the cab
-    ws.position.set((a.x + b.x) / 2 + .06, BODY_Y + (a.y + b.y) / 2, 0); ws.rotation.z = Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2; truck.add(ws);
+    const wn = new THREE.Vector2(-(b.y - a.y), b.x - a.x).normalize();
+    ws.position.set((a.x + b.x) / 2 + wn.x * .04, BODY_Y + (a.y + b.y) / 2 + wn.y * .04, 0);
+    if (t.wsEyes) {   // eyes painted on the windshield, facing out
+      const len = a.distanceTo(b), n = new THREE.Vector3(-(b.y - a.y), b.x - a.x, 0).normalize();
+      const eyes = new THREE.Mesh(new THREE.PlaneGeometry(W - .12, len * 1.02), new THREE.MeshStandardMaterial({ map: wsEyesTex(t.body), roughness: .25, metalness: .2 }));
+      eyes.position.copy(ws.position).addScaledVector(n, .035); eyes.lookAt(eyes.position.clone().add(n)); truck.add(eyes);
+    } ws.rotation.z = Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2; truck.add(ws);
   }
 
   // side paint (both sides)
@@ -687,7 +718,7 @@ export function buildTruck(t) {
   // angry face on the front
   const chevy = shape.face === 'chevy';
   const fTop = P(222, shape.faceTop || 58), fBot = P(222, 100);
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(chevy ? W + .06 : W - .1, fTop.y - fBot.y), new THREE.MeshStandardMaterial({ map: svgTexture(chevy ? chevyFaceSVG() : t.face === 'happy' ? happyFaceSVG() : faceSVG(), 800, 416), transparent: true, roughness: .4 }));
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(chevy ? W + .06 : W - .1, fTop.y - fBot.y), new THREE.MeshStandardMaterial({ map: svgTexture(chevy ? chevyFaceSVG() : t.face === 'happy' ? happyFaceSVG() : t.face === 'mouth' ? mouthSVG() : faceSVG(), 800, 416), transparent: true, roughness: .4 }));
   face.position.set(fTop.x + .056, BODY_Y + (fTop.y + fBot.y) / 2, 0); face.rotation.y = Math.PI / 2; truck.add(face);
   if (t.deco === 'skull' && !chevy) {   // Bone Crusher's eyes are glowing red lights
     const fw = W - .1, fh = fTop.y - fBot.y, ey = BODY_Y + (fTop.y + fBot.y) / 2 + (.5 - 38 / 104) * fh;
@@ -737,12 +768,12 @@ export function buildTruck(t) {
     const beam = (g, a, b, w, h, m) => { const d = b.clone().sub(a), L = d.length(); const o = mesh(new THREE.BoxGeometry(L, h, w), m); o.position.copy(a).add(b).multiplyScalar(.5); o.rotation.z = Math.atan2(d.y, d.x); g.add(o); return o; };
     // front loader: two arms pinned beside the cab, reaching past the face to a wide bucket; they bounce on their own (see loaderPhysics)
     const pin = new THREE.Vector3(P(150, 0).x, BODY_Y + P(0, 64).y, 0), arms = new THREE.Group(); arms.position.copy(pin); truck.add(arms);
-    const reach = new THREE.Vector3(P(244, 0).x - pin.x, BODY_Y + P(0, 92).y - pin.y, 0);
-    [1, -1].forEach(sd => { const z = sd * (W / 2 + .14); beam(arms, new THREE.Vector3(0, 0, z), new THREE.Vector3(reach.x, reach.y, z), .12, .16, yel);
+    const reach = new THREE.Vector3(P(234, 0).x - pin.x, BODY_Y + P(0, 94).y - pin.y, 0);   // tucked in close to the nose
+    [1, -1].forEach(sd => { const z = sd * (W / 2 + .07);   // arms hug the body beam(arms, new THREE.Vector3(0, 0, z), new THREE.Vector3(reach.x, reach.y, z), .12, .16, yel);
       const pv = mesh(new THREE.CylinderGeometry(.09, .09, .3, 12), blk); pv.rotation.x = Math.PI / 2; pv.position.set(0, 0, z); arms.add(pv);
       const cyl = beam(truck, new THREE.Vector3(P(176, 0).x, BODY_Y + P(0, 98).y, z), new THREE.Vector3(pin.x + reach.x * .55, pin.y + reach.y * .55 - .05, z), .07, .07, chrome); cyl.userData.loaderRam = true; });   // lift rams
     const bucket = new THREE.Group(); bucket.position.copy(reach); arms.add(bucket);
-    const BW = W + .55, prof = new THREE.Shape([[-.05, .35], [.12, .42], [.38, .2], [.5, -.42], [.08, -.46], [-.08, -.3]].map(([x, y]) => new THREE.Vector2(x, y)));
+    const BW = W + .2, prof = new THREE.Shape([[-.05, .35], [.12, .42], [.38, .2], [.5, -.42], [.08, -.46], [-.08, -.3]].map(([x, y]) => new THREE.Vector2(x, y)));
     const shell = mesh(new THREE.ExtrudeGeometry(prof, { depth: BW, bevelEnabled: false }), yel); shell.position.z = -BW / 2; bucket.add(shell);
     const cut = mesh(new THREE.BoxGeometry(.06, .06, BW + .02), blk); cut.position.set(.5, -.44, 0); bucket.add(cut);
     for (let k = 0; k < 7; k++) { const tooth = mesh(new THREE.ConeGeometry(.045, .16, 6), teethM); tooth.rotation.z = -Math.PI / 2 - .25; tooth.position.set(.58, -.46, (k - 3) * BW / 7.5); bucket.add(tooth); }
@@ -752,8 +783,13 @@ export function buildTruck(t) {
     const k0 = new THREE.Vector3(0, 0, 0), k1 = new THREE.Vector3(-.3, 1.2, 0), k2 = new THREE.Vector3(-1.05, .55, 0);
     beam(bh, k0, k1, .2, .2, yel); beam(bh, k1, k2, .16, .16, yel); beam(bh, new THREE.Vector3(.2, .05, 0), new THREE.Vector3(-.1, .9, 0), .08, .08, chrome);
     const sw = mesh(new THREE.BoxGeometry(.4, .25, .5), blk); sw.position.set(.05, -.05, 0); bh.add(sw);
-    const bb = mesh(new THREE.ExtrudeGeometry(new THREE.Shape([[0, 0], [.28, .05], [.3, -.3], [.05, -.36]].map(([x, y]) => new THREE.Vector2(x, y))), { depth: .42, bevelEnabled: false }), blk);
-    bb.position.set(k2.x - .15, k2.y, -.21); bh.add(bb);
+    // a real digging bucket on the end of the dipper: curled shell, side plates, teeth pointing in
+    const dig = new THREE.Group(); dig.position.copy(k2); dig.rotation.z = .5; dig.scale.setScalar(1.45); bh.add(dig);
+    const dw = .5, shellP = new THREE.Shape([[.02, .05], [.14, .08], [.1, -.22], [-.12, -.42], [-.3, -.36], [-.16, -.26], [-.04, -.12]].map(([x, y]) => new THREE.Vector2(x, y)));
+    const dShell = mesh(new THREE.ExtrudeGeometry(shellP, { depth: dw, bevelEnabled: false }), yel); dShell.position.z = -dw / 2; dig.add(dShell);
+    const lip = mesh(new THREE.BoxGeometry(.2, .04, dw + .02), blk); lip.position.set(-.22, -.39, 0); lip.rotation.z = -.4; dig.add(lip);
+    for (let k = 0; k < 4; k++) { const tooth = mesh(new THREE.ConeGeometry(.035, .14, 6), teethM); tooth.position.set(-.33, -.33, (k - 1.5) * dw / 4.2); tooth.rotation.z = 1.1; dig.add(tooth); }
+    const link = mesh(new THREE.CylinderGeometry(.05, .05, dw + .06, 10), blk); link.rotation.x = Math.PI / 2; dig.add(link);
     truck.userData.backhoe = { g: bh, a: 0, v: 0 };
   }
   if (t.deco === 'tow') {
@@ -1131,26 +1167,62 @@ function treadBand(len, width = .52) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(width, len), treadMat()); m.rotation.x = -Math.PI / 2; m.visible = false; m.renderOrder = 3; return m;
 }
 // A small car, front pointing +x. label (optional) shows on a sign above the roof, facing +z.
-export function car3d(color, label) {
-  const g = new THREE.Group(), paint = std(color, { metalness: .35, roughness: .35 });
+// Crush cars: cartoon junkers like at a real monster truck show. kind: 'caprice' (boxy old sedan), 'crownvic',
+// 'wagon' (wood-panel station wagon) or 'minivan'; picked at random if not given. Same footprint as before (~2.5 long, 1.3 wide).
+const carChrome = std('#e6e6e6', { metalness: .85, roughness: .2 }), carTail = std('#d62020', { emissive: '#a00000', emissiveIntensity: .3 });
+const carWood = std('#8a5a2b', { roughness: .8 }), carRust = std('#7a3b16', { roughness: 1 }), carPrimer = std('#8d8d86', { roughness: .9 });
+export const CAR_KINDS = ['caprice', 'crownvic', 'wagon', 'minivan'];
+export function car3d(color, label, kind) {
+  kind = kind || CAR_KINDS[Math.floor(Math.random() * CAR_KINDS.length)];
+  const g = new THREE.Group(), paint = std(color, { metalness: .3, roughness: .4 });
   const add = (geo, mat, x, y, z) => { const m = mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
-  add(new THREE.BoxGeometry(2.4, .5, 1.3), paint, 0, .55, 0);                // lower body
-  add(new THREE.BoxGeometry(1.3, .46, 1.16), paint, -.12, 1.03, 0);          // cabin
-  add(new THREE.BoxGeometry(1.1, .32, 1.19), carGlass, -.12, 1.04, 0);       // side windows
-  add(new THREE.BoxGeometry(1.33, .32, .98), carGlass, -.12, 1.04, 0);       // front/back windows
-  [1.22, -1.22].forEach(x => add(new THREE.BoxGeometry(.1, .16, 1.32), BLACK, x, .4, 0));
-  [.42, -.42].forEach(z => add(new THREE.BoxGeometry(.05, .12, .26), carLight, 1.21, .63, z));
-  [.8, -.8].forEach(x => [.6, -.6].forEach(z => {
+  const box = (l, h, w, mat, x, y, z) => add(new THREE.BoxGeometry(l, h, w), mat, x, y, z);
+  const L = kind === 'minivan' ? 2.4 : kind === 'crownvic' ? 2.5 : 2.6, W = 1.3, hl = L / 2;
+  box(L, .5, W, paint, 0, .55, 0);                                                  // lower body (first child: it carries the tread switch)
+  // cabin / upper body, its windows, and how high the roof is
+  let roofY;
+  const cabin = (pts, depth, mat) => { const m = mesh(new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))), { depth, bevelEnabled: false }), mat); m.position.z = -depth / 2; g.add(m); return m; };
+  if (kind === 'caprice') {          // long hood, square roof, long flat trunk
+    cabin([[-.75, .8], [.55, .8], [.42, 1.26], [-.65, 1.26]], 1.16, paint); roofY = 1.26;
+    cabin([[-.7, .86], [.5, .86], [.4, 1.18], [-.62, 1.18]], 1.2, carGlass);
+    box(.08, .5, 1.22, paint, -.06, 1.03, 0);                                        // B-pillar
+  } else if (kind === 'crownvic') {  // rounder roof, raked windshield
+    cabin([[-.85, .8], [.65, .8], [.3, 1.24], [-.55, 1.24]], 1.16, paint); roofY = 1.24;
+    cabin([[-.8, .86], [.6, .86], [.28, 1.16], [-.52, 1.16]], 1.2, carGlass);
+    box(.08, .4, 1.22, paint, -.1, 1.02, 0);
+  } else if (kind === 'wagon') {     // roof runs all the way back, wood panels, roof rack
+    cabin([[-1.25, .8], [.55, .8], [.42, 1.28], [-1.22, 1.28]], 1.16, paint); roofY = 1.28;
+    cabin([[-1.2, .86], [.5, .86], [.4, 1.2], [-1.17, 1.2]], 1.2, carGlass);
+    [-.1, -.65].forEach(x => box(.08, .45, 1.22, paint, x, 1.03, 0));
+    [1, -1].forEach(sd => box(L - .5, .22, .02, carWood, -.15, .58, sd * (W / 2 + .01)));
+    [.3, -.9].forEach(x => box(.06, .06, 1.25, BLACK, x, 1.32, 0)); [1, -1].forEach(sd => box(1.4, .05, .05, BLACK, -.3, 1.33, sd * .55));
+  } else {                           // minivan: tall box, short sloped nose, sliding door line
+    cabin([[-1.2, .8], [.55, .8], [.95, .82], [.6, 1.45], [-1.15, 1.45]], 1.24, paint); roofY = 1.45;
+    cabin([[-1.15, .98], [.5, .98], [.72, 1.0], [.5, 1.37], [-1.1, 1.37]], 1.28, carGlass);
+    [.15, -.5].forEach(x => box(.07, .4, 1.3, paint, x, 1.17, 0));
+    [1, -1].forEach(sd => box(.02, .5, .02, BLACK, -.25, .62, sd * (W / 2 + .01)));
+  }
+  // chrome bumpers, grille, headlights, taillights
+  [hl + .02, -hl - .02].forEach(x => box(.14, .15, W + .06, carChrome, x, .38, 0));
+  box(.04, .2, .66, BLACK, hl + .005, .64, 0);
+  [.5, -.5].forEach(z => { box(.05, .14, .2, carLight, hl + .01, .65, z); box(.05, .14, .22, carTail, -hl - .01, .64, z); });
+  // junker touches: rust patches, a mismatched gray-primer door, a dent
+  const r1 = Math.random();
+  [1, -1].forEach(sd => { const rp = box(.3 + Math.random() * .3, .14, .02, carRust, (Math.random() - .5) * L * .7, .4, sd * (W / 2 + .012)); rp.rotation.x = (Math.random() - .5) * .3; });
+  if (r1 < .5) box(.62, .4, .02, carPrimer, .05, .6, (r1 < .25 ? 1 : -1) * (W / 2 + .013));
+  // wheels (one hubcap missing now and then)
+  [hl - .42, -hl + .42].forEach(x => [.6, -.6].forEach(z => {
     const w = add(new THREE.CylinderGeometry(.3, .3, .24, 18), BLACK, x, .3, z); w.rotation.x = Math.PI / 2;
-    const h = add(new THREE.CylinderGeometry(.13, .13, .26, 12), carHub, x, .3, z); h.rotation.x = Math.PI / 2;
+    if (Math.random() < .85) { const h = add(new THREE.CylinderGeometry(.15, .15, .26, 14), carHub, x, .3, z); h.rotation.x = Math.PI / 2; }
   }));
   // tire tracks across the top: hidden until the car gets crushed (seen as its height squashing)
-  const treads = [[.85, .81], [-.12, 1.265], [-.95, .81]].map(([x, y]) => { const t = treadBand(1.32); t.position.set(x, y, 0); g.add(t); return t; });
+  const treads = [[hl - .45, .81], [-.12, roofY + .005], [-hl + .45, kind === 'wagon' || kind === 'minivan' ? roofY + .005 : .81]].map(([x, y]) => { const t = treadBand(1.32); t.position.set(x, y, 0); g.add(t); return t; });
   const body0 = g.children[0]; body0.onBeforeRender = () => { const on = g.scale.y < .95; if (treads[0].visible !== on) treads.forEach(t => { t.visible = on; }); };
+  g.userData.kind = kind; g.userData.top = roofY;
   if (label) {
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), new THREE.MeshStandardMaterial({ map: labelTex(label), side: THREE.DoubleSide, roughness: .6 }));
-    sign.position.set(-.12, 1.95, 0); sign.castShadow = true; g.add(sign);
-    const post = add(new THREE.CylinderGeometry(.04, .04, .4, 8), BLACK, -.12, 1.37, 0);
+    sign.position.set(-.12, roofY + .7, 0); sign.castShadow = true; g.add(sign);
+    const post = add(new THREE.CylinderGeometry(.04, .04, .4, 8), BLACK, -.12, roofY + .1, 0);
     g.userData.sign = [sign, post];
   }
   return g;
@@ -1210,7 +1282,7 @@ function loaderPhysics(U, s, dt) {
     if (B) { B.v += (-70 * B.a - 4 * B.v + (s.vF + s.vR) * 2.5 - acc * .04) * h; B.a += B.v * h; }
   }
   L.b = Math.max(-.6, Math.min(.6, L.b));
-  L.g.rotation.z = L.a; L.bucket.rotation.z = L.b - L.a * .6;
+  L.g.rotation.z = L.a; L.bucket.rotation.z = .4 + L.b - L.a * .6;   // bucket curled back (inward) like a loader carrying it
   if (B) B.g.rotation.z = Math.max(-.25, Math.min(.25, B.a));
 }
 // Big Tow's hook: a pendulum on its chain. Speeding up swings it back, slowing down swings it forward, bumps and turns jiggle it
