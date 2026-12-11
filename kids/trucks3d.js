@@ -530,8 +530,8 @@ export function buildTruck(t) {
   const shape = SHAPES[t.shape] || SHAPES.pickup;
   const pts = shape.body.map(p => P(...p));
   const driver = t.deco === 'rainbow' ? 'alicorn' : null;   // Rainbow drives her own truck
-  const bodyShape = new THREE.Shape(pts);
-  if (driver) shape.windows.forEach(wp => bodyShape.holes.push(new THREE.Path(wp.map(p => P(...p)))));   // open cab so you can see in
+  // with a driver the cab is built open (roof + pillars + clear glass) so you can see her through every window
+  const bodyShape = new THREE.Shape(driver ? shape.body.filter(p => p[1] >= 52).map(p => P(...p)) : pts);
   const body = mesh(new THREE.ExtrudeGeometry(bodyShape, { depth: W, bevelEnabled: true, bevelSize: .05, bevelThickness: .05, bevelSegments: 3 }), bodyMat);
   body.position.set(0, BODY_Y, -W / 2); truck.add(body);
 
@@ -539,21 +539,39 @@ export function buildTruck(t) {
   const glass = std('#bfe9ff', { metalness: .2, roughness: .1 });
   if (driver) {
     // see-through side windows, and the driver sitting inside with her head in the window
-    const clear = new THREE.MeshStandardMaterial({ color: '#bfe9ff', metalness: .2, roughness: .05, transparent: true, opacity: .22, depthWrite: false });
-    shape.windows.forEach(wp => [1, -1].forEach(sd => {
-      const pane = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(wp.map(p => P(...p))), { depth: .02, bevelEnabled: false }), clear);
-      pane.position.set(0, BODY_Y, sd * (W / 2 + .06) - .01); truck.add(pane);
-    }));
-    const d = makeKawaii(driver).group, ds = .31; d.scale.setScalar(ds); d.rotation.y = Math.PI / 2 + .45;   // facing forward, turned a little toward the driver's window
-    d.position.set(P(156, 0).x, BODY_Y + P(0, 38).y - 2.3 * ds, -.32); truck.add(d);
-    const wheelRing = mesh(new THREE.TorusGeometry(.13, .025, 8, 20), std('#222')); wheelRing.position.set(P(176, 0).x, BODY_Y + P(0, 44).y, -.3); wheelRing.rotation.y = Math.PI / 2; wheelRing.rotation.x = .5; truck.add(wheelRing);
+    const clear = new THREE.MeshStandardMaterial({ color: '#cdeeff', metalness: .3, roughness: .02, transparent: true, opacity: .18, depthWrite: false, side: THREE.DoubleSide });
+    const piece = (p2, depth, z, mat = bodyMat, bevel = .02) => {
+      const m = mesh(new THREE.ExtrudeGeometry(new THREE.Shape(p2.map(p => P(...p))), { depth, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2 }), mat);
+      m.position.set(0, BODY_Y, z - depth / 2); truck.add(m); return m;
+    };
+    piece([[124, 22], [178, 22], [186, 27], [121, 27]], W, 0, bodyMat, .04);                          // roof
+    [1, -1].forEach(sd => {
+      const z = sd * (W / 2 - .04);
+      piece([[112, 52], [124, 22], [130, 22], [119, 52]], .1, z);                                       // rear pillar
+      piece([[172, 23], [189, 30], [196, 52], [189, 52], [183, 32], [170, 27]], .1, z);                 // front pillar
+      const side = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([[119, 52], [128, 27], [181, 27], [190, 52]].map(p => P(...p)))), clear);
+      side.position.set(0, BODY_Y, sd * (W / 2 - .01)); side.renderOrder = 2; truck.add(side);          // side glass
+    });
+    const pane = (a2, b2) => {                                                                          // full-width slanted glass
+      const a = P(...a2), b = P(...b2), g = new THREE.Mesh(new THREE.BoxGeometry(.01, a.distanceTo(b), W - .1), clear);
+      g.position.set((a.x + b.x) / 2, BODY_Y + (a.y + b.y) / 2, 0); g.rotation.z = Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2; g.renderOrder = 2; truck.add(g);
+    };
+    pane([185, 27], [193, 52]);   // windshield
+    pane([118, 52], [126, 27]);   // back window
+    const dash = mesh(new THREE.BoxGeometry(.28, .12, W - .2), std('#ff9ec4', { roughness: .7 })); dash.position.set(P(184, 0).x, BODY_Y + P(0, 49).y, 0); truck.add(dash);
+    const seat = mesh(new THREE.BoxGeometry(.16, .5, W - .2), std('#ff7fb8', { roughness: .8 })); seat.position.set(P(128, 0).x, BODY_Y + P(0, 40).y, 0); truck.add(seat);
+    const d = makeKawaii(driver).group, ds = .31; d.scale.setScalar(ds); d.rotation.y = Math.PI / 2 + .25;   // facing forward, turned a little toward the driver's window
+    d.position.set(P(154, 0).x, BODY_Y + P(0, 35).y - 2.3 * ds, -.32); truck.add(d);
+    const wheelRing = mesh(new THREE.TorusGeometry(.13, .025, 8, 20), std('#222')); wheelRing.position.set(P(177, 0).x, BODY_Y + P(0, 47).y, -.3); wheelRing.rotation.y = Math.PI / 2; wheelRing.rotation.x = .5; truck.add(wheelRing);
   } else shape.windows.forEach(wp => {
     const win = mesh(new THREE.ExtrudeGeometry(new THREE.Shape(wp.map(p => P(...p))), { depth: W + .14, bevelEnabled: false }), glass, false);
     win.position.set(0, BODY_Y, -(W + .14) / 2); truck.add(win);
   });
-  const ws = mesh(new THREE.BoxGeometry(.05, .3, W - .2), glass, false);
-  const [wa, wb] = shape.ws || [[184, 30], [194, 50]], a = P(...wa), b = P(...wb);
-  ws.position.set((a.x + b.x) / 2 + .05, BODY_Y + (a.y + b.y) / 2, 0); ws.rotation.z = Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2; truck.add(ws);
+  if (!driver) {   // solid windshield (a driver's open cab has its own clear one)
+    const ws = mesh(new THREE.BoxGeometry(.05, .3, W - .2), glass, false);
+    const [wa, wb] = shape.ws || [[184, 30], [194, 50]], a = P(...wa), b = P(...wb);
+    ws.position.set((a.x + b.x) / 2 + .05, BODY_Y + (a.y + b.y) / 2, 0); ws.rotation.z = Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2; truck.add(ws);
+  }
 
   // side paint (both sides)
   const decoTex = svgTexture(decoSVG(t), 1280, 384);
@@ -1073,6 +1091,9 @@ export function buildArena(R = 40) {
     const l = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.6, .5), lamp); l.position.set(Math.cos(a) * rr, 24.5, Math.sin(a) * rr); l.lookAt(0, 0, 0); g.add(l);
   }
   let last = 0;
-  g.userData.update = t => { if (t - last > 1 / 30) { last = t; place(t); } };   // cheer at 30 fps to save battery
+  g.userData.update = (t, cam) => {
+    if (t - last > 1 / 30) { last = t; place(t); }   // cheer at 30 fps to save battery
+    if (cam) { const show = Math.hypot(cam.position.x, cam.position.z) < R - 1; stands.visible = bodies.visible = heads.visible = show; }   // camera swung into the stands: hide the crowd so it doesn't block the view
+  };
   return g;
 }
