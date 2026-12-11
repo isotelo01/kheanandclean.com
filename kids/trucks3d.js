@@ -15,10 +15,10 @@ export const TRUCKS = [
   { name: 'Rainbow',       body: '#ffffff', accent: '#ffffff', rim: '#ff6fb1', tire: '#f4f4f4', mud: true, deco: 'rainbow', face: 'happy',
     btn: 'linear-gradient(90deg, #ff6fb1, #3fbf73, #3f9be0)' },  // white body, so her button gets her mane colors
   // Five Alarm: a friendly ladder fire engine on monster truck running gear, flashing siren lights
-  { name: 'Five Alarm',    body: '#d62828', accent: '#f2c94c', rim: '#d62828', deco: 'fire', real: 'firetruck' },
-  // Big Tow: a tow truck monster truck with a boom, hook and amber light bar
-  { name: 'Big Tow',       body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' }
+  { name: 'Five Alarm',    body: '#d62828', accent: '#f2c94c', rim: '#d62828', deco: 'fire', real: 'firetruck' }
 ];
+// Big Tow: a good-guy tow truck monster truck (boom, hook, light bar). Not pickable yet; he watches races from the infield
+export const BIG_TOW = { name: 'Big Tow', body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' };
 // side outline for each body shape (2D drawing coordinates; front is on the right)
 export const SHAPES = {
   pickup:    { body: [[30,100],[30,62],[40,52],[112,52],[124,22],[178,22],[189,30],[196,52],[214,56],[222,68],[222,100]],
