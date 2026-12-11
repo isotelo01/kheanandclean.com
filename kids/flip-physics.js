@@ -34,7 +34,8 @@ export const BUILDS = {
   'Dragon Roar':  { m: 4.9, cx: 0,    cy: 1.95, k2: 2.0, pow: 1.0 },
   'Tyda Mad':     { m: 5.4, cx: .06,  cy: 1.9,  k2: 2.1, pow: 1.05 },
   'Rainbow':      { m: 4.0, cx: -.05, cy: 1.9,  k2: 1.85, pow: 1.0 },
-  'Five Alarm':   { m: 6.5, cx: -.2,  cy: 2.1,  k2: 2.3, pow: 1.2, air: 1.4 },   // heavy and tall, ladder weight at the back, huge tires twist it hard in the air
+  'Five Alarm':   { m: 6.5, cx: -.2,  cy: 2.1,  k2: 2.3, pow: 1.2, air: 1.4, boost: 1.1 },   // he hits the nitro on the run-up   // heavy and tall, ladder weight at the back, huge tires twist it hard in the air
+  'Stinger':      { m: 5.8, cx: .14,  cy: 1.85, k2: 2.2, pow: 1.15, air: 1.2 },   // loader bucket up front makes him nose-heavy
   'Big Tow':      { m: 6.0, cx: -.15, cy: 1.85, k2: 2.1, pow: 1.1 }
 };
 
@@ -45,7 +46,7 @@ export function makeFlipper(build, box, rnd = Math.random) {
   const rel = (x, y) => [x - b.cx, y - b.cy];
   const wheels = [rel(-WHEEL_X, 1), rel(WHEEL_X, 1)];
   const hull = [rel(box.x0, box.y1), rel(box.x1, box.y1), rel(box.x0, box.y0 + .2), rel(box.x1, box.y0 + .2), rel(0, box.y1)];
-  const speed = 22 * Math.sqrt(b.pow) * (1 - (m - 4.5) * .025) + (rnd() - .5) * 2.2;   // run-up speed: every try is a little different
+  const speed = 22 * Math.sqrt(b.pow) * (1 - (m - 4.5) * .025) * (b.boost || 1) + (rnd() - .5) * 2.2;   // run-up speed: every try is a little different
   const skill = .75 + rnd() * .35;          // how well the driver times the gas in the air
   const S = {
     x: COURSE.startX + b.cx, y: b.cy, vx: 0, vy: 0, th: 0, om: 0, m, I, b,
@@ -76,7 +77,7 @@ export function makeFlipper(build, box, rnd = Math.random) {
       let F = 0;
       if (driving) {
         const want = S.phase === 'run' ? S.speed : 0;
-        const acc = Math.max(S.phase === 'run' ? -14 : -3.5, Math.min(9, 2.5 * (want - vt))) + FG * w.sn;   // after landing: ease off gently   // cruise control, plus enough push to climb
+        const acc = Math.max(S.phase === 'run' ? -14 : -3.5, Math.min(b.boost && S.phase === 'run' && vt > 12 ? 14 : 9, 2.5 * (want - vt))) + FG * w.sn;   // after landing: ease off gently   // cruise control, plus enough push to climb
         F = Math.max(-MU * N, Math.min(MU * N, m * acc / touch.length));
       }
       F -= .02 * N * Math.sign(vt);                    // rolling drag
