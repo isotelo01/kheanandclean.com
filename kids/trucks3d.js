@@ -310,6 +310,13 @@ function avalancheBody(truck, t) {
   const well = (ci, r) => { const cx = X(ci), cy = Y(16); for (let k = 0; k <= 18; k++) { const a = k / 18 * Math.PI; lower.lineTo(cx - r * Math.cos(a), cy + r * Math.sin(a)); } };
   well(186, .47); well(39, .47); lower.lineTo(X(0), Y(16));
   ext(lower, BW, paint);
+  // inner wheel well liners: a black arch over each tire and a wall in the middle, so you can't see through the body
+  const liner = std('#111', { roughness: .95, side: THREE.DoubleSide });
+  [186, 39].forEach(ci => {
+    const arch = mesh(new THREE.CylinderGeometry(.47, .47, BW + .02, 24, 1, true, -Math.PI / 2, Math.PI), liner, false);
+    arch.rotation.x = Math.PI / 2; arch.position.set(X(ci), Y(16), 0); truck.add(arch);
+    const wall = mesh(new THREE.CircleGeometry(.47, 24, 0, Math.PI), liner, false); wall.position.set(X(ci), Y(16), 0); truck.add(wall);
+  });
   // cab + sail panels (the Avalanche's sloped "flying buttresses" from the roof down to the bed)
   ext(poly([[56, 51], [60, 52.5], [88, 71.2], [96, 73.6], [156, 73.6], [162, 72.6], [205, 51.5], [205, 51]]), BW * .9, paint, .035);
   // side glass, B-pillar, windshield
@@ -501,6 +508,22 @@ export function buildTruck(t) {
   let stacks = [];
   if (t.real === 'avalanche') stacks = avalancheBody(truck, t);
   else if (t.real === 'firetruck') stacks = fireBody(truck, t);
+  if (t.real) {
+    // the realistic bodies sit up high: lift posts, X-braces and frame rails tie them down to the chassis so they don't float
+    const top = t.real === 'firetruck' ? 2.12 : BODY_Y + .32, base = BODY_Y - .1, h = top - base;
+    const xs = t.real === 'firetruck' ? [-1.7, -.55, .55, 1.7] : [-1.45, -.25, .95];
+    const steelM = std('#3c3c3c', { metalness: .7, roughness: .35 });
+    const tube = (a, b, r) => { const m = mesh(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 10), steelM); m.position.copy(a).add(b).multiplyScalar(.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); truck.add(m); };
+    [.46, -.46].forEach(z => {
+      xs.forEach(x => { const post = mesh(new THREE.BoxGeometry(.12, h, .12), steelM); post.position.set(x, base + h / 2, z); truck.add(post); });
+      for (let i = 0; i < xs.length - 1; i++) {   // X-brace between each pair of posts
+        tube(new THREE.Vector3(xs[i], base + .05, z), new THREE.Vector3(xs[i + 1], top - .05, z), .035);
+        tube(new THREE.Vector3(xs[i], top - .05, z), new THREE.Vector3(xs[i + 1], base + .05, z), .035);
+      }
+      const rail = mesh(new THREE.BoxGeometry(xs[xs.length - 1] - xs[0] + .3, .1, .14), steelM); rail.position.set((xs[0] + xs[xs.length - 1]) / 2, top - .05, z); truck.add(rail);
+    });
+    xs.forEach(x => { const cross = mesh(new THREE.BoxGeometry(.1, .08, .92), steelM); cross.position.set(x, top - .05, 0); truck.add(cross); });
+  }
   else {
 
   // body: the 2D side outline, pushed out into 3D
@@ -883,6 +906,31 @@ export function suspUpdate(truck, dt, inAir = false) {
   }
   truck.position.y += s.hy;
   s.apply();
+  steer4(truck, s, dt);
+}
+// realistic four-wheel steering, worked out from how the truck is actually moving and turning:
+// each axle's wheels point the way that axle is travelling, so in a turn the fronts steer in and the rears steer the other way,
+// and when the truck slides sideways (lane change) all four point the same way (crab walk).
+const HALF_WB = 1.2, STEER_MAX = .55;
+function steer4(truck, s, dt) {
+  const x = truck.position.x, z = truck.position.z, yaw = truck.rotation.y;
+  let tf = 0, tr = 0;
+  if (s.px !== undefined && dt > 0) {
+    const vx = (x - s.px) / dt, vz = (z - s.pz) / dt;
+    let dy = yaw - s.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    const w = dy / dt, sp = Math.hypot(vx, vz);
+    if (sp > .8 && sp < 80) {
+      const fx = Math.cos(yaw), fz = -Math.sin(yaw);                  // truck's nose direction
+      let vf = vx * fx + vz * fz; const vl = vx * Math.sin(yaw) + vz * Math.cos(yaw);   // forward and sideways speed
+      const back = vf < 0 ? -1 : 1; vf = Math.abs(vf);
+      tf = back * Math.atan2(w * HALF_WB - vl, vf); tr = back * Math.atan2(-w * HALF_WB - vl, vf);
+      tf = Math.max(-STEER_MAX, Math.min(STEER_MAX, tf)); tr = Math.max(-STEER_MAX, Math.min(STEER_MAX, tr));
+    }
+  }
+  s.px = x; s.pz = z; s.yaw = yaw;
+  const k = Math.min(1, dt * 7);
+  s.sf = (s.sf || 0) + (tf - (s.sf || 0)) * k; s.sr = (s.sr || 0) + (tr - (s.sr || 0)) * k;
+  truck.userData.wheels.forEach(wh => { wh.rotation.y = wh.position.x > 0 ? s.sf : s.sr; });
 }
 
 /* ---------- engine rumble: little bumps while idling, bigger ones while driving ---------- */
