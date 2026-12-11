@@ -13,7 +13,9 @@ export const TRUCKS = [
   { name: 'Tyda Mad',      body: '#c9a66b', accent: '#d62828', rim: '#c0c0c0', deco: 'mad', shape: 'avalanche', real: 'avalanche' },  // 2.0: realistic body
   // Rainbow the alicorn from Molly's Wonderland as a truck: white, pink/green/blue mane, gold horn, happy face
   { name: 'Rainbow',       body: '#ffffff', accent: '#ffffff', rim: '#ff6fb1', tire: '#f4f4f4', mud: true, deco: 'rainbow', face: 'happy',
-    btn: 'linear-gradient(90deg, #ff6fb1, #3fbf73, #3f9be0)' }   // white body, so her button gets her mane colors
+    btn: 'linear-gradient(90deg, #ff6fb1, #3fbf73, #3f9be0)' },  // white body, so her button gets her mane colors
+  // Five Alarm: a friendly ladder fire engine on monster truck running gear, flashing siren lights
+  { name: 'Five Alarm',    body: '#d62828', accent: '#f2c94c', rim: '#d62828', deco: 'fire', real: 'firetruck' }
 ];
 // side outline for each body shape (2D drawing coordinates; front is on the right)
 export const SHAPES = {
@@ -349,12 +351,156 @@ function avalancheBody(truck, t) {
   return stacks;
 }
 
+/* ---------- Five Alarm: a ladder fire engine body on monster truck running gear ----------
+   Laid out from the 2D drawing (drawing units → world), front of the truck toward +x. */
+function fireTex(draw, w, h) {
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; draw(cv.getContext('2d'));
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8; return tx;
+}
+function fireBody(truck, t) {
+  const k = 2.4 / 280;                                       // drawing axles are 280 apart, ours 2.4
+  const X = x => (x - 275) * k, Y = y => 2.12 + (150 - y) * k;
+  const BW = 1.9;
+  const red = std('#d62828', { metalness: .45, roughness: .3 }), dark = std('#c42222', { metalness: .3, roughness: .35 });
+  const white = std('#ffffff', { roughness: .4 }), gold = std('#f2c94c', { metalness: .6, roughness: .3 });
+  const chrome = std('#e6e6e6', { metalness: .95, roughness: .12 }), steel = std('#c9c9c9', { metalness: .8, roughness: .25 });
+  const glass = std('#9fd8f5', { metalness: .3, roughness: .06 });
+  const add = (geo, mat, x, y, z, cast = true) => { const m = mesh(geo, mat, cast); m.position.set(x, y, z); truck.add(m); return m; };
+  const box = (x0, x1, y0, y1, d, mat, z = 0) => add(new THREE.BoxGeometry(Math.abs(X(x1) - X(x0)), Math.abs(Y(y1) - Y(y0)), d), mat, (X(x0) + X(x1)) / 2, (Y(y0) + Y(y1)) / 2, z);
+  const poly = (pts, depth, mat, bevel = .03) => {
+    const sh = new THREE.Shape(); pts.forEach(([x, y], i) => i ? sh.lineTo(X(x), Y(y)) : sh.moveTo(X(x), Y(y)));
+    const m = mesh(new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3 }), mat);
+    m.position.z = -depth / 2; truck.add(m); return m;
+  };
+  const sides = f => [1, -1].forEach(f);
+
+  // rear equipment body and the cab
+  poly([[36, 150], [36, 76], [42, 70], [338, 70], [338, 150]], BW, red);
+  poly([[334, 150], [334, 42], [342, 34], [452, 34], [464, 38], [468, 46], [486, 100], [490, 108], [490, 150]], BW, red);
+  // white stripe with gold pinstripes, both sides
+  const L = X(488) - X(38), cxs = (X(488) + X(38)) / 2;
+  sides(sd => {
+    add(new THREE.BoxGeometry(L, 12 * k, .02), white, cxs, Y(98), sd * (BW / 2 + .04), false);
+    [96.5 + 6, 96.5 - 6].forEach(y => add(new THREE.BoxGeometry(L, 2.5 * k, .025), gold, cxs, Y(y + 1.5), sd * (BW / 2 + .045), false));
+  });
+  // roll-up compartment doors and upper lockers with chrome handles
+  sides(sd => {
+    const z = sd * (BW / 2 + .03);
+    [46, 116, 186, 256].forEach(x0 => {
+      box(x0, x0 + 64, 120, 146, .04, dark, z);
+      for (let r = 1; r < 4; r++) box(x0 + 3, x0 + 61, 120 + r * 6.5, 120.8 + r * 6.5, .05, std('#951818'), z);
+      box(x0 + 24, x0 + 40, 141, 145, .07, chrome, z);
+    });
+    [46, 136].forEach(x0 => { box(x0, x0 + 84, 78, 90 + 0, .04, dark, z); });
+    // hose reel and extinguisher
+    const reel = add(new THREE.CylinderGeometry(17 * k, 17 * k, .12, 28), std('#555', { metalness: .5 }), X(268), Y(90), sd * (BW / 2 + .06)); reel.rotation.x = Math.PI / 2;
+    [13, 9, 5].forEach(r => { const h = add(new THREE.TorusGeometry(r * k, 1.6 * k, 8, 28), gold, X(268), Y(90), sd * (BW / 2 + .125)); });
+    const ext = add(new THREE.CylinderGeometry(7 * k, 7 * k, 30 * k, 16), std('#ff3b30', { metalness: .3, roughness: .3 }), X(309), Y(91), sd * (BW / 2 + .07));
+    // cab doors, handles, gold shield
+    [[344, 394], [398, 448]].forEach(([a, b]) => { box(a, b, 90, 146, .02, std('#c22020', { metalness: .4, roughness: .3 }), sd * (BW / 2 + .02)); box(b - 14, b - 4, 94, 98, .06, chrome, sd * (BW / 2 + .03)); });
+    // grab rail
+    add(new THREE.CylinderGeometry(.025, .025, Y(78) - Y(100), 10), chrome, X(330), (Y(78) + Y(100)) / 2, sd * (BW / 2 + .07));
+  });
+  // FIVE ALARM lettering and the shield, both sides
+  const nameTex = fireTex(c => {
+    c.font = '900 120px Arial Black, Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.lineWidth = 18; c.strokeStyle = '#111'; c.strokeText('FIVE ALARM', 512, 80); c.fillStyle = '#f2c94c'; c.fillText('FIVE ALARM', 512, 80);
+  }, 1024, 160);
+  const shieldTex = fireTex(c => {
+    c.fillStyle = '#f2c94c'; c.strokeStyle = '#111'; c.lineWidth = 8;
+    c.beginPath(); c.moveTo(64, 120); c.quadraticCurveTo(12, 110, 12, 50); c.quadraticCurveTo(50, 44, 64, 10); c.quadraticCurveTo(78, 44, 116, 50); c.quadraticCurveTo(116, 110, 64, 120); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#b71c1c'; c.font = '900 60px Arial Black, Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('5', 64, 68);
+  }, 128, 128);
+  sides(sd => {
+    const n = new THREE.Mesh(new THREE.PlaneGeometry(190 * k, 190 * k * 160 / 1024), new THREE.MeshStandardMaterial({ map: nameTex, transparent: true, roughness: .4 }));
+    n.position.set(X(138), Y(84), sd * (BW / 2 + .07)); if (sd < 0) n.rotation.y = Math.PI; truck.add(n);
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(26 * k, 26 * k), new THREE.MeshStandardMaterial({ map: shieldTex, transparent: true, roughness: .4 }));
+    sh.position.set(X(421), Y(118), sd * (BW / 2 + .04)); if (sd < 0) sh.rotation.y = Math.PI; truck.add(sh);
+  });
+  // cab glass: side windows and the slanted windshield
+  poly([[346, 84], [346, 44], [392, 44], [392, 84]], BW + .1, glass, 0);
+  poly([[400, 84], [400, 44], [452, 44], [466, 84]], BW + .1, glass, 0);
+  const a = new THREE.Vector2(X(466), Y(44)), b = new THREE.Vector2(X(484), Y(96));
+  const ws = add(new THREE.BoxGeometry(.02, a.distanceTo(b), BW - .2), glass, (a.x + b.x) / 2 + .05, (a.y + b.y) / 2, 0, false);
+  ws.rotation.z = Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2;
+  // friendly face on the front: big happy eyes, rosy cheeks, smile
+  const faceTex = fireTex(c => {
+    [[150, 1], [362, -1]].forEach(([x]) => {
+      c.fillStyle = '#2b1d22'; c.beginPath(); c.ellipse(x, 90, 46, 58, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(x + 16, 66, 17, 0, Math.PI * 2); c.fill(); c.beginPath(); c.arc(x - 12, 112, 8, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#ff9ec4'; c.beginPath(); c.ellipse(x + (x < 256 ? -30 : 30), 168, 36, 20, 0, 0, Math.PI * 2); c.fill();
+    });
+    c.fillStyle = '#8a2342'; c.strokeStyle = '#111'; c.lineWidth = 10;
+    c.beginPath(); c.moveTo(176, 160); c.quadraticCurveTo(256, 290, 336, 160); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#fff'; c.fillRect(186, 164, 140, 16);
+    c.fillStyle = '#ff7fa8'; c.beginPath(); c.ellipse(256, 222, 34, 18, 0, 0, Math.PI * 2); c.fill();
+  }, 512, 300);
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(BW * .78, BW * .78 * 300 / 512), new THREE.MeshStandardMaterial({ map: faceTex, transparent: true, roughness: .4 }));
+  face.position.set(X(490) + .045, Y(124), 0); face.rotation.y = Math.PI / 2; truck.add(face);
+  // chrome bumper, headlights, rear step, tail lights
+  add(new THREE.BoxGeometry(.24, 14 * k, BW + .2), chrome, X(497), Y(149), 0);
+  sides(sd => {
+    add(new THREE.BoxGeometry(.06, .11, .2), std('#fff7c2', { emissive: '#fff2a0', emissiveIntensity: .6 }), X(490) + .03, Y(104), sd * (BW / 2 - .18));
+    add(new THREE.BoxGeometry(.06, 14 * k, .16), std('#c4161c', { emissive: '#5a0000' }), X(36) - .03, Y(84), sd * (BW / 2 - .14));
+  });
+  add(new THREE.BoxGeometry(.22, .09, BW - .3), steel, X(30), Y(150), 0);
+  // exhaust stack behind the cab
+  const stacks = [];
+  const ex = add(new THREE.CylinderGeometry(.06, .06, .9, 12), chrome, X(323), Y(70) + .2, -BW / 2 + .12);
+  const tip = new THREE.Object3D(); tip.position.set(ex.position.x, ex.position.y + .47, ex.position.z); truck.add(tip); stacks.push(tip);
+
+  // ===== the aerial ladder =====
+  const turn = add(new THREE.CylinderGeometry(.42, .46, .14, 32), steel, X(104), Y(70) + .07, 0);
+  const ped = add(new THREE.BoxGeometry(.42, .36, .62), red, X(104), Y(70) + .32, 0);
+  const pivot = new THREE.Group(); pivot.position.set(X(104), Y(70) + .52, 0); pivot.rotation.z = .055; truck.add(pivot);   // ladder tipped up a little
+  const ladder = (len, gap, rail, mat, x0, y0, rung) => {
+    const g = new THREE.Group(); g.position.set(x0, y0, 0); pivot.add(g);
+    [1, -1].forEach(sd => {
+      [0, rail * 2.2].forEach(dy => { const r = mesh(new THREE.BoxGeometry(len, rail, rail), mat); r.position.set(len / 2, dy, sd * gap / 2); g.add(r); });
+      for (let x = .12; x < len - .05; x += .32) { const p = mesh(new THREE.BoxGeometry(.025, rail * 2.2, .025), mat); p.position.set(x, rail * 1.1, sd * gap / 2); g.add(p); }   // side truss
+    });
+    for (let x = .1; x < len - .05; x += .16) { const r = mesh(new THREE.CylinderGeometry(.018, .018, gap, 8), rung); r.rotation.x = Math.PI / 2; r.position.set(x, 0, 0); g.add(r); }
+    return g;
+  };
+  ladder(3.35, .78, .07, steel, -.25, 0, std('#9a9a9a', { metalness: .7 }));        // base section
+  ladder(2.0, .6, .055, chrome, 1.75, .05, std('#b5b5b5', { metalness: .7 }));      // fly section sliding out the front
+  const tipL = mesh(new THREE.SphereGeometry(.07, 16, 12), std('#ff3b30', { emissive: '#ff1a1a', emissiveIntensity: .6 })); tipL.position.set(3.7, .1, 0); pivot.add(tipL);
+  // lift cylinder from the turntable up to the ladder
+  const c0 = new THREE.Vector3(X(118), Y(70) + .3, 0), c1 = new THREE.Vector3(X(196), Y(70) + .62, 0);
+  const cyl = add(new THREE.CylinderGeometry(.06, .06, c0.distanceTo(c1), 12), chrome, (c0.x + c1.x) / 2, (c0.y + c1.y) / 2, 0);
+  cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), c1.clone().sub(c0).normalize());
+  // ladder rest over the cab
+  add(new THREE.BoxGeometry(.08, .2, .9), std('#888', { metalness: .6 }), X(384), Y(34) + .1, 0);
+
+  // ===== siren lights: they flash on their own =====
+  const flash = [];
+  const lamp = (geo, color, x, y, z, phase) => {
+    const m = std(color, { emissive: color, emissiveIntensity: .1, roughness: .3 });
+    const l = add(geo, m, x, y, z); flash.push({ m, phase, base: m.color.clone() }); return l;
+  };
+  const roofY = Y(34) + .07;
+  add(new THREE.BoxGeometry(.32, .06, BW - .3), BLACK, X(432), roofY - .02, 0);
+  [-.65, -.33, 0, .33, .65].forEach((z, i) => lamp(new THREE.BoxGeometry(.28, .12, .26), i % 2 ? '#ffffff' : '#ff2020', X(432), roofY + .07, z, i % 2));
+  sides(sd => {
+    lamp(new THREE.BoxGeometry(.05, .12, .14), '#ff2020', X(490) + .03, Y(140), sd * (BW / 2 - .1), sd > 0 ? 0 : 1);   // grille flashers
+    lamp(new THREE.BoxGeometry(.12, .14, .05), '#ff2020', X(332), Y(76), sd * (BW / 2 + .03), sd > 0 ? 1 : 0);         // side corner lights
+    lamp(new THREE.BoxGeometry(.05, .14, .14), '#ffb300', X(36) - .03, Y(110), sd * (BW / 2 - .14), sd > 0 ? 0 : 1);    // rear ambers
+  });
+  const tick = () => {
+    const on = Math.floor(performance.now() / 180) % 2;
+    flash.forEach(f => { const lit = on === f.phase; f.m.emissiveIntensity = lit ? 2.6 : 0; f.m.color.copy(f.base).multiplyScalar(lit ? 1 : .28); });
+  };
+  const ticker = mesh(new THREE.BoxGeometry(.001, .001, .001), BLACK, false); ticker.onBeforeRender = tick; ticker.frustumCulled = false; truck.add(ticker);
+  return stacks;
+}
+
 export function buildTruck(t) {
   const truck = new THREE.Group(), wheels = [];
   const bodyMat = std(t.body, { metalness: .35, roughness: .35 });
   const accentMat = std(t.accent, { metalness: .3, roughness: .4 });
   let stacks = [];
   if (t.real === 'avalanche') stacks = avalancheBody(truck, t);
+  else if (t.real === 'firetruck') stacks = fireBody(truck, t);
   else {
 
   // body: the 2D side outline, pushed out into 3D
