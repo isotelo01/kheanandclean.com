@@ -15,7 +15,9 @@ export const TRUCKS = [
   { name: 'Rainbow',       body: '#ffffff', accent: '#ffffff', rim: '#ff6fb1', tire: '#f4f4f4', mud: true, deco: 'rainbow', face: 'happy',
     btn: 'linear-gradient(90deg, #ff6fb1, #3fbf73, #3f9be0)' },  // white body, so her button gets her mane colors
   // Five Alarm: a friendly ladder fire engine on monster truck running gear, flashing siren lights
-  { name: 'Five Alarm',    body: '#d62828', accent: '#f2c94c', rim: '#d62828', deco: 'fire', real: 'firetruck' }
+  { name: 'Five Alarm',    body: '#d62828', accent: '#f2c94c', rim: '#d62828', deco: 'fire', real: 'firetruck' },
+  // Big Tow: a tow truck monster truck with a boom, hook and amber light bar
+  { name: 'Big Tow',       body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' }
 ];
 // side outline for each body shape (2D drawing coordinates; front is on the right)
 export const SHAPES = {
@@ -65,6 +67,10 @@ export function decoSVG(t) {
   }
   else if (t.deco === 'mad') d = madDeco(t);
   else if (t.deco === 'rainbow') d = rainbowDeco();
+  else if (t.deco === 'tow') {   // black and white checker stripe and the name
+    let ch = ''; for (let i = 0; i < 39; i++) for (let r = 0; r < 2; r++) ch += `<rect x="${34 + i * 4}" y="${66 + r * 4}" width="4" height="4" fill="${(i + r) % 2 ? '#fff' : '#111'}"/>`;
+    d = ch + `<text x="110" y="92" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="13" fill="#111" stroke="#fff" stroke-width="2.5" paint-order="stroke" letter-spacing="1">BIG TOW</text>`;
+  }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="30 52 160 48" width="1280" height="384">${d}</svg>`;
 }
 
@@ -615,6 +621,18 @@ export function buildTruck(t) {
     [-0.5, -0.17, 0.17, 0.5].forEach(z => { const l = mesh(new THREE.BoxGeometry(.16, .14, .18), lightMat); l.position.set(P(153, 0).x + .25, roofY + .1, z); truck.add(l); });
   }
 
+  if (t.deco === 'tow') {
+    // tow boom on the bed: an A-frame, an arm reaching out the back, a chain and a big hook
+    const steelT = std('#2b2b2b', { metalness: .6, roughness: .35 }), chromeT = std('#d9d9d9', { metalness: .9, roughness: .2 });
+    const bedY = BODY_Y + P(0, 52).y, topP = new THREE.Vector3(P(52, 0).x, BODY_Y + P(0, 14).y, 0), tipP = new THREE.Vector3(P(8, 0).x, BODY_Y + P(0, 22).y, 0);
+    const bar = (a, b, r, m) => { const g2 = mesh(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 10), m); g2.position.copy(a).add(b).multiplyScalar(.5); g2.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); truck.add(g2); };
+    [.38, -.38].forEach(z => { bar(new THREE.Vector3(P(78, 0).x, bedY, z), topP, .06, steelT); bar(new THREE.Vector3(P(40, 0).x, bedY, z), topP, .05, steelT); });
+    bar(topP, tipP, .08, steelT); bar(topP.clone().add(new THREE.Vector3(.3, -.12, 0)), tipP.clone().add(new THREE.Vector3(.1, -.08, 0)), .05, chromeT);   // arm + hydraulic ram
+    const chainTop = tipP.clone().add(new THREE.Vector3(0, -.05, 0)), chainBot = new THREE.Vector3(tipP.x, BODY_Y + P(0, 46).y, 0);
+    for (let k = 0; k < 7; k++) { const l = mesh(new THREE.TorusGeometry(.045, .014, 6, 12), chromeT); l.position.copy(chainTop).lerp(chainBot, k / 6); l.rotation.y = k % 2 ? Math.PI / 2 : 0; truck.add(l); }
+    const hook = mesh(new THREE.TorusGeometry(.11, .035, 8, 18, Math.PI * 1.4), steelT); hook.position.copy(chainBot).add(new THREE.Vector3(0, -.1, 0)); hook.rotation.z = Math.PI * .8; truck.add(hook);
+    const plate = mesh(new THREE.BoxGeometry(.12, .3, W - .4), steelT); plate.position.set(P(24, 0).x, BODY_Y + P(0, 84).y, 0); truck.add(plate);   // wheel-lift bar at the back
+  }
   // exhaust stacks
   [1, -1].forEach(side => {
     const ex = mesh(new THREE.CylinderGeometry(.07, .07, .7, 12), std('#b0b0b0', { metalness: .9, roughness: .2 }));
@@ -820,6 +838,7 @@ export function schoolBus() {
   const roofGeo = new THREE.BoxGeometry(BW + .04, .16, BL + .02, 6, 1, 30);
   const roof = add(upper, roofGeo, M.yellow, 0, UH - .04, BZ);
   const restY = Float32Array.from(roofGeo.attributes.position.array);
+  const busTreads = [BZ + 1.27, BZ - 1.27].map(z => { const t = treadBand(BW + .1, .55); t.rotation.set(-Math.PI / 2, 0, Math.PI / 2); t.position.set(0, UH + .1, z); upper.add(t); return t; });   // the truck's tire tracks across the roof
   const hatches = [BZ + .9, BZ - 1.5].map(z => add(upper, box(.5, .05, .5), M.white, 0, UH + .06, z));   // roof hatches
   [front + .03, rear - .03].forEach((z, k) => {
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.04, 1.04 * 96 / 512), M.sign);
@@ -847,6 +866,7 @@ export function schoolBus() {
     gp.needsUpdate = true;
     const PH = UH - .12;
     pillars.forEach(p => { const h = Math.max(.05, PH - dent(0, p.position.z)); p.scale.y = h / PH; p.position.y = h / 2; });
+    busTreads.forEach(t => { t.visible = K > .05; t.position.y = UH + .1 - dent(0, t.position.z); });
     hatches.forEach(h => { h.position.y = UH + .06 - dent(0, h.position.z); });
     windows.forEach(w => { w.material = K > .08 ? T.cracked : M.glass; });
     arm.rotation.y = -1.3 * Math.min(1, K * 2);                                        // stop sign flops out
@@ -870,6 +890,25 @@ function labelTex(label) {
 const carGlass = std('#bfe9ff', { metalness: .2, roughness: .1 });
 const carLight = std('#fff7c2', { emissive: '#fff2a0', emissiveIntensity: .5 });
 const carHub = std('#aaaaaa', { metalness: .7, roughness: .3 });
+// muddy monster-truck tire tracks, left on cars and buses that get crushed (a band of V tread running along the long side)
+let treadMatC = null;
+function treadMat() {
+  if (treadMatC) return treadMatC;
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 512; const c = cv.getContext('2d');
+  c.fillStyle = 'rgba(52,36,22,.55)'; c.fillRect(8, 0, 112, 512);
+  c.fillStyle = 'rgba(30,20,12,.9)';
+  for (let y = -40; y < 560; y += 34) {   // V tread lugs
+    c.beginPath(); c.moveTo(14, y); c.lineTo(60, y + 22); c.lineTo(60, y + 34); c.lineTo(14, y + 12); c.fill();
+    c.beginPath(); c.moveTo(114, y + 17); c.lineTo(68, y + 39); c.lineTo(68, y + 51); c.lineTo(114, y + 29); c.fill();
+  }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapT = THREE.RepeatWrapping;
+  treadMatC = new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
+  return treadMatC;
+}
+// a flat tread band lying on a surface; length runs along local z
+function treadBand(len, width = .52) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(width, len), treadMat()); m.rotation.x = -Math.PI / 2; m.visible = false; m.renderOrder = 3; return m;
+}
 // A small car, front pointing +x. label (optional) shows on a sign above the roof, facing +z.
 export function car3d(color, label) {
   const g = new THREE.Group(), paint = std(color, { metalness: .35, roughness: .35 });
@@ -884,6 +923,9 @@ export function car3d(color, label) {
     const w = add(new THREE.CylinderGeometry(.3, .3, .24, 18), BLACK, x, .3, z); w.rotation.x = Math.PI / 2;
     const h = add(new THREE.CylinderGeometry(.13, .13, .26, 12), carHub, x, .3, z); h.rotation.x = Math.PI / 2;
   }));
+  // tire tracks across the top: hidden until the car gets crushed (seen as its height squashing)
+  const treads = [[.85, .81], [-.12, 1.265], [-.95, .81]].map(([x, y]) => { const t = treadBand(1.32); t.position.set(x, y, 0); g.add(t); return t; });
+  const body0 = g.children[0]; body0.onBeforeRender = () => { const on = g.scale.y < .95; if (treads[0].visible !== on) treads.forEach(t => { t.visible = on; }); };
   if (label) {
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), new THREE.MeshStandardMaterial({ map: labelTex(label), side: THREE.DoubleSide, roughness: .6 }));
     sign.position.set(-.12, 1.95, 0); sign.castShadow = true; g.add(sign);

@@ -41,6 +41,9 @@
   #rpList { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
   #rpList button { font: inherit; font-size: 17px; font-weight: 800; padding: 12px 8px; border-radius: 14px; border: 4px solid transparent; color: #fff; opacity: .4; cursor: pointer; }
   #rpList button.on { opacity: 1; border-color: #ffd60a; }
+  #rpLaps { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
+  #rpLaps button { font: inherit; font-size: 18px; font-weight: 800; padding: 8px 18px; border-radius: 14px; border: 4px solid transparent; background: #eee; color: #1a1a1a; cursor: pointer; }
+  #rpLaps button.on { background: #ffd60a; border-color: #1a1a1a; }
   #rpGo { margin-top: 12px; font: inherit; font-size: 24px; font-weight: 900; padding: 12px 30px; border: none; border-radius: 16px; background: #2e9e44; color: #fff; box-shadow: 0 5px 0 #1a1a1a; cursor: pointer; }
   #rpGo:disabled { opacity: .4; }
   /* phone turned sideways (short screen): Jump, Crush and Race in one row up top, trucks in one row at the bottom, the truck in the middle stays clear */
@@ -73,6 +76,7 @@
   <button id="rpX" aria-label="Close">✕</button>
   <h2>🏁 Pick your racers</h2><p>Tap 2 or more trucks</p>
   <div id="rpList"></div>
+  <div id="rpLaps"><button data-l="2" class="on">2 laps</button><button data-l="5">5 laps</button></div>
   <button id="rpGo">Go!</button>
 </div></div>
 <div id="banner">BIG JUMP!</div>
@@ -87,7 +91,7 @@ try { localStorage.setItem('trucksProfiles', JSON.stringify([{ id: 'whistler', n
 <script type="module">
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail } from "./trucks3d.js?v=14";
+import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail } from "./trucks3d.js?v=15";
 
 
 /* ---------- scene ---------- */
@@ -473,6 +477,8 @@ function buildOvalSet() {
   const track = new THREE.Mesh(new THREE.ShapeGeometry(ringShape, 64), dirtMaterial('#8a5a30', .28));   // shape UVs are in world units: one dirt tile every ~3.5 units
   track.rotation.x = -Math.PI / 2; track.position.y = .01; track.receiveShadow = true; g.add(track);
   const infield = new THREE.Mesh(new THREE.ShapeGeometry(stadium(OV.R - OV.W / 2 - 1.8), 48), new THREE.MeshStandardMaterial({ color: '#5fae4a', roughness: 1 }));
+  // Big Tow parks in the middle of the infield and watches the race (ready to help later)
+  const towT = TRUCKS.find(t => t.deco === 'tow'); if (towT) { const tow = buildTruck(towT); tow.position.set(0, 0, 0); tow.rotation.y = -Math.PI / 2; g.add(tow); }
   infield.rotation.x = -Math.PI / 2; infield.position.y = .012; infield.receiveShadow = true; g.add(infield);
   // dirt berms around the outside and the inside of the track
   const dirt = new THREE.MeshStandardMaterial({ color: '#6b4626', roughness: 1, flatShading: true }), lump = new THREE.SphereGeometry(1, 7, 5);
@@ -589,7 +595,7 @@ function startRace(list) {
   if (wh) { wh = null; stopEngine(); }
   scene.remove(current);
   const carSet = buildRaceCars(); scene.add(carSet); clearMarks(); scene.add(marks);
-  const n = list.length, gap = Math.min(3, (OV.W - 3) / Math.max(1, n - 1)), Tw = 18 + Math.random() * 4;
+  const n = list.length, gap = Math.min(3, (OV.W - 3) / Math.max(1, n - 1)), Tw = (18 + Math.random() * 4) * raceLaps / 2;   // same speed whatever the lap count
   const racers = list.map((ti, k) => {
     const truck = trucks[ti]; scene.add(truck); truck.userData.drop = 1; truck.rotation.order = 'YZX';
     const flame = makeFlame(); truck.add(flame);
@@ -604,7 +610,7 @@ function startRace(list) {
       r.d = (col - (inRow - 1) / 2) * g2 + (row % 2 ? g2 / 2 : 0); r.s = -row * 4.5; });
   }
   racers.forEach(r => { r.lat = r.latT = r.d; });
-  race = { racers, cars: carSet.userData.cars, buses: carSet.userData.buses, carSet, t: -3.3, snap: true, D: OV.LAPS * OV.P, s0: OV.SL / 2 - 3, winner: null, go: false, finished: 0, endAt: 0, hitCool: {} };
+  race = { racers, cars: carSet.userData.cars, buses: carSet.userData.buses, carSet, t: -3.3, snap: true, D: raceLaps * OV.P, s0: OV.SL / 2 - 3, winner: null, go: false, finished: 0, endAt: 0, hitCool: {} };
   racers.forEach(r => { const p = ovalAt(race.s0 + r.s, r.d); r.truck.position.set(p.x, 0, p.z); r.truck.rotation.set(0, p.yaw, 0); });
   Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 30, bottom: -30 }); sun.shadow.camera.updateProjectionMatrix();
   sun.position.set(10, 40, 20); sun.target.position.set(0, 0, 0);
@@ -686,7 +692,7 @@ function raceStep(dt) {
   for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
     const a = rs[i], c = rs[j]; if (a.flip || c.flip || a.air || c.air) continue;
     const dS = a.s - c.s, dL = a.lat - c.lat;
-    if (Math.abs(dS) > 3.4 || Math.abs(dL) > 2.6) continue;
+    if (Math.abs(dS) > 4.6 || Math.abs(dL) > 3.1) continue;   // a monster truck is about 4.5 long and 3 wide (tires included)
     // nitro too soon right behind another truck: smash into its back and roll over
     if (going && Math.abs(dL) < 2.1) {
       const back = dS < 0 ? a : c, front = back === a ? c : a;
@@ -697,8 +703,8 @@ function raceStep(dt) {
       }
     }
     // nose to tail in the same lane (like piling up after the finish): they don't pass through each other, they hit and bounce
-    if (Math.abs(dL) < 2.1 && Math.abs(dS) < 3.2) {
-      const back = dS < 0 ? a : c, front = back === a ? c : a, over = 3.2 - Math.abs(dS);
+    if (Math.abs(dL) < 2.5 && Math.abs(dS) < 4.4) {
+      const back = dS < 0 ? a : c, front = back === a ? c : a, over = 4.4 - Math.abs(dS);
       back.s -= over * .5; front.s += over * .5;
       if (back.v > front.v) {
         const vb = back.v, vf = front.v, mid = (vb + vf) / 2, e = .45;   // momentum shared, some of the hit bounces back
@@ -712,7 +718,7 @@ function raceStep(dt) {
       }
       if (Math.abs(dL) < 1.2) continue;   // straight behind: no side push this frame
     }
-    const sg = dL >= 0 ? 1 : -1, push = (2.6 - Math.abs(dL)) * .5;
+    const sg = dL >= 0 ? 1 : -1, push = (3.1 - Math.abs(dL)) * .5;
     a.lat += sg * push; c.lat -= sg * push; a.latV = sg * 4.5; c.latV = -sg * 4.5;
     const key = i + '-' + j;
     if (!R0.hitCool[key] || R0.t - R0.hitCool[key] > .7) {
@@ -724,7 +730,7 @@ function raceStep(dt) {
   let lead = rs[0]; rs.forEach(r => { if (r.s > lead.s) lead = r; });
   if (going) engineRev(55 + Math.min(45, lead.v * 2.2));
   if (R0.finished === rs.length && !R0.endAt) R0.endAt = R0.t + 3;
-  if ((R0.endAt && R0.t > R0.endAt) || R0.t > 70) return endRace();
+  if ((R0.endAt && R0.t > R0.endAt) || R0.t > 30 + R0.D / OV.P * 25) return endRace();
   // the camera follows the leader (the winner once someone crosses the line); drag to look around
   const f = R0.winner || lead, look = new THREE.Vector3(f.truck.position.x, 1.5, f.truck.position.z);
   const back = Math.max(1, .85 / cam.aspect);   // from behind and to the side, so the trucks show side by side
@@ -752,6 +758,8 @@ document.getElementById('race').onclick = () => {
   drawRp(); rp.classList.add('on'); sayVO('race_pick');
 };
 rpList.onclick = e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i; rpSel = rpSel.includes(i) ? rpSel.filter(x => x !== i) : [...rpSel, i]; drawRp(); };
+let raceLaps = 2;   // kids pick a 2 lap or 5 lap race
+document.getElementById('rpLaps').onclick = e => { const b = e.target.closest('button'); if (!b) return; raceLaps = +b.dataset.l; [...b.parentNode.children].forEach(x => x.classList.toggle('on', x === b)); };
 rpGo.onclick = () => { if (rpSel.length < 2) return; rp.classList.remove('on'); startRace(rpSel.slice().sort((a, b) => a - b)); };
 document.getElementById('rpX').onclick = () => rp.classList.remove('on');
 document.getElementById('raceX').onclick = () => { if (race) endRace(); };
