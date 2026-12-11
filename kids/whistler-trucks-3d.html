@@ -32,6 +32,8 @@
   body.stunting #race, body.racing #pick, body.racing #jump, body.racing #crush, body.racing #race, body.racing #hint, body.racing #spin, body.racing #wheelie { visibility: hidden; }
   #raceX { position: fixed; top: 76px; right: 14px; display: none; }
   body.racing #raceX { display: flex; }
+  #raceCam { position: fixed; top: 76px; right: 78px; display: none; }
+  body.racing #raceCam { display: flex; }
   #racePick { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; z-index: 20; }
   #racePick.on { display: flex; }
   #racePick .box { position: relative; background: #fff; border-radius: 22px; padding: 16px; width: min(92vw, 420px); text-align: center; box-shadow: 0 8px 0 #1a1a1a; }
@@ -54,7 +56,7 @@
     #pick { bottom: 8px; grid-template-columns: repeat(6, auto); gap: 6px; }
     #pick button { font-size: 14px; padding: 6px 9px; border-width: 3px; border-radius: 12px; box-shadow: 0 3px 0 rgba(0,0,0,.35); }
     #hint { display: none; }
-    #raceX { top: 58px; }
+    #raceX { top: 58px; } #raceCam { top: 58px; right: 62px; }
   }
   #hint { position: fixed; top: 196px; left: 50%; transform: translateX(-50%); background: rgba(255,255,255,.85); padding: 6px 14px; border-radius: 20px; font-weight: 700; font-size: 15px; transition: opacity .6s; pointer-events: none; }
 </style>
@@ -72,11 +74,12 @@
 <button id="crush">💥 Crush!</button>
 <button id="race">🏁 Race</button>
 <button class="round" id="raceX" aria-label="Stop the race">✕</button>
+<button class="round" id="raceCam" aria-label="Change camera">🎥</button>
 <div id="racePick"><div class="box">
   <button id="rpX" aria-label="Close">✕</button>
   <h2>🏁 Pick your racers</h2><p>Tap 2 or more trucks</p>
   <div id="rpList"></div>
-  <div id="rpLaps"><button data-l="2" class="on">2 laps</button><button data-l="5">5 laps</button></div>
+  <div id="rpLaps"><button data-l="5" class="on">5 laps</button><button data-l="2">2 laps</button></div>
   <button id="rpGo">Go!</button>
 </div></div>
 <div id="banner">BIG JUMP!</div>
@@ -91,7 +94,7 @@ try { localStorage.setItem('trucksProfiles', JSON.stringify([{ id: 'whistler', n
 <script type="module">
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=20";
+import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=22";
 
 
 /* ---------- scene ---------- */
@@ -137,7 +140,8 @@ const smoke = new Exhaust(scene);
 
 
 /* ---------- picker ---------- */
-const trucks = TRUCKS.map(buildTruck);
+const trucks = TRUCKS.map(buildTruck), towView = new URLSearchParams(location.search).get('truck') === 'tow';
+if (towView) trucks.push(buildTruck(BIG_TOW));   // Big Tow isn't pickable, but you can look at him from the title screen
 let current = null;
 const pick = document.getElementById('pick');
 TRUCKS.forEach((t, i) => {
@@ -152,12 +156,12 @@ function show(i) {
   if (current) scene.remove(current);
   current = trucks[i]; current.position.y = 3; current.userData.drop = 0;
   scene.add(current);
-  document.getElementById('name').textContent = TRUCKS[i].name;
+  document.getElementById('name').textContent = (TRUCKS[i] || BIG_TOW).name;
   [...pick.children].forEach((b, k) => b.classList.toggle('sel', k === i));
 }
 // ?truck=0-3 opens that truck; ?embed=1 is the pop-up inside the game (no picker, no home button)
 const qs = new URLSearchParams(location.search);
-show(Math.min(TRUCKS.length - 1, Math.max(0, parseInt(qs.get('truck'), 10) || 0)));
+show(towView ? trucks.length - 1 : Math.min(TRUCKS.length - 1, Math.max(0, parseInt(qs.get('truck'), 10) || 0)));
 if (qs.has('embed')) {
   document.body.classList.add('embed');
   document.getElementById('jump').textContent = '🎬';
@@ -607,10 +611,10 @@ function startRace(list) {
              s: 0, v: 0, lat: 0, latV: 0, latT: 0, swerve: 0, swerveT: 2 + Math.random() * 4, y: 0, vy: 0, air: false, pitch: 0, prevF: 0, wob: 0,
              flip: null, nitro: 0, boost: 0, boostLap: -1, cool: 2, markAt: 0, done: false, smoke: smokes[ti] || (smokes[ti] = new Exhaust(scene)) };
   });
-  if (n > 3) {                              // more than 3 racers: start in a grid, at most 3 across, every other row staggered
-    const cols = 3, g2 = 3.8;
+  {                                         // starting grid: rows of 3 straight behind each other, with room between every truck (a truck is ~3 wide, ~4.7 long)
+    const cols = 3, g2 = 4, ROW = 6.5;
     racers.forEach((r, k) => { const row = Math.floor(k / cols), col = k % cols, inRow = Math.min(cols, n - row * cols);
-      r.d = (col - (inRow - 1) / 2) * g2 + (row % 2 ? g2 / 2 : 0); r.s = -row * 4.5; });
+      r.d = (col - (inRow - 1) / 2) * g2; r.s = -row * ROW; });
   }
   racers.forEach(r => { r.lat = r.latT = r.d; });
   race = { racers, cars: carSet.userData.cars, buses: carSet.userData.buses, carSet, t: -3.3, snap: true, D: raceLaps * OV.P, s0: OV.SL / 2 - 3, winner: null, go: false, finished: 0, endAt: 0, hitCool: {} };
@@ -640,6 +644,7 @@ function raceStep(dt) {
     let vDes = !going ? 0 : Math.min(vBase * 1.35, Math.max(vBase * .5, vBase + 1.2 * (plan - r.s)));
     if (r.nitro > 0) vDes = vBase * 1.75;
     if (r.boost > 0) vDes = vBase * 2.2;            // the kid tapped this truck: big boost
+    if (!(r.tapT > 0)) rs.forEach(o => { const gap = o.s - r.s; if (o !== r && gap > 0 && gap < 7.5 && Math.abs(o.lat - r.lat) < 2.6) vDes = Math.min(vDes, o.v + (gap - 5) * 1.5); });   // don't plow into the truck ahead (a kid's tap still can)
     if (r.flip || r.done) vDes = 0;
     r.v = Math.max(0, r.v + Math.max((r.done ? -6 : -16) * dt, Math.min((r.boost > 0 ? 40 : r.nitro > 0 ? 30 : 14) * dt, vDes - r.v)));
     r.s += r.v * dt;
@@ -737,11 +742,12 @@ function raceStep(dt) {
   // the camera follows the leader (the winner once someone crosses the line); drag to look around
   const f = R0.winner || lead, look = new THREE.Vector3(f.truck.position.x, 1.5, f.truck.position.z);
   const back = Math.max(1, .85 / cam.aspect);   // from behind and to the side, so the trucks show side by side
-  followCam(R0, look.clone().add(new THREE.Vector3(-15 * back, 12, 17 * back)), look);
+  if (R0.wide) followCam(R0, new THREE.Vector3(0, 40 * back, 46 * back), new THREE.Vector3(0, 0, -2));   // zoomed out: the whole track
+  else followCam(R0, look.clone().add(new THREE.Vector3(-15 * back, 12, 17 * back)), look);
 }
 function endRace() {
   race.racers.forEach(r => { r.truck.remove(r.flame); r.truck.rotation.order = 'XYZ'; scene.remove(r.truck); });
-  scene.remove(race.carSet); scene.remove(marks);
+  ctl.maxDistance = 30; scene.remove(race.carSet); scene.remove(marks);
   scene.remove(ovalSet); ring.visible = true; ground.visible = true;
   scene.add(current); current.position.set(0, 0, 0); current.rotation.set(0, 0, 0); current.userData.drop = 0;
   Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5 }); sun.shadow.camera.updateProjectionMatrix();
@@ -761,11 +767,12 @@ document.getElementById('race').onclick = () => {
   drawRp(); rp.classList.add('on'); sayVO('race_pick');
 };
 rpList.onclick = e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i; rpSel = rpSel.includes(i) ? rpSel.filter(x => x !== i) : [...rpSel, i]; drawRp(); };
-let raceLaps = 2;   // kids pick a 2 lap or 5 lap race
+let raceLaps = 5;   // 5 laps unless the kid picks 2
 document.getElementById('rpLaps').onclick = e => { const b = e.target.closest('button'); if (!b) return; raceLaps = +b.dataset.l; [...b.parentNode.children].forEach(x => x.classList.toggle('on', x === b)); };
 rpGo.onclick = () => { if (rpSel.length < 2) return; rp.classList.remove('on'); startRace(rpSel.slice().sort((a, b) => a - b)); };
 document.getElementById('rpX').onclick = () => rp.classList.remove('on');
 document.getElementById('raceX').onclick = () => { if (race) endRace(); };
+document.getElementById('raceCam').onclick = () => { if (!race) return; race.wide = !race.wide; race.snap = true; ctl.maxDistance = race.wide ? 120 : 30; };   // follow the leader, or see the whole race
 
 setBounceSound(() => thud());
 /* ---------- animate ---------- */

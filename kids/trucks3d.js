@@ -345,7 +345,7 @@ function avalancheBody(truck, t) {
   [1, -1].forEach(sd => {   // headlights on
     const z = sd * (BW / 2 - .16), y = Y(40.5), x = X(0) + .035;
     const lens = mesh(new THREE.BoxGeometry(.02, .15, .2), LIT, false); lens.position.set(x, y, z); truck.add(lens);
-    lampGlow(truck, x + .06, y, z, .6); lampBeam(truck, x + .05, y, z, 3, .5, .1);
+    lampGlow(truck, x + .06, y, z, .6);
   });
   // sides: door seams, handles, name
   [1, -1].forEach(sd => {
@@ -522,9 +522,16 @@ function glowTex() {
   const g = c.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.25, 'rgba(255,240,180,.75)'); g.addColorStop(1, 'rgba(255,220,120,0)');
   c.fillStyle = g; c.fillRect(0, 0, 128, 128); glowTexC = new THREE.CanvasTexture(cv); return glowTexC;
 }
-function lampGlow(parent, x, y, z, size = .7, color = '#fff2b0') {
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-  sp.position.set(x, y, z); sp.scale.set(size, size, 1); parent.add(sp); return sp;
+const _gp = new THREE.Vector3(), _gf = new THREE.Vector3(), _gq = new THREE.Quaternion();
+function lampGlow(parent, x, y, z, size = .7, color = '#fff2b0', directional = true) {
+  const mat = new THREE.SpriteMaterial({ map: glowTex(), color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  const sp = new THREE.Sprite(mat); sp.position.set(x, y, z); sp.scale.set(size, size, 1); parent.add(sp);
+  if (directional) sp.onBeforeRender = (r, sc, cam) => {   // the lamp only shines forward: bright from the front, fades out to the side, dark from behind
+    sp.getWorldPosition(_gp); sp.getWorldQuaternion(_gq); _gf.set(1, 0, 0).applyQuaternion(_gq);
+    const d = _gf.dot(_gp.sub(cam.position).negate().normalize());
+    mat.opacity = Math.max(0, Math.min(1, d * 1.6));
+  };
+  return sp;
 }
 function lampBeam(parent, x, y, z, len = 3.2, r = .9, tilt = .12, width = 1) {
   const geo = new THREE.ConeGeometry(r, len, 24, 1, true); geo.translate(0, -len / 2, 0);   // tip at the lamp
@@ -632,7 +639,6 @@ export function buildTruck(t) {
     const seat = mesh(new THREE.BoxGeometry(.16, .5, W - .2), std('#ff7fb8', { roughness: .8 })); seat.position.set(P(128, 0).x, BODY_Y + P(0, 40).y, 0); truck.add(seat);
     // monster trucks have one seat in the middle: she sits centered, facing forward
     const d = makeKawaii(driver).group, ds = .3; d.scale.setScalar(ds); d.rotation.y = Math.PI / 2;
-    d.children.forEach(o => { if (o.isGroup && Math.abs(o.position.y - 1.2) < .01 && o.position.z < 0) { o.position.set(o.position.x * 2.4, 2.15, -.7); o.scale.setScalar(2.3); } });   // wings raised up behind her head so they show in the windows
     d.position.set(P(152, 0).x, BODY_Y + P(0, 32).y - 2.3 * ds, 0); truck.add(d);
     const wheelRing = mesh(new THREE.TorusGeometry(.13, .025, 8, 20), std('#222')); wheelRing.position.set(P(176, 0).x, BODY_Y + P(0, 45).y, 0); wheelRing.rotation.y = Math.PI / 2; wheelRing.rotation.x = .5; truck.add(wheelRing);
   } else shape.windows.forEach(wp => {
@@ -681,7 +687,11 @@ export function buildTruck(t) {
     const bx = P(t.deco === 'dragon' ? 172 : 153, 0).x;
     const bar = mesh(new THREE.BoxGeometry(t.deco === 'dragon' ? .4 : .9, .07, W - .3), BLACK); bar.position.set(bx, roofY, 0); truck.add(bar);
     const lx = bx + (t.deco === 'dragon' ? .1 : .25);
-    [-0.5, -0.17, 0.17, 0.5].forEach(z => { const l = mesh(new THREE.BoxGeometry(.16, .14, .18), LIT); l.position.set(lx, roofY + .1, z); truck.add(l); lampGlow(truck, lx + .1, roofY + .1, z, .55); });   // roof lights on
+    [-0.5, -0.17, 0.17, 0.5].forEach(z => {   // roof lights on: black housing, lit lens facing forward
+      const h = mesh(new THREE.BoxGeometry(.16, .14, .18), BLACK); h.position.set(lx, roofY + .1, z); truck.add(h);
+      const lens = mesh(new THREE.BoxGeometry(.02, .11, .15), LIT, false); lens.position.set(lx + .085, roofY + .1, z); truck.add(lens);
+      lampGlow(truck, lx + .12, roofY + .1, z, .55);
+    });
   }
 
   if (t.deco === 'tow') {
@@ -713,6 +723,15 @@ export function buildTruck(t) {
     tg.position.set(rear.x, rear.y, 0); tg.rotation.y = -Math.PI / 2; tg.renderOrder = 2; truck.add(tg);
   }
   if (t.deco === 'rainbow') {
+    // the truck has big alicorn wings: white feathers with pink, green and blue inner rows, swept back and tilted out
+    const wingShape = k => { const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(.25 * k, .45 * k); sh.quadraticCurveTo(-.2 * k, 1.15 * k, -1.55 * k, 1.25 * k);
+      [[-1.65, .95], [-1.55, .62], [-1.3, .34], [-.95, .12], [-.55, -.02], [0, 0]].forEach(([x, y], i, arr) => { const [px, py] = i ? arr[i - 1] : [-1.55, 1.25]; sh.quadraticCurveTo((px + x) / 2 * k - .12 * k, (py + y) / 2 * k - .1 * k, x * k, y * k); });
+      return sh; };
+    const feather = [['#ffffff', 1], ['#ff8fc8', .78], ['#7fe0a0', .58], ['#7cc4ff', .4]];
+    [1, -1].forEach(sd => {
+      const wing = new THREE.Group(); wing.position.set(P(118, 0).x, BODY_Y + P(0, 56).y, sd * (W / 2 + .03)); wing.rotation.x = sd * .55; truck.add(wing);
+      feather.forEach(([c, k], i) => { const m = mesh(new THREE.ShapeGeometry(wingShape(k)), std(c, { roughness: .6, side: THREE.DoubleSide }), false); m.position.z = sd * i * .012; wing.add(m); });
+    });
     // pink underglow: neon tubes under the body and a pink pool of light on the ground
     const neon = std('#ff4fb0', { emissive: '#ff3aa8', emissiveIntensity: 2.4 });
     [1, -1].forEach(sd => { const tube = mesh(new THREE.CylinderGeometry(.03, .03, P(214, 0).x - P(40, 0).x, 8), neon, false); tube.rotation.z = Math.PI / 2; tube.position.set((P(214, 0).x + P(40, 0).x) / 2, BODY_Y - .03, sd * (W / 2 - .12)); truck.add(tube); });
