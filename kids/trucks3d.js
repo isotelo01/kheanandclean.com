@@ -728,9 +728,12 @@ export function buildTruck(t) {
       [[-1.65, .95], [-1.55, .62], [-1.3, .34], [-.95, .12], [-.55, -.02], [0, 0]].forEach(([x, y], i, arr) => { const [px, py] = i ? arr[i - 1] : [-1.55, 1.25]; sh.quadraticCurveTo((px + x) / 2 * k - .12 * k, (py + y) / 2 * k - .1 * k, x * k, y * k); });
       return sh; };
     const feather = [['#ffffff', 1], ['#ff8fc8', .78], ['#7fe0a0', .58], ['#7cc4ff', .4]];
+    truck.userData.wings = [];
     [1, -1].forEach(sd => {
       const wing = new THREE.Group(); wing.position.set(P(118, 0).x, BODY_Y + P(0, 56).y, sd * (W / 2 + .03)); wing.rotation.x = sd * .55; truck.add(wing);
-      feather.forEach(([c, k], i) => { const m = mesh(new THREE.ShapeGeometry(wingShape(k)), std(c, { roughness: .6, side: THREE.DoubleSide }), false); m.position.z = sd * i * .012; wing.add(m); });
+      truck.userData.wings.push({ g: wing, sd, a: .55, v: 0 });
+      feather.forEach(([c, k], i) => [1, -1].forEach(face => { if (!i && face < 0) return;   // colored feather rows on both faces of the wing
+        const m = mesh(new THREE.ShapeGeometry(wingShape(k)), std(c, { roughness: .6, side: THREE.DoubleSide }), false); m.position.z = face * sd * i * .012; wing.add(m); }));
     });
     // pink underglow: neon tubes under the body and a pink pool of light on the ground
     const neon = std('#ff4fb0', { emissive: '#ff3aa8', emissiveIntensity: 2.4 });
@@ -937,7 +940,7 @@ export function schoolBus() {
   const roofGeo = new THREE.BoxGeometry(BW + .04, .16, BL + .02, 6, 1, 30);
   const roof = add(upper, roofGeo, M.yellow, 0, UH - .04, BZ);
   const restY = Float32Array.from(roofGeo.attributes.position.array);
-  const busTreads = [BZ + 1.27, BZ - 1.27].map(z => { const t = treadBand(BW + .1, .55); t.rotation.set(-Math.PI / 2, 0, Math.PI / 2); t.position.set(0, UH + .1, z); upper.add(t); return t; });   // the truck's tire tracks across the roof
+  const busTreads = [BZ + 1.27, BZ - 1.27].map(z => { const t = treadBand(BW + .1, .7); t.rotation.set(-Math.PI / 2, 0, Math.PI / 2); t.position.set(0, UH + .1, z); upper.add(t); return t; });   // the truck's tire tracks across the roof
   const hatches = [BZ + .9, BZ - 1.5].map(z => add(upper, box(.5, .05, .5), M.white, 0, UH + .06, z));   // roof hatches
   [front + .03, rear - .03].forEach((z, k) => {
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.04, 1.04 * 96 / 512), M.sign);
@@ -965,7 +968,7 @@ export function schoolBus() {
     gp.needsUpdate = true;
     const PH = UH - .12;
     pillars.forEach(p => { const h = Math.max(.05, PH - dent(0, p.position.z)); p.scale.y = h / PH; p.position.y = h / 2; });
-    busTreads.forEach(t => { t.visible = K > .05; t.position.y = UH + .1 - dent(0, t.position.z); });
+    busTreads.forEach(t => { t.visible = K > .02; t.position.y = UH + .14 - dent(0, t.position.z); });
     hatches.forEach(h => { h.position.y = UH + .06 - dent(0, h.position.z); });
     windows.forEach(w => { w.material = K > .08 ? T.cracked : M.glass; });
     arm.rotation.y = -1.3 * Math.min(1, K * 2);                                        // stop sign flops out
@@ -994,8 +997,8 @@ let treadMatC = null;
 function treadMat() {
   if (treadMatC) return treadMatC;
   const cv = document.createElement('canvas'); cv.width = 128; cv.height = 512; const c = cv.getContext('2d');
-  c.fillStyle = 'rgba(52,36,22,.55)'; c.fillRect(8, 0, 112, 512);
-  c.fillStyle = 'rgba(30,20,12,.9)';
+  c.fillStyle = 'rgba(52,36,22,.8)'; c.fillRect(8, 0, 112, 512);
+  c.fillStyle = 'rgba(22,14,8,1)';
   for (let y = -40; y < 560; y += 34) {   // V tread lugs
     c.beginPath(); c.moveTo(14, y); c.lineTo(60, y + 22); c.lineTo(60, y + 34); c.lineTo(14, y + 12); c.fill();
     c.beginPath(); c.moveTo(114, y + 17); c.lineTo(68, y + 39); c.lineTo(68, y + 51); c.lineTo(114, y + 29); c.fill();
@@ -1079,6 +1082,20 @@ export function suspUpdate(truck, dt, inAir = false) {
   truck.position.y += s.hy;
   steer4(truck, s, dt);
   s.apply();
+  if (truck.userData.wings) wingPhysics(truck, s, dt);
+}
+// Rainbow's wings: springy feathers. Bumps and landings bounce them, turns lean them, speed sweeps them back, and in the air they flap
+function wingPhysics(truck, s, dt) {
+  const t = performance.now() / 1000, n = Math.ceil(dt / .01), h = dt / n, sp = Math.min(30, s.speed || 0);
+  truck.userData.wings.forEach(w => {
+    const tgt = s.air ? .75 + Math.sin(t * 11) * .55 : .55 + w.sd * (s.roll || 0) * 1.5;   // flap in the air; lean with the body roll on the ground
+    for (let i = 0; i < n; i++) {
+      w.v += (-90 * (w.a - tgt) - 6 * w.v + (s.vF + s.vR) * 6) * h;   // the body dropping flings the wings up
+      w.a = Math.max(-.2, Math.min(1.5, w.a + w.v * h));
+    }
+    w.g.rotation.x = w.sd * w.a;
+    w.g.rotation.y = -w.sd * Math.min(.35, sp * .012);   // folded back toward the body at speed
+  });
 }
 // realistic four-wheel steering, worked out from how the truck is actually moving and turning:
 // each axle's wheels point the way that axle is travelling, so in a turn the fronts steer in and the rears steer the other way,
@@ -1094,7 +1111,7 @@ function steer4(truck, s, dt) {
     if (sp > .8 && sp < 80) {
       const fx = Math.cos(yaw), fz = -Math.sin(yaw);                  // truck's nose direction
       let vf = vx * fx + vz * fz; const vl = vx * Math.sin(yaw) + vz * Math.cos(yaw);   // forward and sideways speed
-      const back = vf < 0 ? -1 : 1; vf = Math.abs(vf);
+      const back = vf < 0 ? -1 : 1; vf = Math.abs(vf); s.speed = sp;
       tf = back * Math.atan2(w * HALF_WB - vl, vf); tr = back * Math.atan2(-w * HALF_WB - vl, vf);
       tf = Math.max(-STEER_MAX, Math.min(STEER_MAX, tf)); tr = Math.max(-STEER_MAX, Math.min(STEER_MAX, tr));
       // body roll: sideways pull (turning + sliding) leans the tall body out of the turn
