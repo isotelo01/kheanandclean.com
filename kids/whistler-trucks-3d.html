@@ -105,7 +105,7 @@
 <button class="round" id="raceRedo" aria-label="Race again">🔁</button>
 <div id="racePick"><div class="box">
   <button id="rpX" aria-label="Close">✕</button>
-  <h2>🏁 Pick your racers</h2><p>Tap 2 or more trucks</p>
+  <h2>🏁 Pick your racers</h2><p>Tap 2 to 6 trucks</p>
   <div id="rpList"></div>
   <div id="rpLaps"><button data-l="2" class="on">2 laps</button><button data-l="5">5 laps</button></div>
   <button id="rpGo">Go!</button>
@@ -122,7 +122,7 @@ try { localStorage.setItem('trucksProfiles', JSON.stringify([{ id: 'whistler', n
 <script type="module">
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=33";
+import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=37";
 import { makeFlipper, BUILDS, COURSE, ground as flipGround } from "./flip-physics.js?v=3";
 const ALL = [...TRUCKS, BIG_TOW];   // Big Tow is pickable here too (last one)
 
@@ -694,26 +694,61 @@ function debrisStep(dt) {
 // cars can be shoved: they slide, spin and knock into each other, then stop (friction)
 function shoveCar(c, r, lat) {
   const u = c.userData, now = race.t; if (now - (u.shoveT || -9) < .25) return; u.shoveT = now;
-  u.vx = (u.vx || 0) * .3 + Math.max(4, r.v * .75); u.voff = (u.voff || 0) + (u.off - lat) * 2.5 + (Math.random() - .5) * 2; u.spin = (Math.random() - .5) * 5;
+  u.vx = (u.vx || 0) * .3 + Math.max(4, r.v * .75); u.voff = (u.voff || 0) + (u.off - lat) * 2.5 + (Math.random() - .5) * 1.5; u.spin = (u.spin || 0) + (u.off - lat) * 1.2 + (Math.random() - .5) * 2;   // hit off-center: it spins
   r.v *= .82; thud(); suspKick(r.truck, 3, 1, .3);
 }
+// Car physics with solid hit boxes: every car is a box that turns with it (width x length, in track coordinates: x along
+// the straight, off across it). Overlaps are found with the separating-axis test, pushed fully apart, and the push is
+// shared as a bounce (with a little spin from where they touched). A few passes per frame so piles settle cleanly.
+const carAxes = u => { const a = u.ang || 0, c = Math.cos(a), s = Math.sin(a); return [[c, -s], [s, c]]; };   // width axis, length axis
+const carHalf = u => [(u.wid || 1.3) / 2 + .02, (u.len || 2.5) / 2 + .02];
+function carOverlap(A, B) {
+  const ax = carAxes(A), bx = carAxes(B), ha = carHalf(A), hb = carHalf(B), d = [B.x - A.x, B.off - A.off];
+  let best = Infinity, n = null;
+  for (const ax2 of [ax[0], ax[1], bx[0], bx[1]]) {
+    const ra = ha[0] * Math.abs(ax[0][0] * ax2[0] + ax[0][1] * ax2[1]) + ha[1] * Math.abs(ax[1][0] * ax2[0] + ax[1][1] * ax2[1]);
+    const rb = hb[0] * Math.abs(bx[0][0] * ax2[0] + bx[0][1] * ax2[1]) + hb[1] * Math.abs(bx[1][0] * ax2[0] + bx[1][1] * ax2[1]);
+    const dist = d[0] * ax2[0] + d[1] * ax2[1], o = ra + rb - Math.abs(dist);
+    if (o <= 0) return null;                                  // a gap on this axis: not touching
+    if (o < best) { best = o; n = dist < 0 ? [-ax2[0], -ax2[1]] : ax2; }
+  }
+  return { depth: best, n };                                  // n points from A to B
+}
+function carInside(u, x, off, pad = 0) {                      // is a point (a truck's tire) on this car?
+  const ax = carAxes(u), h = carHalf(u), dx = x - u.x, dz = off - u.off;
+  return Math.abs(dx * ax[0][0] + dz * ax[0][1]) < h[0] + pad && Math.abs(dx * ax[1][0] + dz * ax[1][1]) < h[1] + pad;
+}
 function carPhysics(cars, dt) {
-  const LIM = OV.W / 2 - 1.2;
+  const halfW = OV.W / 2 - .4;
   cars.forEach(c => { const u = c.userData; if (!u.vx && !u.voff && !u.spin) return;
     u.x += u.vx * dt; u.off += u.voff * dt; u.ang = (u.ang || 0) + u.spin * dt;
-    const f = Math.max(0, 1 - dt * 2.8); u.vx *= f; u.voff *= f; u.spin *= f;
-    if (Math.abs(u.vx) < .05) u.vx = 0; if (Math.abs(u.voff) < .05) u.voff = 0; if (Math.abs(u.spin) < .05) u.spin = 0;
-    if (Math.abs(u.off) > LIM) { u.off = Math.sign(u.off) * LIM; u.voff *= -.4; }
-    if (u.x > OV.SL / 2 - .8) { u.x = OV.SL / 2 - .8; u.vx *= -.3; }   // stops at the dirt bank at the end of the straight
-    c.position.set(u.x, 0, OV.R + u.off); c.rotation.y = Math.PI / 2 + u.ang; });
-  for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {   // car bumps car: pass the push along
-    const a = cars[i].userData, b = cars[j].userData, dx = b.x - a.x, dz = b.off - a.off;
-    if (Math.abs(dx) > CAR_HALF * 2 || Math.abs(dz) > 2.7) continue;
-    const ox = CAR_HALF * 2 - Math.abs(dx), oz = 2.7 - Math.abs(dz);
-    if (ox < oz) { const sg = Math.sign(dx) || 1; a.x -= sg * ox / 2; b.x += sg * ox / 2; const va = a.vx || 0, vb = b.vx || 0, m = (va + vb) / 2, h = .35 * (va - vb) / 2; a.vx = m - h; b.vx = m + h; }
-    else { const sg = Math.sign(dz) || 1; a.off -= sg * oz / 2; b.off += sg * oz / 2; const m = ((a.voff || 0) + (b.voff || 0)) / 2; a.voff = m - sg * .5; b.voff = m + sg * .5; }
-    if ((a.vx || a.voff) && !b.spin) b.spin = (Math.random() - .5) * 2; if ((b.vx || b.voff) && !a.spin) a.spin = (Math.random() - .5) * 2;
+    const f = Math.max(0, 1 - dt * 2.6), fs = Math.max(0, 1 - dt * 3.5); u.vx *= f; u.voff *= f; u.spin *= fs;   // dirt friction
+    if (Math.abs(u.vx) < .04) u.vx = 0; if (Math.abs(u.voff) < .04) u.voff = 0; if (Math.abs(u.spin) < .03) u.spin = 0; });
+  for (let pass = 0; pass < 10; pass++) {
+    for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
+      const A = cars[i].userData, B = cars[j].userData;
+      if (Math.abs(B.x - A.x) > 3 || Math.abs(B.off - A.off) > 3) continue;
+      const hit = carOverlap(A, B); if (!hit) continue;
+      const [nx, nz] = hit.n, push = hit.depth / 2 + .001;
+      A.x -= nx * push; A.off -= nz * push; B.x += nx * push; B.off += nz * push;   // pushed fully apart: no clipping
+      if (pass) continue;                                                            // bounce once per frame
+      const rv = ((B.vx || 0) - (A.vx || 0)) * nx + ((B.voff || 0) - (A.voff || 0)) * nz;
+      if (rv < 0) {
+        const jimp = -(1 + .3) * rv / 2;   // equal weights, a little bouncy
+        A.vx = (A.vx || 0) - jimp * nx; A.voff = (A.voff || 0) - jimp * nz; B.vx = (B.vx || 0) + jimp * nx; B.voff = (B.voff || 0) + jimp * nz;
+        const cx = (B.x - A.x) / 2, cz = (B.off - A.off) / 2, tq = (cx * nz - cz * nx) * jimp * .35;   // off-center hits make them turn
+        A.spin = (A.spin || 0) - tq; B.spin = (B.spin || 0) + tq;
+        if (jimp > 1.5 && !race.carThud) { race.carThud = .15; thud(); }
+      }
+    }
+    cars.forEach(c => { const u = c.userData, ax = carAxes(u), h = carHalf(u);   // keep the whole box on the track
+      const ez = h[0] * Math.abs(ax[0][1]) + h[1] * Math.abs(ax[1][1]), ex = h[0] * Math.abs(ax[0][0]) + h[1] * Math.abs(ax[1][0]);
+      if (u.off > halfW - ez) { u.off = halfW - ez; if (u.voff > 0) u.voff *= -.3; }
+      if (u.off < -halfW + ez) { u.off = -halfW + ez; if (u.voff < 0) u.voff *= -.3; }
+      if (u.x > OV.SL / 2 - ex) { u.x = OV.SL / 2 - ex; if (u.vx > 0) u.vx *= -.3; } });   // the dirt bank at the end of the straight
   }
+  if (race.carThud) race.carThud = Math.max(0, race.carThud - dt);
+  cars.forEach(c => { const u = c.userData; c.position.set(u.x, 0, OV.R + u.off); c.rotation.y = Math.PI / 2 + (u.ang || 0); });
 }
 function groundH(s, lat, peek = false) {               // how high the ground is under a spot: the ramp, the cars, or flat dirt
   const P = OV.P; s = ((s % P) + P) % P;
@@ -722,7 +757,7 @@ function groundH(s, lat, peek = false) {               // how high the ground is
   if (s < OV.SL && race) {
     const x = -OV.SL / 2 + s; let h = 0;
     const r = race.cur;
-    race.cars.forEach(c => { const u = c.userData; if (Math.abs(x - u.x) < CAR_HALF + .15 && Math.abs(lat - u.off) < 1.5) {
+    race.cars.forEach(c => { const u = c.userData; if (carInside(u, x, lat, .15)) {
       if (!u.hit && !peek && r && r.y < .6) { shoveCar(c, r, lat); return; }   // driving into it from the ground: the car gets shoved
       if (!u.hit && !peek) { u.hit = true; thud(); }                          // coming down on top of it: crushed
       h = Math.max(h, (c.userData.top || 1.15) * c.scale.y); } });
@@ -929,7 +964,7 @@ function raceStep(dt) {
     r.phf = hf; r.phr = hr;
     if (r.air) {
       r.vy -= G_RACE * dt; r.y += r.vy * dt; r.pitch = Math.atan2(r.vy, Math.max(4, r.v)) * .8 * (r.lift > 1 && r.vy < 0 ? .55 : 1);   // winged trucks level out for the landing
-      if (r.y <= g && r.vy < 0) { r.air = false; suspKick(r.truck, Math.min(6, -r.vy * .35)); r.y = g; thud(); hurt(r, Math.floor(Math.random() * 4), 4 + Math.random() * 5); if (Math.random() < (r.lift > 1 ? .08 : .3)) crashOrSave(r); }   // a bad landing (the winged trucks' drivers know they fly higher and set up for it): half the time it rolls, half the time the driver saves it
+      if (r.y <= g && r.vy < 0) { r.air = false; suspKick(r.truck, Math.min(6, -r.vy * .35)); r.y = g; thud(); hurt(r, Math.floor(Math.random() * 4), 4 + Math.random() * 5); if (Math.random() < (r.lift > 1 ? .05 : .12)) crashOrSave(r); }   // a bad landing (the winged trucks' drivers know they fly higher and set up for it): half the time it rolls, half the time the driver saves it
     } else if (!r.flip) { r.y += (g - r.y) * Math.min(1, dt * 18); r.pitch += (Math.atan2(hf - hr, 2.4) - r.pitch) * Math.min(1, dt * 14); }
     // crash: barrel roll, land back on the wheels, then nitro to catch up
     let roll = 0, hop = 0, dip = 0;
@@ -941,9 +976,13 @@ function raceStep(dt) {
         hop = Math.abs(Math.sin(p * Math.PI * f.hops)) * 1.5 * (1 - p);
         r.v *= 1 - dt * 1.6;
         const k = Math.floor(p * f.hops * 2); if (k !== f.k) { f.k = k; if (k) thud(); }
-      } else if (f.t < 2.9) { roll = f.dir * f.end; r.v *= Math.max(0, 1 - dt * 6); }   // lying there
-      else if (f.t < 3.5) { roll = f.dir * f.end; r.v = 0; r.truck.visible = Math.floor(f.t * 12) % 2 === 0; }   // blink...
-      else {   // ...and back on its wheels in its lane, wheels fixed
+      } else if (f.t < 2.5) { roll = f.dir * Math.PI / 2; r.v *= Math.max(0, 1 - dt * 6); }   // lying there
+      else if (f.t < 3.2) {   // it heaves itself back over onto its wheels (you see it the whole time, no vanishing)
+        const k = (f.t - 2.5) / .7, e = k * k * (3 - 2 * k), last = f.dir * (Math.PI / 2);   // finish from lying on its side
+        roll = last * (1 - e); hop = Math.sin(k * Math.PI) * 1.1; r.v = 0;
+        if (k > .9 && !f.down) { f.down = 1; thud(); suspKick(r.truck, 4); }
+      }
+      else {   // back on its wheels in its lane, wheels fixed
         r.flip = null; r.truck.visible = true; r.cool = 0; r.v = 0; r.lat = r.latT = r.d; r.latV = 0;
         r.hp = [100, 100, 100, 100]; r.truck.userData.wheels.forEach(w => w.visible = true);
       }
@@ -981,7 +1020,7 @@ function raceStep(dt) {
     // nitro too soon right behind another truck: smash into its back and roll over
     if (going && Math.abs(dL) < 2.1) {
       const back = dS < 0 ? a : c, front = back === a ? c : a;
-      if (back.nitro > 0 && back.v - front.v > 3 && !back.done && !front.done) {
+      if (back.nitro > 0 && back.v - front.v > 3 && !back.done && !front.done && (ALL[back.ti].deco === 'skull' || ((R0.wrk = R0.wrk || {})[i + '-' + j + '-' + Math.floor(R0.t)] ??= Math.random() < .35))) {   // a nitro rear-end only wrecks sometimes (Bone Crusher always hits hard)
         const kick = dL >= 0 ? (back === a ? -1 : 1) : (back === a ? 1 : -1);   // shove the hit truck away from the one that hit it
         thud(); thud(); front.wob = kick * .45; front.v = Math.max(front.v, back.v * .9) + 2; front.latV = (front.latV || 0) + kick * 7;
         if (boneHit(back, front, WHEEL(false, Math.random() < .5 ? 1 : -1))) { back.v = front.v * .7; continue; }
@@ -1018,7 +1057,7 @@ function raceStep(dt) {
       a.swerve = c.swerve = 0; a.latT = a.d; c.latT = c.d;
       const hard = 6 + Math.min(10, Math.abs(a.v - c.v) + (a.v + c.v) * .12);   // side swipe: the wheels on the touching sides take it
       if (!boneHit(a, c, WHEEL(dS > 0, sg)) && !boneHit(c, a, WHEEL(dS < 0, -sg))) { hurt(a, WHEEL(dS < 0, -sg), hard); hurt(c, WHEEL(dS > 0, sg), hard); }
-      if (going && !after && Math.random() < .12) crashOrSave(dS < 0 ? a : c);
+      if (going && !after && Math.random() < .04) crashOrSave(dS < 0 ? a : c);   // most bumps are just bumps
     }
   }
   let lead = rs[0]; rs.forEach(r => { if (r.s > lead.s) lead = r; });
@@ -1164,6 +1203,7 @@ document.getElementById('race').onclick = () => {
 };
 rpList.onclick = e => {
   const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i, adding = !rpSel.includes(i);
+  if (adding && rpSel.length >= 6) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); return; }   // 6 racers max
   rpSel = adding ? [...rpSel, i] : rpSel.filter(x => x !== i); drawRp();
   if (adding) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); thud(); vroomPick(); }   // boom: it pops bigger
 };
