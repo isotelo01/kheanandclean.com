@@ -103,6 +103,34 @@ const BUILD = {
     [-1, 1].forEach(sd => ball(g, .1, '#ff8fc8', [.45 + sd * .13, 3.38, .55], [1, .7, .5]));   // little bow
     ball(g, .06, '#ff6fb1', [.45, 3.38, .58]);
     return g;
+  },
+  alicorn() {   // Rainbow: white alicorn with Molly's face, rainbow mane and tail, gold horn, little wings
+    const g = chibi({ fur: '#ffffff', belly: '#fbf6ff', limb: '#ffffff' });
+    const RB = ['#ff8fc8', '#7fe0a0', '#7cc4ff'];   // pink, green and blue hair
+    [-1, 1].forEach(sd => {                                                            // Molly's sparkly eyes over the plain ones
+      ball(g, .15, mat('#2b1d22', { roughness: .15 }), [sd * .4, 2.32, 1.01], [1, 1.15, .55]);
+      ball(g, .05, '#ffffff', [sd * .4 + .05, 2.4, 1.09], [1, 1, .5]);
+      ball(g, .025, '#ffffff', [sd * .4 - .05, 2.25, 1.08], [1, 1, .5]);
+      const e = new THREE.Mesh(new THREE.ConeGeometry(.26, .7, 24), mat('#ffffff')); e.position.set(sd * .66, 3.25, -.15); e.rotation.z = -sd * .3; g.add(e);   // ears
+      const i = new THREE.Mesh(new THREE.ConeGeometry(.14, .44, 24), mat('#ffc6e0')); i.position.set(sd * .66, 3.2, -.02); i.rotation.z = -sd * .3; g.add(i);
+      const w = new THREE.Group(); w.position.set(sd * .4, 1.2, -.5); w.rotation.set(0, sd * -.5, sd * -.35); g.add(w);   // wings
+      [0, 1, 2].forEach(k => ball(w, .3 - k * .06, k ? '#f4ecff' : '#ffffff', [sd * (.25 + k * .22), .1 - k * .16, 0], [1.4, .5, .25], [0, 0, sd * (.3 + k * .25)]));
+      g.children.filter(c => Math.abs(c.position.y - .14) < .01 && Math.abs(c.position.x - sd * .3) < .01).forEach(f => f.material = mat('#e2d4ff', { roughness: .3 }));   // pastel hooves
+    });
+    const mouth = new THREE.Mesh(new THREE.SphereGeometry(.12, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mat('#8a2342', { roughness: .4 }));   // open smile
+    mouth.position.set(0, 2.08, 1.07); mouth.scale.set(1.15, 1, .4); g.add(mouth);
+    ball(g, .06, '#ff7fa8', [0, 2.0, 1.1], [1.3, .7, .4]);                               // tongue
+    const gold = mat('#ffd23f', { metalness: .6, roughness: .25, emissive: '#ffb800', emissiveIntensity: .15 });
+    const horn = new THREE.Group(); horn.position.set(0, 3.2, .45); horn.rotation.x = .35; g.add(horn);
+    const hc = new THREE.Mesh(new THREE.ConeGeometry(.14, .75, 24), gold); hc.position.y = .37; horn.add(hc);
+    [.12, .3, .48].forEach((y, k) => { const r = new THREE.Mesh(new THREE.TorusGeometry(.12 - k * .035, .022, 8, 20), gold); r.position.y = y; r.rotation.x = Math.PI / 2 - .25; horn.add(r); });
+    for (let k = 0; k < 10; k++) {                                                      // rainbow mane from the top of her head down the back
+      const t = 1.45 + k * .2;
+      ball(g, .3 - k * .008, mat(RB[k % 3], { roughness: .7 }), [k % 2 ? .18 : -.18, 2.25 + 1.04 * Math.sin(t), 1.1 * Math.cos(t)]);
+    }
+    [[-.32, 3.12, .62, 0], [.32, 3.1, .62, 1], [-.6, 2.95, .55, 2]].forEach(([x, y, z, c]) => ball(g, .2, mat(RB[c], { roughness: .7 }), [x, y, z]));   // bangs around the horn
+    for (let k = 0; k < 5; k++) ball(g, .18 - k * .015, mat(RB[k % 3], { roughness: .7 }), [0, .75 - k * .12, -.62 - k * .14]);   // rainbow tail
+    return g;
   }
 };
 

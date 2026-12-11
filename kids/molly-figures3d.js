@@ -71,6 +71,46 @@ function glitter(n, rad, y0, y1) {
   }
 }
 
+/* ---------- detail pieces (fancy bow, flowers, lace, pleated skirt) ---------- */
+const HEART = (() => { const s = new THREE.Shape(); s.moveTo(0, -.5); s.bezierCurveTo(-.15, -.35, -.6, -.1, -.6, .2); s.bezierCurveTo(-.6, .5, -.25, .62, 0, .35); s.bezierCurveTo(.25, .62, .6, .5, .6, .2); s.bezierCurveTo(.6, -.1, .15, -.35, 0, -.5); return s; })();
+function heart(s, m, pos, parent) {
+  const g = new THREE.ExtrudeGeometry(HEART, { depth: .25, bevelEnabled: true, bevelThickness: .08, bevelSize: .06, bevelSegments: 3 }); g.center();
+  const h = new THREE.Mesh(g, m); h.scale.setScalar(s); h.position.set(...pos); parent.add(h); return h;
+}
+function fancyBow(pos, s, parent = root, rz = 0) {   // puffy pink bow with ribbon tails and a gold heart gem
+  const g = new THREE.Group(), pk = mat('#ff6fb1', { roughness: .35 }), dk = mat('#e0458f', { roughness: .45 });
+  [-1, 1].forEach(sd => {
+    const l = ball(s * .5, null, [sd * s * .55, s * .08, 0], [1.1, .78, .45], g, pk); l.rotation.z = sd * .28;
+    ball(s * .22, null, [sd * s * .32, s * .02, s * .14], [1, .7, .3], g, dk);                       // fold inside the loop
+    const t = new THREE.Mesh(new THREE.BoxGeometry(s * .24, s * .75, s * .07), pk);                   // ribbon tail
+    t.position.set(sd * s * .24, -s * .42, -s * .03); t.rotation.z = sd * .38; g.add(t);
+  });
+  ball(s * .22, null, [0, 0, s * .1], [1, 1, .75], g, pk);                                           // knot
+  heart(s * .44, mat('#ffd23f', { metalness: .6, roughness: .25 }), [0, 0, s * .24], g);              // gold frame
+  heart(s * .3, mat('#ff2f7f', { roughness: .12, metalness: .2 }), [0, s * .01, s * .3], g);          // pink gem
+  ball(s * .05, '#ffffff', [-s * .06, s * .07, s * .36], [1, 1, .5], g);                             // shine
+  g.position.set(...pos); g.rotation.z = rz; parent.add(g); return g;
+}
+function flower(pos, s, parent = root) {           // little white flower with a yellow middle, faces outward
+  const g = new THREE.Group(), w = mat('#ffffff', { roughness: .5 });
+  for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; ball(s * .5, null, [Math.cos(a) * s * .55, Math.sin(a) * s * .55, 0], [1, 1, .35], g, w); }
+  ball(s * .36, '#ffd23f', [0, 0, s * .12], [1, 1, .5], g);
+  g.position.set(...pos); g.lookAt(pos[0] * 2, pos[1], pos[2] * 2); parent.add(g); return g;
+}
+function lace(rx, rz, y, n, size, parent = root, c = '#ffffff') {   // ring of little scallops
+  const m = mat(c, { roughness: .6 });
+  for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; ball(size, null, [Math.sin(a) * rx, y, Math.cos(a) * rz], [1, .8, .6], parent, m); }
+}
+function pleated(rTop, rBot, h, folds, depth, m) {  // cone-shaped skirt with soft pleats that get deeper toward the hem
+  const g = new THREE.CylinderGeometry(rTop, rBot, h, 96, 8, true), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), t = (h / 2 - y) / h;
+    const k = 1 + depth * t * Math.sin(a * folds); p.setX(i, x * k); p.setZ(i, z * k);
+  }
+  g.computeVertexNormals(); m.side = THREE.DoubleSide;
+  const s = new THREE.Mesh(g, m); s.castShadow = true; return s;
+}
+
 const spinners = [], floaters = [];
 const WHITE = mat('#ffffff', { roughness: .8 }), PINK = mat('#ffc2dc', { roughness: .8 });
 
@@ -81,31 +121,51 @@ function buildMolly() {
   [-1, 1].forEach(sd => {
     ball(.3, null, [sd * .36, .16, .2], [1, .55, 1.35], root, shoe ? mat(shoe, { roughness: .25 }) : WHITE); // feet / shoes
     if (shoe) ball(.07, null, [sd * .36, .3, .5], [1, 1, 1], root, mat('#ffffff'));
+    else { ball(.1, null, [sd * .36, .13, .58], [1.2, .75, .35], root, PINK);                          // paw pads on the toes
+      [-1, 0, 1].forEach(i => ball(.04, null, [sd * .36 + i * .08, .23, .55], [1, 1, .5], root, PINK)); }
     const arm = ball(.22, null, [sd * .78, 1.05, .12], [.8, 1.3, .8], root, WHITE); arm.rotation.z = sd * .6;
     const ear = ball(.3, null, [sd * .42, 3.2, -.05], [1, 2.5, .7], root, WHITE); ear.rotation.z = -sd * .16;
     const inner = ball(.17, null, [sd * .44, 3.18, .13], [1, 2.4, .35], root, PINK); inner.rotation.z = -sd * .16;
   });
   ball(1.05, null, [0, 2, 0], [1.15, .95, 1], root, WHITE);                      // head
+  ball(.26, null, [0, .85, -.82], [1, 1, .8], root, WHITE);                        // fluffy tail
+  const EYE = mat('#2b1d22', { roughness: .15 });
   [-1, 1].forEach(sd => {
-    if (o.shadow) ball(.14, '#c08bff', [sd * .42, 2.17, .86], [1.3, .6, .4]);
-    ball(.11, '#2b1d22', [sd * .42, 2.05, .93], [1, 1.1, .6]);
-    ball(.035, '#ffffff', [sd * .4 + .03, 2.09, 1.0]);
-    if (o.lashes) lashes(sd, sd * .42, 2.05, .95, .11);
-    ball(.15, o.blush ? '#ff8fb8' : '#ffc6dc', [sd * .66, 1.82, .78], [1, .6, .3]);
+    if (o.shadow) ball(.15, '#c08bff', [sd * .42, 2.2, .86], [1.3, .6, .4]);
+    ball(.14, null, [sd * .42, 2.05, .92], [1, 1.12, .6], root, EYE);               // big shiny eyes
+    ball(.045, '#ffffff', [sd * .42 + .04, 2.11, 1.0], [1, 1, .5]);                // two sparkles in each eye
+    ball(.022, '#ffffff', [sd * .42 - .05, 1.99, .99], [1, 1, .5]);
+    if (o.lashes) lashes(sd, sd * .42, 2.05, .95, .13);
+    ball(.17, o.blush ? '#ff8fb8' : '#ffc6dc', [sd * .68, 1.82, .77], [1.15, .62, .3]);
   });
   if (o.gloss) ball(.1, '#ff4f9a', [0, 1.76, 1.0], [1.1, .6, .4], root, mat('#ff4f9a', { roughness: .1 }));
-  else smile(0, 1.8, 1.0, .07);
+  else {                                                                            // happy open smile with a little tongue
+    const m = new THREE.Mesh(new THREE.SphereGeometry(.12, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mat('#8a2342', { roughness: .4 }));
+    m.position.set(0, 1.83, .99); m.scale.set(1.15, 1, .4); root.add(m);
+    ball(.06, '#ff7fa8', [0, 1.75, 1.02], [1.3, .7, .4]);
+  }
   if (o.dress && DRESS[o.dress]) {
     const [a, b] = DRESS[o.dress];
-    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(.62, 1.02, 1.0, 40), mat(a)); skirt.position.y = .72; skirt.castShadow = true; root.add(skirt);
-    const ruf = new THREE.Mesh(new THREE.TorusGeometry(1.0, .09, 10, 48), mat(b)); ruf.rotation.x = Math.PI / 2; ruf.position.y = .24; root.add(ruf);
-    const trim = new THREE.Mesh(new THREE.TorusGeometry(.86, .04, 8, 48), mat('#ffe27a', { metalness: .4 })); trim.rotation.x = Math.PI / 2; trim.position.y = .48; root.add(trim);
-    bow([0, 1.22, .66], .3);
+    const skirt = pleated(.62, 1.06, 1.0, 14, .05, mat(a, { roughness: .45 })); skirt.position.y = .72; root.add(skirt);
+    const pet = pleated(.98, 1.16, .2, 22, .07, mat(b, { roughness: .6 })); pet.position.y = .19; root.add(pet);   // ruffle peeking out under the hem
+    lace(1.17, 1.17, .1, 40, .055);
+    const trim = new THREE.Mesh(new THREE.TorusGeometry(1.07, .03, 8, 64), mat('#ffd23f', { metalness: .5, roughness: .3 })); trim.rotation.x = Math.PI / 2; trim.position.y = .33; root.add(trim);
+    for (let i = 0; i < 12; i++) {                                                  // flowers all around the skirt
+      const ang = i / 12 * Math.PI * 2 + (i % 2) * .2, y = i % 2 ? .5 : .85, r = 1.06 - (y - .22) * .44 + .02;
+      flower([Math.sin(ang) * r, y, Math.cos(ang) * r], .13);
+    }
+    lace(.6, .54, 1.3, 18, .06);                                                    // lace collar
+    [-1, 1].forEach(sd => {                                                         // puffy sleeves with lace cuffs
+      ball(.27, null, [sd * .62, 1.2, .1], [1, .85, 1], root, mat(a, { roughness: .45 }));
+      const c = new THREE.Mesh(new THREE.TorusGeometry(.2, .04, 8, 24), mat('#ffffff', { roughness: .6 }));
+      c.position.set(sd * .74, 1.08, .12); c.rotation.set(Math.PI / 2, 0, sd * .6); root.add(c);
+    });
+    fancyBow([0, 1.1, .74], .5);
   }
   if (o.necklace) pearls(1.38, .62, 11, .06);
   if (o.earrings) [-1, 1].forEach(sd => earring(sd * 1.17, 1.9, .2, .22));
   if (o.crown) crown(2.95, .42);
-  if (o.bow) bow([.62, 3.85, .1], .34);
+  if (o.bow) fancyBow([-.66, 2.88, .42], .5, root, .3);
   if (o.wand) wand([.95, .95, .3], 1.3);
   if (o.glitter) glitter(14, 1.8, .5, 3.8);
 }

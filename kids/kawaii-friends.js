@@ -65,6 +65,23 @@
         body: '<g fill="#fffaf2" stroke="#eadfcf" stroke-width="2"><circle cx="78" cy="210" r="14"/><circle cx="100" cy="204" r="15"/><circle cx="122" cy="210" r="14"/><circle cx="90" cy="230" r="14"/><circle cx="112" cy="230" r="14"/></g>',
         face: '<ellipse cx="100" cy="144" rx="6" ry="4" fill="#ff7aa8"/>' + smile,
         top: '<g fill="#fffaf2" stroke="#eadfcf" stroke-width="2.5"><circle cx="84" cy="62" r="16"/><circle cx="104" cy="54" r="17"/><circle cx="122" cy="64" r="15"/></g><path d="M118 52 l6 -10 l6 10 z" fill="#ff8fc8"/>' });
+    } },
+    alicorn: { name: "Rainbow", animal: "alicorn", art: function () {
+      // white alicorn with a rainbow mane, gold horn, little wings, and Molly's sparkly face
+      var mane = '', cols = ["#ff8fc8", "#7fe0a0", "#7cc4ff", "#ff8fc8", "#7fe0a0"];
+      [[150, 64], [168, 88], [176, 116], [172, 146], [160, 170]].forEach(function (p, i) { mane += '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="20" fill="' + cols[i] + '"/>'; });
+      return base({ fur: "#ffffff", line: "#e2d6f5", limb: "#f1e8ff", belly: "#fbf6ff",
+        earsBack: '<g fill="#ffffff" stroke="#e2d6f5" stroke-width="2.5">' +
+            '<path d="M58 200 Q14 168 10 196 Q20 204 30 202 Q18 214 34 218 Q42 214 50 212 Q48 224 62 222 Z"/>' +
+            '<path d="M142 200 Q186 168 190 196 Q180 204 170 202 Q182 214 166 218 Q158 214 150 212 Q152 224 138 222 Z"/></g>' +
+          '<path d="M50 84 L58 26 L92 60 Z M150 84 L142 26 L108 60 Z" fill="#ffffff" stroke="#e2d6f5" stroke-width="2.5"/><path d="M60 72 L63 42 L82 60 Z M140 72 L137 42 L118 60 Z" fill="#ffc6e0"/>' + mane,
+        top: '<path d="M90 60 L100 6 L110 60 Z" fill="#ffd23f" stroke="#e0a800" stroke-width="2"/>' +
+          '<g stroke="#e0a800" stroke-width="2.5" fill="none"><path d="M92 50 L108 44"/><path d="M94 38 L106 32"/><path d="M96 26 L104 21"/></g>' +
+          '<circle cx="74" cy="66" r="16" fill="#ff8fc8"/><circle cx="96" cy="64" r="13" fill="#7fe0a0"/><circle cx="58" cy="80" r="12" fill="#7cc4ff"/>' +
+          // Molly's face: big eyes with two sparkles, open smile with a tongue
+          '<ellipse cx="70" cy="128" rx="11" ry="13" fill="#2b1d22"/><ellipse cx="130" cy="128" rx="11" ry="13" fill="#2b1d22"/>' +
+          '<circle cx="74" cy="122" r="4" fill="#fff"/><circle cx="134" cy="122" r="4" fill="#fff"/><circle cx="66" cy="134" r="2" fill="#fff"/><circle cx="126" cy="134" r="2" fill="#fff"/>' +
+          '<path d="M88 146 Q100 166 112 146 Z" fill="#8a2342"/><ellipse cx="100" cy="155" rx="6" ry="4" fill="#ff7fa8"/>' });
     } }
   };
   window.KawaiiFriends = {
