@@ -473,6 +473,7 @@ function fireBody(truck, t) {
   const turn = add(new THREE.CylinderGeometry(.42, .46, .14, 32), steel, X(104), Y(70) + .07, 0);
   const ped = add(new THREE.BoxGeometry(.42, .36, .62), red, X(104), Y(70) + .32, 0);
   const pivot = new THREE.Group(); pivot.position.set(X(104), Y(70) + .52, 0); pivot.rotation.z = .055; truck.add(pivot);   // ladder tipped up a little
+  truck.userData.ladder = { g: pivot, base: .055, a: 0, v: 0, b: 0, bv: 0 };   // springy: it wiggles on bumps and jumps
   const ladder = (len, gap, rail, mat, x0, y0, rung) => {
     const g = new THREE.Group(); g.position.set(x0, y0, 0); pivot.add(g);
     [1, -1].forEach(sd => {
@@ -659,7 +660,7 @@ export function buildTruck(t) {
     // double-sided so the far side shows a mirror image with the paint still facing forward
     const m = new THREE.Mesh(decoGeo, new THREE.MeshStandardMaterial({ map: decoTex, transparent: true, roughness: .4, side: THREE.DoubleSide }));
     m.position.set((dTL.x + dBR.x) / 2, BODY_Y + (dTL.y + dBR.y) / 2, side * (W / 2 + .056));
-    if (t.deco === 'rainbow' && side < 0) m.rotation.y = Math.PI;   // her name reads the right way on both sides
+    if ((t.deco === 'rainbow' || t.deco === 'tow') && side < 0) m.rotation.y = Math.PI;   // names read the right way on both sides
     truck.add(m);
   });
 
@@ -668,6 +669,15 @@ export function buildTruck(t) {
   const fTop = P(222, shape.faceTop || 58), fBot = P(222, 100);
   const face = new THREE.Mesh(new THREE.PlaneGeometry(chevy ? W + .06 : W - .1, fTop.y - fBot.y), new THREE.MeshStandardMaterial({ map: svgTexture(chevy ? chevyFaceSVG() : t.face === 'happy' ? happyFaceSVG() : faceSVG(), 800, 416), transparent: true, roughness: .4 }));
   face.position.set(fTop.x + .056, BODY_Y + (fTop.y + fBot.y) / 2, 0); face.rotation.y = Math.PI / 2; truck.add(face);
+  if (t.deco === 'skull' && !chevy) {   // Bone Crusher's eyes are glowing red lights
+    const fw = W - .1, fh = fTop.y - fBot.y, ey = BODY_Y + (fTop.y + fBot.y) / 2 + (.5 - 38 / 104) * fh;
+    const red = std('#ff1a1a', { emissive: '#ff0000', emissiveIntensity: 2.2, roughness: .3 });
+    [1, -1].forEach(sd => {
+      const z = sd * (.5 - 58 / 200) * fw, eye = mesh(new THREE.CircleGeometry(.075, 20), red, false);
+      eye.position.set(fTop.x + .062, ey, z); eye.rotation.y = Math.PI / 2; truck.add(eye);
+      lampGlow(truck, fTop.x + .09, ey, z, .5, '#ff2a2a');
+    });
+  }
 
   // roof: light bar, dragon spikes, or Rainbow's horn and mane
   const roofY = BODY_Y + P(0, driver ? -6 : 22).y + .05;
@@ -742,6 +752,15 @@ export function buildTruck(t) {
       truck.userData.wings.push({ g: wing, sd, a: .55, v: 0 });
       feather.forEach(([c, k], i) => [1, -1].forEach(face => { if (!i && face < 0) return;   // colored feather rows on both faces of the wing
         const m = mesh(new THREE.ShapeGeometry(wingShape(k)), std(c, { roughness: .6, side: THREE.DoubleSide }), false); m.position.z = face * sd * i * .012; wing.add(m); }));
+    });
+    // flowing rainbow tail off the back of the bed: pink, green and blue strands that swish side to side
+    const tail = new THREE.Group(); tail.position.set(P(28, 0).x, BODY_Y + P(0, 50).y, 0); truck.add(tail);
+    ['#ff8fc8', '#7fe0a0', '#7cc4ff'].forEach((c, i) => {
+      const z = (i - 1) * .11, curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, z), new THREE.Vector3(-.35, .12, z * 1.4), new THREE.Vector3(-.7, -.05, z * 2), new THREE.Vector3(-.9, -.45, z * 2.6), new THREE.Vector3(-.85, -.8, z * 3)]);
+      const geo = new THREE.TubeGeometry(curve, 24, .085, 10), tp = geo.attributes.position;
+      const strand = mesh(geo, std(c, { roughness: .7 }), false); tail.add(strand);
+      const tipBall = mesh(new THREE.SphereGeometry(.085, 12, 8), std(c, { roughness: .7 }), false); tipBall.position.copy(curve.getPoint(1)); tail.add(tipBall);
+      if (!i) strand.onBeforeRender = () => { const tt = performance.now() / 1000; tail.rotation.y = Math.sin(tt * 3.2) * .28; tail.rotation.z = Math.sin(tt * 2.1) * .06; };
     });
     // pink underglow: neon tubes under the body and a pink pool of light on the ground
     const neon = std('#ff4fb0', { emissive: '#ff3aa8', emissiveIntensity: 2.4 });
@@ -1116,6 +1135,19 @@ export function suspUpdate(truck, dt, inAir = false) {
   steer4(truck, s, dt);
   s.apply();
   if (truck.userData.wings) wingPhysics(truck, s, dt);
+  if (truck.userData.ladder) ladderPhysics(truck.userData.ladder, s, dt);
+}
+// Five Alarm's ladder: a long springy arm. Landings and bumps bounce the tip up and down, turns sway it side to side, then it settles back on its rest
+function ladderPhysics(L, s, dt) {
+  const n = Math.ceil(dt / .01), h = dt / n;
+  for (let i = 0; i < n; i++) {
+    L.v += (-140 * L.a - 5 * L.v + (s.vF + s.vR) * 5 + (s.air ? -1.2 : 0)) * h;   // the body dropping flips the tip up; in the air it floats a little
+    L.a += L.v * h;
+    if (L.a < -.04) { L.a = -.04; L.v = Math.abs(L.v) * .35; }   // it hits the rest over the cab and bounces off
+    if (L.a > .3) { L.a = .3; L.v = 0; }
+    L.bv += (-110 * L.b - 4 * L.bv - (s.roll || 0) * 60) * h; L.b += L.bv * h;   // side to side sway from body roll
+  }
+  L.g.rotation.z = L.base + L.a; L.g.rotation.x = L.b * .5;
 }
 // Rainbow's and Dragon Roar's wings: springy feathers. Bumps and landings bounce them, turns lean them, speed sweeps them back, and in the air they flap
 function wingPhysics(truck, s, dt) {
