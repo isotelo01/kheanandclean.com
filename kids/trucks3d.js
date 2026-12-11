@@ -137,6 +137,22 @@ export function muddy(obj, dist) {
   if (!w0 || !w0.userData.mudMats) return;
   const m = w0.userData.mud = Math.min(.85, (w0.userData.mud || 0) + Math.abs(dist) * .012);
   ws.forEach(w => w.userData.mudMats.forEach(mt => mt.color.copy(mt.userData.base).lerp(MUD, m)));
+  if (obj.userData.dirtMats) obj.userData.dirtMats.forEach(mt => { mt.opacity = Math.min(.95, m * 1.25); mt.visible = m > .02; });   // mud splatter builds up on the body
+}
+// mud splatter for the lower body: thick at the bottom, flecks higher up
+let _splat = null;
+function splatTex() {
+  if (_splat) return _splat;
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256; const c = cv.getContext('2d');
+  const cols = ['#5a3b1f', '#6b4a2b', '#4a2f17', '#7a5532'];
+  for (let i = 0; i < 1400; i++) {
+    const y = 256 - Math.pow(Math.random(), 1.8) * 256, x = Math.random() * 1024, r = (1 + Math.random() * 7) * (.4 + y / 256);
+    c.fillStyle = cols[i % 4]; c.globalAlpha = .55 + Math.random() * .45;
+    c.beginPath(); c.ellipse(x, y, r * (1 + Math.random()), r, Math.random() * 3, 0, 7); c.fill();
+    if (Math.random() < .15) { c.fillRect(x, y, 1.5 + Math.random() * 2, 6 + Math.random() * 16); }   // drips
+  }
+  c.globalAlpha = .8; const g = c.createLinearGradient(0, 200, 0, 256); g.addColorStop(0, 'rgba(90,59,31,0)'); g.addColorStop(1, 'rgba(90,59,31,.9)'); c.fillStyle = g; c.fillRect(0, 200, 1024, 56);
+  _splat = new THREE.CanvasTexture(cv); _splat.colorSpace = THREE.SRGBColorSpace; return _splat;
 }
 
 /* ---------- truck builder ---------- */
@@ -237,7 +253,7 @@ export function tire(t) {
   // overlapping a little in the middle; deeper in the center, lower on the shoulders, plus shoulder blocks
   const treadMat = std(t.tire ? '#e6e6e6' : '#141414', { roughness: .9 });
   g.add(mesh(treadGeo(ROUT, hw), treadMat));
-  if (t.mud) g.userData.mudMats = [rubberMat, treadMat].map(m => { m.userData.base = m.color.clone(); return m; });   // tires that get muddy
+  g.userData.mudMats = [rubberMat, treadMat].map(m => { m.userData.base = m.color.clone(); return m; });   // every truck's tires get muddy
   const rimMat = std(t.rim, { metalness: .5, roughness: .3 });
   [1, -1].forEach(side => {
     const rim = mesh(new THREE.CylinderGeometry(.42, .42, .08, 24), rimMat);
@@ -869,6 +885,15 @@ export function buildTruck(t) {
 
   truck.userData.wheels = wheels;
   truck.userData.stacks = stacks;
+  { // body dirt: splatter on both sides and the front and back of the lower body, see-through until the truck drives in the dirt
+    truck.updateMatrixWorld(true);
+    const bb = new THREE.Box3(); truck.children.forEach(o => { if (!unsprung.has(o) && !o.userData.noDirt) bb.expandByObject(o); });
+    const x0 = Math.max(bb.min.x, -2.6), x1 = Math.min(bb.max.x, 2.7), zw = Math.min(bb.max.z, W / 2 + .5), y0 = BODY_Y - .05, h = .85;
+    truck.userData.dirtMats = [];
+    const plane = (w, x, z, ry) => { const mt = new THREE.MeshStandardMaterial({ map: splatTex(), transparent: true, opacity: 0, roughness: 1, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+      mt.visible = false; const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mt); p.position.set(x, y0 + h / 2, z); p.rotation.y = ry; p.renderOrder = 3; truck.add(p); truck.userData.dirtMats.push(mt); };
+    [1, -1].forEach(sd => plane(x1 - x0, (x0 + x1) / 2, sd * (W / 2 + .075), sd > 0 ? 0 : Math.PI));
+  }
   if (t.deco === 'rainbow') truck.userData.sparkle = true;   // Rainbow's exhaust is rainbow sparkles, not smoke
   return truck;
 }
