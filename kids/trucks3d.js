@@ -330,8 +330,10 @@ function avalancheBody(truck, t) {
   ext(poly([[116, 53.5], [116, 70.6], [150, 70.6], [150, 53.5]]), BW * .9 + .085, glass, 0);
   ext(poly([[111, 53], [111, 71.5], [116, 71.5], [116, 53]]), BW * .9 + .09, black, 0);
   const a = new THREE.Vector2(X(60.5), Y(53)), b = new THREE.Vector2(X(87.5), Y(70.8));
-  const ws = mesh(new THREE.BoxGeometry(.012, a.distanceTo(b), BW * .82), glass, false);
-  ws.position.set((a.x + b.x) / 2 + .03, (a.y + b.y) / 2, 0); ws.rotation.z = Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2; truck.add(ws);
+  const ws = mesh(new THREE.BoxGeometry(.02, a.distanceTo(b) * .94, BW * .8), glass, false);
+  { const d = b.clone().sub(a).normalize(), n = new THREE.Vector2(d.y, -d.x);   // push the glass out along the slope's face so it sits on top of the paint, not inside it
+    ws.position.set((a.x + b.x) / 2 + n.x * .06, (a.y + b.y) / 2 + n.y * .06, 0); }
+  ws.rotation.z = Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2; truck.add(ws);
   // roof rails
   [1, -1].forEach(sd => { const r = mesh(new THREE.BoxGeometry(56 * s, .035, .04), black); r.position.set(X(126), Y(73.6) + .055, sd * BW * .36); truck.add(r); });
   // bed cover seam + rear "midgate" line
@@ -904,6 +906,14 @@ function treadMat() {
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapT = THREE.RepeatWrapping;
   treadMatC = new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
   return treadMatC;
+}
+// tire tracks lying along a ramp's slope from (x0,y0) to (x1,y1), one band at each z
+export function slopeTracks(parent, x0, y0, x1, y1, zs) {
+  const len = Math.hypot(x1 - x0, y1 - y0);
+  zs.forEach(z => {
+    const g = new THREE.Group(); g.position.set((x0 + x1) / 2, (y0 + y1) / 2 + .015, z); g.rotation.z = Math.atan2(y1 - y0, x1 - x0); parent.add(g);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(.55, len), treadMat()); m.rotation.set(-Math.PI / 2, 0, Math.PI / 2); m.renderOrder = 3; g.add(m);
+  });
 }
 // a flat tread band lying on a surface; length runs along local z
 function treadBand(len, width = .52) {
