@@ -1032,6 +1032,41 @@ function drawIcon(c, kind, x, y, s, color) {
   else { c.beginPath(); for (let k = 0; k < 10; k++) { const r = k % 2 ? s * .22 : s * .5, a = -Math.PI / 2 + k * Math.PI / 5; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); } c.closePath(); c.fill(); }
   c.restore();
 }
+/* ---------- dirt: a tiling texture with clods, pebbles, ruts and dark/light patches ----------
+   dirtDetail(rx, ry): its own copy repeated rx × ry times; use it as map (tinted by the material color) and bumpMap */
+let dirtCanvas = null;
+function makeDirtCanvas() {
+  const S = 512, cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const c = cv.getContext('2d');
+  const wrap = (x, y, f) => { for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) f(x + dx, y + dy); };   // draw across the edges so it tiles
+  c.fillStyle = 'rgb(222,214,204)'; c.fillRect(0, 0, S, S);
+  for (let i = 0; i < 26; i++) {           // big damp / dry patches
+    const x = Math.random() * S, y = Math.random() * S, r = 40 + Math.random() * 110, dark = Math.random() < .6;
+    wrap(x, y, (X, Y) => { const g = c.createRadialGradient(X, Y, 0, X, Y, r); g.addColorStop(0, dark ? 'rgba(90,70,50,.28)' : 'rgba(255,248,235,.22)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(X - r, Y - r, r * 2, r * 2); });
+  }
+  for (let i = 0; i < 420; i++) {          // clods: dark underside, lighter top
+    const x = Math.random() * S, y = Math.random() * S, rx = 2 + Math.random() * 7, ry = rx * (.5 + Math.random() * .5), a = Math.random() * 3;
+    wrap(x, y, (X, Y) => {
+      c.fillStyle = 'rgba(70,52,38,.55)'; c.beginPath(); c.ellipse(X + 1.5, Y + 1.5, rx, ry, a, 0, 7); c.fill();
+      c.fillStyle = 'rgba(190,176,160,.9)'; c.beginPath(); c.ellipse(X, Y, rx * .85, ry * .8, a, 0, 7); c.fill();
+    });
+  }
+  for (let i = 0; i < 900; i++) {          // pebbles and grit
+    const x = Math.random() * S, y = Math.random() * S, r = .6 + Math.random() * 1.8, l = Math.random() < .5;
+    wrap(x, y, (X, Y) => { c.fillStyle = l ? 'rgba(255,250,240,.8)' : 'rgba(60,45,32,.7)'; c.beginPath(); c.arc(X, Y, r, 0, 7); c.fill(); });
+  }
+  const img = c.getImageData(0, 0, S, S), d = img.data;   // fine speckle
+  for (let k = 0; k < d.length; k += 4) { const n = (Math.random() - .5) * 34; d[k] += n; d[k + 1] += n; d[k + 2] += n; }
+  c.putImageData(img, 0, 0);
+  return cv;
+}
+export function dirtDetail(rx = 1, ry = rx) {
+  if (!dirtCanvas) dirtCanvas = makeDirtCanvas();
+  const t = new THREE.CanvasTexture(dirtCanvas); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = 8;
+  return t;
+}
+export const dirtMaterial = (color, rx, ry = rx) => { const t = dirtDetail(rx, ry); return new THREE.MeshStandardMaterial({ color, map: t, bumpMap: t, bumpScale: 1.6, roughness: 1 }); };
+
 function sponsorTex(sp) {
   const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256;
   const c = cv.getContext('2d');
@@ -1045,7 +1080,7 @@ function sponsorTex(sp) {
 }
 export function buildArena(R = 40) {
   const g = new THREE.Group();
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(R + 1, 96), new THREE.MeshStandardMaterial({ color: '#8b5a2b', roughness: 1 }));
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(R + 1, 96), dirtMaterial('#a06a36', 22));
   floor.rotation.x = -Math.PI / 2; floor.position.y = -.01; floor.receiveShadow = true; g.add(floor);
   const wall = new THREE.Mesh(new THREE.CylinderGeometry(R - .03, R - .03, 1.6, 128, 1, true), new THREE.MeshStandardMaterial({ color: '#1f2a44', side: THREE.BackSide, roughness: .8 }));
   wall.position.y = .8; g.add(wall);
@@ -1054,7 +1089,7 @@ export function buildArena(R = 40) {
   const signGeo = new THREE.PlaneGeometry(5.2, 1.3), nSigns = Math.floor(Math.PI * 2 * R / 6.4);
   for (let i = 0; i < nSigns; i++) {
     const a = i / nSigns * Math.PI * 2, sign = new THREE.Mesh(signGeo, signMats[i % signMats.length]);
-    sign.position.set(Math.cos(a) * (R - .09), .8, Math.sin(a) * (R - .09)); sign.lookAt(0, .8, 0); g.add(sign);
+    sign.position.set(Math.cos(a) * (R - .2), .8, Math.sin(a) * (R - .2)); sign.lookAt(0, .8, 0); g.add(sign);   // flat sign on a curved wall: far enough in front that its ends aren't cut off
   }
   // stepped stands all the way around
   const ROWS = 7, STEP = 1.6, RISE = 1.0, BASE = 1.6;
