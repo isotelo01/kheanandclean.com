@@ -771,7 +771,7 @@ export function buildTruck(t) {
     const beam = (g, a, b, w, h, m) => { const d = b.clone().sub(a), L = d.length(); const o = mesh(new THREE.BoxGeometry(L, h, w), m); o.position.copy(a).add(b).multiplyScalar(.5); o.rotation.z = Math.atan2(d.y, d.x); g.add(o); return o; };
     // front loader: two arms pinned beside the cab, reaching past the face to a wide bucket; they bounce on their own (see loaderPhysics)
     const pin = new THREE.Vector3(P(150, 0).x, BODY_Y + P(0, 64).y, 0), arms = new THREE.Group(); arms.position.copy(pin); truck.add(arms);
-    const reach = new THREE.Vector3(P(244, 0).x - pin.x, BODY_Y + P(0, 92).y - pin.y, 0);
+    const reach = new THREE.Vector3(P(274, 0).x - pin.x, BODY_Y + P(0, 92).y - pin.y, 0);   // long arms: the bucket sits out past the front tires
     [1, -1].forEach(sd => { const z = sd * (W / 2 + .14);   // arms run down the outside of the body beam(arms, new THREE.Vector3(0, 0, z), new THREE.Vector3(reach.x, reach.y, z), .12, .16, yel);
       const pv = mesh(new THREE.CylinderGeometry(.09, .09, .3, 12), blk); pv.rotation.x = Math.PI / 2; pv.position.set(0, 0, z); arms.add(pv);
       const cyl = beam(truck, new THREE.Vector3(P(176, 0).x, BODY_Y + P(0, 98).y, z), new THREE.Vector3(pin.x + reach.x * .55, pin.y + reach.y * .55 - .05, z), .07, .07, chrome); cyl.userData.loaderRam = true; });   // lift rams
@@ -1524,13 +1524,15 @@ export function buildArena(R = 40) {
   const g = new THREE.Group();
   const floor = new THREE.Mesh(new THREE.CircleGeometry(R + 1, 96), dirtMaterial('#a06a36', 22));
   floor.rotation.x = -Math.PI / 2; floor.position.y = -.01; floor.receiveShadow = true; g.add(floor);
-  const wall = new THREE.Mesh(new THREE.CylinderGeometry(R - .03, R - .03, 1.6, 128, 1, true), new THREE.MeshStandardMaterial({ color: '#1f2a44', side: THREE.BackSide, roughness: .8 }));
+  const TUN = .13;   // the trucks' tunnel is at the west end (angle pi); the wall, signs, stands and fans leave a gap for it
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(R - .03, R - .03, 1.6, 128, 1, true, Math.PI * 1.5 + TUN, Math.PI * 2 - TUN * 2), new THREE.MeshStandardMaterial({ color: '#1f2a44', side: THREE.BackSide, roughness: .8 }));
   wall.position.y = .8; g.add(wall);
   // sponsor signs around the wall, facing the middle
   const signMats = SPONSORS.map(sp => new THREE.MeshStandardMaterial({ map: sponsorTex(sp), roughness: .6 }));
   const signGeo = new THREE.PlaneGeometry(5.2, 1.3), nSigns = Math.floor(Math.PI * 2 * R / 6.4);
   for (let i = 0; i < nSigns; i++) {
-    const a = i / nSigns * Math.PI * 2, sign = new THREE.Mesh(signGeo, signMats[i % signMats.length]);
+    const a = i / nSigns * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(a - Math.PI), Math.cos(a - Math.PI))) < TUN + .07) continue;
+    const sign = new THREE.Mesh(signGeo, signMats[i % signMats.length]);
     sign.position.set(Math.cos(a) * (R - .2), .8, Math.sin(a) * (R - .2)); sign.lookAt(0, .8, 0); g.add(sign);   // flat sign on a curved wall: far enough in front that its ends aren't cut off
   }
   // stepped stands all the way around
@@ -1544,9 +1546,43 @@ export function buildArena(R = 40) {
   prof.push(new THREE.Vector2(outer, BASE + ROWS * RISE + 1.4), new THREE.Vector2(outer + .4, BASE + ROWS * RISE + 1.4), new THREE.Vector2(outer + .4, 0));
   // stands in 32 pie slices, so just the slices between the camera and the track can be hidden
   const standMat = new THREE.MeshStandardMaterial({ color: '#9aa3ad', roughness: .9, side: THREE.DoubleSide }), SLICES = 32, slices = [];
+  const TH = 5.6, TD = 12, TPHI = Math.PI * 1.5, TW = Math.asin(4.5 / R);   // tunnel: roof height, depth, center (lathe angle), half-width (angle)
+  const profOver = prof.map(v => new THREE.Vector2(v.x, Math.max(v.y, TH)));      // the stands' shape, cut off at the tunnel roof
+  const addSlice = (p0, pl, pr) => { if (pl <= 1e-4) return; const sl = new THREE.Mesh(new THREE.LatheGeometry(pr, 4, p0, pl), standMat);
+    sl.userData.a = Math.atan2(Math.cos(p0 + pl / 2), Math.sin(p0 + pl / 2)); g.add(sl); slices.push(sl); };   // lathe puts x = sin, z = cos
   for (let k = 0; k < SLICES; k++) {
-    const p0 = k / SLICES * Math.PI * 2, pl = Math.PI * 2 / SLICES, sl = new THREE.Mesh(new THREE.LatheGeometry(prof, 4, p0, pl), standMat);
-    sl.userData.a = Math.atan2(Math.cos(p0 + pl / 2), Math.sin(p0 + pl / 2)); g.add(sl); slices.push(sl);   // lathe puts x = sin, z = cos
+    const p0 = k / SLICES * Math.PI * 2, p1 = p0 + Math.PI * 2 / SLICES, t0 = TPHI - TW, t1 = TPHI + TW;
+    if (p1 <= t0 || p0 >= t1) { addSlice(p0, p1 - p0, prof); continue; }
+    addSlice(p0, Math.max(0, t0 - p0), prof);                                   // full stands up to the tunnel's edge
+    const a0 = Math.max(p0, t0), a1 = Math.min(p1, t1); addSlice(a0, a1 - a0, profOver);   // stands bridging over the tunnel
+    addSlice(t1, Math.max(0, p1 - t1), prof);                                   // full stands again past the other edge
+  }
+  { // the trucks' tunnel at the west end: an opening under the stands with a dark tunnel going back, a lit portal and a sign
+    const D = 12, HW = 4.5, H = 5.6, x0 = -R + .05, tg = new THREE.Group(), TPH = Math.PI * 1.5, TWA = Math.asin(HW / R);
+    const box = (sx, sy, sz, mat, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; tg.add(o); return o; };
+    const dark = new THREE.MeshStandardMaterial({ color: '#17191e', roughness: 1, side: THREE.DoubleSide });
+    // side walls run straight back along the tunnel's edges; roof, back wall and floor follow the stands' curve
+    [-1, 1].forEach(sd => { const w = new THREE.Mesh(new THREE.PlaneGeometry(D + .6, H), dark); w.position.set(-R - D / 2 + .25, H / 2, sd * HW); tg.add(w); });
+    const roof = new THREE.Mesh(new THREE.PlaneGeometry(D + .6, HW * 2), dark); roof.rotation.x = Math.PI / 2; roof.position.set(-R - D / 2 + .25, H - .01, 0); tg.add(roof);
+    const backW = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, H), dark); backW.rotation.y = Math.PI / 2; backW.position.set(-R - D, H / 2, 0); tg.add(backW);
+    const tFloor = new THREE.Mesh(new THREE.PlaneGeometry(D + .6, HW * 2), new THREE.MeshStandardMaterial({ color: '#3a2b1d', roughness: 1 })); tFloor.rotation.x = -Math.PI / 2; tFloor.position.set(-R - D / 2 + .25, .02, 0); tg.add(tFloor);
+    // the stands' cut faces on each side of the opening, so you never see inside them
+    const cut = new THREE.Shape([[R, 0], [R + D, 0], [R + D, H], [R, H]].map(([x, y]) => new THREE.Vector2(x, y)));
+    [-1, 1].forEach(sd => { const c4 = new THREE.Mesh(new THREE.ShapeGeometry(cut), standMat); const ang = Math.PI + sd * TWA; c4.rotation.y = -ang; c4.position.set(0, 0, 0); tg.add(c4); });
+    // portal: hazard-striped frame and a big sign over the opening
+    const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const c2 = cv.getContext('2d'); c2.fillStyle = '#ffd60a'; c2.fillRect(0, 0, 64, 64); c2.fillStyle = '#111'; for (let k = -64; k < 128; k += 32) { c2.beginPath(); c2.moveTo(k, 0); c2.lineTo(k + 16, 0); c2.lineTo(k - 48, 64); c2.lineTo(k - 64, 64); c2.fill(); }
+    const stripe = new THREE.CanvasTexture(cv); stripe.wrapS = stripe.wrapT = THREE.RepeatWrapping; stripe.colorSpace = THREE.SRGBColorSpace;
+    const sMat = (rx, ry) => { const t2 = stripe.clone(); t2.needsUpdate = true; t2.repeat.set(rx, ry); return new THREE.MeshStandardMaterial({ map: t2, roughness: .6 }); };
+    [1, -1].forEach(sd => box(.5, H, .5, sMat(1, 8), x0 + .2, H / 2, sd * (HW + .25)));
+    box(.5, .6, HW * 2 + 1, sMat(10, 1), x0 + .2, H + .3, 0);
+    const sc = document.createElement('canvas'); sc.width = 1024; sc.height = 256; const c3 = sc.getContext('2d');
+    c3.fillStyle = '#111'; c3.fillRect(0, 0, 1024, 256); c3.strokeStyle = '#ffd60a'; c3.lineWidth = 14; c3.strokeRect(10, 10, 1004, 236);
+    c3.font = '900 120px "Arial Black", Arial, sans-serif'; c3.textAlign = 'center'; c3.textBaseline = 'middle'; c3.fillStyle = '#ffd60a'; c3.strokeStyle = '#d62828'; c3.lineWidth = 10;
+    c3.strokeText('MONSTER TRUCKS', 512, 134); c3.fillText('MONSTER TRUCKS', 512, 134);
+    const st = new THREE.CanvasTexture(sc); st.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2 + 1, (HW * 2 + 1) / 4), new THREE.MeshStandardMaterial({ map: st, roughness: .5, emissive: '#ffffff', emissiveMap: st, emissiveIntensity: .35 }));
+    sign.position.set(x0 + .5, H + 1.9, 0); sign.rotation.y = Math.PI / 2; tg.add(sign);
+    g.add(tg); g.userData.tunnel = { x: x0, halfWidth: HW, height: H };
   }
   let hideA = null;   // angle of the camera when it's back in the stands (null: show everybody)
   const near = a => hideA !== null && Math.abs(Math.atan2(Math.sin(a - hideA), Math.cos(a - hideA))) < .8;
@@ -1557,28 +1593,43 @@ export function buildArena(R = 40) {
     for (let i = 0; i < n; i++) {
       if (i % 26 < 2 || Math.random() < .22) continue;        // aisles and empty seats
       const a = i / n * Math.PI * 2;
+      if (BASE + r * RISE < 5.6 && Math.abs(Math.atan2(Math.sin(a - Math.PI), Math.cos(a - Math.PI))) < Math.asin(4.5 / R) + .03) continue;   // no fans in the tunnel opening (rows above it stay full)
       seats.push({ x: Math.cos(a) * rad, z: Math.sin(a) * rad, y: BASE + r * RISE, a, ph: Math.random() * 6.28, sp: 4 + Math.random() * 6, jump: Math.random() < .35 });
     }
   }
   const shirts = ['#d62828', '#1565c0', '#ffd60a', '#1d7a2e', '#ff8c1a', '#7b2cbf', '#ffffff', '#222222', '#e91e63', '#00acc1'];
   const skins = ['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac', '#a0522d'];
-  const bodies = new THREE.InstancedMesh(new THREE.BoxGeometry(.55, .85, .4), new THREE.MeshStandardMaterial({ roughness: .8 }), seats.length);
-  const heads = new THREE.InstancedMesh(new THREE.SphereGeometry(.21, 10, 8), new THREE.MeshStandardMaterial({ roughness: .8 }), seats.length);
+  const pants = ['#2c3e66', '#3b3b3b', '#5a4632', '#1f2a44', '#6b6b6b'], hairs = ['#1b1b1b', '#4a2f1a', '#8a5a2b', '#d9b26a', '#a33a1f'];
+  const N = seats.length, inst = (geo) => new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: .8 }), N);
+  const legs = inst(new THREE.BoxGeometry(.42, .46, .34)), bodies = inst(new THREE.BoxGeometry(.5, .52, .3)), heads = inst(new THREE.SphereGeometry(.19, 10, 8));
+  const hair = inst(new THREE.SphereGeometry(.2, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2)), armL = inst(new THREE.BoxGeometry(.12, .44, .12)), armR = inst(new THREE.BoxGeometry(.12, .44, .12));
+  [hair].forEach(o => o.geometry.translate(0, .02, 0)); [armL, armR].forEach(o => o.geometry.translate(0, -.2, 0));   // arms swing from the shoulder
   const col = new THREE.Color(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), pos = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  const L = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z), base = new THREE.Matrix4(), tmp = new THREE.Matrix4(), rot = new THREE.Matrix4();
+  const P_LEG = L(0, .23, .05), P_BODY = L(0, .72, 0), P_HEAD = L(0, 1.18, 0), P_HAIR = L(0, 1.2, 0), SH_L = L(-.32, .94, 0), SH_R = L(.32, .94, 0);
   seats.forEach((s, i) => {
     s.q = new THREE.Quaternion().setFromAxisAngle(up, -s.a + Math.PI / 2 + Math.PI);   // face the middle
-    bodies.setColorAt(i, col.set(shirts[i % shirts.length]));
-    heads.setColorAt(i, col.set(skins[(i * 7) % skins.length]));
+    s.cheer = Math.random() < .55; s.cap = Math.random() < .3; s.tall = .9 + Math.random() * .2;
+    const shirt = shirts[(i * 3 + (i >> 2)) % shirts.length];
+    bodies.setColorAt(i, col.set(shirt)); armL.setColorAt(i, col.set(shirt)); armR.setColorAt(i, col.set(shirt));
+    legs.setColorAt(i, col.set(pants[(i * 5) % pants.length])); heads.setColorAt(i, col.set(skins[(i * 7) % skins.length]));
+    hair.setColorAt(i, col.set(s.cap ? shirts[(i * 11 + 4) % shirts.length] : hairs[(i * 13) % hairs.length]));
   });
-  g.add(bodies, heads);
+  const parts = [legs, bodies, heads, hair, armL, armR];
+  g.add(...parts);
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
   function place(t) {
     seats.forEach((s, i) => {
-      if (near(s.a)) { m.makeScale(0, 0, 0); bodies.setMatrixAt(i, m); heads.setMatrixAt(i, m); return; }   // in front of the camera: out of the way
-      const hop = s.jump ? Math.max(0, Math.sin(t * s.sp + s.ph)) * .35 : Math.abs(Math.sin(t * s.sp * .5 + s.ph)) * .06;
-      m.compose(pos.set(s.x, s.y + .43 + hop, s.z), s.q, one); bodies.setMatrixAt(i, m);
-      m.compose(pos.set(s.x, s.y + 1.07 + hop, s.z), s.q, one); heads.setMatrixAt(i, m);
+      if (near(s.a)) { parts.forEach(o => o.setMatrixAt(i, zero)); return; }   // in front of the camera: out of the way
+      const wave = Math.sin(t * s.sp + s.ph), hop = s.jump ? Math.max(0, wave) * .3 : Math.abs(Math.sin(t * s.sp * .5 + s.ph)) * .05;
+      base.compose(pos.set(s.x, s.y + hop, s.z), s.q, one); base.scale(pos.set(1, s.tall, 1));
+      legs.setMatrixAt(i, tmp.multiplyMatrices(base, P_LEG)); bodies.setMatrixAt(i, tmp.multiplyMatrices(base, P_BODY));
+      heads.setMatrixAt(i, tmp.multiplyMatrices(base, P_HEAD)); hair.setMatrixAt(i, tmp.multiplyMatrices(base, P_HAIR));
+      const lift = s.cheer ? 2.6 + wave * .35 : .15 + Math.max(0, wave) * .2;   // cheering fans throw their arms up and wave them
+      armL.setMatrixAt(i, tmp.multiplyMatrices(base, SH_L).multiply(rot.makeRotationZ(-lift)));
+      armR.setMatrixAt(i, tmp.multiplyMatrices(base, SH_R).multiply(rot.makeRotationZ(lift)));
     });
-    bodies.instanceMatrix.needsUpdate = true; heads.instanceMatrix.needsUpdate = true;
+    parts.forEach(o => { o.instanceMatrix.needsUpdate = true; });
   }
   place(0);
   // light towers
