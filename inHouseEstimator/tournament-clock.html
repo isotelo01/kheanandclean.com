@@ -55,6 +55,22 @@ let tours = {}, clocks = {}, tid = qs.get("t") ? qs.get("t") + "|" + (qs.get("d"
 const fail = () => {};
 const clk = () => clocks[tid] || { level: 0, running: false };
 const setClock = v => { v = { endsAt: null, left: null, ...v }; clocks[tid] = v; setDoc(CLOCKREF, { [tid]: v }, { merge: true }).catch(fail); draw(); };   // whole clock for this tournament
+/* Registration countdown: time until the end of the level registration closes after (t.regLevel), counting breaks in between. */
+function regLeft(t, c, i, ms) {
+  if (!t.regLevel) return null;
+  const LV = levelsOf(t); let end = -1;
+  LV.forEach((l, x) => { if (!l.brk && levelNo(t, x) === t.regLevel) end = x; });
+  if (end < 0) return null;
+  if (i > end) return 0;
+  let left = ms; for (let x = i + 1; x <= end; x++) left += levelMs(t, x);
+  return left;
+}
+const fmtLong = ms => { const s = Math.ceil(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + ":" + String(m).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0") : fmtClock(ms); };
+function regBox(t, c, i, ms) {
+  const r = regLeft(t, c, i, ms); if (r == null) return "";
+  return r > 0 ? `<div class="box"><div class="hint">Registration closes in</div><b style="color:var(--gold)">${fmtLong(r)}</b></div>`
+    : `<div class="box"><div class="hint">Registration</div><b style="color:var(--bad)">Closed</b></div>`;
+}
 function draw() {
   const O = occurrences(tours); if (O.length && !O.some(o => o[0] === tid)) { const id = tid.split("|")[0], o = O.find(x => x[0].startsWith(id + "|") && x[2] >= new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10)); tid = o ? o[0] : pickDefault(tours); }
   $("pick").innerHTML = O.map(([k, t, d]) => `<option value="${esc(k)}"${k === tid ? " selected" : ""}>${esc(keyLabel(t, d))}</option>`).join("") || `<option>No tournaments yet</option>`;
@@ -73,7 +89,7 @@ function draw() {
       ${L.brk ? "" : `<div class="nextl">First level: ${chips(L.sb)} / ${chips(L.bb)}</div>`}</div>
     <div class="facts"><div class="box"><div class="hint">Registered</div><b>${entries(t)}</b></div>
       <div class="box"><div class="hint">Prize pool</div><b style="color:var(--ok)">${money(pool(t))}</b></div>
-      <div class="box"><div class="hint">Level length</div><b>${t.level || 20} min</b></div></div>`;
+      <div class="box"><div class="hint">Level length</div><b>${t.level || 20} min</b></div>${t.regLevel ? `<div class="box"><div class="hint">Registration</div><b>Through level ${t.regLevel}</b></div>` : ""}</div>`;
     $("go").textContent = "Start now"; $("go").className = "btn ok"; return;
   }
   $("main").innerHTML = `<div class="clock"><div class="tn">${esc(t.name)}</div><div class="lv">${L.brk ? "Break" : "Level " + levelNo(t, i)}${c.running ? "" : " &middot; paused"}</div>
@@ -83,7 +99,7 @@ function draw() {
     <div class="facts"><div class="box"><div class="hint">Players</div><b>${left(t)} / ${entries(t)}</b></div>
       <div class="box"><div class="hint">Prize pool</div><b style="color:var(--ok)">${money(pool(t))}</b></div>
       <div class="box"><div class="hint">Avg stack</div><b>${chips(avgStack(t))}</b></div>
-      <div class="box"><div class="hint">Level length</div><b>${t.level || 20} min</b></div></div>`;
+      <div class="box"><div class="hint">Level length</div><b>${t.level || 20} min</b></div>${regBox(t, c, i, ms)}</div>`;
   const nm = document.querySelector(".tn"); if (nm) nm.title = keyLabel(t, t._date);
   $("go").textContent = c.running ? "Pause" : "Start";
   $("go").className = "btn" + (c.running ? " bad" : " ok");
