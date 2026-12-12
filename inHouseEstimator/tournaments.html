@@ -328,6 +328,7 @@ function applyAntes() {
 }
 const firstAnte = () => { let n = 0; for (const l of lvls) { if (l.brk || !l.on) continue; n++; if (l.ante) return n; } return 1; };
 let lvMenu = -1;   // which level row has its … menu open
+let lvAsk = -1;    // which row shows "Add a break or a new level?" (after check on its ante)
 function drawLevels() {
   drawPick();
   $("sDesc").textContent = sKey.startsWith("t:") ? "Copied. Changes here are only for this tournament." : "Build it below, or pick a tournament you've made to copy its structure.";
@@ -336,10 +337,10 @@ function drawLevels() {
   $("sFrom").disabled = sAnte === "none";
   let n = 0;
   $("sList").innerHTML = lvls.map((l, i) => l.brk
-    ? `<div class="sw" data-sw="${i}"><span class="swdel">Delete</span><div class="lv brk${l.on ? "" : " off"}"><span class="n"></span><span class="b">Break</span><input class="v" data-e="brk" data-i="${i}" inputmode="numeric" value="${l.brk}"><span class="s">min</span><span style="flex:1"></span><button type="button" class="x" data-lvm="${i}" title="More">&#8943;</button></div></div>${lvMenu === i ? menuRow(i) : ""}`
+    ? `<div class="sw" data-sw="${i}"><span class="swdel">Delete</span><div class="lv brk${l.on ? "" : " off"}"><span class="n"></span><span class="b">Break</span><input class="v" data-e="brk" data-i="${i}" inputmode="numeric" value="${l.brk}"><span class="s">min</span><span style="flex:1"></span><button type="button" class="x" data-lvm="${i}" title="More">&#8943;</button></div></div>${lvMenu === i ? menuRow(i) : ""}${lvAsk === i ? askRow(i) : ""}`
     : `<div class="sw" data-sw="${i}"><span class="swdel">Delete</span><div class="lv${l.on ? "" : " off"}"><span class="n">${l.on ? "L" + (++n) : ""}</span>
         <input class="v" data-e="sb" data-i="${i}" inputmode="numeric" value="${l.sb}"><span class="s">/</span><input class="v" data-e="bb" data-i="${i}" inputmode="numeric" value="${l.bb}">
-        <span class="s">ante</span><input class="v" data-e="ante" data-i="${i}" inputmode="numeric" value="${l.ante || 0}"><button type="button" class="x" data-lvm="${i}" title="More">&#8943;</button></div></div>${lvMenu === i ? menuRow(i) : ""}`).join("");
+        <span class="s">ante</span><input class="v" data-e="ante" data-i="${i}" inputmode="numeric" value="${l.ante || 0}"><button type="button" class="x" data-lvm="${i}" title="More">&#8943;</button></div></div>${lvMenu === i ? menuRow(i) : ""}${lvAsk === i ? askRow(i) : ""}`).join("");
   const on = lvls.filter(l => l.on && !l.brk).length, br = lvls.filter(l => l.on && l.brk).length;
   $("sCount").textContent = "· " + on + " levels, " + br + " breaks";
 }
@@ -354,6 +355,37 @@ $("sFrom").oninput = () => { const v = parseInt($("sFrom").value); if (v >= 1) {
 $("sList").onchange = e => { const i = e.target.dataset.lv; if (i != null) { lvls[i].on = e.target.checked; applyAntes(); drawLevels(); } };
 /* Typing in a box changes that level (no redraw while typing, so the cursor stays put). */
 $("sList").oninput = e => { const d = e.target.dataset; if (d.e == null) return; const v = num(e.target.value); lvls[d.i][d.e] = d.e === "brk" ? Math.max(1, v) : v; };
+/* Tap a number box: the whole number is highlighted, so typing replaces it (no deleting first). */
+function selAll(el) {
+  if (!el) return;
+  const s = () => { try { el.setSelectionRange(0, el.value.length); } catch (_) { el.select(); } };
+  if (document.activeElement !== el) el.focus();
+  s(); setTimeout(s, 0); setTimeout(s, 60);   // again after the tap finishes (phones clear it on touch-up)
+}
+$("sList").addEventListener("focusin", e => { if (e.target.matches("input.v")) selAll(e.target); });
+const lvBox = (i, f) => $("sList").querySelector(`input[data-i="${i}"][data-e="${f}"]`);
+/* Check (Enter) jumps to the next box: small blind → big blind → ante. Check on the ante (or a break's minutes) asks: break or new level? */
+$("sList").addEventListener("keydown", e => {
+  if (e.key !== "Enter" && e.keyCode !== 13) return;
+  const d = e.target.dataset; if (d.e == null) return;
+  e.preventDefault();
+  const i = +d.i;
+  if (d.e === "sb") return selAll(lvBox(i, "bb"));
+  if (d.e === "bb") { applyAntes(); const a = lvBox(i, "ante"); if (a) a.value = lvls[i].ante || 0; return selAll(a); }   // ante follows the new big blind
+  e.target.blur(); lvAsk = i; lvMenu = -1; drawLevels();
+});
+function askRow(i) {
+  const next = lvls.slice(i + 1).findIndex(l => !l.brk) >= 0;
+  return `<div class="lvmenu"><span style="width:100%;font-weight:600">Add a break or a new level?</span><button type="button" class="btn ghost sm" data-ask="lv" data-i="${i}">+ New level</button><button type="button" class="btn ghost sm" data-ask="brk" data-i="${i}">+ Break</button>${next ? `<button type="button" class="btn ghost sm" data-ask="next" data-i="${i}">Next level</button>` : ""}<button type="button" class="btn ghost sm" data-ask="no" data-i="${i}">Done</button></div>`;
+}
+$("sList").addEventListener("click", e => {
+  const a = e.target.closest("[data-ask]"); if (!a) return;
+  const i = +a.dataset.i, k = a.dataset.ask; lvAsk = -1;
+  if (k === "lv") { lvls.splice(i + 1, 0, newLevel(i + 1)); applyAntes(); drawLevels(); return selAll(lvBox(i + 1, "sb")); }
+  if (k === "brk") { lvls.splice(i + 1, 0, { brk: 15, on: true }); drawLevels(); return selAll(lvBox(i + 1, "brk")); }
+  if (k === "next") { const j = lvls.findIndex((l, x) => x > i && !l.brk); drawLevels(); return selAll(lvBox(j, "sb")); }
+  drawLevels();
+});
 /* Swipe left on a level (or break) to delete it; Undo puts it back. */
 let sw = null, undoT = 0;
 $("sList").addEventListener("pointerdown", e => {
