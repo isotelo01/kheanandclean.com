@@ -268,21 +268,21 @@ function draw() {
     const wants = !c && Object.keys(requests).some(q => requests[q].t === T && requests[q].s === i);
     s += `<g data-seat="${i}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="24" fill="transparent"/>`
        + (wants ? `<circle class="pending" cx="${x}" cy="${y}" r="17" fill="none" stroke="var(--ok)" stroke-width="2.5"/>` : "")
-       + (c ? `<text x="${x}" y="${y + 8}" fill="${numFill(get(c))}" stroke="rgba(0,0,0,.45)" stroke-width=".7" paint-order="stroke" filter="url(#numSh)" font-size="24" font-weight="800" text-anchor="middle">${i}</text>`
-            : gu ? `<text x="${x}" y="${y + 8}" fill="#c084fc" stroke="rgba(0,0,0,.45)" stroke-width=".7" paint-order="stroke" filter="url(#numSh)" font-size="24" font-weight="800" text-anchor="middle">${i}</text>`   // guest: purple
-            : `<text x="${x}" y="${y + 8.8}" fill="rgba(255,255,255,.16)" font-size="24" font-weight="800" text-anchor="middle">${i}</text>`   // light edge underneath = pressed in
-            + `<text x="${x}" y="${y + 8}" fill="#04170c" fill-opacity=".85" font-size="24" font-weight="800" text-anchor="middle">${i}</text>`)
+       + (c ? `<text x="${x}" y="${y + 5}" fill="${numFill(get(c))}" stroke="rgba(0,0,0,.45)" stroke-width=".6" paint-order="stroke" filter="url(#numSh)" font-size="16" font-weight="800" text-anchor="middle">${i}</text>`
+            : gu ? `<text x="${x}" y="${y + 5}" fill="#c084fc" stroke="rgba(0,0,0,.45)" stroke-width=".6" paint-order="stroke" filter="url(#numSh)" font-size="16" font-weight="800" text-anchor="middle">${i}</text>`   // guest: purple
+            : `<text x="${x}" y="${y + 5.6}" fill="rgba(255,255,255,.16)" font-size="16" font-weight="800" text-anchor="middle">${i}</text>`   // light edge underneath = pressed in
+            + `<text x="${x}" y="${y + 5}" fill="#04170c" fill-opacity=".85" font-size="16" font-weight="800" text-anchor="middle">${i}</text>`)
        + `</g>`;
-    if (gu) s += `<text x="${x}" y="${y + 18}" fill="#d8b4fe" font-size="8" font-weight="700" text-anchor="middle">Guest</text>`
-       + `<text x="${x}" y="${y + 27}" fill="rgba(255,255,255,.75)" font-size="7" text-anchor="middle">${fmtHrs(Date.now() - guests[gu].start)}</text>`;
+    if (gu) s += `<g class="drag" data-drag="guest:${esc(gu)}" data-from="${i}"><rect x="${x - 40}" y="${y + 6}" width="80" height="16" fill="transparent"/><text x="${x}" y="${y + 18}" fill="#d8b4fe" font-size="11" font-weight="700" text-anchor="middle" style="text-decoration:underline dotted rgba(216,180,254,.6)">Guest</text></g>`   // drag handle, same as a player's name
+       + `<text x="${x}" y="${y + 29}" fill="rgba(255,255,255,.8)" font-size="10" text-anchor="middle">${fmtHrs(Date.now() - guests[gu].start)}</text>`;
     if (c) {   // under the number: wager, then name, then time seated / on break
       const nm = nameOf(c), q = get(c);
       let ty = y + 18;
-      if (q.wager) { s += `<text x="${x}" y="${ty}" fill="var(--gold)" font-size="9" font-weight="700" text-anchor="middle">$${esc(q.wager)}</text>`; ty += 10; }
+      if (q.wager) { s += `<text x="${x}" y="${ty}" fill="var(--gold)" font-size="10" font-weight="700" text-anchor="middle">$${esc(q.wager)}</text>`; ty += 11; }
       /* The name is a drag handle: drag it to another seat to move/swap (transparent box = bigger target). */
-      s += `<g class="drag" data-drag="${c}" data-from="${i}"><rect x="${x - 34}" y="${ty - 10}" width="68" height="14" fill="transparent"/>`
-         + `<text x="${x}" y="${ty}" fill="#fff" font-size="8" text-anchor="middle" style="text-decoration:underline dotted rgba(255,255,255,.5)">${esc(nm.length > 16 ? nm.slice(0, 15) + "…" : nm)}</text></g>`
-         + `<text x="${x}" y="${ty + 9}" fill="${q.breakAt ? seatColor(q) : "rgba(255,255,255,.75)"}" font-size="7" text-anchor="middle">${q.breakAt ? "Break " + fmtHrs(Date.now() - q.breakAt) : fmtHrs(seatedMs(q))}</text>`;
+      s += `<g class="drag" data-drag="${c}" data-from="${i}"><rect x="${x - 40}" y="${ty - 12}" width="80" height="16" fill="transparent"/>`
+         + `<text x="${x}" y="${ty}" fill="#fff" font-size="11" font-weight="600" text-anchor="middle" style="text-decoration:underline dotted rgba(255,255,255,.5)">${esc(nm.length > 16 ? nm.slice(0, 15) + "…" : nm)}</text></g>`
+         + `<text x="${x}" y="${ty + 12}" fill="${q.breakAt ? seatColor(q) : "rgba(255,255,255,.8)"}" font-size="10" text-anchor="middle">${q.breakAt ? "Break " + fmtHrs(Date.now() - q.breakAt) : fmtHrs(seatedMs(q))}</text>`;
     }
   });
   paintTbl($("tbl"), base, s.slice(base.length));
@@ -476,9 +476,24 @@ function openSeat(n) {
 /* A player logged in by chair (table 1) takes the chair at their new seat as their login; anyone logged in
    another way (card, phone) keeps that. */
 const chairMove = (p, seat) => p.chair && T === 1 ? { chair: chairForSeat(layout, seat, 7) } : {};
+/* Guests move too: drag "Guest" to an open seat to move them, onto a player or another guest to swap.
+   A guest's seat and chair change; their time keeps running. */
+const isGuestKey = c => String(c).startsWith("guest:");
+const dragName = c => isGuestKey(c) ? "Guest" : nameOf(c);
+const guestTo = (id, seat) => saveGuest(id, { ...guests[id], s: seat, chair: T === 1 ? seat : T * 100 + seat });
 function moveOrSwap(c, n, to) {
   if (to === n) return;
+  if (isGuestKey(c)) {
+    const id = c.slice(6), o = whoIn(to), og = !o && guestIn(to);
+    if (!guests[id] || guests[id].end) return;
+    if (o) { const po = get(o); save(o, { ...po, seat: n, ...chairMove(po, n) }, "Swapped with a guest: seat " + to + " to seat " + n); }
+    if (og) guestTo(og, n);
+    guestTo(id, to);
+    return;
+  }
   const o = whoIn(to);
+  const og = !o && guestIn(to);   // a guest in the seat a player is dragged to: the guest swaps into the player's old seat
+  if (og) guestTo(og, n);
   if (o) {
     const po = get(o), pc = get(c);
     save(o, { ...po, seat: n, ...chairMove(po, n) }, "Swapped with " + nameOf(c) + ": seat " + to + " to seat " + n + (po.chair && T === 1 ? " (now Chair " + chairForSeat(layout, n, 7) + ")" : ""));
@@ -514,7 +529,8 @@ addEventListener("pointermove", e => {
   const to = seatAtPoint(e.clientX, e.clientY), o = to && to !== nameDrag.from ? whoIn(to) : null, g = $("ghost");
   const [gx, gy] = toPage(e.clientX, e.clientY);
   g.hidden = false; g.style.left = gx + "px"; g.style.top = gy + "px";
-  g.textContent = nameOf(nameDrag.c) + (to && to !== nameDrag.from ? (o ? " ⇄ swap with " + nameOf(o) : " → seat " + to) : "");
+  const og = to && to !== nameDrag.from && !o && guestIn(to);
+  g.textContent = dragName(nameDrag.c) + (to && to !== nameDrag.from ? (o ? " ⇄ swap with " + nameOf(o) : og ? " ⇄ swap with Guest" : " → seat " + to) : "");
 });
 const endNameDrag = e => {
   if (!nameDrag || e.pointerId !== nameDrag.id) return;
@@ -522,7 +538,7 @@ const endNameDrag = e => {
   if (!d.moved) { if (e.type === "pointerup") openSeat(d.from); return; }
   if (e.type !== "pointerup") return;
   const to = seatAtPoint(e.clientX, e.clientY);
-  if (to && to !== d.from && get(d.c).status === "seated") moveOrSwap(d.c, d.from, to);
+  if (to && to !== d.from && (isGuestKey(d.c) || get(d.c).status === "seated")) moveOrSwap(d.c, d.from, to);
 };
 addEventListener("pointerup", endNameDrag);
 addEventListener("pointercancel", endNameDrag);

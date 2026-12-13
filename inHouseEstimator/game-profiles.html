@@ -160,8 +160,10 @@ function card(key, name, stake, fields) {
   const lbl = poker ? stakeLabel(name, stake, p) : stake, title = String(p.title || "").trim();   // his own title replaces the default name + stakes
   return `<div class="card${set ? " set" : ""}"><div class="hd">${title ? `<b>${esc(title)}</b>` : `<b>${esc(name)}</b>${stake ? `<span class="stk">${esc(lbl)}</span>` : ""}`}</div>
     <div class="f"><label class="w">Title<input data-k="${esc(key)}" data-f="title" value="${esc(p.title)}" placeholder="${esc(name + (lbl ? " " + lbl : ""))}"></label>${poker ? dropBlock(key, p) + blindBlock(key, p, stake) : actionBlock(key, p)}${fields.filter(([k]) => !(poker && k === "jp" && mode === "players")).map(([k, l, ph]) => poker && k === "maxBet" && /(no|pot).?limit|plo|big o/i.test(name) ? `<label>${l}<input value="${/no.?limit/i.test(name) ? "Table stakes" : "Pot limit"}" readonly tabindex="-1" style="color:var(--gold);border-color:rgba(227,182,74,.4)"></label>`   // no-limit: max bet is table stakes; pot-limit: the pot
-        : poker && k === "maxBuy" ? `<label>${l}${p.maxBuyMatch ? `<input value="Biggest stack" readonly tabindex="-1" style="color:var(--gold);border-color:rgba(227,182,74,.4)">` : `<input data-k="${esc(key)}" data-f="${k}" value="${esc(p[k])}" placeholder="${esc(ph)}">`}
-            <button type="button" class="addt${p.maxBuyMatch ? " on" : ""}" data-mbm="${esc(key)}" style="${p.maxBuyMatch ? "background:var(--gold);color:#000" : ""}">Match big stack</button>${p.maxBuyMatch && stake ? `<span class="hint" style="font-size:11px;text-transform:none;letter-spacing:0">Biggest stack on any ${esc(stake)} table</span>` : ""}</label>`   // max buy-in can match the biggest stack across all tables of these stakes
+        : poker && k === "maxBuy" ? (() => { const mm = p.maxBuyMatch === "table" ? "table" : p.maxBuyMatch ? "room" : "";   // Table match or Card room match; tap the lit one to turn it off (old "true" = card room)
+            return `<label class="w">${l}<span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input data-k="${esc(key)}" data-f="${k}" value="${esc(p[k])}" placeholder="${esc(ph)}" style="width:110px">
+            <span class="seg">${[["table", "Table match"], ["room", "Card room match"]].map(([v, t]) => `<button type="button" class="${mm === v ? "on" : ""}" data-mbm="${esc(key)}" data-v="${mm === v ? "" : v}">${t}</button>`).join("")}</span></span>
+            ${mm ? `<span class="hint" style="font-size:11px;text-transform:none;letter-spacing:0">${p[k] ? esc(p[k]) + " or " : ""}${mm === "table" ? "match the biggest stack at the table" : "match the biggest stack in the card room" + (stake ? " (any " + esc(stake) + " table)" : "")}, whichever is more</span>` : ""}</label>`; })()   // max buy-in: an amount, or match the big stack at the table / in the room
         : `<label>${l}<input data-k="${esc(key)}" data-f="${k}" value="${esc(p[k])}" placeholder="${esc(ph)}"></label>`).join("")}
       <label class="w">Notes<input data-k="${esc(key)}" data-f="notes" value="${esc(p.notes)}" placeholder="Anything else"></label></div>
     <div class="saved" data-s="${esc(key)}"></div></div>`;
@@ -243,8 +245,13 @@ document.addEventListener("click", e => {
   p.blinds = B; p.at = Date.now(); saveSoon(k); draw();
   if (a) setTimeout(() => { const ins = document.querySelectorAll(`[data-bk="${CSS.escape(k)}"]`); if (ins.length) ins[ins.length - 1].focus(); }, 0);
 });
-/* Max buy-in: Match big stack on / off. */
-document.addEventListener("click", e => { const b = e.target.closest("[data-mbm]"); if (!b) return; e.preventDefault(); const k = b.dataset.mbm, p = profs[k] = { ...(profs[k] || {}) }; p.maxBuyMatch = !p.maxBuyMatch; p.at = Date.now(); saveSoon(k); draw(); });
+/* Max buy-in: Table match or Card room match (tap the lit one to turn it off). Saved as maxBuyMatch "table" | "room" | "". */
+document.addEventListener("click", e => { const b = e.target.closest("[data-mbm]"); if (!b) return; e.preventDefault(); const k = b.dataset.mbm, p = profs[k] = { ...(profs[k] || {}) }; p.maxBuyMatch = b.dataset.v;
+  /* Also writes it into the notes, e.g. "Max buy-in $200 or table match" / "or card room match" (turning it off takes it out). */
+  const base = String(p.notes || "").replace(/\s*(\u00b7\s*)?Max buy-in [^\u00b7]*?(table|card room) match/i, "").trim();
+  const amt = String(p.maxBuy || "").trim(), line = b.dataset.v ? "Max buy-in " + (amt ? (amt[0] === "$" ? amt : "$" + amt) + " or " : "") + (b.dataset.v === "table" ? "table match" : "card room match") : "";
+  p.notes = [base, line].filter(Boolean).join(" \u00b7 ").slice(0, 200);
+  p.at = Date.now(); saveSoon(k); draw(); });
 document.addEventListener("click", e => { const g = e.target.closest("[data-gopen]"); if (!g) return; const id = g.dataset.gopen; open.has(id) ? open.delete(id) : open.add(id); draw(); });
 document.addEventListener("focusout", () => setTimeout(draw, 0));
 $("tFav").onclick = () => { all = false; $("tFav").classList.add("on"); $("tAll").classList.remove("on"); draw(); };
