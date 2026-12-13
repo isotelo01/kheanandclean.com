@@ -857,7 +857,22 @@ export function buildTruck(t) {
       const geo = new THREE.TubeGeometry(curve, 24, .085, 10), tp = geo.attributes.position;
       const strand = mesh(geo, std(c, { roughness: .7 }), false); tail.add(strand);
       const tipBall = mesh(new THREE.SphereGeometry(.085, 12, 8), std(c, { roughness: .7 }), false); tipBall.position.copy(curve.getPoint(1)); tail.add(tipBall);
-      if (!i) strand.onBeforeRender = () => { const tt = performance.now() / 1000; tail.rotation.y = Math.sin(tt * 3.2) * .28; tail.rotation.z = Math.sin(tt * 2.1) * .06; };
+      if (!i) {
+        // side to side swish on a timer, plus a springy up-and-down flop that reacts to the truck bouncing, jumping and landing
+        const wp = new THREE.Vector3(), fl = { a: 0, v: 0, y: null, vy: 0, t: 0 };
+        strand.onBeforeRender = () => {
+          const now = performance.now() / 1000, dt = Math.min(.05, now - fl.t);
+          if (dt < .004) return;   // already updated this frame
+          fl.t = now; tail.rotation.y = Math.sin(now * 3.2) * .28;
+          tail.getWorldPosition(wp);
+          if (fl.y === null) fl.y = wp.y;
+          const vy = (wp.y - fl.y) / dt, dv = Math.max(-12, Math.min(12, vy - fl.vy)); fl.y = wp.y; fl.vy = vy;
+          fl.v += dv * .3;   // kick from the truck's up/down motion: a landing flops it down, a takeoff flips it up
+          fl.v += (-55 * fl.a - 4.5 * fl.v + Math.sin(now * 5.3) * 1.2) * dt;   // spring + damping + a little idle bounce
+          fl.a = Math.max(-.6, Math.min(.6, fl.a + fl.v * dt));
+          tail.rotation.z = fl.a;
+        };
+      }
     });
     // pink underglow: neon tubes under the body and a pink pool of light on the ground
     const neon = std('#ff4fb0', { emissive: '#ff3aa8', emissiveIntensity: 2.4 });
