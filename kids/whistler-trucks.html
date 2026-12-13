@@ -187,7 +187,7 @@ window.yardReady = new Promise(r => { window.__yardResolve = r; });
    Any line without a recording uses the device voice.
    ========================================================= */
 const VO_FOLDER = 'whistler-trucks/vo/';
-const VO_EXT = ['m4a', 'mp3'];
+const VO_EXT = [];   // no recorded clip files on the site yet (the vo folder doesn't exist), so don't wait on them — add 'm4a', 'mp3' back if clips get uploaded
 
 const COLORS = [
   { id: 'red',    hex: '#e53935' },
@@ -275,10 +275,12 @@ async function sayNow(id) {
     return new Promise(res => { rec.onended = res; rec.play().catch(() => res()); });
   }
   if (!window.speechSynthesis) return;
+  await new Promise(r => setTimeout(r, 80));   // Safari drops a line spoken right after cancel
   return new Promise(res => {
     const u = new SpeechSynthesisUtterance(LINES[id] || id);
     u.rate = 0.95; u.pitch = 1.15;
     u.onend = res; u.onerror = res;
+    try { speechSynthesis.resume(); } catch (e) {}   // un-stick Safari if it got left paused
     speechSynthesis.speak(u);
   });
 }
@@ -287,7 +289,10 @@ async function sayNow(id) {
    SOUND EFFECTS (made in code, no files needed)
    ========================================================= */
 let actx = null;
-function ac() { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); return actx; }
+function ac() { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== 'running') actx.resume(); return actx; }
+// iPhone puts the sound to sleep after a lock, app switch or voice line — wake it on every tap and when the game comes back
+['touchend', 'click'].forEach(ev => document.addEventListener(ev, () => { if (actx) ac(); }, { passive: true }));
+document.addEventListener('visibilitychange', () => { if (!document.hidden && actx) ac(); });
 function crunch() {
   const c = ac(), len = c.sampleRate * 0.5, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
   for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
@@ -726,7 +731,7 @@ try { localStorage.setItem('trucksProfiles', JSON.stringify([{ id: 'whistler', n
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 <script type="module">
 import * as THREE from "three";
-import { TRUCKS, BIG_TOW, buildTruck, muddy, car3d, TIRE_R, buildArena, Exhaust, bump } from "./trucks3d.js?v=40";
+import { TRUCKS, BIG_TOW, buildTruck, muddy, car3d, TIRE_R, buildArena, Exhaust, bump } from "./trucks3d.js?v=41";
 
 const host = document.getElementById('scene3d'), gameScreen = document.getElementById('game');
 const ren = new THREE.WebGLRenderer({ antialias: true });
@@ -920,7 +925,7 @@ window.__yardResolve();
 // ---- title screen: the mini race in real 3D. Trucks drive along the bottom 2 seconds apart and jump 3 school buses;
 // the picture sits on top of the page (taps go straight through it), so a jumping truck flies up over the buttons ----
 import * as THREE from "three";
-import { TRUCKS, BIG_TOW, buildTruck, schoolBus, suspUpdate, TIRE_R } from "./trucks3d.js?v=40";
+import { TRUCKS, BIG_TOW, buildTruck, schoolBus, suspUpdate, TIRE_R } from "./trucks3d.js?v=41";
 const home = document.getElementById('home');
 const H = 300, cv = document.createElement('canvas');
 cv.style.cssText = `position:absolute;left:0;right:0;bottom:0;width:100%;height:${H}px;pointer-events:none;z-index:5;opacity:0;transition:opacity .6s`;

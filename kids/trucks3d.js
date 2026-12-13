@@ -1426,6 +1426,9 @@ export class Exhaust {
       p.s.material.opacity = p.alpha * (1 - f);
     }
   }
+  clear() {   // wipe every puff/sparkle still in the air (otherwise they freeze in place once nothing updates them)
+    this.live.forEach(p => { p.s.visible = false; (p.spark ? p.home : this.pool).push(p); }); this.live.length = 0; this.acc = 0;
+  }
   spawn(pos, rate, spark) {
     if (spark) return this.spawnSpark(pos);
     const p = this.pool.pop() || (() => {

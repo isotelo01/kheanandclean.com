@@ -128,7 +128,7 @@ try { localStorage.setItem('trucksProfiles', JSON.stringify([{ id: 'whistler', n
 <script type="module">
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=40";
+import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=41";
 import { makeFlipper, BUILDS, COURSE, ground as flipGround } from "./flip-physics.js?v=3";
 const ALL = [...TRUCKS, BIG_TOW];   // Big Tow is pickable here too (last one)
 
@@ -326,6 +326,10 @@ function startEngine() {
 }
 function engineRev(f) { if (engine) engine.oscs.forEach(o => o.frequency.setTargetAtTime(f, actx.currentTime, .15)); }
 function stopEngine() { if (!engine) return; const t = actx.currentTime; engine.g.gain.setTargetAtTime(.0001, t, .2); engine.oscs.forEach(o => o.stop(t + 1)); engine = null; }
+// iPhone: sound effects need the audio started by a tap, and it goes to sleep after a lock or app switch
+function wakeAudio() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== 'running') actx.resume(); } catch (e) {} }
+['touchend', 'click'].forEach(ev => document.addEventListener(ev, wakeAudio, { passive: true }));
+document.addEventListener('visibilitychange', () => { if (!document.hidden && actx) wakeAudio(); });
 function thud() {
   if (!actx) return;
   const n = actx.sampleRate * .4, buf = actx.createBuffer(1, n, actx.sampleRate), d = buf.getChannelData(0);
@@ -355,6 +359,7 @@ function endJump() {
   if (stunt && stunt.flame) current.remove(stunt.flame);
   scene.remove(stunt.set); ring.visible = true;
   if (buddy) { scene.remove(buddy); buddy = null; }
+  if (smoke2) smoke2.clear();
   scene.fog.near = 60; scene.fog.far = 170;
   Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5 }); sun.shadow.camera.updateProjectionMatrix();
   current.position.set(0, 0, 0); current.rotation.set(0, 0, 0);
@@ -545,7 +550,12 @@ const VO = { race_bus: 'Bus smash!', race_pick: 'Pick your racers!', race_3: 'Th
 ALL.forEach(t => { VO['race_win_' + slugName(t.name)] = 'And the winner is... ' + t.name + '!'; });   // the announcer calls the winner
 function speak(text) {
   if (!window.speechSynthesis) return;
-  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 1; u.pitch = 1.1; speechSynthesis.speak(u); } catch (e) {}
+  try {
+    const busy = speechSynthesis.speaking || speechSynthesis.pending; speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text); u.rate = 1; u.pitch = 1.1;
+    // Safari drops a line spoken right after cancel, and can get stuck paused: wait a beat and un-pause
+    setTimeout(() => { try { speechSynthesis.resume(); speechSynthesis.speak(u); } catch (e) {} }, busy ? 80 : 0);
+  } catch (e) {}
 }
 function sayVO(key) {
   const text = VO[key] || key;
@@ -1247,6 +1257,7 @@ function endRace() {
   if (mud) mud.clear();
   race.parked.forEach(t => scene.remove(t));
   race.loose.forEach(L => scene.remove(L.m)); pyroClear();
+  Object.values(smokes).forEach(s => s.clear());   // race trucks' smoke/sparkles would otherwise hang in the air over the stands
   debris.forEach(d => scene.remove(d.m)); debris.length = 0;
   race.racers.forEach(r => { r.truck.visible = true; r.truck.userData.wheels.forEach(w => w.visible = true); });
   race.racers.forEach(r => { r.truck.remove(r.flame); r.truck.rotation.order = 'XYZ'; scene.remove(r.truck); });
