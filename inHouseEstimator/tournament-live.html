@@ -96,6 +96,10 @@ function draw() {
       <div class="box"><div class="clk" id="clk"></div>
         <div class="ctl"><button class="btn ghost" data-c="lvDown">&lsaquo; Level</button><button class="btn ghost" data-c="minDown">&minus;1 min</button><button class="btn" id="go">Start</button>
           <button class="btn ghost" data-c="minUp">+1 min</button><button class="btn ghost" data-c="lvUp">Level &rsaquo;</button></div></div>
+      <div class="box" style="margin-top:14px"><div class="lbl" style="margin-bottom:6px">Simulate tournament</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><input id="simN" type="range" min="40" max="100" value="${simN}" style="flex:1;min-width:140px;height:auto"><b id="simV" style="min-width:90px">${simN} players</b>
+          <button class="btn ok" id="simGo">${sim ? "Running…" : "Simulate"}</button><button class="btn ghost" id="simStop">Stop</button><button class="btn ghost" id="simClr">Clear sim players</button></div>
+        <div class="hint" id="simMsg" style="margin-top:6px">Signs up test players, starts the clock and plays it out: rebuys early, add-ons at the break, busts one at a time down to a winner.</div></div>
       <div class="stats" id="stats"></div>
       <div class="box"><div class="hd"><div class="lbl">Players</div><input id="q" type="search" placeholder="Find" value="${esc(q)}" style="max-width:170px;height:40px"></div>
         ${t.rebuy ? `<div class="hint" style="margin-bottom:8px">Rebuys: ${t.rebuyMax === "unlimited" ? "unlimited" : +t.rebuyMax ? "up to " + t.rebuyMax : "allowed"}${t.rebuyRule && t.rebuyRule.when === "start" ? ", only below the starting stack" : t.rebuyRule && t.rebuyRule.when === "below" && t.rebuyRule.below ? ", only below " + chips(t.rebuyRule.below) + " chips" : ""}${t.rebuyRule && t.rebuyRule.text ? ". " + esc(t.rebuyRule.text) : ""}</div>` : ""}
@@ -156,9 +160,72 @@ document.addEventListener("click", e => {
     savePlayer(c, { ...p, out: Date.now(), place }, { out: Date.now(), place }); return; }
   if (k) { const c = k.dataset.back, { out, place, ...p } = t.players[c]; savePlayer(c, p, { out: deleteField(), place: deleteField() }); }
 });
-document.addEventListener("input", e => { if (e.target.id === "q") { q = e.target.value.trim().toLowerCase(); drawList(); } });
+document.addEventListener("input", e => { if (e.target.id === "q") { q = e.target.value.trim().toLowerCase(); drawList(); }
+  if (e.target.id === "simN") { simN = +e.target.value; $("simV").textContent = simN + " players"; } });
+
+/* ---- Simulate tournament: pick 40-100 players, then it plays out on this tournament/date.
+   Sim players are test players (card numbers from the roster) saved with keys starting "sim", so "Clear sim players" takes them all off.
+   Every ~1.2 s: during the rebuy levels a bust is often a rebuy instead; after that, add-ons once; then a random player busts.
+   The clock starts and moves up a level every few busts so it all finishes in a couple of minutes. */
+let simN = 60, sim = null;
+const simMsg = m => { if ($("simMsg")) $("simMsg").textContent = m; };
+function simBulk(players) {   // one write for many players on this date
+  const [id, date] = key.split("|"), src = tours[id], rep = src.repeat && src.repeat.type && src.repeat.type !== "once";
+  const P = rep ? (((src.runs = src.runs || {})[date] = src.runs[date] || {}).players = src.runs[date].players || {}) : (src.players = src.players || {});
+  Object.entries(players).forEach(([c, v]) => { if (v === null) delete P[c]; else P[c] = v; });
+  const out = {}; Object.entries(players).forEach(([c, v]) => out[c] = v === null ? deleteField() : v);
+  setDoc(TREF, rep ? { [id]: { runs: { [date]: { players: out } } } } : { [id]: { players: out } }, { merge: true }).catch(fail); drawList();
+}
+function simStop(msg) { if (sim) clearInterval(sim.timer); sim = null; if ($("simGo")) $("simGo").textContent = "Simulate"; if (msg) simMsg(msg); }
+function simStart() {
+  const t = T(); if (!t || sim) return;
+  const have = Object.keys(t.players || {}).filter(c => !c.startsWith("sim"));
+  const n = Math.min(simN, t.max ? Math.max(0, t.max - have.length) : simN);
+  if (!n) { alert("This tournament is full."); return; }
+  const cards = Object.keys({ ...ROSTER, ...roster }).sort(() => Math.random() - .5), add = {}, now = Date.now();
+  for (let i = 0; i < n; i++) { const c = cards[i]; add["sim" + (c || i)] = { name: c ? nameOf(c) : "Test Player " + (i + 1), at: now + i, sim: true }; }
+  simBulk(add);
+  const LV = levelsOf(t), playLv = LV.filter(l => !l.brk).length, rebuyLv = +t.regLevel || 3, every = Math.max(2, Math.ceil(n / Math.max(4, Math.min(playLv, 14))));
+  setClock({ level: 0, running: true, endsAt: Date.now() + levelMs(t, 0) });
+  sim = { busts: 0, addons: false, every, rebuyLv, timer: setInterval(simStep, 1200) };
+  $("simGo").textContent = "Running…"; simMsg(n + " players in. Playing it out…");
+}
+function simStep() {
+  const t = T(); if (!t) return simStop();
+  const alive = Object.entries(t.players || {}).filter(([c, p]) => !p.out);
+  if (alive.length <= 1) { const w = alive[0]; setClock({ level: clk().level, running: false, left: timeLeft(clk(), t) }); 
+    /* Who got paid: each paid place, the player and the money (same payouts as the Payouts box). */
+    const n = entries(t), pp = pool(t), rows = t.payout && n && pp ? payoutMoney(n, t.payout, pp) : [], who = {};
+    Object.values(t.players || {}).forEach(p => { if (p.place) who[p.place] = p.name; }); if (w) who[1] = w[1].name;
+    const paid = []; rows.forEach(r => { for (let k = r.from; k <= r.to; k++) paid.push(ord(k) + " " + (who[k] || "?") + " $" + r.amt.toLocaleString()); });
+    return simStop((w ? "Done. " + w[1].name + " wins. " : "Done. ") + (paid.length ? "Paid: " + paid.join(" · ") : "No payout set on this tournament.")); }
+  const inRebuy = levelNo(t, clk().level) <= sim.rebuyLv;
+  if (t.addon && !inRebuy && !sim.addons) {   // add-ons once, when the rebuy period ends
+    sim.addons = true; const up = {};
+    alive.forEach(([c, p]) => { if (Math.random() < .6) up[c] = { ...p, a: (p.a || 0) + 1 }; });
+    simBulk(up); simMsg("Add-ons taken: " + Object.keys(up).length); return;
+  }
+  const [c, p] = alive[Math.floor(Math.random() * alive.length)];
+  if (t.rebuy && inRebuy && Math.random() < .55 && !(+t.rebuyMax > 0 && (p.r || 0) >= +t.rebuyMax)) {
+    savePlayer(c, { ...p, r: (p.r || 0) + 1 }, { r: (p.r || 0) + 1 }); simMsg(p.name + " rebuys."); return;
+  }
+  const place = alive.length; savePlayer(c, { ...p, out: Date.now(), place }, { out: Date.now(), place });
+  simMsg(p.name + " busts in " + ord(place) + ". " + (place - 1) + " left.");
+  if (++sim.busts % sim.every === 0) toLevel(clk().level + 1);
+}
+document.addEventListener("click", e => {
+  if (e.target.id === "simGo") simStart();
+  else if (e.target.id === "simStop") simStop("Stopped.");
+  else if (e.target.id === "simClr") {
+    const t = T(); if (!t) return; simStop();
+    const del = {}; Object.keys(t.players || {}).filter(c => c.startsWith("sim")).forEach(c => del[c] = null);
+    if (!Object.keys(del).length) return simMsg("No sim players on this tournament.");
+    if (!confirm("Take " + Object.keys(del).length + " sim players off this tournament?")) return;
+    simBulk(del); setClock({ level: 0, running: false, left: levelMs(t, 0) }); simMsg("Sim players cleared and clock reset.");
+  }
+});
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "rin") signup(); });
-$("pick").onchange = () => { key = $("pick").value; q = ""; draw(); };
+$("pick").onchange = () => { simStop(); key = $("pick").value; q = ""; draw(); };
 draw();
 sub(TREF, v => { tours = v; draw(); }, fail); sub(CLOCKREF, v => { clocks = v; drawClock(); });
 sub(ROSTREF, v => { roster = v; }); sub(PROFREF, v => { profiles = v; });
