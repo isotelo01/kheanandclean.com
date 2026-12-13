@@ -10,7 +10,7 @@
 <style>
 /* Game Profiles (Player Tracker): one profile per game the room runs. Poker games get one per stakes
    (e.g. No-Limit Hold'em 1/2); table games get one each. Each profile holds the drop, jackpot drop,
-   min/max buy-in, min/max bet and notes. Shows your favorite games (starred on the Floor/Waitlist games list);
+   min/max buy-in, min/max bet, added blinds (shows "$X to go" when the min bet tops the biggest blind) and notes. Shows your favorite games (starred on the Floor/Waitlist games list);
    "All games" shows every one. Data: playerTracker/gameProfiles { "nlh|1/2": { drop, jp, minBuy, maxBuy, minBet, maxBet, notes, at } }. */
 :root{--navy:#172239;--gold:#E3B64A;--ok:#4ade80;--bad:#f87171}
 *{box-sizing:border-box}
@@ -63,6 +63,10 @@ input[type=search]{max-width:280px}
 .gr > button .car{color:var(--gold);transition:transform .2s}
 .gr.open > button .car{transform:rotate(180deg)}
 .gr .gb{padding:0 12px 12px}
+/* Blinds row: the stakes' blinds, plus any blinds he adds (up to four in all) */
+.bl{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.bl .bb{border:1px solid rgba(227,182,74,.6);color:var(--gold);border-radius:8px;padding:6px 10px;font-weight:700;font-size:15px}
+.bl .bx{display:flex;align-items:center;gap:2px}.bl .bx input{width:64px}
 </style>
 </head>
 <body style="visibility:hidden">
@@ -103,15 +107,17 @@ const TABLE_F = [["minBet", "Min bet per spot", "$10"], ["maxBet", "Max bet per 
 /* Table games: the collection goes by the amount of action (the bet), not the number of players.
    Saved as actTiers [{ from, upTo, fee }]: action from $from to $upTo pays $fee (e.g. $100 to $200 = $3); a blank "to" means and up. */
 const ACT0 = [{ from: "", upTo: "", fee: "" }];
+/* Table game drop: Flat rate (the default, one amount per hand) or By action. Saved as tgMode "flat" | "action", flatDrop. */
 function actionBlock(key, p) {
-  const T = p.actTiers && p.actTiers.length ? p.actTiers : ACT0;
-  return `<div class="w drop"><div class="dh"><span class="dl">Collection by action</span></div>
+  const T = p.actTiers && p.actTiers.length ? p.actTiers : ACT0, mode = p.tgMode || "flat";
+  return `<div class="w drop"><div class="dh"><span class="dl">Drop</span><div class="seg"><button type="button" class="${mode === "flat" ? "on" : ""}" data-tgm="${esc(key)}" data-v="flat">Flat rate</button><button type="button" class="${mode === "action" ? "on" : ""}" data-tgm="${esc(key)}" data-v="action">By action</button></div></div>
+    ${mode === "flat" ? `<div class="pct"><span>$</span><input data-k="${esc(key)}" data-f="flatDrop" inputmode="decimal" value="${esc(p.flatDrop ?? "")}" placeholder="1"><span>per hand</span></div></div>` : `
     <div class="tiers"><div class="tr th"><span>Action from $</span><span>To $</span><span>Collection $</span><span></span></div>${T.map((t, i) => `<div class="tr">
       <input data-k="${esc(key)}" data-ak="${esc(key)}" data-ai="${i}" data-af="from" inputmode="decimal" value="${esc(t.from)}" placeholder="100">
       <input data-k="${esc(key)}" data-ak="${esc(key)}" data-ai="${i}" data-af="upTo" inputmode="decimal" value="${esc(t.upTo)}" placeholder="${i === T.length - 1 && i ? "and up" : "200"}">
       <input data-k="${esc(key)}" data-ak="${esc(key)}" data-ai="${i}" data-af="fee" inputmode="decimal" value="${esc(t.fee)}" placeholder="3">
       <button type="button" class="x" data-ax="${esc(key)}" data-ai="${i}" title="Remove">&times;</button></div>`).join("")}
-    <button type="button" class="addt" data-aadd="${esc(key)}">+ Add bet row</button><div class="hint" style="font-size:12px">The collection goes by how much is bet, not how many players.</div></div></div>`;
+    <button type="button" class="addt" data-aadd="${esc(key)}">+ Add bet row</button><div class="hint" style="font-size:12px">The collection goes by how much is bet, not how many players.</div></div></div>`}`;
 }
 /* Drop for a poker game: a percent with a cap (e.g. 10% up to $5), or by players (e.g. 4 or fewer $1 no jackpot,
    5 players $2 + $1 jackpot, 6 players $4 + $1, 7+ $5 + $1). Saved as dropMode "pct" | "players", dropPct, dropCap, dropTiers [{ p, drop, jp }]. */
@@ -119,18 +125,41 @@ const TIERS0 = [{ p: 4, drop: 1, jp: 0 }, { p: 5, drop: 2, jp: 1 }, { p: 6, drop
 function dropBlock(key, p) {
   const mode = p.dropMode || (p.dropPct ? "pct" : "players"), T = p.dropTiers || TIERS0;   // by players is the usual; percent is rare
   return `<div class="w drop"><div class="dh"><span class="dl">Drop</span><div class="seg"><button type="button" class="${mode === "players" ? "on" : ""}" data-dm="${esc(key)}" data-v="players">By players</button><button type="button" class="${mode === "pct" ? "on" : ""}" data-dm="${esc(key)}" data-v="pct">Percent</button></div></div>
-    ${mode === "pct" ? `<div class="pct"><input data-k="${esc(key)}" data-f="dropPct" inputmode="decimal" value="${esc(p.dropPct ?? "")}" placeholder="10"><span>% up to $</span><input data-k="${esc(key)}" data-f="dropCap" inputmode="decimal" value="${esc(p.dropCap ?? "")}" placeholder="5"></div>`
+    ${mode === "pct" ? `<div class="pct"><input data-k="${esc(key)}" data-f="dropPct" inputmode="decimal" value="${esc(p.dropPct ?? "")}" placeholder="10"><span>% &nbsp;Max collection $</span><input data-k="${esc(key)}" data-f="dropCap" inputmode="decimal" value="${esc(p.dropCap ?? "")}" placeholder="5"></div>`
     : `<div class="tiers"><div class="tr th"><span>Players</span><span>Drop $</span><span>Jackpot $</span><span></span></div>${T.map((t, i) => `<div class="tr">
         <span class="pp"><input data-k="${esc(key)}" data-tk="${esc(key)}" data-ti="${i}" data-tf="p" inputmode="numeric" value="${esc(t.p)}"><em>${i === 0 ? "or fewer" : i === T.length - 1 ? "or more" : ""}</em></span>
         <input data-k="${esc(key)}" data-tk="${esc(key)}" data-ti="${i}" data-tf="drop" inputmode="decimal" value="${esc(t.drop)}"><input data-k="${esc(key)}" data-tk="${esc(key)}" data-ti="${i}" data-tf="jp" inputmode="decimal" value="${esc(t.jp)}" placeholder="0">
         <button type="button" class="x" data-tx="${esc(key)}" data-ti="${i}" title="Remove">&times;</button></div>`).join("")}
       <button type="button" class="addt" data-tadd="${esc(key)}">+ Add players row</button><div class="hint" style="font-size:12px">Jackpot $0 = no jackpot drop at that count.</div></div>`}</div>`;
 }
+/* Blinds: the stakes give the first ones (1/2 = $1 and $2); "+ Add blind" adds more, up to four in all. Saved as blinds ["5", ...].
+   To go: if the min bet is higher than the biggest blind, it's a "to go" game (1/2 with a $4 min bet = "1/2 $4 to go").
+   Fixed-limit games skip "to go". */
+const baseBlinds = stake => String(stake || "").split("/").map(s => s.trim()).filter(Boolean);
+const num = v => parseFloat(String(v == null ? "" : v).replace(/[^\d.]/g, ""));
+function toGo(name, stake, p) {
+  if (/limit/i.test(name) && !/(no|pot).?limit/i.test(name)) return 0;
+  const top = Math.max(0, ...baseBlinds(stake).concat(p.blinds || []).map(num).filter(n => n > 0)), mb = num(p.toGo) || num(p.minBet);   // the To go box wins; else the min bet
+  return top && mb > top ? mb : 0;
+}
+function stakeLabel(name, stake, p) {
+  const go = toGo(name, stake, p);
+  return baseBlinds(stake).concat((p.blinds || []).filter(b => String(b).trim())).join("/") + (go ? ` $${go} to go` : "");
+}
+function blindBlock(key, p, stake) {
+  const base = baseBlinds(stake), X = p.blinds || [];
+  return `<div class="w drop"><div class="dh"><span class="dl">Blinds</span></div><div class="bl">${base.map(b => `<span class="bb">$${esc(b)}</span>`).join("")}
+    ${X.map((b, i) => `<span class="bx"><input data-k="${esc(key)}" data-bk="${esc(key)}" data-bi="${i}" inputmode="decimal" value="${esc(b)}" placeholder="5"><button type="button" class="x" data-bx="${esc(key)}" data-bi="${i}" title="Remove">&times;</button></span>`).join("")}
+    ${base.length + X.length < 4 ? `<button type="button" class="addt" data-badd="${esc(key)}">+ Add blind</button>` : ""}
+    <span class="bx" style="margin-left:auto;gap:6px;font-size:11px;color:var(--gold);text-transform:uppercase;letter-spacing:.08em">To go $<input data-k="${esc(key)}" data-f="toGo" inputmode="decimal" value="${esc(p.toGo)}" placeholder="4"></span></div>
+    <div class="hint" style="font-size:12px">Put an amount in To go (or a min bet higher than the biggest blind) and the name becomes e.g. 1/2 $4 to go.</div></div>`;
+}
 function card(key, name, stake, fields) {
-  const p = profs[key] || {}, set = fields.some(([k]) => p[k]) || p.notes || p.dropPct || p.dropTiers || p.actTiers;
+  const p = profs[key] || {}, set = fields.some(([k]) => p[k]) || p.notes || p.dropPct || p.dropTiers || p.actTiers || (p.blinds && p.blinds.length) || p.toGo || p.flatDrop || p.title;
   const poker = fields === POKER_F, mode = p.dropMode || (p.dropPct ? "pct" : "players");
-  return `<div class="card${set ? " set" : ""}"><div class="hd"><b>${esc(name)}</b>${stake ? `<span class="stk">${esc(stake)}</span>` : ""}</div>
-    <div class="f">${poker ? dropBlock(key, p) : actionBlock(key, p)}${fields.filter(([k]) => !(poker && k === "jp" && mode === "players")).map(([k, l, ph]) => poker && k === "maxBet" && /(no|pot).?limit|plo|big o/i.test(name) ? `<label>${l}<input value="${/no.?limit/i.test(name) ? "Table stakes" : "Pot limit"}" readonly tabindex="-1" style="color:var(--gold);border-color:rgba(227,182,74,.4)"></label>`   // no-limit: max bet is table stakes; pot-limit: the pot
+  const lbl = poker ? stakeLabel(name, stake, p) : stake, title = String(p.title || "").trim();   // his own title replaces the default name + stakes
+  return `<div class="card${set ? " set" : ""}"><div class="hd">${title ? `<b>${esc(title)}</b>` : `<b>${esc(name)}</b>${stake ? `<span class="stk">${esc(lbl)}</span>` : ""}`}</div>
+    <div class="f"><label class="w">Title<input data-k="${esc(key)}" data-f="title" value="${esc(p.title)}" placeholder="${esc(name + (lbl ? " " + lbl : ""))}"></label>${poker ? dropBlock(key, p) + blindBlock(key, p, stake) : actionBlock(key, p)}${fields.filter(([k]) => !(poker && k === "jp" && mode === "players")).map(([k, l, ph]) => poker && k === "maxBet" && /(no|pot).?limit|plo|big o/i.test(name) ? `<label>${l}<input value="${/no.?limit/i.test(name) ? "Table stakes" : "Pot limit"}" readonly tabindex="-1" style="color:var(--gold);border-color:rgba(227,182,74,.4)"></label>`   // no-limit: max bet is table stakes; pot-limit: the pot
         : poker && k === "maxBuy" ? `<label>${l}${p.maxBuyMatch ? `<input value="Biggest stack" readonly tabindex="-1" style="color:var(--gold);border-color:rgba(227,182,74,.4)">` : `<input data-k="${esc(key)}" data-f="${k}" value="${esc(p[k])}" placeholder="${esc(ph)}">`}
             <button type="button" class="addt${p.maxBuyMatch ? " on" : ""}" data-mbm="${esc(key)}" style="${p.maxBuyMatch ? "background:var(--gold);color:#000" : ""}">Match big stack</button>${p.maxBuyMatch && stake ? `<span class="hint" style="font-size:11px;text-transform:none;letter-spacing:0">Biggest stack on any ${esc(stake)} table</span>` : ""}</label>`   // max buy-in can match the biggest stack across all tables of these stakes
         : `<label>${l}<input data-k="${esc(key)}" data-f="${k}" value="${esc(p[k])}" placeholder="${esc(ph)}"></label>`).join("")}
@@ -140,7 +169,7 @@ function card(key, name, stake, fields) {
 /* Games by category (Hold'em, Omaha, other poker, table games). Tap a game: its profiles drop down under it. */
 const open = new Set();
 const catOf = name => /omaha|plo|big o/i.test(name) ? "Omaha" : /hold.?em/i.test(name) ? "Hold'em" : "Other poker";
-const isSet = k => { const p = profs[k] || {}; return !!(p.drop || p.jp || p.minBuy || p.maxBuy || p.minBet || p.maxBet || p.notes || p.dropPct || p.dropTiers || p.actTiers || p.maxBuyMatch); };
+const isSet = k => { const p = profs[k] || {}; return !!(p.drop || p.jp || p.minBuy || p.maxBuy || p.minBet || p.maxBet || p.notes || p.dropPct || p.dropTiers || p.actTiers || p.maxBuyMatch || (p.blinds && p.blinds.length) || p.toGo || p.flatDrop || p.title); };
 function gameRow(id, name, keys, inner, q) {
   const op = open.has(id) || !!q, set = keys.some(isSet);
   return `<div class="gr${op ? " open" : ""}${set ? " set" : ""}"><button type="button" data-gopen="${esc(id)}"><b>${esc(name)}</b>${keys.length > 1 ? `<span class="n">${keys.length} stakes</span>` : ""}<span class="car">&#9662;</span></button>
@@ -175,6 +204,9 @@ document.addEventListener("input", e => {
     const T = (profs[k] && profs[k].dropTiers ? profs[k].dropTiers : TIERS0).map(t => ({ ...t }));
     T[+i.dataset.ti][i.dataset.tf] = parseFloat(i.value) || 0;
     profs[k] = { ...(profs[k] || {}), dropTiers: T, at: Date.now() };
+  } else if (i.dataset.bk) {   // an added blind
+    const B = ((profs[k] && profs[k].blinds) || []).slice(); B[+i.dataset.bi] = i.value.slice(0, 10);
+    profs[k] = { ...(profs[k] || {}), blinds: B, at: Date.now() };
   } else if (i.dataset.ak) {   // a bet row in a table game's collection
     const T = (profs[k] && profs[k].actTiers && profs[k].actTiers.length ? profs[k].actTiers : ACT0).map(t => ({ ...t }));
     T[+i.dataset.ai][i.dataset.af] = i.value.slice(0, 12);
@@ -200,6 +232,16 @@ document.addEventListener("click", e => {
   const last = T[T.length - 1] || {};
   if (a) T.push({ from: last.upTo ? String(+last.upTo + 1) : "", upTo: "", fee: "" }); else { T.splice(+x.dataset.ai, 1); if (!T.length) T.push({ from: "", upTo: "", fee: "" }); }
   p.actTiers = T; p.at = Date.now(); saveSoon(k); draw();
+});
+/* Table game drop: Flat rate / By action. */
+document.addEventListener("click", e => { const b = e.target.closest("[data-tgm]"); if (!b) return; const k = b.dataset.tgm, p = profs[k] = { ...(profs[k] || {}) }; p.tgMode = b.dataset.v; p.at = Date.now(); saveSoon(k); draw(); });
+/* Blinds: add or remove an added blind (up to four blinds in all). */
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-badd]"), x = e.target.closest("[data-bx]"); if (!a && !x) return;
+  const k = (a || x).dataset.badd || (a || x).dataset.bx, p = profs[k] = { ...(profs[k] || {}) }, B = (p.blinds || []).slice();
+  if (a) B.push(""); else B.splice(+x.dataset.bi, 1);
+  p.blinds = B; p.at = Date.now(); saveSoon(k); draw();
+  if (a) setTimeout(() => { const ins = document.querySelectorAll(`[data-bk="${CSS.escape(k)}"]`); if (ins.length) ins[ins.length - 1].focus(); }, 0);
 });
 /* Max buy-in: Match big stack on / off. */
 document.addEventListener("click", e => { const b = e.target.closest("[data-mbm]"); if (!b) return; e.preventDefault(); const k = b.dataset.mbm, p = profs[k] = { ...(profs[k] || {}) }; p.maxBuyMatch = !p.maxBuyMatch; p.at = Date.now(); saveSoon(k); draw(); });
