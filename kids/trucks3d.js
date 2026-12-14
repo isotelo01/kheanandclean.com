@@ -17,7 +17,10 @@ export const TRUCKS = [
   // Five Alarm: a friendly ladder fire engine on monster truck running gear, flashing siren lights
   { name: 'Five Alarm',    body: '#d62828', accent: '#f2c94c', rim: '#d62828', deco: 'fire', real: 'firetruck' },
   // Stinger: a Case-yellow backhoe monster truck: springy front loader bucket, backhoe arm folded over the bed
-  { name: 'Stinger',       body: '#f2a900', accent: '#1a1a1a', rim: '#1a1a1a', deco: 'backhoe', face: 'mouth', wsEyes: true }   // his eyes are in the windshield, his grin is on the grille
+  { name: 'Stinger',       body: '#f2a900', accent: '#1a1a1a', rim: '#1a1a1a', deco: 'backhoe', face: 'mouth', wsEyes: true },   // his eyes are in the windshield, his grin is on the grille
+  // Lavender Sparkle (Isabel's unicorn) as a truck: lavender paint, glowing rainbow bead stripe, purple horn with a hot pink tuft, stars, pink wheels
+  { name: 'Lavender Sparkle', body: '#c9a8f0', accent: '#ff2f8f', rim: '#ff6fb1', deco: 'lavender', face: 'happy',
+    btn: 'linear-gradient(90deg, #c9a8f0, #ff8fc8)' }
 ];
 // Big Tow: a good-guy tow truck monster truck (boom, hook, light bar). Not pickable yet; he watches races from the infield
 export const BIG_TOW = { name: 'Big Tow', body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' };
@@ -69,6 +72,7 @@ export function decoSVG(t) {
   }
   else if (t.deco === 'mad') d = madDeco(t);
   else if (t.deco === 'rainbow') d = rainbowDeco();
+  else if (t.deco === 'lavender') d = lavenderDeco();
   else if (t.deco === 'backhoe') d = `<rect x="34" y="66" width="156" height="7" fill="#1a1a1a"/><text x="110" y="92" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="14" fill="#1a1a1a" stroke="#f2a900" stroke-width="2" paint-order="stroke" letter-spacing="1">STINGER</text>`;
   else if (t.deco === 'tow') {   // black and white checker stripe and the name
     let ch = ''; for (let i = 0; i < 39; i++) for (let r = 0; r < 2; r++) ch += `<rect x="${34 + i * 4}" y="${66 + r * 4}" width="4" height="4" fill="${(i + r) % 2 ? '#fff' : '#111'}"/>`;
@@ -82,6 +86,16 @@ export function rainbowDeco() {
   const band = (dy, c) => `<path d="M34 ${60 + dy} C70 ${50 + dy} 100 ${72 + dy} 140 ${58 + dy} S180 ${56 + dy} 188 ${62 + dy} L188 ${71 + dy} C172 ${65 + dy} 152 ${67 + dy} 140 ${68 + dy} C100 ${82 + dy} 70 ${60 + dy} 34 ${70 + dy} Z" fill="${c}" stroke="#111" stroke-width="2"/>`;
   return band(0, '#ff8fc8') + band(10, '#7fe0a0') + band(20, '#7cc4ff') +
     `<text x="112" y="97" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="12" fill="#fff" stroke="#ff4f9a" stroke-width="3" paint-order="stroke" letter-spacing="1">RAINBOW</text>`;
+}
+
+// Lavender Sparkle: a rainbow bead stripe down the side (the beads glow in 3D), little stars, and her name
+export function lavenderDeco() {
+  const cols = ['#ff5a7a', '#ffd93d', '#5fd068', '#4fb3ff', '#a66bff', '#ff8fc8'];
+  let d = '';
+  for (let i = 0, x = 38; x < 188; x += 9, i++) d += `<circle cx="${x}" cy="66" r="4" fill="${cols[i % 6]}" stroke="#fff" stroke-width="1"/>`;
+  const star = (x, y, r, c) => `<path d="M${x} ${y - r} L${x + r * .3} ${y - r * .3} L${x + r} ${y} L${x + r * .3} ${y + r * .3} L${x} ${y + r} L${x - r * .3} ${y + r * .3} L${x - r} ${y} L${x - r * .3} ${y - r * .3} Z" fill="${c}"/>`;
+  d += star(46, 80, 6, '#fff6b0') + star(176, 79, 5, '#fff') + star(160, 90, 3.5, '#ffe27a') + star(58, 92, 3.5, '#fff');
+  return d + `<text x="112" y="88" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="11" fill="#fff" stroke="#a24bd1" stroke-width="3" paint-order="stroke" letter-spacing=".5">LAVENDER SPARKLE</text>`;
 }
 
 // happy face for Rainbow: big sparkly eyes, rosy cheeks, open smile
@@ -593,6 +607,7 @@ const TAILGATE_STYLE = {
   dragon:  { font: '700 140px Papyrus, Copperplate, Georgia, serif', fill: ['#d6ff6a', '#3aa13a'], stroke: '#0e3d14' },
   mad:     { font: '900 150px "Marker Felt", Impact, "Arial Black", sans-serif', fill: ['#ff3b30', '#b00000'], stroke: '#111', shake: true },
   rainbow: { font: '900 140px "Arial Rounded MT Bold", "Chalkboard SE", sans-serif', rainbow: true, stroke: '#fff' },
+  lavender: { font: '900 120px "Arial Rounded MT Bold", "Chalkboard SE", sans-serif', rainbow: true, stroke: '#7a3fb5' },
   fire:    { font: '700 120px Copperplate, Georgia, serif', fill: ['#f6d365', '#e0a020'], stroke: '#7a0000' },
   backhoe: { font: '900 130px "Arial Black", sans-serif', fill: ['#1a1a1a', '#1a1a1a'], stroke: '#f2a900', plate: '#f2a900' },
   tow:     { font: '700 130px "American Typewriter", "Courier New", monospace', fill: ['#111', '#111'], stroke: '#f2c94c', plate: '#f2c94c' }
@@ -714,9 +729,19 @@ export function buildTruck(t) {
     // double-sided so the far side shows a mirror image with the paint still facing forward
     const m = new THREE.Mesh(decoGeo, new THREE.MeshStandardMaterial({ map: decoTex, transparent: true, roughness: .4, side: THREE.DoubleSide }));
     m.position.set((dTL.x + dBR.x) / 2, BODY_Y + (dTL.y + dBR.y) / 2, side * (W / 2 + .056));
-    if ((t.deco === 'rainbow' || t.deco === 'tow' || t.deco === 'backhoe') && side < 0) m.rotation.y = Math.PI;   // names read the right way on both sides
+    if ((t.deco === 'rainbow' || t.deco === 'lavender' || t.deco === 'tow' || t.deco === 'backhoe') && side < 0) m.rotation.y = Math.PI;   // names read the right way on both sides
     truck.add(m);
   });
+
+  if (t.deco === 'lavender') {   // her bead stripe glows: real little beads over the painted ones, lighting up one after another
+    const cols = ['#ff5a7a', '#ffd93d', '#5fd068', '#4fb3ff', '#a66bff', '#ff8fc8'];
+    [1, -1].forEach(side => { for (let i = 0, x = 38; x < 188; x += 9, i++) {
+      const m = std(cols[i % 6], { roughness: .2, emissive: cols[i % 6], emissiveIntensity: .2 }), b = mesh(new THREE.SphereGeometry(.06, 12, 8), m, false), p = P(side > 0 ? x : x, 66);
+      b.position.set(p.x, BODY_Y + p.y, side * (W / 2 + .07));
+      b.onBeforeRender = () => { m.emissiveIntensity = .15 + 1.1 * Math.max(0, Math.sin(performance.now() / 260 - i * .55)); };
+      truck.add(b);
+    } });
+  }
 
   // angry face on the front
   const chevy = shape.face === 'chevy';
@@ -735,7 +760,16 @@ export function buildTruck(t) {
 
   // roof: light bar, dragon spikes, or Rainbow's horn and mane
   const roofY = BODY_Y + P(0, driver ? -6 : 22).y + .05;
-  if (t.deco === 'rainbow') {
+  if (t.deco === 'lavender') {   // sparkly purple horn with a hot pink tuft and a little yellow flower clip
+    const hornM = std('#b38be8', { metalness: .45, roughness: .25, emissive: '#7a4fd0', emissiveIntensity: .15 });
+    const hornGeo = new THREE.ConeGeometry(.17, .95, 40, 48), hp = hornGeo.attributes.position;
+    for (let i = 0; i < hp.count; i++) { const x = hp.getX(i), y = hp.getY(i), z = hp.getZ(i), ang = Math.atan2(z, x), k = 1 + .16 * Math.sin(ang * 2 + y * 22); hp.setXYZ(i, x * k, y, z * k); }
+    hornGeo.computeVertexNormals();
+    const horn = mesh(hornGeo, hornM); horn.position.set(P(176, 0).x + .12, roofY + .4, 0); horn.rotation.z = -.45; truck.add(horn);
+    const pink = std('#ff2f8f', { roughness: .8 });
+    for (let i = 0; i < 11; i++) { const tuft = mesh(new THREE.ConeGeometry(.08, .55, 8), pink); tuft.position.set(P(150 + (i % 4) * 4, 0).x, roofY + .22, -.36 + i * .072); tuft.rotation.set((i - 5) * .08, 0, .5); truck.add(tuft); }
+    const clip = mesh(new THREE.SphereGeometry(.1, 14, 10), std('#ffe27a')); clip.position.set(P(160, 0).x, roofY + .18, .42); truck.add(clip);
+  } else if (t.deco === 'rainbow') {
     const gold = std('#ffd23f', { metalness: .6, roughness: .25, emissive: '#ffb800', emissiveIntensity: .2 });
     const hornGeo = new THREE.ConeGeometry(.17, .95, 40, 48), hp = hornGeo.attributes.position;   // a twisted unicorn horn: two spiral ridges winding up to the tip
     for (let i = 0; i < hp.count; i++) { const x = hp.getX(i), y = hp.getY(i), z = hp.getZ(i), ang = Math.atan2(z, x), k = 1 + .16 * Math.sin(ang * 2 + y * 22);
@@ -989,7 +1023,7 @@ export function buildTruck(t) {
     outer.onBeforeRender = () => { const tt = performance.now() / 1000 + k * .13, ph = tt % 2.2, on = ph < .45;
       const sc = on ? (.6 + Math.sin(ph / .45 * Math.PI) * .9) * (.85 + Math.random() * .3) : .001; fire.scale.set(on ? .8 + Math.random() * .3 : .001, sc, on ? .8 + Math.random() * .3 : .001); };
   });
-  if (t.deco === 'rainbow') truck.userData.sparkle = true;   // Rainbow's exhaust is rainbow sparkles, not smoke
+  if (t.deco === 'rainbow' || t.deco === 'lavender') truck.userData.sparkle = true;   // Rainbow's exhaust is rainbow sparkles, not smoke
   return truck;
 }
 
