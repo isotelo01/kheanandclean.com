@@ -115,14 +115,14 @@ const qsCasino = new URLSearchParams(location.search).get("casino");
 let pick = CASINOS[qsCasino] ? qsCasino : null;
 try { if (pick) localStorage.setItem("playerTracker.casino", pick); else pick = localStorage.getItem("playerTracker.casino"); } catch (e) {}
 export const CASINO = CASINOS[pick] ? pick : "edh", CASINO_NAME = CASINOS[CASINO];
-const SHARED = ["roster", "profiles", "phoneIndex", "simPersonas"];
+const SHARED = ["roster", "profiles", "phoneIndex", "simPersonas", "dealerProfiles"];
 /* Use in place of Firestore's doc(): only playerTracker documents change. */
 export const casinoDoc = fsDoc => (db, col, name, ...rest) =>
   fsDoc(db, col, col === "playerTracker" && CASINO !== "edh" && name && !SHARED.includes(name) ? CASINO + "_" + name : name, ...rest);
 /* Links that go to a player's phone (QR codes, copied links) carry the casino. */
 export const withCasino = u => u + (u.includes("?") ? "&" : "?") + "casino=" + CASINO;
 /* Links between Player Tracker pages carry it too, so two tabs on two casinos don't mix up. */
-const PT_PAGES = /(player-tracker|players|dealers|dealer-table|floor|waitlist|measure|player-tracker-hardware|promotions|wait-history|waitlist-display|table-underside|table-underside-11|seat-module|table-profile|game-map|game-profiles|tournaments|tournament-hub|tournament-calendar|tournament-signups|tournament-clock|tournament-dealer|tournament-live|floor-display|dealer-schedule|dealer-history)\.html/;
+const PT_PAGES = /(player-tracker|players|dealer-profile|sim-players|test-logins|lucky-chip|dealers|dealer-table|floor|waitlist|measure|player-tracker-hardware|promotions|wait-history|waitlist-display|table-underside|table-underside-11|seat-module|table-profile|game-map|game-profiles|tournaments|tournament-hub|tournament-calendar|tournament-signups|tournament-clock|tournament-dealer|tournament-live|floor-display|dealer-schedule|dealer-history)\.html/;
 document.addEventListener("click", e => {
   const a = e.target.closest && e.target.closest("a[href]"); if (!a) return;
   const h = a.getAttribute("href");
@@ -287,5 +287,33 @@ export const SIM_PERSONA = {};
     const merits = r() < .18 ? [pick(MERIT)] : [];
     SIM_PERSONA[c] = { label, kind, night, home, warnings, merits, style, poker, games: games || [], bet: [lo, hi], stakes: T.stakes.slice(), perWk: Math.round(T.perWk * (.6 + r() * .8) * 10) / 10,
       hrs: [Math.round(T.hrs[0] * (.8 + r() * .4) * 4) / 4, Math.round(T.hrs[1] * (.8 + r() * .4) * 4) / 4], days: T.days || null, traits, bio };
+  }
+}
+
+/* ---- Dealer profiles (test dealers): made-up work history and personality for each dealer, shown on the Dealer
+   profile page (dealer-profile.html?d=4821). Edits are saved in playerTracker/dealerProfiles (shared by all casinos). ---- */
+export const DEALER_PERSONA = {};
+{
+  let x = 5150; const r = () => (x = (x * 9301 + 49297) % 233280) / 233280, pick = a => a[Math.floor(r() * a.length)];
+  const GAMES = ["Poker", "Blackjack", "Baccarat", "Three Card Poker", "Ultimate Texas Hold'em", "Pai Gow"];
+  const HOME = ["Married, two kids", "Single, lives alone", "Divorced, kids every other week", "Lives with their partner", "Single parent", "Married, new baby", "Lives with parents, saving up", "Empty nester"];
+  const STYLE = ["Fast and clean, about 35 hands an hour", "Steady, about 30 hands an hour", "Slow but never makes a mistake", "Chatty, players love them", "All business, quiet",
+    "Great with new players", "Keeps the table under control", "Funny, keeps the mood up"];
+  const PREF = ["Days", "Swing", "Graveyard", "Any shift"];
+  const HAB = ["Always on time", "Late a few times a month", "Picks up extra shifts", "Never calls out", "Trades shifts a lot", "Takes long breaks", "Helps train new dealers",
+    "Counts down the deck fast", "Pitches clean", "Talks too much with players", "Great with the floor", "Argues with the floor sometimes"];
+  const WARN = ["Write-up: late 3 times in a month", "Verbal warning: phone on the table", "Write-up: misdealt a big pot", "Verbal warning: arguing with a player",
+    "Write-up: left the table without relief", "Verbal warning: dress code", "Final warning: no-call no-show"];
+  const MERIT = ["Commended: caught a past-post", "Commended: dealer of the month", "Commended: covered a double on a holiday", "Commended: player wrote in to praise them",
+    "Commended: perfect attendance this year", "Commended: calmed down a fight at the table", "Commended: trained 3 new dealers"];
+  const FROM = ["Thunder Valley", "Capitol Casino", "Casino Royale", "Red Hawk", "Stones", "dealer school", "a Reno casino", "a Vegas casino", "Cache Creek"];
+  for (const d of Object.keys(DEALERS)) {
+    const yrs = Math.max(0, Math.round((r() * r()) * 25)), from = pick(FROM), games = GAMES.filter((g, i) => i === 0 || r() < .6);
+    DEALER_PERSONA[d] = {
+      years: yrs, from, games, style: pick(STYLE), shift: pick(PREF), home: pick(HOME),
+      traits: [pick(HAB), pick(HAB)].filter((v, i, a) => a.indexOf(v) === i),
+      warnings: r() < .2 ? [pick(WARN)] : [], merits: r() < .3 ? [pick(MERIT)] : [],
+      bio: `${DEALERS[d].split(" ")[0]}. ${yrs ? yrs + (yrs === 1 ? " year" : " years") + " in the business, " + (from === "dealer school" ? "started out of dealer school." : "came over from " + from + ".") : "Brand new, fresh out of dealer school."} Deals ${games.join(", ")}.`
+    };
   }
 }

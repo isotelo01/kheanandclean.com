@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Dealer profile</title>
+<style>
+/* Dealer profile (dealer-profile.html?d=4821): where the dealer is now, hours today, their work history and
+   personality (games they deal, years, shift they like, style, habits, write-ups, commendations, home life, story),
+   and today's log. Starting values for the test dealers: pt-people.js DEALER_PERSONA. Edits: playerTracker/dealerProfiles
+   { number: { ...changed fields } } (shared by all casinos). Staff only. */
+:root{--navy:#172239;--gold:#E3B64A;--ok:#4ade80;--bad:#f87171}
+*{box-sizing:border-box}
+body{margin:0;background:var(--navy);color:#fff;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top) + 12px) 16px 48px}
+.wrap{max-width:900px;margin:0 auto}
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{margin:0;font-size:28px;color:var(--gold)}
+h2{font-size:13px;color:var(--gold);text-transform:uppercase;letter-spacing:.12em;margin:20px 0 8px}
+.btn{display:inline-block;background:none;color:var(--gold);border:1px solid var(--gold);border-radius:999px;padding:6px 12px;font:700 14px system-ui,sans-serif;text-decoration:none;cursor:pointer}
+.btn.on{background:var(--gold);color:#000}
+.box{background:#0b1220;border:1px solid rgba(255,255,255,.15);border-radius:14px;padding:12px 14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-top:12px}
+.cards .box b{display:block;font-size:24px}
+.hint{color:rgba(255,255,255,.6);font-size:13px}
+.tag{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;background:rgba(255,255,255,.1);margin:2px 4px 2px 0}
+.ln{margin:4px 0}
+.warn{color:#fca5a5}.merit{color:#86efac}
+input,select,textarea{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:10px;padding:8px 10px;font:inherit;width:100%}
+textarea{min-height:70px}
+.ef{display:grid;gap:8px}.ef label{font-size:12px;color:var(--gold);text-transform:uppercase;letter-spacing:.06em}
+.ev{display:flex;gap:10px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.08);font-size:14px}.ev span{color:rgba(255,255,255,.55);min-width:72px}
+.pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:6px;margin-top:12px}
+.pick a{color:#fff;text-decoration:none;background:#0b1220;border:1px solid rgba(255,255,255,.15);border-radius:10px;padding:8px 10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><a class="btn" href="./dealers.html">&lsaquo; Dealers</a><h1 id="ttl">Dealer profile</h1><span style="margin-left:auto"></span><button class="btn" id="edBtn" hidden>Edit</button></div>
+  <div id="body"></div>
+</div>
+<script type="module">
+import { doc as fsDoc, setDoc, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { DEALERS, DEALER_PERSONA, casinoDoc } from "./pt-people.js";
+import { db, sub, esc } from "./tourney.js";
+const $ = id => document.getElementById(id), doc = casinoDoc(fsDoc);
+const REF = doc(db, "playerTracker", "poc"), LOGREF = doc(db, "playerTracker", "log"), DPREF = doc(db, "playerTracker", "dealerProfiles");
+const d = new URLSearchParams(location.search).get("d") || "";
+let state = {}, events = [], edits = {}, editing = false;
+const P = () => ({ ...(DEALER_PERSONA[d] || { games: [], traits: [], warnings: [], merits: [] }), ...(edits[d] || {}) });
+const fmt = ms => { const m = Math.floor(ms / 60000); return Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
+const liveMs = p => (p.totalMs || 0) + (p.status === "seated" && p.since ? Date.now() - p.since : 0);
+const lines = a => (a || []).filter(Boolean);
+function draw() {
+  if (!DEALERS[d]) {   // no dealer picked: list them
+    $("ttl").textContent = "Dealer profiles";
+    $("body").innerHTML = `<div class="pick">${Object.keys(DEALERS).sort((a, b) => DEALERS[a].localeCompare(DEALERS[b])).map(x => `<a href="?d=${x}">${esc(DEALERS[x])} <span class="hint">#${x}</span></a>`).join("")}</div>`;
+    return;
+  }
+  const p = P(), s = state[d] || {}, where = s.status === "seated" ? "On table " + (s.table || 1) : s.status === "break" ? "On break" : "Off";
+  $("ttl").textContent = DEALERS[d]; $("edBtn").hidden = false; $("edBtn").textContent = editing ? "Close" : "Edit"; $("edBtn").classList.toggle("on", editing);
+  const day = new Date(); day.setHours(0, 0, 0, 0);
+  const today = events.filter(e => e && e.c === d && e.t >= day.getTime()).sort((a, b) => b.t - a.t);
+  $("body").innerHTML = `<div class="hint">Dealer #${esc(d)}</div>
+    <div class="cards"><div class="box"><div class="hint">Right now</div><b>${where}</b></div><div class="box"><div class="hint">Hours today</div><b>${fmt(liveMs(s))}</b></div>
+      <div class="box"><div class="hint">In the business</div><b>${+p.years ? p.years + (p.years == 1 ? " year" : " years") : "New"}</b></div><div class="box"><div class="hint">Likes to work</div><b style="font-size:20px">${esc(p.shift || "")}</b></div></div>
+    <h2>Profile</h2><div class="box">${editing ? editor(p) : `
+      <div class="ln">${esc(p.bio || "")}</div>
+      <div class="ln">Deals: ${lines(p.games).map(g => `<span class="tag">${esc(g)}</span>`).join("")}</div>
+      <div class="ln">Style: ${esc(p.style || "")}</div><div class="ln">Came from: ${esc(p.from || "")}</div><div class="ln">Home: ${esc(p.home || "")}</div>
+      <div class="ln">Habits: ${lines(p.traits).map(esc).join("; ") || "—"}</div>
+      ${lines(p.warnings).map(w => `<div class="ln warn">&#9888; ${esc(w)}</div>`).join("")}${lines(p.merits).map(m => `<div class="ln merit">&#9733; ${esc(m)}</div>`).join("")}`}</div>
+    <h2>Today</h2><div class="box">${today.length ? today.slice(0, 60).map(e => `<div class="ev"><span>${new Date(e.t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>${esc(e.a)}</div>`).join("") : `<div class="hint">Nothing yet today.</div>`}</div>`;
+}
+function editor(p) {
+  return `<div class="ef">
+    <label>Years in the business</label><input id="eYears" type="number" min="0" value="${esc(p.years ?? 0)}">
+    <label>Came from</label><input id="eFrom" value="${esc(p.from || "")}">
+    <label>Games they deal (comma between)</label><input id="eGames" value="${esc(lines(p.games).join(", "))}">
+    <label>Likes to work</label><select id="eShift">${["Days", "Swing", "Graveyard", "Any shift"].map(x => `<option${x === p.shift ? " selected" : ""}>${x}</option>`).join("")}</select>
+    <label>Style</label><input id="eStyle" value="${esc(p.style || "")}">
+    <label>Home life</label><input id="eHome" value="${esc(p.home || "")}">
+    <label>Habits (one per line)</label><textarea id="eTraits">${esc(lines(p.traits).join("\n"))}</textarea>
+    <label>Write-ups and warnings (one per line)</label><textarea id="eWarn">${esc(lines(p.warnings).join("\n"))}</textarea>
+    <label>Commendations (one per line)</label><textarea id="eMerit">${esc(lines(p.merits).join("\n"))}</textarea>
+    <label>Story</label><textarea id="eBio">${esc(p.bio || "")}</textarea>
+    <div style="display:flex;gap:8px"><button class="btn on" id="eSave">Save</button>${edits[d] ? `<button class="btn" id="eReset">Reset</button>` : ""}<span class="hint" id="eMsg"></span></div></div>`;
+}
+document.addEventListener("click", e => {
+  if (e.target.id === "edBtn") { editing = !editing; draw(); return; }
+  if (e.target.id === "eReset") { if (!confirm("Put this profile back to how it started?")) return; delete edits[d]; setDoc(DPREF, { [d]: deleteField() }, { merge: true }).catch(() => {}); editing = false; draw(); return; }
+  if (e.target.id === "eSave") {
+    const ls = id => $(id).value.split("\n").map(s => s.trim()).filter(Boolean);
+    const v = { years: Math.max(0, parseInt($("eYears").value) || 0), from: $("eFrom").value.trim(), games: $("eGames").value.split(",").map(s => s.trim()).filter(Boolean),
+      shift: $("eShift").value, style: $("eStyle").value.trim(), home: $("eHome").value.trim(), traits: ls("eTraits"), warnings: ls("eWarn"), merits: ls("eMerit"), bio: $("eBio").value.trim() };
+    edits[d] = v; $("eMsg").textContent = "Saving...";
+    setDoc(DPREF, { [d]: v }, { merge: true }).then(() => { editing = false; draw(); }).catch(() => { $("eMsg").textContent = "Couldn't save."; });
+  }
+});
+draw();
+sub(REF, v => { state = v; if (!editing) draw(); }); sub(LOGREF, v => { events = v.events || []; if (!editing) draw(); }); sub(DPREF, v => { edits = v; if (!editing) draw(); });
+setInterval(() => { if (!editing) draw(); }, 30000);
+</script>
+</body>
+</html>
