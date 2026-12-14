@@ -1306,6 +1306,7 @@ async function signInStart() {
       /* Then an alias (optional): what shows on the wait list screens instead of their name. */
       siStep("Pick an alias", "Optional. Shows on the wait list screens instead of your name. Leave it blank to skip.", "Alias (like Ace or Big Mike)", "Get my code", async al => {
         const alias = String(al || "").trim().slice(0, 20);
+        if (alias && aliasBad(alias)) { $("siMsg").textContent = "That alias isn't allowed. Pick another one, or leave it blank."; return; }
         const id = "P" + Date.now().toString(36).toUpperCase();   // new player file
         const r = alias ? { name, alias } : { name };
         try {
@@ -1350,11 +1351,21 @@ function showMyQr() {
   $("qrMe").hidden = false; $("myQr").innerHTML = "";
   new QRCode($("myQr"), { text: withCasino(location.origin + location.pathname + "?card=" + myCard), width: 400, height: 400, colorDark: "#000000", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.L });   // big, plain black, fewer squares: easier for the dealer camera
 }
+/* Alias vulgarity check: letters only, common look-alikes swapped back (0=o, 1=i, 3=e, 4=a, 5=s, 7=t, @=a, $=s).
+   Long words are caught anywhere in the alias; short ones only as a whole word (so "Bass" or "Cassie" are fine). */
+const BAD_ANY = ["fuck", "shit", "bitch", "cunt", "whore", "slut", "dick", "pussy", "cock", "nigg", "fag", "retard", "bastard", "asshole", "penis", "vagina", "rape", "nazi", "hitler", "porn", "boob", "tits", "jizz", "cum ", "dildo", "kike", "spic", "chink", "twat", "wank", "milf"];
+const BAD_WORD = ["ass", "cum", "fck", "fk", "sht", "hoe", "ho", "tit", "kkk", "fu", "stfu", "wtf", "gay", "sex"];
+function aliasBad(a) {
+  const t = String(a || "").toLowerCase().replace(/[013457@$]/g, ch => ({ 0: "o", 1: "i", 3: "e", 4: "a", 5: "s", 7: "t", "@": "a", "$": "s" }[ch]));
+  const squashed = t.replace(/[^a-z]/g, ""), words = t.split(/[^a-z]+/).filter(Boolean);
+  return BAD_ANY.some(w => squashed.includes(w.trim())) || words.some(w => BAD_WORD.includes(w));
+}
 /* Alias: the player sets or changes it on their own page (blank = no alias). It shows on the wait list screens. */
 document.addEventListener("click", e => {
   if (!e.target.closest || !e.target.closest("#aliasEd") || !myCard) return; e.preventDefault();
   const cur = (roster[myCard] && roster[myCard].alias) || "", v = prompt("Your alias (shows on the wait list screens instead of your name). Leave blank for none.", cur);
   if (v === null) return; const alias = v.trim().slice(0, 20);
+  if (alias && aliasBad(alias)) { alert("That alias isn't allowed. Please pick another one."); return; }
   roster[myCard] = { ...(roster[myCard] || { name: nameOf(myCard) }), alias: alias || deleteField() };
   setDoc(ROSTREF, { [myCard]: { alias: alias || deleteField() } }, { merge: true }).catch(() => { $("warn").style.display = "block"; });
   setDoc(PROFREF, { [myCard]: { alias: alias || deleteField() } }, { merge: true }).catch(() => {});
