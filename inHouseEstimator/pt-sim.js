@@ -23,6 +23,9 @@ const BASE = CASINO !== "edh" ? {} : {
   5: { game: "Ultimate Texas Hold'em", seats: [1, 2, 3, 4, 5, 6, 7] } };
 const HOUR_W = [1.25, .4, .2, .1, .05, .05, .05, .1, .2, .3, .45, .6, .75, .8, .8, .8, .9, 1.05, 1.5, 1.65, 1.7, 1.7, 1.6, 1.5];   // busiest 6 PM-1 AM, really slow overnight
 const DAY_W = [1.25, .7, .75, .85, 1, 1.45, 1.6];
+/* Which poker game a test player signs up for: most play 1/2 or 1/3 No-Limit Hold'em; the rest is spread over other games. */
+const POKER_PICK = [["1/2", "No-Limit Hold'em", 45], ["1/3", "No-Limit Hold'em", 40], ["2/5", "No-Limit Hold'em", 6], ["1/2", "Pot-Limit Omaha (PLO)", 5], ["4/8", "Limit Hold'em", 2], ["1/2", "PLO Hi-Lo (PLO8)", 2]];
+const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 9, POKER_BREAK = 5;           // open a poker game at 9 waiting; it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
 const me = Math.random().toString(36).slice(2);
@@ -353,6 +356,13 @@ export function startSim(dbIn, onStatus) {
       const breakAt = POKER_BREAK;   // down to 4 players, the game breaks (day or night)
       for (const [n, t] of Object.entries(T).filter(([, t]) => t.poker)) {
         if (!t.variant) { const v = { variant: "No-Limit Hold'em", stakes: "1/3" }; tablelist[n] = { ...(tablelist[n] || {}), ...v }; setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail); t.variant = v.variant; t.stakes = v.stakes; t.gname = "1/3 No-Limit Hold'em"; }
+        /* Closed and empty: if another game's list has enough to start (and this one doesn't), switch the table to that game. */
+        const walkIns = nm => { const g = Object.keys(games).find(k => games[k] && games[k].name === nm); return g ? listOf(g).filter(([, v]) => !v.call).length : 0; };   // looks only, never makes a list
+        if (!isOpen(n) && !players(n).length && walkIns(t.gname) < POKER_OPEN) {
+          const go = POKER_PICK.map(g => g[0] + " " + g[1]).find(nm => walkIns(nm) >= POKER_OPEN);
+          if (go) { const g = POKER_PICK.find(x => x[0] + " " + x[1] === go), v = { variant: g[1], stakes: g[0] };
+            tablelist[n] = { ...(tablelist[n] || {}), ...v }; setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail); t.variant = v.variant; t.stakes = v.stakes; t.gname = go; }
+        }
         const gid = gidFor(t.gname), L = listOf(gid).filter(([, v]) => !v.call), pl = players(n);
         if (!isOpen(n) && L.length >= POKER_OPEN) { open[n] = { ...(open[n] || {}), open: true, sim: true }; setDoc(R("tables"), { [n]: open[n] }, { merge: true }).catch(fail); }
         else if (isOpen(n) && open[n].sim && pl.length < breakAt && pl.every(([, p]) => p.sim) && now - (open[n].simAt || 0) > 20 * MIN) {
@@ -382,7 +392,8 @@ export function startSim(dbIn, onStatus) {
         let r = Math.random() * wts.reduce((a, b) => a + b, 0), i = 0; while ((r -= wts[i]) > 0 && i < pool.length - 1) i++;
         const c = pool.splice(i, 1)[0], Ty = typeOf(c), wantsPoker = Ty.games.includes("Poker") && Math.random() < (Ty.poker || (Ty.games.length === 1 ? 1 : .35)) * (hr >= 2 && hr < 9 && !Ty.night ? .1 : 1);   // poker players don't come in overnight
         if (wantsPoker) {
-          const pk = Object.entries(T).find(([, t]) => t.poker); if (!pk) continue;
+          const want = pickPoker(), pk = Object.entries(T).find(([, t]) => t.poker && t.gname === want.gname);   // a table running the game they want (if any)
+          if (!pk) { addWait(c, gidFor(want.gname), Math.random() < .5); continue; }   // not running: on its list (starts an interest list)
           const [n, t] = pk, gid = gidFor(t.gname), fs = isOpen(n) ? freeSeats(n, t) : [];
           if (Math.random() < .5) addWait(c, gid, true);             // calls ahead
           else if (fs.length && !listOf(gid).length) sit(c, n, fs[0], t);
