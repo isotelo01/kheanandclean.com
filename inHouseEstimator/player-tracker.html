@@ -1284,6 +1284,22 @@ async function signInStart() {
     if (d.length !== 10) { $("siMsg").textContent = "Enter all 10 digits."; return; }
     const h = await sha(d), found = idx["h_" + h];
     if (found) { signedIn(found); return; }
+    if (reqT && reqS) {   // seat link / NFC chip, number not in the system: they sit as a guest at that seat
+      $("siBox").innerHTML = `<div class="who" style="font-size:22px">Not in the system</div><p class="note">We couldn't find that number.</p>
+        <button class="btn" id="siGuest" style="width:100%;margin-top:10px">Log in as guest</button>
+        <button class="btn ghost" id="siAgain" style="width:100%;margin-top:8px">Try another number</button><p class="note" id="siMsg" style="color:#fca5a5"></p>`;
+      $("siAgain").onclick = () => full("");
+      $("siGuest").onclick = async () => {
+        let st = {}, gs = {};
+        try { const [a, g] = await Promise.all([getDoc(REF), getDoc(GUESTREF)]); st = a.exists() ? a.data() : {}; gs = g.exists() ? g.data() : {}; } catch (e) {}
+        const taken = Object.values(st).some(p => p && p.status === "seated" && (p.table || 1) === reqT && p.seat === reqS)
+                   || Object.values(gs).some(g => g && !g.end && g.t === reqT && g.s === reqS);
+        if (taken) { $("siMsg").textContent = "Someone's already in that seat. Please pick another seat."; return; }
+        saveGuest("g" + Date.now(), { t: reqT, s: reqS, start: Date.now(), end: null, to: null });
+        $("siBox").innerHTML = `<div class="who" style="font-size:22px">You're in!</div><p class="note">Logged in as a guest at table ${reqT}, seat ${reqS}.</p>`;
+      };
+      return;
+    }
     siStep("Welcome!", "First time here. What's your name?", "Your name", "Get my code", async name => {
       if (!name) { $("siMsg").textContent = "Enter your name."; return; }
       const id = "P" + Date.now().toString(36).toUpperCase();   // new player file
