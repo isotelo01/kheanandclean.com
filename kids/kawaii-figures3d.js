@@ -131,6 +131,35 @@ const BUILD = {
     [[-.32, 3.12, .62, 0], [.32, 3.1, .62, 1], [-.6, 2.95, .55, 2]].forEach(([x, y, z, c]) => ball(g, .2, mat(RB[c], { roughness: .7 }), [x, y, z]));   // bangs around the horn
     for (let k = 0; k < 5; k++) ball(g, .18 - k * .015, mat(RB[k % 3], { roughness: .7 }), [0, .75 - k * .12, -.62 - k * .14]);   // rainbow tail
     return g;
+  },
+  shootingstar() {   // Shooting Star (drawn by Tevy): white unicorn, gold striped horn, extra-long blue/green/pink mane down one side, little wings, lashes
+    const g = chibi({ fur: '#ffffff', belly: '#fbf1ff', limb: '#ffffff' });
+    const MANE = ['#6ec3ff', '#7be07b', '#ff7ad1'];   // blue, green, pink
+    [-1, 1].forEach(sd => {
+      const e = new THREE.Mesh(new THREE.ConeGeometry(.26, .7, 24), mat('#ffffff')); e.position.set(sd * .66, 3.25, -.15); e.rotation.z = -sd * .3; g.add(e);   // ears
+      const i = new THREE.Mesh(new THREE.ConeGeometry(.14, .44, 24), mat('#ffc2e0')); i.position.set(sd * .66, 3.2, -.02); i.rotation.z = -sd * .3; g.add(i);
+      [0, 1].forEach(k => stick(g, .022, .2, '#3a2340', [sd * (.55 + k * .04), 2.5 + k * .08, .93], [0, 0, sd * (.7 + k * .4)]));   // little lashes
+      const w = new THREE.Group(); w.position.set(sd * .4, 1.2, -.5); w.rotation.set(0, sd * -.5, sd * -.35); g.add(w);   // little wings
+      [0, 1, 2].forEach(k => ball(w, .3 - k * .06, k ? '#d9e9ff' : '#ffffff', [sd * (.25 + k * .22), .1 - k * .16, 0], [1.4, .5, .25], [0, 0, sd * (.3 + k * .25)]));
+    });
+    smile(g, 2.02, 1.08);
+    const gold = mat('#ffd34d', { metalness: .6, roughness: .25, emissive: '#ffb800', emissiveIntensity: .15 });
+    const horn = new THREE.Group(); horn.position.set(0, 3.2, .45); horn.rotation.x = .35; g.add(horn);
+    const hc = new THREE.Mesh(new THREE.ConeGeometry(.15, .9, 24), gold); hc.position.y = .45; horn.add(hc);
+    [.15, .35, .55].forEach((y, k) => { const r = new THREE.Mesh(new THREE.TorusGeometry(.13 - k * .035, .022, 8, 20), mat('#e59a1e')); r.position.y = y; r.rotation.x = Math.PI / 2 - .25; horn.add(r); });   // stripes
+    MANE.forEach((c, k) => {   // long mane: from the top of her head, over to one side, and all the way down
+      const m = mat(c, { roughness: .7 }), N = 16;
+      for (let j = 0; j < N; j++) {
+        const t = j / (N - 1), z = -.1 - k * .22;
+        const p = t < .5 ? (a => [1.32 * Math.sin(a), 2.25 + 1.15 * Math.cos(a), z])(t * 2 * Math.PI / 2)   // over the head
+                         : [1.32 - (t - .5) * .7, 2.25 - (t - .5) * 3.4, z - (t - .5) * .5];             // hanging down the side
+        ball(g, .26 - j * .007, m, p);
+      }
+    });
+    [[.2, 3.28, .55], [.5, 3.12, .72], [.78, 2.85, .74]].forEach(p => ball(g, .2, mat('#ff7ad1', { roughness: .7 }), p));   // pink lock in front of the ear
+    for (let k = 0; k < 6; k++) ball(g, .17 - k * .012, mat(MANE[k % 3], { roughness: .7 }), [0, .75 - k * .12, -.62 - k * .15]);   // tail
+    const star = new THREE.Mesh(new THREE.OctahedronGeometry(.12), gold); star.position.set(-1.3, 3.4, .3); g.add(star);   // a little sparkle
+    return g;
   }
 };
 
