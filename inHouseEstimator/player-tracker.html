@@ -68,7 +68,7 @@ body.tablemode #floor > :not(#tblBox){display:none}   /* table page: only the ta
 /* Player's own page (?card): one screen on the phone, QR always showing, always upright (portrait) even when the phone is turned sideways. */
 html.pv,html.pv body{height:100%;overflow:hidden}
 html.pv .wrap{height:100vh;height:100dvh;padding:10px 12px;display:flex;flex-direction:column}
-html.pv #player{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+html.pv #player:not([hidden]){flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
 html.pv #reqBox{margin-bottom:0!important;flex:none}
 html.pv #meBox{flex:1;min-height:0;overflow-y:auto}
 html.pv #qrMe{margin-top:0!important;flex:none;padding:10px}
@@ -1339,12 +1339,14 @@ function keepPortrait() {
   const h = document.documentElement; h.classList.add("pv");
   try { screen.orientation && screen.orientation.lock && screen.orientation.lock("portrait").catch(() => {}); } catch (e) {}
   const fit = () => {
-    const land = innerWidth > innerHeight, w = $("player").closest(".wrap");
+    /* the phone's own turn (not the screen size, which shrinks when the keyboard opens) */
+    const o = screen.orientation && screen.orientation.type, land = o ? o.startsWith("landscape") : Math.abs(window.orientation || 0) === 90, w = $("player").closest(".wrap");
     h.classList.toggle("turned", land);
     const ang = (screen.orientation && screen.orientation.angle) || (window.orientation || 0);
     w.style.transform = !land ? "" : (ang === 270 || ang === -90) ? "rotate(90deg) translateY(-100%)" : "rotate(-90deg) translateX(-100%)";
   };
   fit(); addEventListener("resize", fit); addEventListener("orientationchange", () => setTimeout(fit, 200));
+  if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener("change", fit);
 }
 function showMyQr() {
   if (!myCard || DEALERS[myCard] || !window.QRCode) return;
@@ -1375,7 +1377,7 @@ document.addEventListener("click", e => {
 $("notMe").onclick = e => { e.preventDefault(); try { localStorage.removeItem("playerTracker.card"); } catch (x) {} location.href = withCasino(location.pathname + "?join"); };
 
 if (myCard) { $("player").hidden = false; start(); showMyQr(); maybeRequestSeat(); keepPortrait(); }
-else if (params.has("join") || params.has("me")) signInStart();
+else if (params.has("join") || params.has("me")) { signInStart(); keepPortrait(); }   // sign-in screen stays upright too
 else {
   /* Floor view: staff only. */
   onAuthStateChanged(getAuth(app), u => {
