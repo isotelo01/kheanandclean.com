@@ -331,14 +331,18 @@ try {
   function buildGhosts() {
     scene.remove(ghostG); ghostG = new THREE.Group(); scene.add(ghostG);
     const who = {};
-    for (const [c, p] of Object.entries(state)) if (p && p.status === "seated" && (p.table || 1) === TNUM && p.seat) who[p.seat] = { name: nameOf(c), brk: !!p.breakAt };
+    /* The seat's heat sensor (real or simulated, "<table>_<seat>") decides if a body is there: signed in but cold = no body. */
+    const hs = n => heat[TNUM + "_" + n];
+    for (const [c, p] of Object.entries(state)) if (p && p.status === "seated" && (p.table || 1) === TNUM && p.seat) { const h = hs(p.seat);
+      who[p.seat] = { name: nameOf(c), brk: !!p.breakAt || (h ? !h.warm : false), notYet: !!p.simSit && !(h && h.warm), long: !p.simSit && Date.now() - (p.breakAt || (h && !h.warm ? h.at : Date.now())) > 10 * 60000 }; }
     for (const g of Object.values(guests)) if (g && !g.end && +g.t === TNUM && !who[g.s]) who[g.s] = { guest: true };
-    for (const n of Object.keys(LIVE).map(Number)) if (!who[n] && SEATL.includes(n) && liveWarm(n)) who[n] = { guest: true, live: true };   // real sensor: warm, nobody signed in = Guest
+    for (const n of Object.keys(LIVE).map(Number)) if (!who[n] && SEATL.includes(n) && liveWarm(n)) who[n] = { guest: true, live: true };
+    for (const n of SEATL) if (!who[n] && !LIVE[n] && hs(n) && hs(n).warm) who[n] = { guest: true, live: true };   // any seat sensor warm, nobody signed in = Guest   // real sensor: warm, nobody signed in = Guest
     for (const d of demo) if (!who[d] && SEATL.includes(d) && !LIVE[d]) who[d] = { demo: true };   // tapped in on this page (not saved)
     for (const i of SEATL) {
       const { out, st } = stoolAt(i), w = who[i];
       if (!w) { lab("Open", "#cbd5e1", st.x + out.x * 0.4, 2.0, st.z + out.z * 0.4, 0.34, ghostG); continue; }
-      if (w.brk) { lab(w.name.split(" ")[0] + " · break", "#60a5fa", st.x + out.x * 0.4, 2.0, st.z + out.z * 0.4, 0.34, ghostG); continue; }   // on break: seat held, nobody there
+      if (w.brk) { lab(w.name.split(" ")[0] + (w.notYet ? " · logged in" : " · break"), w.long ? "#ef4444" : "#60a5fa", st.x + out.x * 0.4, 2.0, st.z + out.z * 0.4, 0.34, ghostG); continue; }   // on break: seat held, nobody there
       const m = w.guest ? guestM : ghM, g = new THREE.Group(); g.position.set(st.x, 0, st.z); g.rotation.y = Math.atan2(out.x, out.z);   // -z faces the table
       const cap = (r, len, x, y, z, rx = 0) => { const o = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 12), m); o.position.set(x, y, z); o.rotation.x = rx; o.userData.part = "player"; o.userData.seat = i; g.add(o); };
       /* Full-size person sitting on the stool (seat top S), facing the table: tall torso, head, thighs along the seat,
@@ -466,6 +470,7 @@ try {
     onSnapshot(d("poc"), snap => { state = snap.exists() ? snap.data() : {}; buildGhosts(); }, () => {});
     onSnapshot(d("guests"), snap => { guests = snap.exists() ? snap.data() : {}; buildGhosts(); }, () => {});
     onSnapshot(d("profiles"), snap => { profiles = snap.exists() ? snap.data() : {}; buildGhosts(); }, () => {});
+    setInterval(buildGhosts, 30000);   // a break that passes 10 minutes turns red without waiting for new data
     onSnapshot(fsDoc(db, "playerTracker", "heat"), snap => { heat = snap.exists() ? snap.data() : {}; buildGhosts(); }, () => {});   // same doc the sensor writes and the Sensor Test page reads
     onSnapshot(d("roster"), snap => { roster = snap.exists() ? snap.data() : {}; buildGhosts(); }, () => {});
     });

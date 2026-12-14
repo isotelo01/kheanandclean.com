@@ -69,15 +69,20 @@ export function startSim(dbIn, onStatus) {
       wait[id] = v; setDoc(R("waitlist"), { [id]: v }, { merge: true }).catch(fail); };
     const home = c => !state[c] || !state[c].status || state[c].status === "out";
 
+    /* Heat sensors (simulated): same doc and keys the real seat sensors write ("<table>_<seat>": { warm, at }),
+       so plugging in real sensors just takes over. Logged in = seat held, clock stopped; the clock starts when the
+       sensor sees them sit down (warm). Get up = cold (break), sit back down = warm. */
+    const heatSet = (n, s, warm) => { if (!s) return; setDoc(fsDoc(D, "playerTracker", "heat"), { [n + "_" + s]: { warm, at: Date.now(), sim: true } }, { merge: true }).catch(fail); };
     function sit(c, n, s, t) {
-      const p = state[c] || { status: "out", totalMs: 0 }, T = typeOf(c);
-      save(c, { ...p, status: "seated", seat: s, table: +n, since: clockStart(open, n), waitAt: null, breakAt: null, sessionMs: 0, chair: null, sim: true,
-        simEnd: Date.now() + rnd(T.hrs[0], T.hrs[1]) * 60 * MIN, simNext: Date.now() + rnd(20, 70) * MIN });
-      log(c, "Seated at seat " + s, { tb: +n, sn: s });
+      const p = state[c] || { status: "out", totalMs: 0 }, T = typeOf(c), now = Date.now();
+      save(c, { ...p, status: "seated", seat: s, table: +n, since: null, waitAt: null, breakAt: now, sessionMs: 0, chair: null, sim: true,
+        simSit: now + rnd(.5, 3) * MIN, simEnd: now + rnd(T.hrs[0], T.hrs[1]) * 60 * MIN, simNext: null });
+      log(c, "Logged in at seat " + s + ", walking to the seat", { tb: +n, sn: s });
       if (!t.poker && T.bet[1]) { const b = Math.round(rnd(T.bet[0], T.bet[1]) / 5) * 5; log(c, "Wager $" + b + " (seat " + s + ")"); }
     }
     function leave(c, why) { const p = state[c]; if (!p || p.status !== "seated") return;
-      save(c, { status: "out", totalMs: liveMs(p), seat: null, since: null, waitAt: null, breakAt: null, chair: null });
+      if (!DEALERS[c]) heatSet(p.table || 1, p.seat, false);   // they get up and go: the seat's sensor goes cold
+      save(c, { status: "out", totalMs: liveMs(p), seat: null, since: null, waitAt: null, breakAt: null, chair: null, simSit: null });
       log(c, "Logged out" + (why ? " (" + why + ")" : "")); }
 
     /* Dealers on shift right now (Dealer Schedule weeks: Monday's date -> dealer -> 0..6 (Mon..Sun) -> shift id). */
@@ -215,10 +220,15 @@ export function startSim(dbIn, onStatus) {
       /* 1. Seated sim players: walk around (break), come back, or go home. */
       for (const [c] of simSeated) {
         const p = state[c]; if (!p || p.status !== "seated" || p.tourney) continue;   // (the tournament may have just moved them)
-        if (p.breakAt) { if (now >= p.simBack) { if (p.simBack - p.breakAt > 15 * MIN) leave(c, "away 15 min"); else { save(c, { ...p, breakAt: null, simBack: null, since: clockStart(open, p.table), simNext: now + rnd(20, 70) * MIN }); log(c, "Back at seat " + p.seat + " (table " + p.table + ")", { tb: p.table, sn: p.seat }); } } continue; }
+        if (p.simSit) {   // logged in, not sitting yet: they sit down, the sensor goes warm, the clock starts
+          if (now >= p.simSit) { heatSet(p.table, p.seat, true); save(c, { ...p, simSit: null, breakAt: null, since: clockStart(open, p.table), simNext: now + rnd(20, 70) * MIN }); log(c, "Heat sensor: sat down at seat " + p.seat + " (table " + p.table + "), clock started", { tb: p.table, sn: p.seat }); }
+          continue; }
+        if (p.breakAt) { if (now >= p.simBack) { if (p.simBack - p.breakAt > 15 * MIN) leave(c, "away 15 min"); else { heatSet(p.table, p.seat, true); save(c, { ...p, breakAt: null, simBack: null, since: clockStart(open, p.table), simNext: now + rnd(20, 70) * MIN }); log(c, "Heat sensor: back at seat " + p.seat + " (table " + p.table + ")", { tb: p.table, sn: p.seat }); } } continue; }
         if (now >= (p.simEnd || 0)) { leave(c); continue; }
         if (now >= (p.simNext || 0)) {
-          if (Math.random() < .5) { const m = Math.random() < .8 ? rnd(2, 12) : rnd(16, 25); save(c, { ...p, totalMs: liveMs(p), sessionMs: (p.sessionMs || 0) + (p.since ? now - p.since : 0), since: null, breakAt: now, simBack: now + m * MIN }); log(c, "Left seat " + p.seat + " (walking around), seat held"); }
+          if (Math.random() < .5) {   // quick trips mostly (bathroom, drink, car, smoke, call); now and then a long one (over 10 min = red)
+            const why = ["bathroom", "getting a drink", "to the car", "smoke break", "phone call", "ATM", "food"][Math.floor(Math.random() * 7)];
+            const m = Math.random() < .85 ? rnd(1, 8) : rnd(11, 25); heatSet(p.table, p.seat, false); save(c, { ...p, totalMs: liveMs(p), sessionMs: (p.sessionMs || 0) + (p.since ? now - p.since : 0), since: null, breakAt: now, simBack: now + m * MIN }); log(c, "Heat sensor: left seat " + p.seat + " (" + why + "), seat held"); }
           else save(c, { ...p, simNext: now + rnd(20, 70) * MIN });
         }
       }
