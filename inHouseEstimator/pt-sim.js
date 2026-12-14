@@ -25,7 +25,7 @@ const HOUR_W = [1.25, .4, .2, .1, .05, .05, .05, .1, .2, .3, .45, .6, .75, .8, .
 const DAY_W = [1.25, .7, .75, .85, 1, 1.45, 1.6];
 /* Which poker game a test player signs up for: most play the casino's popular games; the rest is spread over other games.
    EDH: just 2/3 No-Limit (most players) and 1/2 No-Limit. */
-const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 65], ["1/2", "No-Limit Hold'em", 35]]   // only these two, most play 2/3
+const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "No-Limit Hold'em", 1]]   // only these two: two thirds 2/3, one third 1/2
   : [["1/2", "No-Limit Hold'em", 45], ["1/3", "No-Limit Hold'em", 40], ["2/5", "No-Limit Hold'em", 6], ["1/2", "Pot-Limit Omaha (PLO)", 5], ["4/8", "Limit Hold'em", 2], ["1/2", "PLO Hi-Lo (PLO8)", 2]];
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 9, POKER_BREAK = 5;           // open a poker game at 9 waiting; it breaks when it gets down to 4 players
@@ -100,7 +100,7 @@ export function startSim(dbIn, onStatus) {
     const TABLES = () => { const t = {}; for (const [n, b] of Object.entries(BASE)) t[n] = { ...b };
       for (const [n, x] of Object.entries(tablelist)) { if (!x) continue; if (x.deleted) { delete t[n]; continue; }
         const seats = Array.isArray(x.seats) ? x.seats.map(Number) : (BASE[n] || {}).seats, g = x.game || (BASE[n] || {}).game;
-        if (g && seats) t[n] = { game: g, variant: x.variant || "", stakes: x.stakes || "", seats, tourney: !!x.simTourney }; }
+        if (g && seats) t[n] = { game: g, variant: x.variant || "", stakes: x.stakes || "", seats, tourney: !!x.simTourney, mustMove: !!x.mustMove, mmInto: x.mmInto ? +x.mmInto : 0 }; }
       for (const t2 of Object.values(t)) { t2.poker = isPokerName(t2.game) || !!t2.variant; t2.gname = t2.variant ? (t2.stakes ? t2.stakes + " " : "") + t2.variant : t2.game; }
       return t; };
     const isOpen = n => !!(open[n] && open[n].open);
@@ -360,21 +360,34 @@ export function startSim(dbIn, onStatus) {
         if (!t.variant) { const v = { variant: "No-Limit Hold'em", stakes: CASINO === "edh" ? "1/2" : "1/3" }; tablelist[n] = { ...(tablelist[n] || {}), ...v }; setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail); t.variant = v.variant; t.stakes = v.stakes; t.gname = v.stakes + " No-Limit Hold'em"; }
         /* Closed and empty: if another game's list has enough to start (and this one doesn't), switch the table to that game. */
         const walkIns = nm => { const g = Object.keys(games).find(k => games[k] && games[k].name === nm); return g ? listOf(g).filter(([, v]) => !v.call).length : 0; };   // looks only, never makes a list
-        if (!isOpen(n) && !players(n).length && walkIns(t.gname) < POKER_OPEN) {
+        const ownGame = CASINO === "edh" && POKER_PICK.some(x => x[0] + " " + x[1] === t.gname);   // EDH: a 1/2 or 2/3 table keeps its game
+        if (!isOpen(n) && !players(n).length && !ownGame && walkIns(t.gname) < POKER_OPEN) {
           const go = POKER_PICK.map(g => g[0] + " " + g[1]).find(nm => walkIns(nm) >= POKER_OPEN);
           if (go) { const g = POKER_PICK.find(x => x[0] + " " + x[1] === go), v = { variant: g[1], stakes: g[0] };
             tablelist[n] = { ...(tablelist[n] || {}), ...v }; setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail); t.variant = v.variant; t.stakes = v.stakes; t.gname = go; }
         }
         const gid = gidFor(t.gname), L = listOf(gid).filter(([, v]) => !v.call), pl = players(n);
-        if (!isOpen(n) && L.length >= POKER_OPEN) { open[n] = { ...(open[n] || {}), open: true, sim: true }; setDoc(R("tables"), { [n]: open[n] }, { merge: true }).catch(fail); }
+        if (!isOpen(n) && L.length >= POKER_OPEN) { open[n] = { ...(open[n] || {}), open: true, sim: true }; setDoc(R("tables"), { [n]: open[n] }, { merge: true }).catch(fail);
+          /* Must move: a second table opening for a game that's already running becomes its must-move game, feeding the main game. */
+          const main = Object.keys(T).find(k => +k !== +n && T[k].poker && T[k].gname === t.gname && isOpen(k) && !T[k].mustMove);
+          if (main) { const v = { mustMove: true, mmInto: String(main) }; tablelist[n] = { ...(tablelist[n] || {}), ...v }; setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail); t.mustMove = true; t.mmInto = +main; } }
         else if (isOpen(n) && open[n].sim && pl.length < breakAt && pl.every(([, p]) => p.sim) && now - (open[n].simAt || 0) > 20 * MIN) {
           pl.forEach(([c], i) => { leave(c, "game broke"); addWait(c, gid, false, 1 + i); });
           open[n] = { ...open[n], open: false }; setDoc(R("tables"), { [n]: open[n] }, { merge: true }).catch(fail);
+          if (t.mustMove) { const v = { mustMove: false, mmInto: "" }; tablelist[n] = { ...(tablelist[n] || {}), ...v }; setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail); t.mustMove = false; t.mmInto = 0; }   // must move broke
         }
         if (isOpen(n) && !open[n].simAt) { open[n].simAt = now; setDoc(R("tables"), { [n]: { simAt: now } }, { merge: true }).catch(fail); }
         if (!isOpen(n) && open[n] && open[n].simAt) { delete open[n].simAt; setDoc(R("tables"), { [n]: { simAt: deleteField() } }, { merge: true }).catch(fail); }
         /* Seat from the list: walk-ins (and callers who showed up), top of the list first. */
-        if (isOpen(n)) for (const s of freeSeats(n, t)) { const nx = listOf(gid).find(([, v]) => v.sim && !v.call && v.card && home(v.card)); if (!nx) break; delWait([nx[0]]); sit(nx[1].card, n, s, t); }
+        /* Must move: an open seat at the main game goes to the must-move player who's been there longest (first in, first out). */
+        const feeder = Object.keys(T).find(k => T[k].mustMove && +T[k].mmInto === +n && isOpen(k) && players(k).length);
+        if (isOpen(n) && feeder) for (const s of freeSeats(n, t)) {
+          const mm = players(feeder).filter(([, p]) => p.sim).sort((a, b) => (a[1].simPlayed || 0) - (b[1].simPlayed || 0))[0]; if (!mm) break;
+          const [c, p] = mm; heatSet(feeder, p.seat, false); save(c, { ...p, table: +n, seat: s, simPlayed: Date.now() }); heatSet(n, s, true);
+          log(c, "Moved from must move (Table " + feeder + ") to the main game, Table " + n + " seat " + s, { tb: +n, sn: s });
+        }
+        if (isOpen(n) && t.mustMove && !isOpen(t.mmInto)) { const v = { mustMove: false, mmInto: "" }; tablelist[n] = { ...(tablelist[n] || {}), ...v }; setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail); t.mustMove = false; t.mmInto = 0; }   // main game broke: this one is the main game now
+        if (isOpen(n) && !feeder) for (const s of freeSeats(n, t)) { const nx = listOf(gid).find(([, v]) => v.sim && !v.call && v.card && home(v.card)); if (!nx) break; delWait([nx[0]]); sit(nx[1].card, n, s, t); }
       }
       /* Callers: show up (Arrived: off the drop-off timer) or no-show (left to fall off after an hour). */
       for (const [id, v] of Object.entries(wait)) if (v && v.sim && v.call && !v.simNoShow && now >= v.simArrive) { const nv = { ...v }; delete nv.call; delete nv.simArrive; wait[id] = nv; setDoc(R("waitlist"), { [id]: { call: deleteField(), simArrive: deleteField() } }, { merge: true }).catch(fail); }
@@ -392,7 +405,7 @@ export function startSim(dbIn, onStatus) {
       while (arrivals-- > 0 && pool.length) {
         const wts = pool.map(c => { const Ty = typeOf(c); return Ty.perWk * (Ty.days && !Ty.days.includes(d.getDay()) ? .2 : 1) * jobFree(c, d) * (Ty.night && (hr >= 23 || hr < 6) ? 4 : 1); });   // their job decides when they're free (pt-people.js JOBS)   // night owls show up overnight   // they come in at their usual time
         let r = Math.random() * wts.reduce((a, b) => a + b, 0), i = 0; while ((r -= wts[i]) > 0 && i < pool.length - 1) i++;
-        const c = pool.splice(i, 1)[0], Ty = typeOf(c), wantsPoker = Ty.games.includes("Poker") && Math.random() < (Ty.poker || (Ty.games.length === 1 ? 1 : .35)) * (hr >= 2 && hr < 9 && !Ty.night ? .1 : 1);   // poker players don't come in overnight
+        const c = pool.splice(i, 1)[0], Ty = typeOf(c), wantsPoker = Ty.games.includes("Poker") && Math.random() < (Ty.poker || (Ty.games.length === 1 ? 1 : .35)) * (hr >= 2 && hr < 9 && !Ty.night ? .1 : 1) * (CASINO === "edh" ? (hr >= 21 || hr < 2 ? .25 : hr >= 18 ? .5 : 1) : 1);   // poker players don't come in overnight; EDH poker tapers off in the evening
         if (wantsPoker) {
           const want = pickPoker(), pk = Object.entries(T).find(([, t]) => t.poker && t.gname === want.gname);   // a table running the game they want (if any)
           if (!pk) { addWait(c, gidFor(want.gname), Math.random() < .5); continue; }   // not running: on its list (starts an interest list)
