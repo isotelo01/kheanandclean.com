@@ -1,5 +1,5 @@
 /* Promotions shared by the Floor and Promotions pages.
-   - Hourly money pays itself: while either page is open, each seated player's hourly promo money for today is saved
+   - Hourly money (poker only) pays itself: while either page is open, each seated player's hourly promo money for today is saved
      to Given (one line per player, per promo, per day, kept up to date about once a minute). No Give button needed.
    - waitingFor(): logged-in (seated) players and the promotions waiting on them, for the pop-ups.
    Data: playerTracker/promos, playerTracker/promoAvail, playerTracker/promoGiven (same as promotions.html). */
@@ -20,7 +20,7 @@ export function autoPayHourly({ state, promos, given, gameOf, isPlayer, nameOf, 
   for (const [pid, v] of Object.entries(promos || {})) {
     if (!v || v.type !== "hourly") continue;
     for (const [c, p] of Object.entries(state || {})) {
-      if (!p || !isPlayer(c)) continue;
+      if (!p || !isPlayer(c) || gameOf(p.table || 1) !== "Poker") continue;   // hourly money is poker only
       const amt = hourlyAmt(p, v, gameOf);
       if (amt <= 0) continue;
       const id = "h" + day + "_" + pid + "_" + c, had = given[id];
