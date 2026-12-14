@@ -115,7 +115,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, arrayUnion, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { ROSTER, DEALERS, CASINO, casinoDoc, withCasino, chairForSeat, clockStart } from "./pt-people.js";   // 200 test players, 10 test dealers
-import { RAIL_BLACK, POKER_CORNER, tgPath, tgBackPath, tgRailPath, rrPt, evenAng } from "./pt-tables.js";   // master table shapes
+import { RAIL_BLACK, tgPath, tgBackPath, tgRailPath } from "./pt-tables.js";   // master table shapes
 import { startSim } from "./pt-sim.js";
 import { POKER_GAMES, TABLE_GAMES } from "./pg-menu.js";
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
@@ -203,15 +203,12 @@ const OX = 200, OY = 140, OW = 200, OH = 88;   // wider (was 160)
 /* Dealer end: the padded rail stops GAP_W either side of center, the felt runs out to a thin rail there.
    Overhead light (table coordinates before the turn: y 196 here is near the top of the screen). */
 const GAP_W = 58, LX = 200, LY = 196;
-/* Poker table shape: a rectangle with big rounded corners (not a football oval). OK = corner radius of the felt. */
-const OK = Math.round(OH * POKER_CORNER);
 /* The whole table is turned 180° so the dealer sits at the bottom of the screen (seat 1 still on the dealer's left). */
 const FY = 136, flip = (x, y) => [400 - x, 2 * FY - y];
 const seatXY = k => {   // k = 0-based position in TB.seats
   if (TB.shape === "oval") {
-    const a = evenAng((k + 1) / (TB.seats.length + 1), OW - 20, OH - 22, OK - 21);
-    const [dx, dy] = rrPt(a, OW - 20, OH - 22, OK - 21);
-    return flip(OX + dx, OY + dy);   // close to the rail: room in the middle for the stakes
+    const a = -Math.PI / 2 + (k + 1) * 2 * Math.PI / (TB.seats.length + 1);
+    return flip(OX + Math.cos(a) * (OW - 20), OY + Math.sin(a) * (OH - 22));   // close to the rail: room in the middle for the stakes
   }
   const a = Math.PI * ((k + 1) / (TB.seats.length + 1));
   return flip(cx + Math.cos(a) * (r - 38), cy + Math.sin(a) * (r - 38));
@@ -351,12 +348,12 @@ function tableBody(d) {
   const dealerBox = (y) => `<rect x="140" y="${y}" width="120" height="24" rx="6" fill="#222" stroke="var(--gold)"/>`
     + `<text x="200" y="${y + 17}" fill="var(--gold)" font-size="11" font-weight="700" text-anchor="middle">${esc(d ? nameOf(d) : "NO DEALER")}</text>`;
   if (TB.shape === "oval") {   // poker: oval felt, one-piece rail all the way around
-    const fx = OX - OW, fy = OY - OH, fw = OW * 2, fh = OH * 2, rx = OK;
+    const fx = OX - OW, fy = OY - OH, fw = OW * 2, fh = OH * 2, rx = OH;
     /* Padded rail as one path (centerline 8 outside the felt) that stops at the dealer's spot with a rounded end
        on each side; the thin dealer rail runs between them. */
-    const y0 = fy - 8, y1 = fy + fh + 8, x0 = fx - 8, x1 = fx + fw + 8, R8 = rx + 8, gl = OX - GAP_W, gr = OX + GAP_W;
-    const rail = `M${gr + 8} ${y0} L${x1 - R8} ${y0} A${R8} ${R8} 0 0 1 ${x1} ${y0 + R8} L${x1} ${y1 - R8} A${R8} ${R8} 0 0 1 ${x1 - R8} ${y1}`
-      + ` L${x0 + R8} ${y1} A${R8} ${R8} 0 0 1 ${x0} ${y1 - R8} L${x0} ${y0 + R8} A${R8} ${R8} 0 0 1 ${x0 + R8} ${y0} L${gl - 8} ${y0}`;   // rounded-corner rectangle, straight to the dealer's spot; the round line ends give it a radius end
+    const y0 = fy - 8, R8 = rx + 8, xl = fx - 8 + R8, xr = fx + fw + 8 - R8, gl = OX - GAP_W, gr = OX + GAP_W;
+    const rail = `M${gr + 8} ${y0} L${xr} ${y0} A${R8} ${R8} 0 0 1 ${xr} ${y0 + 2 * R8}`
+      + ` L${xl} ${y0 + 2 * R8} A${R8} ${R8} 0 0 1 ${xl} ${y0} L${gl - 8} ${y0}`;   // straight to the dealer's spot; the round line ends give it a radius end
     const ty = fy - 15;   // thin dealer rail (outer edge of the table)
     const felt = f => `<rect x="${fx}" y="${fy}" width="${fw}" height="${fh}" rx="${rx}" ${f}/><rect x="${gl - 6}" y="${ty}" width="${GAP_W * 2 + 12}" height="${fy - ty + 0.5}" ${f}/>`;   // felt out to the dealer rail (no overlap, so no seam)
     return `<rect x="${fx - 14}" y="${fy - 22}" width="${fw + 28}" height="${fh + 28}" rx="${rx + 14}" fill="#000" opacity=".55" filter="url(#tblSh)"/>`   // floor shadow, away from the light
