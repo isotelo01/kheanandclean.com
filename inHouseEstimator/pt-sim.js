@@ -24,8 +24,8 @@ const BASE = CASINO !== "edh" ? {} : {
 const HOUR_W = [1.25, .4, .2, .1, .05, .05, .05, .1, .2, .3, .45, .6, .75, .8, .8, .8, .9, 1.05, 1.5, 1.65, 1.7, 1.7, 1.6, 1.5];   // busiest 6 PM-1 AM, really slow overnight
 const DAY_W = [1.25, .7, .75, .85, 1, 1.45, 1.6];
 /* Which poker game a test player signs up for: most play the casino's popular games; the rest is spread over other games.
-   EDH is known for 1/2 No-Limit, 2/3 No-Limit and 4/8 Omaha Hi-Lo (8 or better). */
-const POKER_PICK = CASINO === "edh" ? [["1/2", "No-Limit Hold'em", 45], ["2/3", "No-Limit Hold'em", 40], ["4/8", "Limit Omaha Hi-Lo (O8)", 15]]   // only these three, no fringe games
+   EDH: just 2/3 No-Limit (most players) and 1/2 No-Limit. */
+const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 65], ["1/2", "No-Limit Hold'em", 35]]   // only these two, most play 2/3
   : [["1/2", "No-Limit Hold'em", 45], ["1/3", "No-Limit Hold'em", 40], ["2/5", "No-Limit Hold'em", 6], ["1/2", "Pot-Limit Omaha (PLO)", 5], ["4/8", "Limit Hold'em", 2], ["1/2", "PLO Hi-Lo (PLO8)", 2]];
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 9, POKER_BREAK = 5;           // open a poker game at 9 waiting; it breaks when it gets down to 4 players
@@ -119,7 +119,7 @@ export function startSim(dbIn, onStatus) {
       const id = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
       const gname = (games[gid] || {}).name || "", nl = /no-?limit/i.test(gname);
       if (!front && Math.random() < (nl ? .5 : .4)) {   // players sign up for more than one game; no-limit players for other no-limit stakes (1/2, 1/3, 2/5)
-        let other = Object.keys(games).filter(g => g !== gid && !onList(c).some(([, w]) => w.game === g) && (CASINO !== "edh" || POKER_PICK.some(x => x[0] + " " + x[1] === (games[g] || {}).name)));   // EDH: second list is one of its three games only
+        let other = Object.keys(games).filter(g => g !== gid && !onList(c).some(([, w]) => w.game === g) && (CASINO !== "edh" || POKER_PICK.some(x => x[0] + " " + x[1] === (games[g] || {}).name)));   // EDH: second list is one of its two games only
         if (nl) { const st = (CASINO === "edh" ? ["1/2", "2/3"] : ["1/2", "1/3", "2/5"]).filter(x => !gname.startsWith(x + " ")); other = [gidFor(st[Math.floor(Math.random() * st.length)] + " No-Limit Hold'em")].filter(g => g !== gid && !onList(c).some(([, w]) => w.game === g)); }
         if (other.length) { const g2 = other[Math.floor(Math.random() * other.length)], id2 = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
           wait[id2] = { name: ROSTER[c], card: c, game: g2, at: Date.now(), sim: true, simGiveUp: Date.now() + rnd(30, 120) * MIN }; setDoc(R("waitlist"), { [id2]: wait[id2] }, { merge: true }).catch(fail); } }
