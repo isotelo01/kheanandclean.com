@@ -37,6 +37,7 @@ svg{display:block;width:100%;height:auto}
 .note{background:rgba(227,182,74,.12);border:1px solid rgba(227,182,74,.4);border-radius:10px;padding:8px 12px;font-size:14px;margin-bottom:14px}
 .tag{display:inline-block;font-size:11px;font-weight:800;border-radius:6px;padding:1px 6px;color:#000;background:var(--gold);margin-right:6px}
 .tag.k-promo{background:var(--ok)}.tag.k-hourly{background:#7dd3fc}.tag.k-event{background:#d8b4fe}.tag.k-closed{background:var(--bad)}.tag.k-other{background:#cbd5e1}
+.pm{width:100%;border-collapse:collapse;font-size:14px}.pm th,.pm td{text-align:left;padding:6px 8px;border-bottom:1px solid rgba(255,255,255,.1)}.pm th{color:var(--gold);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
 </style>
 </head>
 <body>
@@ -46,6 +47,9 @@ svg{display:block;width:100%;height:auto}
   <div id="sample" class="note" hidden>Sample history (made up) until there are enough real visits. Real numbers take over on their own.</div>
   <div class="dh"><button class="btn ghost sm" id="prev">&lsaquo;</button><input id="day" type="date"><button class="btn ghost sm" id="next">&rsaquo;</button><button class="btn ghost sm" id="today">Today</button><b id="dayLbl" style="margin-left:6px"></b></div>
   <div class="cards" id="cards"></div>
+  <!-- Poker money: hands dealt and drop collected, live for today, one line per day after that. -->
+  <div class="box sec"><div class="lbl" style="margin-bottom:10px">Poker money this day <span class="fl" id="pmLive"></span></div><div id="pmDay"></div>
+    <div class="lbl" style="margin:14px 0 8px">Last 14 days</div><div id="pmDays"></div></div>
   <div class="box sec"><div class="lbl" style="margin-bottom:6px">On the calendar</div><div id="onCal"></div></div>
   <div class="box sec"><div class="lbl" style="margin-bottom:10px">Player mix this day</div><div id="mix"></div></div>
   <div class="box sec"><div class="lbl" style="margin-bottom:10px">Players seated, hour by hour</div><div class="bars" id="bars"></div><div class="hrs" id="hrs"></div>
@@ -63,6 +67,25 @@ import { db, TREF, CALREF, sub, esc, $ } from "./tourney.js";
 import { runsOn, isoOf, DAYS_FULL } from "./repeat.js";
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
 const LOGREF = casinoDoc(fsDoc)(db, "playerTracker", "log");
+const HANDSREF = casinoDoc(fsDoc)(db, "playerTracker", "pokerHands");   // { "2026-12-13": { table: { game, hands, drop, jp } } }
+let pokerHands = {};
+const usd = n => "$" + (Math.round((n || 0) * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+function drawMoney() {
+  const today = isoOf(new Date()), D = pokerHands[sel] || {};
+  const sum = d => Object.values(d || {}).reduce((a, t) => ({ hands: a.hands + (+t.hands || 0), drop: a.drop + (+t.drop || 0), jp: a.jp + (+t.jp || 0) }), { hands: 0, drop: 0, jp: 0 });
+  const t = sum(D);
+  $("pmLive").textContent = sel === today ? "· live, updates as hands are dealt" : "";
+  const rows = Object.entries(D).sort((a, b) => +a[0] - +b[0]).map(([n, x]) => `<tr><td>Table ${esc(n)}</td><td>${esc(x.game || "")}</td><td>${(+x.hands || 0).toLocaleString()}</td><td>${usd(x.drop)}</td><td>${usd(x.jp)}</td></tr>`).join("");
+  $("pmDay").innerHTML = t.hands ? `<div class="cards" style="margin:0 0 10px"><div class="box"><div class="hint">Drop (house)</div><b>${usd(t.drop)}</b></div>
+      <div class="box"><div class="hint">Jackpot drop</div><b>${usd(t.jp)}</b></div><div class="box"><div class="hint">Hands dealt</div><b>${t.hands.toLocaleString()}</b></div>
+      <div class="box"><div class="hint">Drop per hand</div><b>${usd(t.drop / t.hands)}</b></div></div>
+    <table class="pm"><tr><th>Table</th><th>Game</th><th>Hands</th><th>Drop</th><th>Jackpot</th></tr>${rows}</table>`
+    : `<div class="fl">No poker hands dealt ${sel === today ? "yet today" : "this day"}.</div>`;
+  const days = [...Array(14)].map((_, i) => shift(today, -i));
+  $("pmDays").innerHTML = `<table class="pm"><tr><th>Day</th><th>Hands</th><th>Drop</th><th>Jackpot</th></tr>${days.map(d => { const x = sum(pokerHands[d]);
+    return `<tr data-pmday="${d}" style="cursor:pointer${d === sel ? ";color:var(--gold)" : ""}"><td>${new Date(d + "T12:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}${d === today ? " (today)" : ""}</td><td>${x.hands.toLocaleString()}</td><td>${usd(x.drop)}</td><td>${usd(x.jp)}</td></tr>`; }).join("")}</table>`;
+}
+document.addEventListener("click", e => { const r = e.target.closest("[data-pmday]"); if (r) { sel = r.dataset.pmday; draw(); } });
 const KIND = { promo: "Promo day", hourly: "Hourly promo", event: "Event", closed: "Holiday / closed", other: "Other" };
 const H = 36e5, D = 864e5;
 let events = [], cal = {}, tours = {}, sel = isoOf(new Date());
@@ -124,6 +147,7 @@ const hrLbl = h => (h % 12 || 12) + (h < 12 ? "a" : "p");
 const fmtH = n => n >= 100 ? Math.round(n).toLocaleString() : n.toFixed(1);
 
 function draw() {
+  try { drawMoney(); } catch (e) { console.error(e); }
   const S = sessions(), today = isoOf(new Date());
   $("day").value = sel;
   const wd = new Date(sel + "T12:00").getDay();
@@ -175,7 +199,7 @@ $("prev").onclick = () => { sel = shift(sel, -1); draw(); };
 $("next").onclick = () => { sel = shift(sel, 1); draw(); };
 $("today").onclick = () => { sel = isoOf(new Date()); draw(); };
 draw();
-sub(LOGREF, v => { events = v.events || []; draw(); }); sub(CALREF, v => { cal = v; draw(); }); sub(TREF, v => { tours = v; draw(); });
+sub(LOGREF, v => { events = v.events || []; draw(); }); sub(HANDSREF, v => { pokerHands = v; draw(); }); sub(CALREF, v => { cal = v; draw(); }); sub(TREF, v => { tours = v; draw(); });
 </script>
 </body>
 </html>
