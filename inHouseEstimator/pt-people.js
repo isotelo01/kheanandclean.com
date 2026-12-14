@@ -180,7 +180,10 @@ export const DEALERS = {
   "9152": "Molly Muck",       "1478": "Tex Turner",       "6402": "Jack Pott",
   "7718": "Dot Dealer",       "2365": "Gus Gutshot",      "4097": "Fay Fold",        "5531": "Cal Checkraise",   /* 21-25: so every shift in the test schedule is filled */
   "3846": "Snake Eyes Sam",   "6159": "Royal Flush Rhonda", "2908": "Double Down Dan", "8423": "High Roller Holly",
-  "1762": "Jackpot Jake",     "5094": "Pocket Rockets Ray", "7381": "Wild Card Wanda", "4615": "Boxcar Bobby"
+  "1762": "Jackpot Jake",     "5094": "Pocket Rockets Ray", "7381": "Wild Card Wanda", "4615": "Boxcar Bobby",
+  /* 30-37: enough dealers for the test schedule's busy weekends, nobody over 40 hours */
+  "2213": "Splash Pot Pete",  "3374": "Kicker Kim",       "4486": "Nuts Nolan",      "5627": "Muck Mandy",
+  "6748": "Burn Card Bev",    "7859": "Straddle Steve",   "8961": "Rivered Rosa",    "9073": "Bad Beat Bart"
 };
 
 /* 10 test chip runners: number -> name (scheduled on the Dealer Schedule page, Chip runners tab). */
