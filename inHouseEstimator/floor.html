@@ -468,8 +468,8 @@ document.addEventListener("click", e => {
       setDoc(TBLREF, { [n]: deleteField() }, { merge: true }).catch(fail);
       delete plan[n]; delete tables[n]; buildTables(); selT = 0; draw(); return;
     }
-    if (a === "rl") q.rot = ((q.rot || 0) - 15) % 360;
-    if (a === "rr") q.rot = ((q.rot || 0) + 15) % 360;
+    if (a === "rl") q.rot = ((q.rot || 0) - 5) % 360;   // 5 degrees a tap: fine turns for tables set on a curve
+    if (a === "rr") q.rot = ((q.rot || 0) + 5) % 360;
     if (a === "sm") q.scale = Math.max(.5, Math.round(((q.scale || 1) - .1) * 10) / 10);
     if (a === "lg") q.scale = Math.min(1.5, Math.round(((q.scale || 1) + .1) * 10) / 10);
     if (a === "reset") { q.rot = 0; q.scale = 1; }
@@ -623,10 +623,25 @@ $("plan").addEventListener("pointermove", e => {
   const p = planPt(e);
   const vb = $("plan").viewBox.baseVal;
   d.pos = { ...d.pos, x: Math.round(Math.min(Math.max(p.x - d.dx, -20), vb.width - 180)), y: Math.round(Math.min(Math.max(p.y - d.dy, -10), vb.height - 160)) };
+  /* Guidelines, not a lock: it only pulls in when you're within a few feet; keep dragging past and it lets go.
+     Line up: the table's centre snaps to other tables' centres (same row / same column), to the middle between two
+     tables, and to the same spacing as two tables already in that row or column. Gold guide lines show what it lined up with. */
+  const SN = 6, C = Object.keys(TABLES).filter(k => +k !== d.n).map(k => { const o = plan[k] || PLAN_DEFAULT[k]; return { x: o.x + 100, y: o.y + 91 }; });
+  const snap1 = (v, cands) => { let best = null; for (const c of cands) if (Math.abs(c - v) <= SN && (best === null || Math.abs(c - v) < Math.abs(best - v))) best = c; return best; };
+  const spaced = vals => { const out = []; for (const a of vals) for (const b of vals) if (b > a) out.push(b + (b - a), a - (b - a), (a + b) / 2); return out; };
+  let cx = d.pos.x + 100, cy = d.pos.y + 91;
+  const gy = snap1(cy, C.map(c => c.y)); if (gy !== null) cy = gy;
+  const gx0 = snap1(cx, C.map(c => c.x)), gxS = gx0 === null && gy !== null ? snap1(cx, spaced(C.filter(c => Math.abs(c.y - cy) < 1).map(c => c.x))) : null, gx = gx0 ?? gxS; if (gx !== null) cx = gx;
+  let gyS = null; if (gy === null && gx0 !== null) { gyS = snap1(cy, spaced(C.filter(c => Math.abs(c.x - cx) < 1).map(c => c.y))); if (gyS !== null) cy = gyS; }
+  d.pos = { ...d.pos, x: Math.round(cx - 100), y: Math.round(cy - 91) };
+  let gl = $("plan").querySelector("#snapGuides"); if (!gl) { gl = document.createElementNS("http://www.w3.org/2000/svg", "g"); gl.id = "snapGuides"; gl.setAttribute("pointer-events", "none"); $("plan").appendChild(gl); }
+  gl.innerHTML = (gx !== null ? `<line x1="${cx}" y1="0" x2="${cx}" y2="${vb.height}" stroke="#E3B64A" stroke-width="1.5" stroke-dasharray="6 5" opacity=".8"/>` : "")
+    + (gy !== null || gyS !== null ? `<line x1="0" y1="${cy}" x2="${vb.width}" y2="${cy}" stroke="#E3B64A" stroke-width="1.5" stroke-dasharray="6 5" opacity=".8"/>` : "");
   d.g.setAttribute("transform", tblXf(d.pos));
 });
 const endPlanDrag = e => {
   const d = planDrag; if (!d) return; planDrag = null;
+  { const gl = $("plan").querySelector("#snapGuides"); if (gl) gl.remove(); }   // guide lines go away when you let go
   if (d.moved) { plan[d.n] = d.pos; setDoc(PLANREF, { [d.n]: d.pos }, { merge: true }).catch(fail); }
   else if (e.type === "pointerup" && d.felt && !moveMode) { toggleOpen(d.n); return; }   // tap the felt: open/close the table
   else if (e.type === "pointerup") selT = selT === d.n ? 0 : d.n;   // tap the number (or anywhere else on it): its menu; tap again to let go
