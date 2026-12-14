@@ -400,12 +400,31 @@ function tableDeco(d) {
       + `<text x="200" y="${2 * FY - OY + 30}" fill="rgba(255,255,255,.8)" font-size="${lg ? 10 : 12}" font-weight="700" letter-spacing="${lg ? 1.5 : 3}" text-anchor="middle">${esc(gm)}</text>`
       + (stakes ? `<text x="200" y="${2 * FY - OY + 54}" fill="var(--gold)" font-size="24" font-weight="800" text-anchor="middle" filter="url(#numSh)">${esc(stakes)}</text>` : "")
       + (() => { const gi = gameInfo(); let y = 2 * FY - OY + (stakes ? 70 : 46); let t = "";   // buy-ins, then the drop, small and centered under the stakes
-          for (const line of [gi.buy, gi.drop]) if (line) { t += `<text x="200" y="${y}" fill="rgba(255,255,255,.85)" font-size="${line.length > 30 ? 8 : 10}" font-weight="700" text-anchor="middle">${esc(line)}</text>`; y += 11; }
+          for (const line of [gi.buy, gi.tiers ? "" : gi.drop]) if (line) { t += `<text x="200" y="${y}" fill="rgba(255,255,255,.85)" font-size="${line.length > 30 ? 8 : 10}" font-weight="700" text-anchor="middle">${esc(line)}</text>`; y += 11; }
+          if (gi.tiers) t += dropGrid(gi.tiers, y);
           return t; })();
   }
   return dealerBox(2 * FY - (cy - 24))
     + `<image href="../images/edh-casino-logo.png" x="${cx - 30}" y="${2 * FY - cy - 84}" width="60" height="47" opacity=".9"/>`
     + label(2 * FY - cy - 20);
+}
+/* Poker drop by players, each tier in its own parentheses with the player count in blue:
+     DROP (≤4 $1) (5 $2) (6 $4) (7+ $5)
+     + $1 jackpot at 5+ players          (only when there's a jackpot; per tier if they differ) */
+function dropGrid(tiers, y) {
+  const n = tiers.length, P = "#7dd3fc", pl = (x, k) => k === 0 ? "≤" + x.p : k === n - 1 ? x.p + "+" : String(x.p);
+  const line = (head, parts) => `<text x="200" y="${y}" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">${head}${parts}</text>`;
+  let t = line(`<tspan fill="rgba(255,255,255,.65)">DROP </tspan>`,
+    tiers.map((x, k) => `(<tspan fill="${P}">${esc(pl(x, k))}</tspan> ${esc(money(x.drop || 0))})`).join(" "));
+  const jp = tiers.map((x, k) => [x, k]).filter(([x]) => +x.jp);
+  if (jp.length) {
+    y += 11;
+    const same = jp.every(([x]) => +x.jp === +jp[0][0].jp), from = jp[0][0].p;
+    t += same && jp.length === tiers.filter(x => x.p >= from).length
+      ? `<text x="200" y="${y}" fill="var(--gold)" font-size="9" font-weight="700" text-anchor="middle">+ ${esc(money(jp[0][0].jp))} jackpot at <tspan fill="${P}">${esc(from + "+")}</tspan> players</text>`
+      : line(`<tspan fill="var(--gold)">JACKPOT </tspan>`, jp.map(([x, k]) => `(<tspan fill="${P}">${esc(pl(x, k))}</tspan> <tspan fill="var(--gold)">${esc(money(x.jp))}</tspan>)`).join(" "));
+  }
+  return t;
 }
 /* The game's drop and buy-ins, live from its Game Profile (poker: by players or percent; table games: flat or by action).
    Poker shows them on the felt under the stakes; table games show the drop in the pill at the top left. */
@@ -420,6 +439,7 @@ function gameInfo() {
     if (mode === "pct") out.drop = "Drop " + (+p.dropPct || 10) + "% max " + money(+p.dropCap || 5) + (+p.jp ? " + " + money(p.jp) + " jackpot" : "");
     else {
       const t = (p.dropTiers && p.dropTiers.length ? p.dropTiers : [{ p: 4, drop: 1, jp: 0 }, { p: 5, drop: 2, jp: 1 }, { p: 6, drop: 4, jp: 1 }, { p: 7, drop: 5, jp: 1 }]).slice().sort((a, b) => a.p - b.p);
+      out.tiers = t;   // poker felt shows these as a small grid
       out.drop = "Drop: " + t.map((x, i) => (i === 0 ? "≤" + x.p + " " : i === t.length - 1 ? x.p + "+ " : x.p + " ") + money(x.drop || 0) + (+x.jp ? "+" + (+x.jp) : "")).join(" · ");   // ≤4 $1 · 5 $2+1 (drop + jackpot)
     }
     const n = v => String(v || "").replace(/^\$/, "").trim();
