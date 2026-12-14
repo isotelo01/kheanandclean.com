@@ -241,8 +241,12 @@ export function startSim(dbIn, onStatus) {
       if (lock.owner !== me && Date.now() - (lock.at || 0) < LOCK_MS) { onStatus && onStatus({ driving: false }); return; }
       lock = { ...lock, owner: me, at: Date.now() }; setDoc(R("simlock"), { owner: me, at: lock.at }, { merge: true }).catch(fail);
       const now = Date.now(), d = new Date(), T = TABLES(), events = [];
-      /* Some days are just busier than others: a steady-for-the-day mood from the date (0.65x to 1.4x), plus a small drift through the day. */
-      const ds = +isoOf(d).replace(/-/g, ""), dayMood = .65 + (((ds * 9301 + 49297) % 233280) / 233280) * .75, drift = 1 + .15 * Math.sin(d.getHours() / 3 + ds % 7);
+      /* Some days are busier than others, at random but on a bell curve: most days near normal (about 1 in 3 more than
+         15% off), a few big outliers (about 1 in 30 days a rush or a dead day). Fixed for the day (picked from the date), plus a small drift through the day. */
+      const ds = +isoOf(d).replace(/-/g, ""), rr = k => { const x = Math.sin(ds * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
+      const bell = Math.sqrt(-2 * Math.log(rr(1) || .5)) * Math.cos(2 * Math.PI * rr(2));   // normal curve, middle = 0
+      const dayMood = Math.min(1.8, Math.max(.5, 1 + .15 * bell + (rr(3) < .033 ? (rr(4) < .5 ? -.4 : .5) : 0)));
+      const drift = 1 + .12 * Math.sin(d.getHours() / 3 + rr(5) * 6.28);
       const target = Math.max(2, Math.round(4 * DAY_W[d.getDay()] * HOUR_W[d.getHours()] * dayMood * drift));   // slow room: about 2 to 10 players (was 14x)
       const simSeated = Object.entries(state).filter(([c, p]) => p && p.sim && p.status === "seated" && !DEALERS[c] && !p.tourney);
       tourneyTick(now, T);   // the day-shift tournament (below): takes over tables while it runs
