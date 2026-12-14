@@ -28,6 +28,9 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidd
 /* Table number, top right next to the gear. */
 #refresh{position:fixed;top:calc(env(safe-area-inset-top) + 8px);left:10px;z-index:30;width:44px;height:44px;border-radius:50%;border:1px solid var(--gold);background:rgba(11,18,32,.85);color:var(--gold);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
 #refresh svg{width:22px;height:22px}
+/* The game's drop (from its Game Profile), top left next to the refresh button. */
+#dropPill{position:fixed;top:calc(env(safe-area-inset-top) + 8px);left:64px;z-index:30;min-height:44px;max-width:calc(100vw - 260px);padding:6px 16px;border-radius:22px;border:1px solid var(--gold);background:rgba(11,18,32,.85);color:var(--gold);font:700 17px/1.3 system-ui,sans-serif;display:flex;align-items:center}
+#dropPill[hidden]{display:none}
 #tnum{position:fixed;top:calc(env(safe-area-inset-top) + 8px);right:64px;z-index:30;height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--gold);background:rgba(11,18,32,.85);color:var(--gold);font:800 22px/42px system-ui,sans-serif;letter-spacing:.04em}
 .mbox .tabs{margin:0;justify-content:flex-start}
 .mbox .tabs a{min-width:48px;height:48px;font-size:18px}
@@ -99,6 +102,7 @@ input{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-ra
 <button id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 <button id="refresh" aria-label="Refresh" title="Refresh" onclick="location.reload()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>
 <div id="tnum"></div>
+<div id="dropPill" hidden></div>
 <div class="warn" id="warn">Not syncing with the server.</div>
 <div id="reqs"></div>
 <svg id="tbl" viewBox="-24 0 448 272" preserveAspectRatio="xMidYMid meet"></svg>
@@ -112,6 +116,7 @@ import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, arrayUnion, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { ROSTER, DEALERS, CASINO, casinoDoc, withCasino, chairForSeat, clockStart } from "./pt-people.js";   // 200 test players, 10 test dealers
 import { startSim } from "./pt-sim.js";
+import { POKER_GAMES, TABLE_GAMES } from "./pg-menu.js";
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 const app = initializeApp({
   apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg",
@@ -655,6 +660,30 @@ onAuthStateChanged(getAuth(app), async u => {
   const lbl = TB.variant ? (TB.stakes ? TB.stakes + " " : "") + TB.variant : TB.game;   // a poker table shows its stakes and game
   $("ttl").textContent = "Table " + T + ": " + lbl;
   $("tnum").textContent = "Table " + T;
+  /* Show this game's drop, live from its Game Profile (poker: by players or percent; table games: flat or by action). */
+  let profs = {}, custom = {};
+  const money = v => "$" + (+v % 1 ? (+v).toFixed(2) : +v);
+  const showDrop = () => {
+    let txt = "";
+    if (TB.variant) {   // poker: profile key is gameId|stakes
+      const id = Object.keys(POKER_GAMES).find(k => POKER_GAMES[k] === TB.variant) || Object.keys(custom).find(k => custom[k] && custom[k].name === TB.variant) || "";
+      const p = profs[id + "|" + (TB.stakes || "")] || {}, mode = p.dropMode || (p.dropPct ? "pct" : "players");
+      if (mode === "pct") txt = "Drop " + (+p.dropPct || 10) + "% max " + money(+p.dropCap || 5) + (+p.jp ? " + " + money(p.jp) + " jackpot" : "");
+      else {
+        const t = (p.dropTiers && p.dropTiers.length ? p.dropTiers : [{ p: 4, drop: 1, jp: 0 }, { p: 5, drop: 2, jp: 1 }, { p: 6, drop: 4, jp: 1 }, { p: 7, drop: 5, jp: 1 }]).slice().sort((a, b) => a.p - b.p);
+        txt = "Drop: " + t.map((x, i) => (i === 0 ? x.p + " or fewer " : i === t.length - 1 ? x.p + "+ " : x.p + " ") + money(x.drop || 0) + (+x.jp ? "+" + money(x.jp) : "")).join(" · ");
+      }
+    } else {   // table game: profile key is its table game id
+      const id = Object.keys(TABLE_GAMES).find(k => TABLE_GAMES[k].toLowerCase() === String(TB.game).toLowerCase()) || "";
+      const p = profs[id] || {};
+      if (p.tgMode === "action" && p.actTiers && p.actTiers.some(x => x.fee !== "" && x.fee != null)) txt = "Drop: " + p.actTiers.filter(x => x.fee !== "" && x.fee != null).map(x => money(x.from || 0) + (x.upTo ? "–" + money(x.upTo) : "+") + " " + money(x.fee)).join(" · ");
+      else if (p.flatDrop) txt = "Drop " + money(p.flatDrop) + " per hand";
+      if (txt && +p.jp) txt += " + " + money(p.jp) + " jackpot";
+    }
+    $("dropPill").textContent = txt; $("dropPill").hidden = !txt;
+  };
+  onSnapshot(doc(db, "playerTracker", "gameProfiles"), s => { profs = s.exists() ? s.data() : {}; showDrop(); }, () => {});
+  onSnapshot(doc(db, "playerTracker", "pokergames"), s => { custom = (s.exists() && s.data().custom) || {}; showDrop(); }, () => {});
   document.title = "Table " + T + " · " + lbl;
   $("tabs").innerHTML = Object.keys(TABLES).map(n => `<a href="?t=${n}" class="${+n === T ? "on" : ""}" title="${esc(TABLES[n].game)}">${n}</a>`).join("");
   /* First draw waits for who's seated, so the seats don't fill in after the table shows. */
