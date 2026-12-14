@@ -659,6 +659,21 @@ onAuthStateChanged(getAuth(app), async u => {
   /* First draw waits for who's seated, so the seats don't fill in after the table shows. */
   onSnapshot(REF, snap => { $("warn").style.display = "none"; state = snap.exists() ? snap.data() : {}; draw(); }, () => { fail(); draw(); });
   setInterval(draw, 30000);   // keep seated and break times ticking (and turn red at 30 min)
+  /* Wager prompt: 3 minutes after a player sits down at a table game (not poker), with no wager entered yet,
+     a big screen asks the dealer for it. Once per player per seat; "Later" skips it (the Wager button still works). */
+  const askedWager = new Set();
+  setInterval(() => {
+    if (!$("modal").hidden || !TB || TB.shape === "oval") return;   // something's already open, or a poker table (no wagers)
+    const c = Object.keys(state).find(k => isPlayer(k) && onT(state[k]) && state[k].seat && !state[k].breakAt && state[k].since && !state[k].wager
+      && seatedMs(state[k]) >= 3 * 60000 && !askedWager.has(k + ":" + T + ":" + state[k].seat));
+    if (!c) return;
+    const n = state[c].seat; askedWager.add(c + ":" + T + ":" + n);
+    showModal(`<div class="mt" style="font-size:30px;text-align:center">Seat ${n}: ${esc(shortName(c))}</div>
+      <p style="text-align:center;font-size:20px;margin:10px 0 18px">What's their wager?</p>
+      <div class="grid"><button class="btn huge" id="wqGo">Enter wager</button><button class="btn ghost" id="wqLater">Later</button></div>`);
+    $("wqGo").onclick = () => openPad(c, n);
+    $("wqLater").onclick = closeModal;
+  }, 10000);
   onSnapshot(doc(db, "playerTracker", "tables"), snap => { tables = snap.exists() ? snap.data() : {}; }, () => {});
   onSnapshot(doc(db, "playerTracker", "layout"), snap => { layout = snap.exists() ? snap.data() : {}; }, () => {});   // where table 1's chairs are
   onSnapshot(GUESTREF, snap => { guests = snap.exists() ? snap.data() : {}; draw(); }, () => {});
