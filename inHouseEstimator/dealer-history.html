@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Dealer rotation history</title>
+<style>
+/* Dealer rotation history (Player Tracker): every dealer move from the log, newest first, grouped by day:
+   rotations, swaps, breaks, logging in and out of tables. Data: playerTracker/log { events: [{ c, a, t }] },
+   only events whose c is a dealer. Filter by one dealer. Staff only. */
+:root{--navy:#172239;--gold:#E3B64A;--ok:#4ade80;--bad:#f87171}
+*{box-sizing:border-box}
+body{margin:0;background:var(--navy);color:#fff;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top) + 12px) 16px 40px}
+.wrap{max-width:900px;margin:0 auto}
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{margin:0;font-size:26px;color:var(--gold)}
+.btn{display:inline-block;background:var(--gold);color:#000;border:0;border-radius:999px;padding:10px 16px;font:700 15px system-ui,sans-serif;cursor:pointer;text-decoration:none;text-align:center}
+.btn.ghost{background:none;color:var(--gold);border:1px solid var(--gold)}
+.btn.sm{padding:6px 12px;font-size:14px}
+.warn{background:#5a1d1d;border:1px solid var(--bad);border-radius:10px;padding:10px;font-size:14px;margin-top:12px;display:none}
+.box{background:#0b1220;border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:6px 14px;margin-top:14px}
+.row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.1)}
+.row:last-child{border-bottom:0}
+.row .nm{flex:1;min-width:0}
+.row .nm span{display:block;font-size:13px;color:rgba(255,255,255,.65)}
+.x{background:none;border:0;color:rgba(255,255,255,.5);font-size:20px;line-height:1;cursor:pointer;padding:0 4px}
+.empty{color:rgba(255,255,255,.6);font-size:14px;padding:12px 0}
+.day{font-weight:700;color:var(--gold);padding:12px 0 2px;border-bottom:1px solid rgba(255,255,255,.1)}
+.tm{width:78px;flex:none;color:rgba(255,255,255,.65);font-size:14px}
+select{background:#0b1220;color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:8px 12px;font:15px system-ui,sans-serif}
+</style>
+</head>
+<body style="visibility:hidden">
+<div class="wrap">
+  <div class="top"><a class="btn ghost sm" href="./waitlist.html">&lsaquo; Floor Control</a><h1>Dealer rotation history</h1></div>
+  <div style="margin-top:12px"><select id="who"><option value="">All dealers</option></select></div>
+  <div class="warn" id="warn">Not syncing with the server.</div>
+  <div class="box" id="list"></div>
+</div>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
+import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
+import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { casinoDoc, DEALERS } from "./pt-people.js";
+const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
+const app = initializeApp({
+  apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg",
+  authDomain: "khean-estimator-78f3e.firebaseapp.com",
+  projectId: "khean-estimator-78f3e",
+  storageBucket: "khean-estimator-78f3e.firebasestorage.app",
+  messagingSenderId: "581692353222",
+  appId: "1:581692353222:web:21f62f057ac5506bbb45c7"
+});
+const STAFF = ["6lZy8VTy4gTBeLg4HrEGnTNPixg1", "eoYah1xNcaT7R4lAMOVFFMS7ITN2", "p0cjvQnfHiWXDxRvMuAWm5dyb9e2"];
+const getFirestore = a => { try { return initializeFirestore(a, /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ? { experimentalForceLongPolling: true } : {}); } catch (e) { return fsGetFirestore(a); } };
+const db = getFirestore(app);
+const LOGREF = doc(db, "playerTracker", "log");
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const fail = () => { $("warn").style.display = "block"; };
+let events = [];
+$("who").innerHTML += Object.entries(DEALERS).sort((a, b) => a[1].localeCompare(b[1])).map(([c, n]) => `<option value="${esc(c)}">${esc(n)}</option>`).join("");
+$("who").onchange = draw;
+
+function draw() {
+  const w = $("who").value;
+  const E = events.filter(e => e && DEALERS[e.c] && (!w || e.c === w)).sort((a, b) => b.t - a.t).slice(0, 500);
+  let day = "", out = "";
+  for (const e of E) {
+    const d = new Date(e.t), dk = d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
+    if (dk !== day) { day = dk; out += `<div class="day">${esc(dk)}</div>`; }
+    out += `<div class="row"><span class="tm">${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span><div class="nm"><b>${esc(DEALERS[e.c])}</b><span>${esc(e.a)}</span></div></div>`;
+  }
+  $("list").innerHTML = out || `<div class="empty">No dealer moves yet.</div>`;
+}
+
+onAuthStateChanged(getAuth(app), u => {
+  /* No login for now (Player Tracker is open to anyone with the link while testing). */
+  document.body.style.visibility = "visible";
+  draw();
+  onSnapshot(LOGREF, snap => { $("warn").style.display = "none"; events = (snap.exists() && Array.isArray(snap.data().events)) ? snap.data().events : []; draw(); }, fail);
+});
+</script>
+</body>
+</html>
