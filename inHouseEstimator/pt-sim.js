@@ -58,7 +58,8 @@ export function startSim(dbIn, onStatus) {
     const onList = c => Object.entries(wait).filter(([, v]) => v && v.card === c);
     const listOf = gid => Object.entries(wait).filter(([, v]) => v && v.game === gid && !expired(v)).sort((a, b) => (a[1].ord ?? a[1].at) - (b[1].ord ?? b[1].at));
     const delWait = ids => { if (!ids.length) return; const u = {}; ids.forEach(id => { u[id] = deleteField(); delete wait[id]; }); setDoc(R("waitlist"), u, { merge: true }).catch(fail); };
-    const addWait = (c, gid, call, front) => { const id = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    const addWait = (c, gid, call, front) => { if (onList(c).some(([, w]) => w.game === gid)) return;   // already on that list: never twice
+      const id = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
       const gname = (games[gid] || {}).name || "", nl = /no-?limit/i.test(gname);
       if (!front && Math.random() < (nl ? .5 : .4)) {   // players sign up for more than one game; no-limit players for other no-limit stakes (1/2, 1/3, 2/5)
         let other = Object.keys(games).filter(g => g !== gid && !onList(c).some(([, w]) => w.game === g));
@@ -259,6 +260,9 @@ export function startSim(dbIn, onStatus) {
       /* Callers: show up (Arrived: off the drop-off timer) or no-show (left to fall off after an hour). */
       for (const [id, v] of Object.entries(wait)) if (v && v.sim && v.call && !v.simNoShow && now >= v.simArrive) { const nv = { ...v }; delete nv.call; delete nv.simArrive; wait[id] = nv; setDoc(R("waitlist"), { [id]: { call: deleteField(), simArrive: deleteField() } }, { merge: true }).catch(fail); }
 
+      /* Same player twice on the same list (left over from before): keep the earliest, drop the rest. */
+      { const seen = {}, dup = []; Object.entries(wait).filter(([, v]) => v && v.sim && v.card).sort((a, b) => (a[1].at || 0) - (b[1].at || 0))
+          .forEach(([id, v]) => { const k = v.card + "|" + v.game; if (seen[k]) dup.push(id); else seen[k] = 1; }); delWait(dup); }
       /* Walk-ins who've waited too long give up and go home. */
       delWait(Object.entries(wait).filter(([, v]) => v && v.sim && !v.call && v.simGiveUp && now >= v.simGiveUp).map(([id]) => id));
       /* 4. New arrivals until the room hits the target (a few per tick when it's way under). */
