@@ -199,11 +199,13 @@ export function startSim(dbIn, onStatus) {
       if (lock.owner !== me && Date.now() - (lock.at || 0) < LOCK_MS) { onStatus && onStatus({ driving: false }); return; }
       lock = { ...lock, owner: me, at: Date.now() }; setDoc(R("simlock"), { owner: me, at: lock.at }, { merge: true }).catch(fail);
       const now = Date.now(), d = new Date(), T = TABLES(), events = [];
-      const target = Math.max(2, Math.round(14 * DAY_W[d.getDay()] * HOUR_W[d.getHours()]));
+      const target = Math.max(2, Math.round(4 * DAY_W[d.getDay()] * HOUR_W[d.getHours()]));   // slow room: about 2 to 10 players (was 14x)
       const simSeated = Object.entries(state).filter(([c, p]) => p && p.sim && p.status === "seated" && !DEALERS[c] && !p.tourney);
       tourneyTick(now, T);   // the day-shift tournament (below): takes over tables while it runs
       for (const k of Object.keys(T)) if (T[k].tourney) delete T[k];   // the cash game logic leaves tournament tables alone
 
+      /* 0. Way over the target (the room got slower): send a couple of test players home each tick. */
+      if (simSeated.length > target + 2) simSeated.slice().sort(() => Math.random() - .5).slice(0, 2).forEach(([c]) => leave(c, "slow night"));
       /* 1. Seated sim players: walk around (break), come back, or go home. */
       for (const [c] of simSeated) {
         const p = state[c]; if (!p || p.status !== "seated" || p.tourney) continue;   // (the tournament may have just moved them)
@@ -245,7 +247,7 @@ export function startSim(dbIn, onStatus) {
       delWait(Object.entries(wait).filter(([, v]) => v && v.sim && !v.call && v.simGiveUp && now >= v.simGiveUp).map(([id]) => id));
       /* 4. New arrivals until the room hits the target (a few per tick when it's way under). */
       const inRoom = simSeated.length + Object.values(wait).filter(v => v && v.sim).length;
-      let arrivals = inRoom < target ? Math.min(4, Math.ceil((target - inRoom) / 3)) : (Math.random() < .15 ? 1 : 0);
+      let arrivals = inRoom < target ? Math.min(2, Math.ceil((target - inRoom) / 3)) : (Math.random() < .04 ? 1 : 0);
       const inT = tourneyCards(), pool = Object.keys(ROSTER).filter(c => home(c) && !onList(c).length && !inT.has(c));
       const inWin = c => { const w = (TEST_STORY[c] || {}).when; if (!w) return true; const h = hr < w[0] && hr + 24 < w[1] ? hr + 24 : hr; return h >= w[0] && h < w[1]; };
       while (arrivals-- > 0 && pool.length) {
