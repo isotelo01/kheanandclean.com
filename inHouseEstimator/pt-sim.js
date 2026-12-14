@@ -387,7 +387,10 @@ export function startSim(dbIn, onStatus) {
         /* Must move: when the main game drops below 8 players (7 left), the must-move player who's been there longest moves in (first in, first out). */
         const feeder = Object.keys(T).find(k => T[k].mustMove && +T[k].mmInto === +n && isOpen(k) && players(k).length);
         if (isOpen(n) && feeder) for (const s of freeSeats(n, t)) {
-          if (players(n).length >= 8) break;   // 8 or more at the main game: nobody moves
+          /* People on the list: keep the main game at 8 (move one when it drops to 7).
+             List gone: balance the two games instead, a move only when the main game has fewer than the must move. */
+          const listGone = !listOf(gid).some(([, v]) => !v.call);
+          if (listGone ? players(n).length >= players(feeder).length : players(n).length >= 8) break;
           const mm = players(feeder).filter(([, p]) => p.sim).sort((a, b) => (a[1].simPlayed || 0) - (b[1].simPlayed || 0))[0]; if (!mm) break;
           const [c, p] = mm; heatSet(feeder, p.seat, false); save(c, { ...p, table: +n, seat: s, simPlayed: Date.now() }); heatSet(n, s, true);
           log(c, "Moved from must move (Table " + feeder + ") to the main game, Table " + n + " seat " + s, { tb: +n, sn: s });
