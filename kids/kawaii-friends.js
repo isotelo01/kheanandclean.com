@@ -83,6 +83,35 @@
           '<circle cx="74" cy="122" r="4" fill="#fff"/><circle cx="134" cy="122" r="4" fill="#fff"/><circle cx="66" cy="134" r="2" fill="#fff"/><circle cx="126" cy="134" r="2" fill="#fff"/>' +
           '<path d="M88 146 Q100 166 112 146 Z" fill="#8a2342"/><ellipse cx="100" cy="155" rx="6" ry="4" fill="#ff7fa8"/>' });
     } },
+    /* Lavender Sparkle: from Isabel's purple unicorn plushie. Fluffy lavender fur, white fluffy muzzle, pink heart nose, sparkly purple horn,
+       hot pink tuft of mane, big glittery eyes with lashes, a rainbow bead necklace with a little unicorn charm, and a bead bracelet. */
+    lavender: { name: "Lavender Sparkle", animal: "unicorn", art: function () {
+      var beads = "", cols = ["#ff5a7a", "#ffd93d", "#5fd068", "#4fb3ff", "#a66bff", "#ff8fc8"];
+      for (var i = 0; i <= 12; i++) { var a = Math.PI * (0.08 + 0.84 * i / 12); beads += '<circle cx="' + (100 - Math.cos(a) * 40).toFixed(1) + '" cy="' + (186 + Math.sin(a) * 22).toFixed(1) + '" r="4.6" fill="' + cols[i % 6] + '" stroke="#fff" stroke-width="1"/>'; }
+      var brace = ""; for (var j = 0; j < 5; j++) brace += '<circle cx="' + (132 + j * 4.5) + '" cy="' + (226 - j * 2) + '" r="3" fill="' + cols[(j + 2) % 6] + '"/>';
+      var fluff = ""; [[70, 156], [78, 144], [100, 140], [122, 144], [130, 156], [122, 170], [100, 176], [78, 170]].forEach(function (q) { fluff += '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="13"/>'; });
+      return base({ fur: "#c9a8f0", line: "#a585d6", limb: "#c9a8f0", belly: "#d9c2f7",
+        earsFront: '<path d="M46 92 L44 34 L86 66 Z M154 92 L156 34 L114 66 Z" fill="#c9a8f0" stroke="#a585d6" stroke-width="2.5"/>' +
+          '<path d="M54 80 L53 48 L76 66 Z" fill="#9fd3ff"/><path d="M146 80 L147 48 L124 66 Z" fill="#ffb3e0"/>',
+        face: '<g fill="#ffffff">' + fluff + '<ellipse cx="100" cy="158" rx="30" ry="20"/></g>' +
+          '<path d="M100 150 C94 140 84 146 90 153 L100 162 L110 153 C116 146 106 140 100 150Z" fill="#ff6fa8"/>' +
+          '<path d="M92 168 Q100 174 108 168" stroke="#a5527a" stroke-width="2.5" fill="none" stroke-linecap="round"/>',
+        top: // hot pink tuft, then the sparkly purple horn
+          '<g stroke="#ff2f8f" stroke-width="9" stroke-linecap="round"><path d="M84 62 L72 30"/><path d="M90 58 L84 22"/><path d="M98 56 L98 18"/><path d="M106 58 L114 24"/><path d="M112 62 L126 32"/></g>' +
+          '<path d="M90 58 L104 4 L114 56 Z" fill="#b38be8" stroke="#8a63c9" stroke-width="2"/>' +
+          '<g stroke="#e6d6ff" stroke-width="2.5" fill="none"><path d="M93 46 L111 40"/><path d="M96 32 L109 27"/><path d="M99 20 L106 16"/></g>' +
+          '<g fill="#fff"><circle cx="102" cy="36" r="1.6"/><circle cx="106" cy="48" r="1.4"/><circle cx="100" cy="24" r="1.2"/></g>' +
+          '<circle cx="118" cy="62" r="7" fill="#ffe27a"/><circle cx="118" cy="62" r="3" fill="#ff9a2e"/>' +   // little yellow flower clip
+          // big glittery eyes: silver sparkle ring, dark eye, shine, lashes
+          '<circle cx="70" cy="122" r="17" fill="#e6e6f2" stroke="#b9b9d0" stroke-width="2"/><circle cx="130" cy="122" r="17" fill="#e6e6f2" stroke="#b9b9d0" stroke-width="2"/>' +
+          '<circle cx="70" cy="123" r="12" fill="#2b1d22"/><circle cx="130" cy="123" r="12" fill="#2b1d22"/>' +
+          '<circle cx="74" cy="118" r="4" fill="#fff"/><circle cx="134" cy="118" r="4" fill="#fff"/><circle cx="66" cy="128" r="2" fill="#fff"/><circle cx="126" cy="128" r="2" fill="#fff"/>' +
+          '<g stroke="#2b1d22" stroke-width="3" stroke-linecap="round"><path d="M56 112 L46 104"/><path d="M60 106 L54 96"/><path d="M144 112 L154 104"/><path d="M140 106 L146 96"/></g>' +
+          '<g fill="#fff" opacity=".8"><circle cx="58" cy="122" r="1.2"/><circle cx="82" cy="116" r="1.2"/><circle cx="118" cy="130" r="1.2"/><circle cx="142" cy="120" r="1.2"/></g>' +
+          beads +   // rainbow bead necklace + unicorn charm
+          '<circle cx="100" cy="212" r="9" fill="#fff" stroke="#ffd23f" stroke-width="2"/><path d="M93 214 Q100 202 107 214" stroke="#ff8fc8" stroke-width="2.5" fill="none"/><path d="M95 216 Q100 208 105 216" stroke="#7cc4ff" stroke-width="2" fill="none"/>' +
+          brace });
+    } },
     /* Shooting Star: drawn by Tevy, cleaned up. Flying unicorn with a gold striped horn, an extra-long blue/green/pink mane
        that comes out behind the horn and flows down one side (pink in front of the ear), little wings, round tummy.
        Drawn on a 400x440 canvas, scaled into the same box as the other friends so outfits sit about right. */

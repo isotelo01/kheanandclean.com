@@ -132,6 +132,34 @@ const BUILD = {
     for (let k = 0; k < 5; k++) ball(g, .18 - k * .015, mat(RB[k % 3], { roughness: .7 }), [0, .75 - k * .12, -.62 - k * .14]);   // rainbow tail
     return g;
   },
+  lavender() {   // Lavender Sparkle (Isabel's plushie): fluffy lavender unicorn, white muzzle, pink heart nose, sparkly purple horn, hot pink tuft, rainbow bead necklace
+    const g = chibi({ fur: '#c9a8f0', belly: '#d9c2f7', limb: '#c9a8f0' });
+    [-1, 1].forEach(sd => {
+      const e = new THREE.Mesh(new THREE.ConeGeometry(.28, .75, 24), mat('#c9a8f0')); e.position.set(sd * .72, 3.2, -.1); e.rotation.z = -sd * .35; g.add(e);   // ears
+      const i = new THREE.Mesh(new THREE.ConeGeometry(.15, .46, 24), mat(sd < 0 ? '#9fd3ff' : '#ffb3e0')); i.position.set(sd * .72, 3.15, .04); i.rotation.z = -sd * .35; g.add(i);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(.17, .035, 8, 24), mat('#e6e6f2', { metalness: .7, roughness: .2 })); ring.position.set(sd * .4, 2.33, 1.02); g.add(ring);   // glittery eye ring
+      [0, 1].forEach(k => stick(g, .022, .22, '#2b1d22', [sd * (.58 + k * .05), 2.5 + k * .09, .93], [0, 0, sd * (.7 + k * .4)]));   // lashes
+    });
+    ball(g, .42, '#ffffff', [0, 2.0, .85], [1.15, .85, .6]);                    // white fluffy muzzle
+    [-1, 1].forEach(sd => ball(g, .07, '#ff6fa8', [sd * .05, 2.1, 1.12], [1, 1, .6]));   // heart nose (two bumps + point)
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(.07, .1, 12), mat('#ff6fa8')); tip.position.set(0, 2.03, 1.12); tip.rotation.z = Math.PI; g.add(tip);
+    smile(g, 1.92, 1.08);
+    const hornM = mat('#b38be8', { metalness: .45, roughness: .25, emissive: '#7a4fd0', emissiveIntensity: .12 });
+    const horn = new THREE.Group(); horn.position.set(.1, 3.2, .4); horn.rotation.set(.35, 0, -.12); g.add(horn);
+    const hc = new THREE.Mesh(new THREE.ConeGeometry(.15, .85, 24), hornM); hc.position.y = .42; horn.add(hc);
+    [.12, .32, .52].forEach((y, k) => { const r = new THREE.Mesh(new THREE.TorusGeometry(.13 - k * .035, .02, 8, 20), mat('#e6d6ff')); r.position.y = y; r.rotation.x = Math.PI / 2 - .25; horn.add(r); });
+    for (let k = 0; k < 9; k++) {   // hot pink tuft behind the horn
+      const t = new THREE.Mesh(new THREE.ConeGeometry(.07, .55, 8), mat('#ff2f8f', { roughness: .8 }));
+      t.position.set(-.35 + k * .09, 3.35 + Math.sin(k) * .05, .05 - (k % 2) * .15); t.rotation.set(-.3, 0, (k - 4) * .12); g.add(t);
+    }
+    ball(g, .1, '#ffe27a', [.45, 3.2, .55]); ball(g, .045, '#ff9a2e', [.45, 3.2, .64]);   // little flower clip
+    const cols = ['#ff5a7a', '#ffd93d', '#5fd068', '#4fb3ff', '#a66bff', '#ff8fc8'];
+    for (let k = 0; k < 18; k++) { const a = Math.PI * (.1 + .8 * k / 17); ball(g, .065, mat(cols[k % 6], { roughness: .2 }), [-Math.cos(a) * .55, 1.42 - Math.sin(a) * .12, .3 + Math.sin(a) * .28]); }   // bead necklace
+    const charm = ball(g, .11, '#ffffff', [0, 1.2, .62], [1, 1, .4]); 
+    ball(g, .05, '#ff8fc8', [0, 1.22, .67], [1.4, .6, .4]);
+    for (let k = 0; k < 5; k++) ball(g, .045, cols[(k + 2) % 6], [.62 + k * .03, .78 - k * .02, .32]);   // bracelet
+    return g;
+  },
   shootingstar() {   // Shooting Star (drawn by Tevy): white unicorn, gold striped horn, extra-long blue/green/pink mane down one side, little wings, lashes
     const g = chibi({ fur: '#ffffff', belly: '#fbf1ff', limb: '#ffffff' });
     const MANE = ['#6ec3ff', '#7be07b', '#ff7ad1'];   // blue, green, pink
