@@ -735,7 +735,8 @@ function renderPlayer() {
          : pos ? `<button class="btn sm ghost" data-a="leaveList" data-c="${esc(g.gid)}">Leave</button>` : `<button class="btn sm" data-a="joinList" data-c="${esc(g.gid)}">Join</button>`) + `</div>`; };
   const run = L.filter(g => g.open), intr = L.filter(g => !g.open);
   const pick = !joinOpen ? "" : `<div class="jbox">${run.length ? `<div class="jh">Games running now</div>${run.map(gRow).join("")}` : ""}${intr.length ? `<div class="jh">Interest lists</div>${intr.map(gRow).join("")}` : ""}${L.length ? "" : `<p class="note">No games or lists right now. Ask the floor.</p>`}</div>`;
-  $("meBox").innerHTML = `<div class="who">${esc(nameOf(myCard))}</div><div class="card">Card #${myCard}</div>
+  const myAlias = (roster[myCard] && roster[myCard].alias) || "";
+  $("meBox").innerHTML = `<div class="who">${esc(nameOf(myCard))}</div><div class="card">Card #${myCard} &middot; ${myAlias ? "Alias: " + esc(myAlias) + " " : ""}<a href="#" id="aliasEd" style="color:var(--gold)">${myAlias ? "change" : "add an alias"}</a></div>
     <div class="status">${st}</div>
     <div class="note">Hours today</div><div class="hrs">${fmtHrs(liveMs(p))}</div>
     <div class="grid">
@@ -1302,16 +1303,21 @@ async function signInStart() {
     }
     siStep("Welcome!", "First time here. What's your name?", "Your name", "Get my code", async name => {
       if (!name) { $("siMsg").textContent = "Enter your name."; return; }
-      const id = "P" + Date.now().toString(36).toUpperCase();   // new player file
-      try {
-        await Promise.all([
-          setDoc(ROSTREF, { [id]: { name } }, { merge: true }),
-          setDoc(IDXREF, { ["h_" + h]: id, ["l4_" + d.slice(-4)]: arrayUnion(id) }, { merge: true }),
-          setDoc(PROFREF, { [id]: { name, phone: d } }, { merge: true })
-        ]);
-      } catch (e) { $("siMsg").textContent = "Couldn't save. Try again."; return; }
-      roster[id] = { name }; logEvent(id, "Signed up");
-      signedIn(id);
+      /* Then an alias (optional): what shows on the wait list screens instead of their name. */
+      siStep("Pick an alias", "Optional. Shows on the wait list screens instead of your name. Leave it blank to skip.", "Alias (like Ace or Big Mike)", "Get my code", async al => {
+        const alias = String(al || "").trim().slice(0, 20);
+        const id = "P" + Date.now().toString(36).toUpperCase();   // new player file
+        const r = alias ? { name, alias } : { name };
+        try {
+          await Promise.all([
+            setDoc(ROSTREF, { [id]: r }, { merge: true }),
+            setDoc(IDXREF, { ["h_" + h]: id, ["l4_" + d.slice(-4)]: arrayUnion(id) }, { merge: true }),
+            setDoc(PROFREF, { [id]: { ...r, phone: d } }, { merge: true })
+          ]);
+        } catch (e) { $("siMsg").textContent = "Couldn't save. Try again."; return; }
+        roster[id] = r; logEvent(id, "Signed up" + (alias ? " (alias " + alias + ")" : ""));
+        signedIn(id);
+      }, "text");
     }, "text");
   };
   siStep("Player sign-in", "Enter your phone number (or just the last 4), or your player's card number.", "Phone or card number", "Continue", v => {
@@ -1344,6 +1350,17 @@ function showMyQr() {
   $("qrMe").hidden = false; $("myQr").innerHTML = "";
   new QRCode($("myQr"), { text: withCasino(location.origin + location.pathname + "?card=" + myCard), width: 400, height: 400, colorDark: "#000000", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.L });   // big, plain black, fewer squares: easier for the dealer camera
 }
+/* Alias: the player sets or changes it on their own page (blank = no alias). It shows on the wait list screens. */
+document.addEventListener("click", e => {
+  if (!e.target.closest || !e.target.closest("#aliasEd") || !myCard) return; e.preventDefault();
+  const cur = (roster[myCard] && roster[myCard].alias) || "", v = prompt("Your alias (shows on the wait list screens instead of your name). Leave blank for none.", cur);
+  if (v === null) return; const alias = v.trim().slice(0, 20);
+  roster[myCard] = { ...(roster[myCard] || { name: nameOf(myCard) }), alias: alias || deleteField() };
+  setDoc(ROSTREF, { [myCard]: { alias: alias || deleteField() } }, { merge: true }).catch(() => { $("warn").style.display = "block"; });
+  setDoc(PROFREF, { [myCard]: { alias: alias || deleteField() } }, { merge: true }).catch(() => {});
+  if (!alias) delete roster[myCard].alias;
+  logEvent(myCard, alias ? "Alias set to " + alias : "Alias removed"); render();
+});
 $("notMe").onclick = e => { e.preventDefault(); try { localStorage.removeItem("playerTracker.card"); } catch (x) {} location.href = withCasino(location.pathname + "?join"); };
 
 if (myCard) { $("player").hidden = false; start(); showMyQr(); maybeRequestSeat(); keepPortrait(); }
