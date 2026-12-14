@@ -14,7 +14,7 @@
    Turn it off: Casino Simulator page (playerTracker/simlock { off: true }). */
 import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { POKER_GAMES } from "./pg-menu.js";
-import { SIM_PERSONA, ROSTER, DEALERS, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired } from "./pt-people.js";
+import { SIM_PERSONA, ROSTER, DEALERS, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
 
 const BASE = CASINO !== "edh" ? {} : {
@@ -33,6 +33,27 @@ const typeOf = c => { const b = PLAYER_TYPES[TEST_TYPE[c]] || PLAYER_TYPES.casua
   if (!SIM_PERSONA[c]) return b;
   return { ...b, perWk: +P.perWk || b.perWk, hrs: P.hrs || b.hrs, bet: P.bet || b.bet, stakes: P.stakes || b.stakes, days: P.days === undefined ? b.days : P.days,
     games: [...(+P.poker > 0 ? ["Poker"] : []), ...(P.games || [])], poker: +P.poker || 0, night: !!P.night }; };
+/* Their personality changes how they act at the table (traits and kind from their profile). */
+const personaOf = c => ({ ...(SIM_PERSONA[c] || {}), ...(personaEdits[c] || {}) });
+const has = (c, re) => (personaOf(c).traits || []).some(t => re.test(t));
+function stayHours(c, T) {   // how long this visit lasts
+  const P = personaOf(c); let h = rnd(T.hrs[0], T.hrs[1]);
+  if (P.kind === "Degenerate" || has(c, /chases losses/i)) h *= rnd(1.1, 1.7);       // can't walk away
+  if (has(c, /quits when up/i) && Math.random() < .5) h *= rnd(.35, .7);            // hit their number, cashed out
+  if (P.kind === "Professional") h *= rnd(1, 1.3);
+  return h;
+}
+function breakTrip(c) {   // where they go when they get up, and for how long (minutes)
+  const P = personaOf(c), smoker = has(c, /smoke/i), drinker = P.kind === "Drinker" || has(c, /drinks|round/i);
+  if (smoker && Math.random() < .6) return ["smoke break", Math.random() < .5 ? rnd(6, 12) : rnd(3, 7)];
+  if (drinker && Math.random() < .5) return ["getting a drink", rnd(2, 6)];
+  if (P.kind === "Comp hunter" && Math.random() < .4) return ["food (comp)", rnd(8, 20)];
+  const why = ["bathroom", "getting a drink", "to the car", "smoke break", "phone call", "ATM", "food"][Math.floor(Math.random() * 7)];
+  return [why, Math.random() < .85 ? rnd(1, 8) : rnd(11, 25)];
+}
+const breakGap = c => { const P = personaOf(c); let lo = 20, hi = 70;   // minutes until they get up again
+  if (has(c, /smoke/i)) { lo = 12; hi = 35; } if (has(c, /headphones|plays every hand/i) || P.kind === "Professional") { lo = 40; hi = 110; }
+  return rnd(lo, hi); };
 const isPokerName = g => /poker$|hold'?em|omaha|plo|stud/i.test(g || "") && !/three card|ultimate/i.test(g || "");
 
 let started = null;
@@ -83,7 +104,7 @@ export function startSim(dbIn, onStatus) {
     function sit(c, n, s, t) {
       const p = state[c] || { status: "out", totalMs: 0 }, T = typeOf(c), now = Date.now();
       save(c, { ...p, status: "seated", seat: s, table: +n, since: null, waitAt: null, breakAt: now, sessionMs: 0, chair: null, sim: true,
-        simSit: now,   /* sits down right after logging in (next tick) */ simEnd: now + rnd(T.hrs[0], T.hrs[1]) * 60 * MIN, simNext: null });
+        simSit: now,   /* sits down right after logging in (next tick) */ simEnd: Math.min(now + stayHours(c, T) * 60 * MIN, Math.max(now + 30 * MIN, jobCurfew(c, new Date(now)))), simNext: null });   // work in the morning: they head home by their usual time
       log(c, "Logged in at seat " + s + ", walking to the seat", { tb: +n, sn: s });
       if (!t.poker && T.bet[1]) { const b = Math.round(rnd(T.bet[0], T.bet[1]) / 5) * 5; log(c, "Wager $" + b + " (seat " + s + ")"); }
     }
@@ -263,15 +284,14 @@ export function startSim(dbIn, onStatus) {
       for (const [c] of simSeated) {
         const p = state[c]; if (!p || p.status !== "seated" || p.tourney) continue;   // (the tournament may have just moved them)
         if (p.simSit) {   // logged in, not sitting yet: they sit down, the sensor goes warm, the clock starts
-          if (now >= p.simSit) { heatSet(p.table, p.seat, true); save(c, { ...p, simSit: null, breakAt: null, since: clockStart(open, p.table), simNext: now + rnd(20, 70) * MIN }); log(c, "Heat sensor: sat down at seat " + p.seat + " (table " + p.table + "), clock started", { tb: p.table, sn: p.seat }); }
+          if (now >= p.simSit) { heatSet(p.table, p.seat, true); save(c, { ...p, simSit: null, breakAt: null, since: clockStart(open, p.table), simNext: now + breakGap(c) * MIN }); log(c, "Heat sensor: sat down at seat " + p.seat + " (table " + p.table + "), clock started", { tb: p.table, sn: p.seat }); }
           continue; }
-        if (p.breakAt) { if (now >= p.simBack) { if (p.simBack - p.breakAt > 15 * MIN) leave(c, "away 15 min"); else { heatSet(p.table, p.seat, true); save(c, { ...p, breakAt: null, simBack: null, since: clockStart(open, p.table), simNext: now + rnd(20, 70) * MIN }); log(c, "Heat sensor: back at seat " + p.seat + " (table " + p.table + ")", { tb: p.table, sn: p.seat }); } } continue; }
+        if (p.breakAt) { if (now >= p.simBack) { if (p.simBack - p.breakAt > 15 * MIN) leave(c, "away 15 min"); else { heatSet(p.table, p.seat, true); save(c, { ...p, breakAt: null, simBack: null, since: clockStart(open, p.table), simNext: now + breakGap(c) * MIN }); log(c, "Heat sensor: back at seat " + p.seat + " (table " + p.table + ")", { tb: p.table, sn: p.seat }); } } continue; }
         if (now >= (p.simEnd || 0)) { leave(c); continue; }
         if (now >= (p.simNext || 0)) {
           if (Math.random() < .5) {   // quick trips mostly (bathroom, drink, car, smoke, call); now and then a long one (over 10 min = red)
-            const why = ["bathroom", "getting a drink", "to the car", "smoke break", "phone call", "ATM", "food"][Math.floor(Math.random() * 7)];
-            const m = Math.random() < .85 ? rnd(1, 8) : rnd(11, 25); heatSet(p.table, p.seat, false); save(c, { ...p, totalMs: liveMs(p), sessionMs: (p.sessionMs || 0) + (p.since ? now - p.since : 0), since: null, breakAt: now, simBack: now + m * MIN }); log(c, "Heat sensor: left seat " + p.seat + " (" + why + "), seat held"); }
-          else save(c, { ...p, simNext: now + rnd(20, 70) * MIN });
+            const [why, m] = breakTrip(c); heatSet(p.table, p.seat, false); save(c, { ...p, totalMs: liveMs(p), sessionMs: (p.sessionMs || 0) + (p.since ? now - p.since : 0), since: null, breakAt: now, simBack: now + m * MIN }); log(c, "Heat sensor: left seat " + p.seat + " (" + why + "), seat held"); }
+          else save(c, { ...p, simNext: now + breakGap(c) * MIN });
         }
       }
 
@@ -312,7 +332,7 @@ export function startSim(dbIn, onStatus) {
       const inT = tourneyCards(), pool = Object.keys(ROSTER).filter(c => home(c) && !onList(c).length && !inT.has(c));
       const inWin = c => { const w = (TEST_STORY[c] || {}).when; if (!w) return true; const h = hr < w[0] && hr + 24 < w[1] ? hr + 24 : hr; return h >= w[0] && h < w[1]; };
       while (arrivals-- > 0 && pool.length) {
-        const wts = pool.map(c => { const Ty = typeOf(c); return Ty.perWk * (Ty.days && !Ty.days.includes(d.getDay()) ? .2 : 1) * (inWin(c) ? 3 : .3) * (Ty.night && (hr >= 23 || hr < 6) ? 4 : 1); });   // night owls show up overnight   // they come in at their usual time
+        const wts = pool.map(c => { const Ty = typeOf(c); return Ty.perWk * (Ty.days && !Ty.days.includes(d.getDay()) ? .2 : 1) * jobFree(c, d) * (Ty.night && (hr >= 23 || hr < 6) ? 4 : 1); });   // their job decides when they're free (pt-people.js JOBS)   // night owls show up overnight   // they come in at their usual time
         let r = Math.random() * wts.reduce((a, b) => a + b, 0), i = 0; while ((r -= wts[i]) > 0 && i < pool.length - 1) i++;
         const c = pool.splice(i, 1)[0], Ty = typeOf(c), wantsPoker = Ty.games.includes("Poker") && Math.random() < (Ty.poker || (Ty.games.length === 1 ? 1 : .35)) * (hr >= 2 && hr < 9 && !Ty.night ? .1 : 1);   // poker players don't come in overnight
         if (wantsPoker) {
@@ -326,6 +346,20 @@ export function startSim(dbIn, onStatus) {
         const opts = Object.entries(T).filter(([n, t]) => !t.poker && isOpen(n) && freeSeats(n, t).length);
         const pref = opts.filter(([, t]) => Ty.games.includes(t.game)), pick = (pref.length ? pref : opts)[Math.floor(Math.random() * (pref.length ? pref : opts).length)];
         if (pick) { const fs = freeSeats(pick[0], pick[1]); sit(c, pick[0], fs[Math.floor(Math.random() * fs.length)], pick[1]); }
+      }
+
+      /* 4b. Busy hours: poker games stay full with a list. Extra poker players come in for each poker game until it has
+         every seat filled and about 3 on the list; a game that isn't running gets people on its list so it opens. */
+      const busy = HOUR_W[hr] * DAY_W[d.getDay()] >= .95 || marathon && (hr >= 22 || hr < 4);
+      if (busy) for (const [n, t] of Object.entries(T).filter(([, t]) => t.poker && !t.tourney)) {
+        const gid = gidFor(t.gname), L = listOf(gid), fs = isOpen(n) ? freeSeats(n, t) : [];
+        if (isOpen(n) && !fs.length && L.length >= 3) continue;
+        if (!isOpen(n) && L.length >= POKER_OPEN) continue;
+        const pk = pool.filter(c => typeOf(c).games.includes("Poker")); if (!pk.length) continue;
+        const wts = pk.map(c => typeOf(c).perWk * (typeOf(c).poker || .35) * jobFree(c, d));
+        let r2 = Math.random() * wts.reduce((a, b) => a + b, 0), j = 0; while ((r2 -= wts[j]) > 0 && j < pk.length - 1) j++;
+        const c = pk[j]; pool.splice(pool.indexOf(c), 1);
+        if (fs.length && !L.length) sit(c, n, fs[0], t); else addWait(c, gid, Math.random() < .3);   // some call ahead
       }
 
       /* 5. Dealers: one on each open table, on shift now if the schedule has anyone; sim dealers leave closed tables. */

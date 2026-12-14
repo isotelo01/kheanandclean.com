@@ -106,6 +106,76 @@ export const TEST_STORY = {};
   }
 }
 
+/* ---- Jobs: every test player has a job, and the job decides WHEN they can come in. wk = Mon-Fri window, we = Sat/Sun
+   window, [from hour, to hour] (past 24 = after midnight; null = can't come those days, they're working).
+   pay: "fri" = paid weekly on Friday (more come in Fri/Sat), "semi" = paid the 1st and 15th (busier those days).
+   rot: 24-on/48-off shifts (firefighter) = free 2 days out of 3. home: days a week a long-haul driver is home.
+   curfew: has to be up early on work days, so they leave by the end of their weeknight window. Each player keeps the
+   same job every load. The simulation (pt-sim.js) uses jobFree() to pick who walks in each hour. ---- */
+export const JOBS = {
+  office:    { name: "Office job (9 to 5)",            wk: [17.5, 23.5], we: [11, 26], pay: "semi", curfew: true,  whenName: "After work and weekends" },
+  teacher:   { name: "Teacher",                        wk: [16, 22],     we: [12, 24], pay: "semi", curfew: true,  whenName: "After school and weekends" },
+  construct: { name: "Construction worker",            wk: [15.5, 22],   we: [12, 25], pay: "fri",  curfew: true,  whenName: "After work (gets off early)" },
+  nurse:     { name: "Night-shift nurse",              wk: [8, 14],      we: [8, 14],  pay: "semi",                whenName: "Mornings after a shift" },
+  warehouse: { name: "Graveyard warehouse worker",     wk: [7, 13],      we: [7, 16],  pay: "fri",                 whenName: "Mornings after work" },
+  retired:   { name: "Retired",                        wk: [9, 18],      we: [10, 18],                             whenName: "Daytime" },
+  bartender: { name: "Bartender",                      wk: [25, 29.5],   we: [13, 18], pay: "fri",                 whenName: "After the bars close (2 AM)" },
+  chef:      { name: "Restaurant owner",               wk: [22, 27],     we: [22.5, 28],                           whenName: "Late, after closing" },
+  trucker:   { name: "Long-haul truck driver",         wk: [12, 26],     we: [12, 26], home: 3,                    whenName: "Whenever he's home off the road" },
+  realtor:   { name: "Real estate agent",              wk: [11, 17],     we: [19, 25],                             whenName: "Weekday afternoons" },
+  trader:    { name: "Day trader",                     wk: [13.5, 21],   we: [12, 24],                             whenName: "After the market closes (1 PM)" },
+  owner:     { name: "Small-business owner",           wk: [12, 26],     we: [12, 26],                             whenName: "Any time he wants" },
+  student:   { name: "College student",                wk: [20, 27],     we: [14, 28],                             whenName: "Late nights" },
+  fire:      { name: "Firefighter (24 on, 48 off)",    wk: [10, 24],     we: [10, 24], rot: true,                  whenName: "Days off from the station" },
+  rideshare: { name: "Uber driver",                    wk: [24, 30],     we: [15, 19], pay: "fri",                 whenName: "Between rides, late nights" },
+  dealer:    { name: "Dealer at another card room",    wk: [27, 32],     we: [27, 32],                             whenName: "Early mornings after a graveyard shift" },
+  pro:       { name: "Plays poker for a living",       wk: [13, 28],     we: [12, 28],                             whenName: "Afternoons into the night" },
+  between:   { name: "Between jobs",                   wk: [10, 24],     we: [10, 24],                             whenName: "Any time, lately a lot" }
+};
+const JOB_POOL = {
+  whale:   ["owner", "owner", "trader", "realtor", "retired", "chef"],
+  high:    ["owner", "trader", "realtor", "construct", "chef", "retired", "office"],
+  grinder: ["pro", "pro", "pro", "between", "nurse", "student", "dealer"],
+  regular: ["office", "construct", "retired", "retired", "nurse", "warehouse", "bartender", "trucker", "teacher", "fire", "rideshare", "dealer", "between"],
+  weekend: ["office", "office", "teacher", "construct", "realtor", "nurse"],
+  casual:  ["office", "teacher", "student", "retired", "construct", "rideshare", "warehouse"]
+};
+export const TEST_JOB = {};
+{
+  let x = 3131; const r = () => (x = (x * 9301 + 49297) % 233280) / 233280;
+  for (const c of Object.keys(ROSTER)) {
+    const t = TEST_TYPE[c] || "casual", pool = JOB_POOL[t] || JOB_POOL.casual, job = pool[Math.floor(r() * pool.length)], J = JOBS[job];
+    TEST_JOB[c] = { job, off: Math.floor(r() * 3),   /* firefighter: which day of three he's on shift */
+      homeDays: J.home ? [0, 1, 2, 3, 4, 5, 6].sort(() => r() - .5).slice(0, J.home) : null };   /* truck driver: days he's home */
+    if (TEST_STORY[c]) { TEST_STORY[c].when = J.wk; TEST_STORY[c].whenName = J.whenName; TEST_STORY[c].job = J.name; }
+  }
+}
+const inHours = (h, w) => !!w && ((h >= w[0] && h < w[1]) || (h + 24 >= w[0] && h + 24 < w[1]));
+/* How likely this player is to walk in at this date/time because of their job: 3 = free and it's their usual time,
+   .3 = could but usually doesn't, .05 = working. Paydays bump it up. */
+export function jobFree(c, d = new Date()) {
+  const tj = TEST_JOB[c]; if (!tj) return 1;
+  const J = JOBS[tj.job], h = d.getHours() + d.getMinutes() / 60, day = d.getDay();
+  // after midnight still counts as the night before (a 2 AM bartender on "Friday night" is Saturday on the clock)
+  const prev = new Date(d.getTime() - 86400000), dayFor = h < 8 ? prev.getDay() : day;
+  const weekend = dayFor === 0 || dayFor === 6;
+  if (J.rot) { const doy = Math.floor(d.getTime() / 86400000); if ((doy + tj.off) % 3 === 0) return .05; }   // on shift at the fire station
+  if (tj.homeDays && !tj.homeDays.includes(dayFor)) return .05;                                         // out on the road
+  const w = weekend ? J.we : J.wk;
+  let f = inHours(h, w) ? 3 : .3;
+  if (J.pay === "fri" && (dayFor === 5 || dayFor === 6)) f *= 1.6;                                      // just got paid
+  if (J.pay === "semi" && [1, 2, 15, 16].includes(d.getDate())) f *= 1.5;
+  return f;
+}
+/* Work in the morning: when this player has to leave by (ms), or Infinity. */
+export function jobCurfew(c, d = new Date()) {
+  const tj = TEST_JOB[c]; if (!tj) return Infinity;
+  const J = JOBS[tj.job], day = d.getDay(); if (!J.curfew) return Infinity;
+  const workTomorrow = day >= 0 && day <= 4;   // Sun-Thu nights: work in the morning
+  if (!workTomorrow) return Infinity;
+  const end = new Date(d); end.setHours(0, 0, 0, 0); return end.getTime() + J.wk[1] * 3600000 + (Math.random() * 45 - 15) * 60000;
+}
+
 /* ---- Casinos. Each casino has its own tables, seats, wait list, calls, floor plan, building and log.
    Players (roster, profiles, phone sign-in) are shared, so one player works at every casino.
    EDH keeps the original documents (playerTracker/poc ...); Capitol's get a prefix (playerTracker/capitol_poc ...).
@@ -276,7 +346,7 @@ export const SIM_PERSONA = {};
     let label = pick(LABELS[t]); if (!poker && POKERY.includes(label)) label = pick(LABELS[t].filter(l => !POKERY.includes(l))) || "Regular";
     const traits = [pick(TRAITS), pick(TRAITS)].filter((v, i, a) => a.indexOf(v) === i);
     const first = ROSTER[c].split(" ")[0];
-    const job = st.story && /\b(retired|works|teacher|nurse|driver|owner|shift|job)\b/i.test(st.story) ? "" : pick(OPEN) + ". ";
+    const job = TEST_JOB[c] ? JOBS[TEST_JOB[c].job].name + ". " : pick(OPEN) + ". ";   // their job (it sets when they come in)
     const home = pick(HOME);
     const bio = `${first}. ${job}${home}. ${st.story || ""} ${first} ${pick(WHY)}. ${style === "Poker only" ? "Only plays poker, " + T.stakes.join(" or ") : style === "Table games only" ? "Never touches the poker room" : style === "One game" ? "Only plays " + games[0] : "Splits time between poker and the tables"}${hi && style !== "Poker only" ? `, bets $${lo} to $${hi} a hand` : ""}.`.replace(/\s+/g, " ").trim();
     /* what kind of gambler, and whether they're a night owl */
@@ -285,7 +355,7 @@ export const SIM_PERSONA = {};
     const night = st.whenName === "late" || (kind === "Degenerate" && r() < .6) || (kind === "Professional" && r() < .3) || r() < .08;
     const warnings = r() < (kind === "Degenerate" || kind === "Drinker" ? .35 : .1) ? [pick(WARN)].concat(r() < .3 ? [pick(WARN)] : []).filter((v, i, a) => a.indexOf(v) === i) : [];
     const merits = r() < .18 ? [pick(MERIT)] : [];
-    SIM_PERSONA[c] = { label, kind, night, home, warnings, merits, style, poker, games: games || [], bet: [lo, hi], stakes: T.stakes.slice(), perWk: Math.round(T.perWk * (.6 + r() * .8) * 10) / 10,
+    SIM_PERSONA[c] = { job: TEST_JOB[c] ? JOBS[TEST_JOB[c].job].name : "", label, kind, night, home, warnings, merits, style, poker, games: games || [], bet: [lo, hi], stakes: T.stakes.slice(), perWk: Math.round(T.perWk * (.6 + r() * .8) * 10) / 10,
       hrs: [Math.round(T.hrs[0] * (.8 + r() * .4) * 4) / 4, Math.round(T.hrs[1] * (.8 + r() * .4) * 4) / 4], days: T.days || null, traits, bio };
   }
 }
