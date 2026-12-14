@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Player personalities</title>
+<style>
+/* Player personalities (simulator only, not part of the real system): every test player's made-up personality —
+   what kind of gambler, home life, what they play, how big they bet, how often and how long, night owl or not,
+   habits, warnings and commendations, and their story. Edit any of it; the test casino plays them that way.
+   Starting values: pt-people.js SIM_PERSONA. Edits: playerTracker/simPersonas { card: { ...changed fields } } (shared by all casinos). */
+:root{--navy:#172239;--gold:#E3B64A;--ok:#4ade80;--bad:#f87171}
+*{box-sizing:border-box}
+body{margin:0;background:var(--navy);color:#fff;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top) + 12px) 16px 48px}
+.wrap{max-width:1200px;margin:0 auto}
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{margin:0;font-size:26px;color:var(--gold)}
+.btn{display:inline-block;background:none;color:var(--gold);border:1px solid var(--gold);border-radius:999px;padding:6px 12px;font:700 14px system-ui,sans-serif;text-decoration:none;cursor:pointer}
+.btn.on{background:var(--gold);color:#000}
+.note{color:rgba(255,255,255,.65);font-size:14px}
+input,select,textarea{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:10px;padding:8px 10px;font:inherit;min-width:0}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.bar input{flex:1;min-width:200px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px}
+.card{background:#0b1220;border:1px solid rgba(255,255,255,.15);border-radius:14px;padding:12px 14px}
+.card.ed{border-color:var(--gold)}
+.hd{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.hd b{font-size:18px}.hd .c{color:rgba(255,255,255,.5);font-size:13px}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.tag{font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;background:rgba(255,255,255,.1)}
+.tag.g{background:rgba(227,182,74,.2);color:var(--gold)}.tag.n{background:rgba(96,165,250,.2);color:#93c5fd}
+.bio{font-size:14px;color:rgba(255,255,255,.85)}
+.ln{font-size:13px;color:rgba(255,255,255,.7);margin-top:4px}
+.warn{color:#fca5a5;font-size:13px}.merit{color:#86efac;font-size:13px}
+.ef{display:grid;gap:8px;margin-top:10px}
+.ef .r{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ef label{font-size:12px;color:var(--gold);text-transform:uppercase;letter-spacing:.06em}
+.ef input[type=number]{width:90px}
+.chk{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:14px}
+textarea{width:100%;min-height:70px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><a class="btn" href="./casino-sim.html">&lsaquo; Casino Simulator</a><h1>Player personalities</h1></div>
+  <p class="note">Made-up personalities for the test players, for the simulator only. Tap Edit to change one; the test casino plays them that way. Reset puts them back.</p>
+  <div class="bar"><input id="q" placeholder="Search name, type, game, habit...">
+    <select id="fKind"><option value="">Every kind</option></select>
+    <select id="fStyle"><option value="">Everything they play</option></select>
+    <button class="btn" id="fNight">Night owls</button><button class="btn" id="fWarn">Warnings</button><button class="btn" id="fMerit">Commended</button></div>
+  <div class="note" id="cnt"></div>
+  <div class="grid" id="list" style="margin-top:8px"></div>
+</div>
+<script type="module">
+import { doc as fsDoc, setDoc, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { ROSTER, TEST_TYPE, PLAYER_TYPES, SIM_PERSONA, casinoDoc } from "./pt-people.js";
+import { db, sub, esc } from "./tourney.js";
+const $ = id => document.getElementById(id);
+const REFP = casinoDoc(fsDoc)(db, "playerTracker", "simPersonas");
+const TG = ["Blackjack", "Baccarat", "Three Card Poker", "Ultimate Texas Hold'em"];
+const KINDS = ["Recreational", "Drinker", "Degenerate", "Comp hunter", "Semi-pro", "Professional"];
+const STYLES = ["Poker only", "Mostly poker", "Half and half", "Mostly table games", "Table games only", "One game"];
+let edits = {}, open = "", fN = false, fW = false, fM = false;
+const P = c => ({ ...SIM_PERSONA[c], ...(edits[c] || {}) });
+$("fKind").innerHTML += KINDS.map(k => `<option>${k}</option>`).join("");
+$("fStyle").innerHTML += STYLES.map(k => `<option>${k}</option>`).join("");
+const lines = a => (a || []).filter(Boolean);
+function view(c) {
+  const p = P(c), T = PLAYER_TYPES[TEST_TYPE[c]] || {};
+  return `<div class="card${edits[c] ? " ed" : ""}"><div class="hd"><b>${esc(ROSTER[c])}</b><span class="c">#${c}</span><span style="margin-left:auto"></span>
+      <button class="btn" data-ed="${c}">${open === c ? "Close" : "Edit"}</button>${edits[c] ? `<button class="btn" data-rs="${c}">Reset</button>` : ""}</div>
+    <div class="tags"><span class="tag g">${esc(p.label)}</span><span class="tag">${esc(p.kind)}</span><span class="tag">${esc(p.style)}</span>${p.night ? `<span class="tag n">Night owl</span>` : ""}<span class="tag">${esc(T.name || "")}</span></div>
+    <div class="bio">${esc(p.bio || "")}</div>
+    <div class="ln">Home: ${esc(p.home || "")}</div>
+    <div class="ln">Plays: ${[...(+p.poker > 0 ? ["Poker " + (p.stakes || []).join(", ") + (p.poker < 1 ? " (" + Math.round(p.poker * 100) + "% of visits)" : "")] : []), ...(p.games || [])].map(esc).join(", ") || "—"}</div>
+    ${p.bet && p.bet[1] && (p.games || []).length ? `<div class="ln">Bets $${p.bet[0]} to $${p.bet[1]} a hand</div>` : ""}
+    <div class="ln">${p.perWk} visits a week, ${p.hrs[0]} to ${p.hrs[1]} hours${p.days ? " · weekends" : ""}</div>
+    <div class="ln">Habits: ${lines(p.traits).map(esc).join("; ")}</div>
+    ${lines(p.warnings).map(w => `<div class="warn">&#9888; ${esc(w)}</div>`).join("")}${lines(p.merits).map(m => `<div class="merit">&#9733; ${esc(m)}</div>`).join("")}
+    ${open === c ? editor(c, p) : ""}</div>`;
+}
+function editor(c, p) {
+  return `<div class="ef" data-c="${c}">
+    <div class="r"><label>Type</label><input data-f="label" value="${esc(p.label)}"><label>Kind</label><select data-f="kind">${KINDS.map(k => `<option${k === p.kind ? " selected" : ""}>${k}</option>`).join("")}</select></div>
+    <div class="r"><label>Plays</label><select data-f="style">${STYLES.map(k => `<option${k === p.style ? " selected" : ""}>${k}</option>`).join("")}</select>
+      <label>Poker % of visits</label><input type="number" min="0" max="100" data-f="poker" value="${Math.round((+p.poker || 0) * 100)}"></div>
+    <div class="chk">${TG.map(g => `<label style="text-transform:none;color:#fff;letter-spacing:0;font-size:14px"><input type="checkbox" data-g="${g}"${(p.games || []).includes(g) ? " checked" : ""}> ${g}</label>`).join("")}</div>
+    <div class="r"><label>Bet $</label><input type="number" data-f="bet0" value="${p.bet[0]}"><span>to</span><input type="number" data-f="bet1" value="${p.bet[1]}">
+      <label>Stakes</label><input data-f="stakes" value="${esc((p.stakes || []).join(", "))}" style="width:120px"></div>
+    <div class="r"><label>Visits/week</label><input type="number" step=".1" data-f="perWk" value="${p.perWk}"><label>Hours</label><input type="number" step=".25" data-f="hrs0" value="${p.hrs[0]}"><span>to</span><input type="number" step=".25" data-f="hrs1" value="${p.hrs[1]}"></div>
+    <div class="r"><label><input type="checkbox" data-f="night"${p.night ? " checked" : ""}> Night owl</label><label><input type="checkbox" data-f="wkend"${p.days ? " checked" : ""}> Mostly weekends</label></div>
+    <label>Home life</label><input data-f="home" value="${esc(p.home || "")}">
+    <label>Habits (one per line)</label><textarea data-f="traits">${esc(lines(p.traits).join("\n"))}</textarea>
+    <label>Warnings / discipline (one per line)</label><textarea data-f="warnings">${esc(lines(p.warnings).join("\n"))}</textarea>
+    <label>Commendations (one per line)</label><textarea data-f="merits">${esc(lines(p.merits).join("\n"))}</textarea>
+    <label>Story</label><textarea data-f="bio">${esc(p.bio || "")}</textarea>
+    <div class="r"><button class="btn on" data-sv="${c}">Save</button><span class="note" id="msg${c}"></span></div></div>`;
+}
+function draw() {
+  const q = $("q").value.toLowerCase(), k = $("fKind").value, st = $("fStyle").value;
+  const C = Object.keys(SIM_PERSONA).filter(c => { const p = P(c);
+    if (k && p.kind !== k) return false; if (st && p.style !== st) return false; if (fN && !p.night) return false;
+    if (fW && !lines(p.warnings).length) return false; if (fM && !lines(p.merits).length) return false;
+    return !q || (ROSTER[c] + " " + c + " " + JSON.stringify(p)).toLowerCase().includes(q); });
+  $("cnt").textContent = C.length + " of " + Object.keys(SIM_PERSONA).length + " players";
+  $("list").innerHTML = C.map(view).join("");
+}
+document.addEventListener("click", e => {
+  const ed = e.target.closest("[data-ed]"); if (ed) { open = open === ed.dataset.ed ? "" : ed.dataset.ed; draw(); return; }
+  const rs = e.target.closest("[data-rs]"); if (rs) { if (!confirm("Put " + ROSTER[rs.dataset.rs] + " back to their starting personality?")) return;
+    delete edits[rs.dataset.rs]; setDoc(REFP, { [rs.dataset.rs]: deleteField() }, { merge: true }).catch(() => {}); draw(); return; }
+  const sv = e.target.closest("[data-sv]"); if (sv) {
+    const c = sv.dataset.sv, f = document.querySelector(`.ef[data-c="${c}"]`), v = k => f.querySelector(`[data-f="${k}"]`);
+    const num = (k, d) => { const x = parseFloat(v(k).value); return isFinite(x) ? x : d; }, ls = k => v(k).value.split("\n").map(s => s.trim()).filter(Boolean);
+    const base = SIM_PERSONA[c];
+    const p = { label: v("label").value.trim(), kind: v("kind").value, style: v("style").value, poker: Math.min(1, Math.max(0, num("poker", 0) / 100)),
+      games: [...f.querySelectorAll("[data-g]:checked")].map(x => x.dataset.g), bet: [num("bet0", 0), num("bet1", 0)],
+      stakes: v("stakes").value.split(/[ ,]+/).filter(Boolean), perWk: num("perWk", base.perWk), hrs: [num("hrs0", base.hrs[0]), num("hrs1", base.hrs[1])],
+      night: v("night").checked, days: v("wkend").checked ? [5, 6, 0] : null, home: v("home").value.trim(),
+      traits: ls("traits"), warnings: ls("warnings"), merits: ls("merits"), bio: v("bio").value.trim() };
+    edits[c] = p; setDoc(REFP, { [c]: p }, { merge: true }).then(() => { const m = $("msg" + c); if (m) m.textContent = "Saved."; }).catch(() => { const m = $("msg" + c); if (m) m.textContent = "Couldn't save."; });
+    draw(); const m = $("msg" + c); if (m) m.textContent = "Saving...";
+  }
+});
+$("q").oninput = draw; $("fKind").onchange = draw; $("fStyle").onchange = draw;
+$("fNight").onclick = () => { fN = !fN; $("fNight").classList.toggle("on", fN); draw(); };
+$("fWarn").onclick = () => { fW = !fW; $("fWarn").classList.toggle("on", fW); draw(); };
+$("fMerit").onclick = () => { fM = !fM; $("fMerit").classList.toggle("on", fM); draw(); };
+draw();
+sub(REFP, v => { edits = v; draw(); });
+</script>
+</body>
+</html>

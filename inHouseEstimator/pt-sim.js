@@ -14,7 +14,7 @@
    Turn it off: Casino Simulator page (playerTracker/simlock { off: true }). */
 import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { POKER_GAMES } from "./pg-menu.js";
-import { ROSTER, DEALERS, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired } from "./pt-people.js";
+import { SIM_PERSONA, ROSTER, DEALERS, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
 
 const BASE = CASINO !== "edh" ? {} : {
@@ -27,7 +27,12 @@ const POKER_OPEN = 9, POKER_BREAK = 5;           // open a poker game at 9 waiti
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
-const typeOf = c => PLAYER_TYPES[TEST_TYPE[c]] || PLAYER_TYPES.casual;
+/* How a test player gambles: their personality (pt-people.js SIM_PERSONA) with any edits from the Player personalities page. */
+let personaEdits = {};
+const typeOf = c => { const b = PLAYER_TYPES[TEST_TYPE[c]] || PLAYER_TYPES.casual, P = { ...(SIM_PERSONA[c] || {}), ...(personaEdits[c] || {}) };
+  if (!SIM_PERSONA[c]) return b;
+  return { ...b, perWk: +P.perWk || b.perWk, hrs: P.hrs || b.hrs, bet: P.bet || b.bet, stakes: P.stakes || b.stakes, days: P.days === undefined ? b.days : P.days,
+    games: [...(+P.poker > 0 ? ["Poker"] : []), ...(P.games || [])], poker: +P.poker || 0, night: !!P.night }; };
 const isPokerName = g => /poker$|hold'?em|omaha|plo|stud/i.test(g || "") && !/three card|ultimate/i.test(g || "");
 
 let started = null;
@@ -307,9 +312,9 @@ export function startSim(dbIn, onStatus) {
       const inT = tourneyCards(), pool = Object.keys(ROSTER).filter(c => home(c) && !onList(c).length && !inT.has(c));
       const inWin = c => { const w = (TEST_STORY[c] || {}).when; if (!w) return true; const h = hr < w[0] && hr + 24 < w[1] ? hr + 24 : hr; return h >= w[0] && h < w[1]; };
       while (arrivals-- > 0 && pool.length) {
-        const wts = pool.map(c => { const Ty = typeOf(c); return Ty.perWk * (Ty.days && !Ty.days.includes(d.getDay()) ? .2 : 1) * (inWin(c) ? 3 : .3); });   // they come in at their usual time
+        const wts = pool.map(c => { const Ty = typeOf(c); return Ty.perWk * (Ty.days && !Ty.days.includes(d.getDay()) ? .2 : 1) * (inWin(c) ? 3 : .3) * (Ty.night && (hr >= 23 || hr < 6) ? 4 : 1); });   // night owls show up overnight   // they come in at their usual time
         let r = Math.random() * wts.reduce((a, b) => a + b, 0), i = 0; while ((r -= wts[i]) > 0 && i < pool.length - 1) i++;
-        const c = pool.splice(i, 1)[0], Ty = typeOf(c), wantsPoker = Ty.games.includes("Poker") && Math.random() < (Ty.games.length === 1 ? 1 : .35) * (hr >= 2 && hr < 9 ? .1 : 1);   // poker players don't come in overnight
+        const c = pool.splice(i, 1)[0], Ty = typeOf(c), wantsPoker = Ty.games.includes("Poker") && Math.random() < (Ty.poker || (Ty.games.length === 1 ? 1 : .35)) * (hr >= 2 && hr < 9 && !Ty.night ? .1 : 1);   // poker players don't come in overnight
         if (wantsPoker) {
           const pk = Object.entries(T).find(([, t]) => t.poker); if (!pk) continue;
           const [n, t] = pk, gid = gidFor(t.gname), fs = isOpen(n) ? freeSeats(n, t) : [];
@@ -354,7 +359,7 @@ export function startSim(dbIn, onStatus) {
     on("poc", v => state = v); on("tables", v => open = v); on("tablelist", v => tablelist = v); on("waitgames", v => games = v);
     on("waitlist", v => wait = v); on("dealerSched", v => sched = v); on("simlock", v => lock = v); on("guests", v => guests = v); on("rotation", v => rot = v);
     on("tournaments", v => tours = v); on("tclock", v => clocks = v);
-    on("gameProfiles", v => profiles = v); on("pokerHands", v => hands = v);
+    on("simPersonas", v => personaEdits = v); on("gameProfiles", v => profiles = v); on("pokerHands", v => hands = v);
     setTimeout(() => { tick(); timer = setInterval(tick, TICK); }, 4000);   // give the listeners a moment to load
     return { stop: () => clearInterval(timer), setOff: off => { lock.off = off; setDoc(R("simlock"), { off }, { merge: true }).catch(fail); } };
   })();

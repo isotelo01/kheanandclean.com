@@ -115,7 +115,7 @@ const qsCasino = new URLSearchParams(location.search).get("casino");
 let pick = CASINOS[qsCasino] ? qsCasino : null;
 try { if (pick) localStorage.setItem("playerTracker.casino", pick); else pick = localStorage.getItem("playerTracker.casino"); } catch (e) {}
 export const CASINO = CASINOS[pick] ? pick : "edh", CASINO_NAME = CASINOS[CASINO];
-const SHARED = ["roster", "profiles", "phoneIndex"];
+const SHARED = ["roster", "profiles", "phoneIndex", "simPersonas"];
 /* Use in place of Firestore's doc(): only playerTracker documents change. */
 export const casinoDoc = fsDoc => (db, col, name, ...rest) =>
   fsDoc(db, col, col === "playerTracker" && CASINO !== "edh" && name && !SHARED.includes(name) ? CASINO + "_" + name : name, ...rest);
@@ -224,3 +224,68 @@ document.addEventListener("input", e => {
   const el = e.target; if (!el || !/^(npPhone|pf_phone)$/.test(el.id)) return;
   const f = fmtPhoneTyping(el.value); if (f !== el.value) el.value = f;
 });
+
+/* ---- Simulator personalities (test players only, not part of the real system): how each test player gambles.
+   Built from their player type with each player's own twist. Staff can change any of it on the Player personalities
+   page (sim-players.html); changes are saved in playerTracker/simPersonas and the test casino uses them.
+   style: what they play; poker: share of visits they go to poker (0 to 1); games: table games they play;
+   bet: table-game bet range per hand; stakes: poker stakes; perWk: visits a week; hrs: hours a visit; label + traits + bio: who they are. ---- */
+export const SIM_PERSONA = {};
+{
+  let x = 9091; const r = () => (x = (x * 9301 + 49297) % 233280) / 233280, pick = a => a[Math.floor(r() * a.length)];
+  const TG = ["Blackjack", "Baccarat", "Three Card Poker", "Ultimate Texas Hold'em"];
+  const LABELS = {
+    whale: ["Whale", "Big fish", "Old money", "Crypto whale"], high: ["High roller", "Baccarat shark", "Big bettor", "Rich uncle"],
+    grinder: ["Poker grinder", "Reg", "Nit", "Semi-pro", "Rock"], regular: ["Regular", "Degenerate gambler", "Calling station", "Action junkie", "Lifer"],
+    weekend: ["Weekend warrior", "Date-night player", "Paycheck player", "Tourist"], casual: ["Casual", "Recreational", "Birthday player", "Lost tourist", "Sunday drinker"] };
+  const TRAITS = ["Tilts hard after a bad beat", "Tips the dealer every win", "Never tips", "Talks the whole time", "Headphones, says nothing",
+    "Superstitious, same seat every time", "Chases losses", "Quits when up $200", "Plays every hand", "Folds everything but aces",
+    "Slow-rolls", "Complains about the cards", "Buys the table a round", "Asks for a new deck every hour", "Drinks free coffee all night",
+    "Takes long smoke breaks", "Splits tens", "Never splits, never doubles", "Always plays the bonus bet", "Lucky shirt on Fridays",
+    "Brings their own card protector", "Here for the comps", "Shot-taker, plays up when winning", "Rabbit-hunts every hand", "Calls the floor over nothing"];
+  const OPEN = ["Retired", "Contractor", "Nurse on night shift", "Truck driver", "Real estate agent", "Bartender", "Small-business owner", "Retired cop",
+    "Software guy", "Car salesman", "Teacher on summer break", "Plumber", "Day trader", "Restaurant owner", "Hair stylist", "Union electrician", "Landscaper", "Dentist"];
+  const HOME = ["Married, three kids", "Divorced twice, pays alimony", "Single, lives alone", "Widowed, kids are grown", "Lives with mom", "Married, wife doesn't know how much they play",
+    "Engaged, says this is the last year of gambling", "Single dad, every other weekend", "Empty nester", "Recently divorced, here a lot more lately", "Married, plays with the spouse", "Lives with roommates", "Has a new baby at home"];
+  const WARN = ["Warning: slow play, holding up the game", "Warning: too drunk, cut off from drinks", "Warning: bad language at the table", "Warning: throwing cards at the dealer",
+    "Warning: angle shooting (acting out of turn on purpose)", "Warning: arguing with the floor over a ruling", "Suspended 1 week: yelled at a dealer", "Suspended 30 days: fight in the parking lot",
+    "Warning: touching another player's chips", "Warning: phone at the table during a hand", "Warning: chip dumping suspected", "Warning: left chips on the table over an hour"];
+  const MERIT = ["Commended: turned in a lost wallet", "Commended: calmed down a heated table", "Commended: helped a new player learn the game", "Commended: reported a cheater",
+    "Commended: always kind to the dealers", "Commended: big holiday tips for the staff", "Commended: helped a player who fell", "Commended: brought in 5 new players this year"];
+  const WHY = ["thinks they have a system", "just likes the noise", "is here to get away from home", "is chasing last month's losses", "treats it like a second job",
+    "comes in to see their friends", "won big once and never forgot it", "plays to unwind after work", "is always looking for a juicy game", "likes the free food"];
+  for (const c of Object.keys(ROSTER)) {
+    const t = TEST_TYPE[c] || "casual", T = PLAYER_TYPES[t], st = TEST_STORY[c] || {};
+    /* what they play */
+    let style, poker, games;
+    const roll = r();
+    if (t === "grinder") { style = "Poker only"; poker = 1; games = []; }
+    else if (t === "whale" || t === "high") { style = roll < .55 ? "Table games only" : roll < .85 ? "Mostly table games" : "Half and half"; }
+    else if (t === "regular") { style = roll < .3 ? "Poker only" : roll < .55 ? "Half and half" : roll < .75 ? "Mostly table games" : roll < .9 ? "Table games only" : "One game"; }
+    else { style = roll < .15 ? "Poker only" : roll < .35 ? "Half and half" : roll < .7 ? "Table games only" : "One game"; }
+    if (style === "Poker only") { poker = 1; games = []; }
+    else {
+      poker = { "Table games only": 0, "Mostly table games": .2, "Half and half": .5, "One game": 0 }[style] ?? 0;
+      const pool = T.games.filter(g => g !== "Poker").concat(TG).filter((g, i, a) => a.indexOf(g) === i);
+      games = style === "One game" ? [pick(pool)] : pool.filter(() => r() < .6); if (!games.length) games = [pick(pool)];
+    }
+    if (style === "Mostly poker") poker = .8;
+    /* how big: the type's range, nudged per player and rounded to the $5 */
+    const lo = T.bet[0] ? Math.max(5, Math.round(T.bet[0] * (.7 + r() * .6) / 5) * 5) : 0, hi = T.bet[1] ? Math.max(lo + 5, Math.round(T.bet[1] * (.7 + r() * .6) / 5) * 5) : 0;
+    const POKERY = ["Nit", "Rock", "Reg", "Semi-pro", "Calling station", "Poker grinder"];
+    let label = pick(LABELS[t]); if (!poker && POKERY.includes(label)) label = pick(LABELS[t].filter(l => !POKERY.includes(l))) || "Regular";
+    const traits = [pick(TRAITS), pick(TRAITS)].filter((v, i, a) => a.indexOf(v) === i);
+    const first = ROSTER[c].split(" ")[0];
+    const job = st.story && /\b(retired|works|teacher|nurse|driver|owner|shift|job)\b/i.test(st.story) ? "" : pick(OPEN) + ". ";
+    const home = pick(HOME);
+    const bio = `${first}. ${job}${home}. ${st.story || ""} ${first} ${pick(WHY)}. ${style === "Poker only" ? "Only plays poker, " + T.stakes.join(" or ") : style === "Table games only" ? "Never touches the poker room" : style === "One game" ? "Only plays " + games[0] : "Splits time between poker and the tables"}${hi && style !== "Poker only" ? `, bets $${lo} to $${hi} a hand` : ""}.`.replace(/\s+/g, " ").trim();
+    /* what kind of gambler, and whether they're a night owl */
+    const kind = t === "grinder" ? (r() < .6 ? "Professional" : "Semi-pro") : t === "whale" || t === "high" ? pick(["Recreational", "Drinker", "Degenerate", "Comp hunter"])
+      : pick(["Recreational", "Recreational", "Recreational", "Drinker", "Drinker", "Degenerate", "Comp hunter", t === "regular" ? "Semi-pro" : "Recreational"]);
+    const night = st.whenName === "late" || (kind === "Degenerate" && r() < .6) || (kind === "Professional" && r() < .3) || r() < .08;
+    const warnings = r() < (kind === "Degenerate" || kind === "Drinker" ? .35 : .1) ? [pick(WARN)].concat(r() < .3 ? [pick(WARN)] : []).filter((v, i, a) => a.indexOf(v) === i) : [];
+    const merits = r() < .18 ? [pick(MERIT)] : [];
+    SIM_PERSONA[c] = { label, kind, night, home, warnings, merits, style, poker, games: games || [], bet: [lo, hi], stakes: T.stakes.slice(), perWk: Math.round(T.perWk * (.6 + r() * .8) * 10) / 10,
+      hrs: [Math.round(T.hrs[0] * (.8 + r() * .4) * 4) / 4, Math.round(T.hrs[1] * (.8 + r() * .4) * 4) / 4], days: T.days || null, traits, bio };
+  }
+}
