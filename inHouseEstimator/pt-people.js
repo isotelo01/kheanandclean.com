@@ -110,7 +110,7 @@ export const TEST_STORY = {};
    Players (roster, profiles, phone sign-in) are shared, so one player works at every casino.
    EDH keeps the original documents (playerTracker/poc ...); Capitol's get a prefix (playerTracker/capitol_poc ...).
    Which casino: ?casino= in the link (the Personal page sub menu sets it), else the last one used on this device. */
-export const CASINOS = { edh: "EDH Casino", capitol: "Capitol Casino" };
+export const CASINOS = { edh: "EDH Casino", capitol: "Capitol Casino", parkwest: "Park West Cordova Casino" };   // a new casino starts blank
 const qsCasino = new URLSearchParams(location.search).get("casino");
 let pick = CASINOS[qsCasino] ? qsCasino : null;
 try { if (pick) localStorage.setItem("playerTracker.casino", pick); else pick = localStorage.getItem("playerTracker.casino"); } catch (e) {}
