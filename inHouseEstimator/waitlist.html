@@ -500,7 +500,22 @@ function dragSort(box, done) {
     addEventListener("pointermove", move, { passive: false }); addEventListener("pointerup", up); addEventListener("pointercancel", up);
   });
 }
-dragSort($("dRot"), ids => { if (ids.join() !== rot.join()) { rot = ids; saveRot(); } });
+/* Drag a dealer's name: the spots (table numbers, B, Off) stay where they are on the list; only the names move,
+   so each dealer takes the spot of the row they land on. */
+dragSort($("dRot"), ids => {
+  if (ids.join() === rot.join()) return;
+  const spot = d => { const p = state[d] || {}; return p.status === "seated" ? "T" + (p.table || 1) : p.status === "break" ? "B" : ""; };
+  const spots = rot.map(spot), now = Date.now(), upd = {};
+  ids.forEach((d, i) => {
+    const sp = spots[i], p = state[d] || {};
+    if (sp === spot(d)) return;
+    state[d] = sp === "B" ? { ...p, status: "break", breakAt: now, since: null }
+             : sp ? { ...p, status: "seated", seat: 0, table: +sp.slice(1), since: now, breakAt: null }
+             : { ...p, status: "out", table: null, seat: null, since: null, breakAt: null };
+    upd[d] = state[d]; logEvent(d, sp === "B" ? "On break (swapped)" : sp ? "Dealing table " + sp.slice(1) + " (swapped)" : "Off (swapped)");
+  });
+  rot = ids; saveRot(); if (Object.keys(upd).length) setDoc(REF, upd, { merge: true }).catch(fail); draw();
+});
 /* Wait list: the new order keeps the same set of line spots (ord), so someone added later still goes to the bottom. */
 dragSort($("board"), ids => {
   const k = id => wait[id] ? (wait[id].ord ?? wait[id].at) : 0, spots = ids.map(k).sort((a, b) => a - b), upd = {};
