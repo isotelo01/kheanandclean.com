@@ -149,7 +149,7 @@ a.bub{text-decoration:none;display:inline-block}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
-import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot, deleteField, arrayUnion } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot, deleteField, arrayUnion, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { ROSTER, DEALERS, CASINO, casinoDoc, withCasino, liveLists, openGameNames, expired, CALL_MS, clockStart } from "./pt-people.js";   // 200 test players, 10 test dealers
 import { startSim } from "./pt-sim.js";
 import { pg, setPg, pgName, pgAll, stakesFor, TABLE_GAMES, mountPgMenu } from "./pg-menu.js";   // the Games menu (poker and table games)
@@ -451,6 +451,24 @@ $("dNext").onclick = () => {
   });
   saveRot(); if (Object.keys(upd).length) setDoc(REF, upd, { merge: true }).catch(fail); draw();
 };
+/* Auto rotation: every 40 minutes starting at 1:00 AM (1:00, 1:40, 2:20 ... 24 hours is exactly 36 of them).
+   Any open Floor Control page can do it; the rotation doc's autoKey makes sure only one page rotates each time. */
+const ROT_MIN = 40;
+const rotSlotKey = () => { const d = new Date(Date.now() - 60 * 60000); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + "#" + Math.floor((d.getHours() * 60 + d.getMinutes()) / ROT_MIN); };
+const nextRotAt = () => { const d = new Date(Date.now() - 60 * 60000), m = d.getHours() * 60 + d.getMinutes(); return new Date(Date.now() + ((ROT_MIN - m % ROT_MIN) * 60 - d.getSeconds()) * 1000); };
+setInterval(async () => {
+  $("dNext").title = "Rotates on its own every 40 min from 1 AM. Next: " + nextRotAt().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ". Tap to rotate now.";
+  const k = rotSlotKey();
+  try {
+    const go = await runTransaction(db, async tx => {
+      const snap = await tx.get(ROTREF), had = snap.exists() ? snap.data().autoKey : null;
+      if (had === k) return false;
+      tx.set(ROTREF, { autoKey: k }, { merge: true });
+      return !!had;   // first time ever: just start the clock, no rotate
+    });
+    if (go) $("dNext").onclick();
+  } catch (e) {}
+}, 15000);
 $("dRot").addEventListener("click", e => {
   const rm = e.target.closest("[data-drm]"); if (!rm) return;
   rot.splice(+rm.dataset.drm, 1);
