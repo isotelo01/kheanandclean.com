@@ -54,6 +54,9 @@ html,body{height:100%;background:#000;color:#fff;font-family:system-ui,-apple-sy
 #win .wa{animation:glow .8s ease-in-out infinite alternate}
 @keyframes glow{to{filter:drop-shadow(0 0 40px rgba(227,182,74,.9));transform:scale(1.06)}}
 #tap{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);font-size:22px;color:rgba(255,255,255,.55);z-index:4}
+#fpBar{position:absolute;left:22px;bottom:16px;z-index:4;display:flex;gap:10px}
+#fpBar select,#fpBar button{font:700 20px system-ui,sans-serif;border-radius:999px;padding:8px 16px;border:1px solid var(--gold);background:#000;color:#fff}
+#fpBar button{background:var(--gold);color:#000;cursor:pointer}
 #spinNow{position:absolute;right:22px;bottom:18px;background:none;border:1px solid rgba(255,255,255,.25);color:rgba(255,255,255,.5);border-radius:999px;padding:8px 18px;font:600 18px system-ui,sans-serif;cursor:pointer;z-index:4}
 </style>
 </head>
@@ -70,6 +73,8 @@ html,body{height:100%;background:#000;color:#fff;font-family:system-ui,-apple-sy
   <div id="lights"></div>
   <div id="tap">Tap for full screen and sound</div>
   <button id="spinNow" title="Spin now (testing)">Spin now</button>
+  <!-- Free play wheel: pick a seated player, tap Spin, the wheel spins the amount -->
+  <div id="fpBar"><select id="fpWho"><option value="">Pick a player</option></select><button id="fpGo">Spin for free play</button></div>
 </div>
 <script type="module">
 import { doc as fsDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
@@ -111,7 +116,7 @@ function drawWheel(ppl) {
     const a0 = i * a - Math.PI / 2 - a / 2, a1 = a0 + a, mid = a0 + a / 2;
     const x0 = Math.cos(a0) * R, y0 = Math.sin(a0) * R, x1 = Math.cos(a1) * R, y1 = Math.sin(a1) * R;
     s += n === 1 ? `<circle r="${R}" fill="${COLORS[0]}"/>` : `<path d="M0 0L${x0.toFixed(1)} ${y0.toFixed(1)}A${R} ${R} 0 ${a > Math.PI ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}Z" fill="${COLORS[i % COLORS.length]}" stroke="#E3B64A" stroke-width="3"/>`;
-    const label = p.c ? shortNm(p.c) : "Sit down to play!", fs = Math.max(18, Math.min(40, 520 / Math.max(n, 6)));
+    const label = p.label || (p.c ? shortNm(p.c) : "Sit down to play!"), fs = Math.max(18, Math.min(40, 520 / Math.max(n, 6)));
     s += `<text transform="rotate(${(mid * 180 / Math.PI).toFixed(2)}) translate(${R - 30} 0)" text-anchor="end" dominant-baseline="middle" fill="#fff" font-size="${fs}" font-weight="800">${esc(label)}</text>`;
   });
   for (let i = 0; i < 36; i++) { const b = i * Math.PI / 18; s += `<circle cx="${(Math.cos(b) * 444).toFixed(1)}" cy="${(Math.sin(b) * 444).toFixed(1)}" r="5" fill="#fff6d6"/>`; }
@@ -139,11 +144,11 @@ function confetti() {
 const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
 
 /* ---- spin to a recorded winner ---- */
-function spinTo(rec) {
-  if (spinning) return; spinning = true; shown = rec.id;
-  const ppl = eligible(); if (!ppl.some(p => p.c === rec.card)) ppl.push({ c: rec.card, t: rec.table, s: rec.seat });   // winner always on the wheel
+function spinTo(rec, wheelItems, idx) {
+  if (spinning) return; spinning = true; if (!wheelItems) shown = rec.id;
+  const ppl = wheelItems || eligible(); if (!wheelItems && !ppl.some(p => p.c === rec.card)) ppl.push({ c: rec.card, t: rec.table, s: rec.seat });   // winner always on the wheel
   drawWheel(ppl);
-  const n = slices.length, i = slices.findIndex(p => p.c === rec.card), a = 360 / n;
+  const n = slices.length, i = idx != null ? idx : slices.findIndex(p => p.c === rec.card), a = 360 / n;
   const target = 360 * 8 + (360 - i * a) + (Math.random() - .5) * a * .6;   // 8 turns, then land on the winner under the pointer
   const w = $("wheel"); w.style.transition = "none"; w.style.transform = `rotate(${rot % 360}deg)`; void w.offsetWidth;
   rot = target;
@@ -157,13 +162,26 @@ function spinTo(rec) {
   setTimeout(() => {
     fanfare(); buzz([200, 100, 200, 100, 400]);
     $("stage").classList.remove("shake"); void $("stage").offsetWidth; $("stage").classList.add("shake");
-    $("wName").textContent = shortNm(rec.card); $("wAmt").textContent = money(rec.amount);
-    $("wSeat").textContent = "Table " + rec.table + (rec.seat ? " · Seat " + rec.seat : "") + " — see the floor for your Lucky Chip!";
+    $("wName").textContent = shortNm(rec.card); $("wAmt").textContent = money(rec.amount) + (rec.fp ? " FREE PLAY" : "");
+    $("wSeat").textContent = "Table " + rec.table + (rec.seat ? " · Seat " + rec.seat : "") + (rec.fp ? " — free play goes on your card!" : " — see the floor for your Lucky Chip!");
+    document.querySelector("#win .wt").textContent = rec.fp ? "FREE PLAY WINNER" : "LUCKY CHIP WINNER";
     $("win").classList.add("on"); $("lights").classList.add("on"); confetti(); setTimeout(fanfare, 1300);
     setTimeout(() => { $("win").classList.remove("on"); $("lights").classList.remove("on"); spinning = false; draw(); }, 15000);
   }, 9200);
 }
 
+/* Free play spin: staff picks a seated player, taps Spin, and the wheel spins the amount. */
+const FP_WHEEL = [5, 10, 5, 25, 5, 10, 50, 5, 10, 25, 5, 100];   // more small slices than big ones
+function fpSpin(card) {
+  const p = state[card]; if (!p || spinning) return;
+  const items = FP_WHEEL.map(v => ({ label: "$" + v, v })), idx = Math.floor(Math.random() * items.length), amt = items[idx].v;
+  const pid = (Object.entries(promos).find(([, v]) => v && v.type === "freeplay" && /lucky|spin/i.test(v.name || "")) || [""])[0];
+  const id = "fp" + Date.now(), rec = { card, name: nameOf(card), promo: pid, promoName: "Free Play Spin", amount: amt, note: "Free play wheel", table: p.table || 1, seat: p.seat || null, fp: true, at: Date.now() };
+  given[id] = rec; setDoc(GIVEREF, { [id]: rec }, { merge: true }).catch(() => {});
+  spinTo({ id, ...rec }, items, idx);
+}
+$("fpGo").onclick = e => { e.stopPropagation(); const c = $("fpWho").value; if (c) fpSpin(c); };
+$("fpWho").onclick = e => e.stopPropagation();
 /* Pick and save a winner for this spin (once per hour key; a second TV just shows the saved one). */
 function runSpin(id) {
   const ppl = eligible(); if (!ppl.length) return;
@@ -181,8 +199,11 @@ function draw() {
   if (!spinning) drawWheel(ppl);
   $("inList").innerHTML = ppl.length ? ppl.slice(0, 8).map(p => `<div class="row">${esc(shortNm(p.c))}<span>Table ${p.t}</span></div>`).join("") + (ppl.length > 8 ? `<div class="empty">+ ${ppl.length - 8} more</div>` : "")
     : `<div class="empty">Nobody at the table games yet.</div>`;
+  /* free play picker: everyone seated at a table game */
+  const cur = $("fpWho").value, opts = ppl.map(p => `<option value="${esc(p.c)}"${p.c === cur ? " selected" : ""}>${esc(shortNm(p.c))} · Table ${p.t}${p.s ? " Seat " + p.s : ""}</option>`).join("");
+  if ($("fpWho").dataset.k !== opts) { $("fpWho").dataset.k = opts; $("fpWho").innerHTML = `<option value="">Pick a player</option>` + opts; }
   const day = new Date(); day.setHours(0, 0, 0, 0);
-  const W = Object.entries(given).filter(([id, v]) => v && v.lucky && v.at >= day.getTime()).sort((a, b) => b[1].at - a[1].at).slice(0, 6);
+  const W = Object.entries(given).filter(([id, v]) => v && (v.lucky || v.fp) && v.at >= day.getTime()).sort((a, b) => b[1].at - a[1].at).slice(0, 6);
   $("wList").innerHTML = W.length ? W.map(([, v]) => `<div class="row">${esc(shortNm(v.card))}<span>${money(v.amount)}</span></div>`).join("") : `<div class="empty">No winners yet today.</div>`;
 }
 /* countdown; spins at the top of every hour */
