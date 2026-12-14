@@ -394,6 +394,8 @@ export function startSim(dbIn, onStatus) {
           const mm = players(feeder).filter(([, p]) => p.sim).sort((a, b) => (a[1].simPlayed || 0) - (b[1].simPlayed || 0))[0]; if (!mm) break;
           const [c, p] = mm; heatSet(feeder, p.seat, false); save(c, { ...p, table: +n, seat: s, simPlayed: Date.now() }); heatSet(n, s, true);
           log(c, "Moved from must move (Table " + feeder + ") to the main game, Table " + n + " seat " + s, { tb: +n, sn: s });
+          const aid = "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);   // "Move a player" pop-up on the Waitlist board (floor clears it with the X)
+          setDoc(R("mmalerts"), { [aid]: { name: ROSTER[c] || c, card: c, from: +feeder, fromSeat: p.seat, to: +n, toSeat: s, at: Date.now(), sim: true } }, { merge: true }).catch(fail);
         }
         if (isOpen(n) && t.mustMove && !isOpen(t.mmInto)) { const v = { mustMove: false, mmInto: "" }; tablelist[n] = { ...(tablelist[n] || {}), ...v }; setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail); t.mustMove = false; t.mmInto = 0; }   // main game broke: this one is the main game now
         if (isOpen(n) && !feeder) for (const s of freeSeats(n, t)) { const nx = listOf(gid).find(([, v]) => v.sim && !v.call && v.card && home(v.card)); if (!nx) break; delWait([nx[0]]); sit(nx[1].card, n, s, t); }

@@ -104,6 +104,12 @@ a.bub{text-decoration:none;display:inline-block}
 .wgrid .bub.on{background:#38bdf8;border-color:#38bdf8;color:#000}
 .bub{border:1px solid var(--gold);background:none;color:var(--gold);border-radius:999px;padding:4px 11px;font:700 13px system-ui,sans-serif;cursor:pointer}
 .bub.on{background:var(--ok);border-color:var(--ok);color:#000}
+/* Must move: "Move a player" pop-ups, top middle of the board, until the floor taps the X. */
+#mmPop{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:60;display:grid;gap:8px;width:min(560px,92vw)}
+.mmA{display:flex;align-items:center;gap:12px;background:#1a1405;border:2px solid var(--gold);border-radius:12px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.55)}
+.mmA .t{flex:1;min-width:0}.mmA .t b{display:block;color:var(--gold);font-size:20px;letter-spacing:.04em}.mmA .t span{font-size:16px}
+.mmA button{background:none;border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:10px;font-size:26px;line-height:1;width:44px;height:44px;cursor:pointer;flex:none}
+.mmMore{text-align:center;font-size:13px;color:rgba(255,255,255,.75)}
 </style>
 </head>
 <body style="visibility:hidden">
@@ -175,7 +181,8 @@ const db = getFirestore(app);
 const REF = doc(db, "playerTracker", "poc"), ROSTREF = doc(db, "playerTracker", "roster"), PROFREF = doc(db, "playerTracker", "profiles");
 const WAITREF = doc(db, "playerTracker", "waitlist"), GAMESREF = doc(db, "playerTracker", "waitgames");
 const TBLREF = doc(db, "playerTracker", "tables"), LISTREF = doc(db, "playerTracker", "tablelist");   // which tables are open, and their games
-const PGREF = doc(db, "playerTracker", "pokergames");   // poker games: favorites, your own games and stakes
+const PGREF = doc(db, "playerTracker", "pokergames");
+const MMREF = doc(db, "playerTracker", "mmalerts");   // must move: "Move a player" pop-ups (the floor clears each with the X)   // poker games: favorites, your own games and stakes
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const ago = t => { const m = Math.max(0, Math.floor((Date.now() - t) / 60000)); return m < 1 ? "just now" : m < 60 ? m + "m" : Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
@@ -626,9 +633,17 @@ onAuthStateChanged(getAuth(app), u => {
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   setInterval(draw, 30000);   // keep the wait times ticking
+  /* Must move pop-ups: newest on top, three at a time; the X clears it. */
+  onSnapshot(MMREF, snap => {
+    const A = Object.entries(snap.exists() ? snap.data() : {}).filter(([, a]) => a && a.name).sort((a, b) => b[1].at - a[1].at);
+    $("mmPop").innerHTML = A.slice(0, 3).map(([id, a]) => `<div class="mmA"><div class="t"><b>MOVE A PLAYER</b><span>${esc(shortNm(a.name))} &middot; Table ${esc(a.from)} seat ${esc(a.fromSeat)} &rarr; Table ${esc(a.to)} seat ${esc(a.toSeat)} &middot; ${ago(a.at)}</span></div><button data-mmx="${esc(id)}" title="Done: clear it" aria-label="Clear">&times;</button></div>`).join("")
+      + (A.length > 3 ? `<div class="mmMore">+${A.length - 3} more</div>` : "");
+  }, () => {});
+  $("mmPop").addEventListener("click", e => { const b = e.target.closest("[data-mmx]"); if (b) setDoc(MMREF, { [b.dataset.mmx]: deleteField() }, { merge: true }).catch(fail); });
 });
 </script>
 <!-- Seat picker (players from a wait list, dealers from the rotation) -->
+<div id="mmPop"></div>
 <div id="seatModal" hidden><div class="sm-in"><div class="sm-h"><b id="smTitle"></b><button class="x" id="smClose" aria-label="Close">&times;</button></div><div id="smBody"></div></div></div>
 <script src="pt-logo.js"></script>
 </body>
