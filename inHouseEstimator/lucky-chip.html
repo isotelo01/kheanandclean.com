@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex, nofollow">
+<title>Lucky Chip</title>
+<style>
+/* Lucky Chip: a TV game for the table games. Every hour, on the hour, the wheel spins over everyone seated at a
+   table game (not poker, not dealers) and lands on one player, who wins a Lucky Chip ($5 to $100).
+   Sounds (ticks as it spins, a drum roll, a win fanfare), a screen shake and a phone buzz when it lands.
+   The win is saved to Given on the Promotions page (playerTracker/promoGiven, one per hour, so two TVs don't double up).
+   Tap once for full screen and sound (browsers keep sound off until the screen is tapped). Made for a 16:9 TV. */
+:root{--gold:#E3B64A;--gold2:#fff1c1;--gold3:#a87c1f;--line:rgba(227,182,74,.35)}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#000;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+#stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform-origin:center;overflow:hidden;
+  background:radial-gradient(ellipse at 35% 50%,#3a0a16 0%,#14040a 55%,#000 100%);display:grid;grid-template-columns:1080px 1fr}
+.goldtxt{background:linear-gradient(180deg,var(--gold2) 0%,var(--gold) 45%,var(--gold3) 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+/* wheel */
+.wl{position:relative;display:flex;align-items:center;justify-content:center}
+#wheel{width:900px;height:900px;transition:transform 9s cubic-bezier(.12,.6,.08,1)}
+.ptr{position:absolute;top:46px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:34px solid transparent;border-right:34px solid transparent;border-top:70px solid var(--gold);filter:drop-shadow(0 4px 8px rgba(0,0,0,.7));z-index:2}
+.hub{position:absolute;width:190px;height:190px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff6d6,#E3B64A 40%,#7a5418);border:6px solid #2a0610;
+  display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:900;color:#2a0610;text-align:center;line-height:1.05;box-shadow:0 0 40px rgba(227,182,74,.5)}
+/* right side */
+.side{padding:70px 70px 50px 20px;display:flex;flex-direction:column;gap:26px;min-width:0}
+.side h1{font-size:96px;font-weight:900;letter-spacing:.04em;line-height:1}
+.sub{font-size:28px;color:rgba(255,255,255,.75)}
+.next{font-size:30px;color:rgba(255,255,255,.75)}.next b{display:block;font-size:110px;font-weight:900;color:#fff;font-variant-numeric:tabular-nums;line-height:1.05}
+.box{border:2px solid var(--line);border-radius:22px;padding:20px 26px;background:rgba(0,0,0,.45)}
+.box .lbl{font-size:22px;color:var(--gold);text-transform:uppercase;letter-spacing:.14em;font-weight:800;margin-bottom:8px}
+.row{display:flex;justify-content:space-between;font-size:32px;font-weight:700;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.1)}.row:last-child{border-bottom:0}
+.row span{color:var(--gold)}
+.empty{font-size:26px;color:rgba(255,255,255,.6)}
+/* winner */
+#win{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(0,0,0,.88);z-index:5;text-align:center}
+#win.on{display:flex;animation:pop .6s ease}
+#win .wt{font-size:60px;font-weight:900;color:var(--gold);letter-spacing:.1em}
+#win .wn{font-size:150px;font-weight:900;line-height:1.1}
+#win .wa{font-size:200px;font-weight:900;line-height:1}
+#win .ws{font-size:40px;color:rgba(255,255,255,.8)}
+@keyframes pop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes shake{0%,100%{transform:translate(-50%,-50%) scale(var(--k))}20%{transform:translate(calc(-50% - 14px),calc(-50% + 8px)) scale(var(--k))}40%{transform:translate(calc(-50% + 12px),calc(-50% - 10px)) scale(var(--k))}60%{transform:translate(calc(-50% - 8px),calc(-50% - 6px)) scale(var(--k))}80%{transform:translate(calc(-50% + 6px),calc(-50% + 10px)) scale(var(--k))}}
+#stage.shake{animation:shake .5s linear 3}
+/* celebration: confetti, flashing lights around the edge */
+.cf{position:absolute;top:-40px;width:18px;height:28px;z-index:6;animation:fall linear forwards;border-radius:3px}
+@keyframes fall{to{transform:translateY(1180px) rotate(900deg)}}
+#lights{position:absolute;inset:0;z-index:4;pointer-events:none;display:none;border:18px dotted var(--gold);animation:blink .25s steps(1) infinite}
+#lights.on{display:block}
+@keyframes blink{50%{border-color:#fff6d6}}
+#win .wa{animation:glow .8s ease-in-out infinite alternate}
+@keyframes glow{to{filter:drop-shadow(0 0 40px rgba(227,182,74,.9));transform:scale(1.06)}}
+#tap{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);font-size:22px;color:rgba(255,255,255,.55);z-index:4}
+#spinNow{position:absolute;right:22px;bottom:18px;background:none;border:1px solid rgba(255,255,255,.25);color:rgba(255,255,255,.5);border-radius:999px;padding:8px 18px;font:600 18px system-ui,sans-serif;cursor:pointer;z-index:4}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="wl"><div class="ptr"></div><svg id="wheel" viewBox="-450 -450 900 900"></svg><div class="hub">LUCKY<br>CHIP</div></div>
+  <div class="side">
+    <div><h1 class="goldtxt">LUCKY CHIP</h1><div class="sub">Every hour a player at the table games wins $5 to $100. Be seated to be in it!</div></div>
+    <div class="next">Next spin in<b id="cd">--:--</b></div>
+    <div class="box"><div class="lbl">In the next spin</div><div id="inList"></div></div>
+    <div class="box"><div class="lbl">Today's winners</div><div id="wList"></div></div>
+  </div>
+  <div id="win"><div class="wt">LUCKY CHIP WINNER</div><div class="wn" id="wName"></div><div class="wa goldtxt" id="wAmt"></div><div class="ws" id="wSeat"></div></div>
+  <div id="lights"></div>
+  <div id="tap">Tap for full screen and sound</div>
+  <button id="spinNow" title="Spin now (testing)">Spin now</button>
+</div>
+<script type="module">
+import { doc as fsDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { casinoDoc, ROSTER, DEALERS, CASINO } from "./pt-people.js";
+import { db, esc } from "./tourney.js";
+const doc = casinoDoc(fsDoc);
+const REF = doc(db, "playerTracker", "poc"), ROSTREF = doc(db, "playerTracker", "roster"), PROFREF = doc(db, "playerTracker", "profiles");
+const LISTREF = doc(db, "playerTracker", "tablelist"), PROMREF = doc(db, "playerTracker", "promos"), GIVEREF = doc(db, "playerTracker", "promoGiven");
+const $ = id => document.getElementById(id);
+let state = {}, roster = {}, profiles = {}, list = {}, promos = {}, given = {}, spinning = false, rot = 0, shown = "";
+
+/* fit the 1920x1080 stage to the screen */
+const fit = () => { const k = Math.min(innerWidth / 1920, innerHeight / 1080); $("stage").style.setProperty("--k", k); $("stage").style.transform = `translate(-50%,-50%) scale(${k})`; };
+addEventListener("resize", fit); fit();
+
+/* Same starter tables as the Floor page (EDH); changes come from playerTracker/tablelist. */
+const BASE = CASINO !== "edh" ? {} : { 1: "Blackjack", 2: "Baccarat", 3: "Poker", 4: "Three Card Poker", 5: "Ultimate Texas Hold'em" };
+const isPokerName = g => /poker$|hold'?em|omaha|plo|stud/i.test(g || "") && !/three card|ultimate/i.test(g || "");
+const gameOf = n => { const t = list[n] || {}; if (t.deleted) return ""; if (t.variant) return "Poker"; return t.game || BASE[n] || ""; };
+const nameOf = c => (profiles[c] && profiles[c].name) || (roster[c] && roster[c].name) || ROSTER[c] || c;
+const shortNm = c => { const w = String(nameOf(c)).trim().split(/\s+/); return w.length > 1 ? w[0] + " " + w[w.length - 1][0].toUpperCase() + "." : w[0]; };
+const isPlayer = c => !!(ROSTER[c] || roster[c]) && !DEALERS[c];
+/* In the spin: seated (not on break) at a table game. */
+const eligible = () => Object.entries(state).filter(([c, p]) => p && p.status === "seated" && !p.breakAt && isPlayer(c) && !isPokerName(gameOf(p.table || 1)) && gameOf(p.table || 1))
+  .sort((a, b) => (a[1].table || 1) - (b[1].table || 1) || (a[1].seat || 0) - (b[1].seat || 0)).map(([c, p]) => ({ c, t: p.table || 1, s: p.seat }));
+const money = v => "$" + (+v || 0).toLocaleString();
+const PRIZES = [[5, 40], [10, 25], [25, 20], [50, 10], [100, 5]];   // [amount, chance %]
+const prize = () => { let r = Math.random() * 100; for (const [a, w] of PRIZES) if ((r -= w) < 0) return a; return 5; };
+const hourKey = d => "lc" + d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0") + String(d.getHours()).padStart(2, "0");
+
+/* ---- the wheel ---- */
+const COLORS = ["#5c0f1f", "#0f3d24", "#1d2a4d", "#4a3510"];
+let slices = [];
+function drawWheel(ppl) {
+  slices = ppl.length ? ppl : [{ c: "", t: 0, s: 0 }];
+  const n = slices.length, R = 440, a = 2 * Math.PI / n;
+  let s = `<circle r="448" fill="#E3B64A"/><circle r="440" fill="#14040a"/>`;
+  slices.forEach((p, i) => {
+    const a0 = i * a - Math.PI / 2 - a / 2, a1 = a0 + a, mid = a0 + a / 2;
+    const x0 = Math.cos(a0) * R, y0 = Math.sin(a0) * R, x1 = Math.cos(a1) * R, y1 = Math.sin(a1) * R;
+    s += n === 1 ? `<circle r="${R}" fill="${COLORS[0]}"/>` : `<path d="M0 0L${x0.toFixed(1)} ${y0.toFixed(1)}A${R} ${R} 0 ${a > Math.PI ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}Z" fill="${COLORS[i % COLORS.length]}" stroke="#E3B64A" stroke-width="3"/>`;
+    const label = p.c ? shortNm(p.c) : "Sit down to play!", fs = Math.max(18, Math.min(40, 520 / Math.max(n, 6)));
+    s += `<text transform="rotate(${(mid * 180 / Math.PI).toFixed(2)}) translate(${R - 30} 0)" text-anchor="end" dominant-baseline="middle" fill="#fff" font-size="${fs}" font-weight="800">${esc(label)}</text>`;
+  });
+  for (let i = 0; i < 36; i++) { const b = i * Math.PI / 18; s += `<circle cx="${(Math.cos(b) * 444).toFixed(1)}" cy="${(Math.sin(b) * 444).toFixed(1)}" r="5" fill="#fff6d6"/>`; }
+  $("wheel").innerHTML = s;
+}
+
+/* ---- sounds (Web Audio, no files) and buzz ---- */
+let ac = null;
+const audio = () => { if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} } if (ac && ac.state === "suspended") ac.resume(); return ac; };
+function tone(f, d, type = "square", vol = .15, when = 0) {
+  const a = audio(); if (!a) return; const t = a.currentTime + when, o = a.createOscillator(), g = a.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+  o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + d + .02);
+}
+const tick = () => tone(1400, .04, "square", .08);
+function drumRoll(sec) { for (let t = 0; t < sec; t += .06) tone(90 + Math.random() * 30, .07, "triangle", .12, t); }
+function fanfare() { [[523, 0], [659, .15], [784, .3], [1047, .45], [784, .7], [1047, .85]].forEach(([f, w]) => { tone(f, .35, "sawtooth", .12, w); tone(f / 2, .35, "triangle", .1, w); }); }
+function confetti() {
+  const C = ["#E3B64A", "#fff6d6", "#ef4444", "#4ade80", "#60a5fa", "#a855f7"];
+  for (let i = 0; i < 160; i++) { const d = document.createElement("div"); d.className = "cf";
+    d.style.left = Math.random() * 1920 + "px"; d.style.background = C[i % C.length];
+    d.style.animationDuration = (2.5 + Math.random() * 3) + "s"; d.style.animationDelay = Math.random() * 2 + "s";
+    $("stage").appendChild(d); setTimeout(() => d.remove(), 8000); }
+}
+const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+
+/* ---- spin to a recorded winner ---- */
+function spinTo(rec) {
+  if (spinning) return; spinning = true; shown = rec.id;
+  const ppl = eligible(); if (!ppl.some(p => p.c === rec.card)) ppl.push({ c: rec.card, t: rec.table, s: rec.seat });   // winner always on the wheel
+  drawWheel(ppl);
+  const n = slices.length, i = slices.findIndex(p => p.c === rec.card), a = 360 / n;
+  const target = 360 * 8 + (360 - i * a) + (Math.random() - .5) * a * .6;   // 8 turns, then land on the winner under the pointer
+  const w = $("wheel"); w.style.transition = "none"; w.style.transform = `rotate(${rot % 360}deg)`; void w.offsetWidth;
+  rot = target;
+  w.style.transition = ""; w.style.transform = `rotate(${rot}deg)`;
+  /* ticks slow down with the wheel */
+  let last = -1; const t0 = performance.now();
+  const ease = x => 1 - Math.pow(1 - x, 4);
+  (function tk(now) { const x = Math.min(1, (now - t0) / 9000), deg = target * ease(x), k = Math.floor(deg / a);
+    if (k !== last) { last = k; tick(); } if (x < 1) requestAnimationFrame(tk); })(t0);
+  setTimeout(() => drumRoll(1.6), 7400);
+  setTimeout(() => {
+    fanfare(); buzz([200, 100, 200, 100, 400]);
+    $("stage").classList.remove("shake"); void $("stage").offsetWidth; $("stage").classList.add("shake");
+    $("wName").textContent = shortNm(rec.card); $("wAmt").textContent = money(rec.amount);
+    $("wSeat").textContent = "Table " + rec.table + (rec.seat ? " · Seat " + rec.seat : "") + " — see the floor for your Lucky Chip!";
+    $("win").classList.add("on"); $("lights").classList.add("on"); confetti(); setTimeout(fanfare, 1300);
+    setTimeout(() => { $("win").classList.remove("on"); $("lights").classList.remove("on"); spinning = false; draw(); }, 15000);
+  }, 9200);
+}
+
+/* Pick and save a winner for this spin (once per hour key; a second TV just shows the saved one). */
+function runSpin(id) {
+  const ppl = eligible(); if (!ppl.length) return;
+  if (given[id]) { spinTo({ id, ...given[id] }); return; }
+  const w = ppl[Math.floor(Math.random() * ppl.length)], amt = prize();
+  const pid = (Object.entries(promos).find(([, v]) => v && /lucky chip/i.test(v.name || "")) || [""])[0];
+  const rec = { card: w.c, name: nameOf(w.c), promo: pid, promoName: "Lucky Chip", amount: amt, note: "Lucky Chip spin", table: w.t, seat: w.s || null, lucky: true, at: Date.now() };
+  given[id] = rec; setDoc(GIVEREF, { [id]: rec }, { merge: true }).catch(() => {});
+  spinTo({ id, ...rec });
+}
+
+/* ---- screen ---- */
+function draw() {
+  const ppl = eligible();
+  if (!spinning) drawWheel(ppl);
+  $("inList").innerHTML = ppl.length ? ppl.slice(0, 8).map(p => `<div class="row">${esc(shortNm(p.c))}<span>Table ${p.t}</span></div>`).join("") + (ppl.length > 8 ? `<div class="empty">+ ${ppl.length - 8} more</div>` : "")
+    : `<div class="empty">Nobody at the table games yet.</div>`;
+  const day = new Date(); day.setHours(0, 0, 0, 0);
+  const W = Object.entries(given).filter(([id, v]) => v && v.lucky && v.at >= day.getTime()).sort((a, b) => b[1].at - a[1].at).slice(0, 6);
+  $("wList").innerHTML = W.length ? W.map(([, v]) => `<div class="row">${esc(shortNm(v.card))}<span>${money(v.amount)}</span></div>`).join("") : `<div class="empty">No winners yet today.</div>`;
+}
+/* countdown; spins at the top of every hour */
+setInterval(() => {
+  const now = new Date(), nx = new Date(now); nx.setMinutes(60, 0, 0);
+  const s = Math.max(0, Math.round((nx - now) / 1000));
+  $("cd").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  if (now.getMinutes() === 0 && now.getSeconds() < 30 && !spinning && shown !== hourKey(now)) { const id = hourKey(now); shown = id; setTimeout(() => runSpin(id), Math.random() * 1500); }
+}, 1000);
+
+document.body.addEventListener("click", e => {
+  audio(); $("tap").style.display = "none";
+  if (e.target.id === "spinNow") { if (!spinning) runSpin("lcx" + Date.now()); return; }
+  const d = document.documentElement; if (!document.fullscreenElement && d.requestFullscreen) d.requestFullscreen().catch(() => {});
+});
+
+const on = (ref, set) => onSnapshot(ref, s => { set(s.exists() ? s.data() : {}); draw(); }, () => {});
+on(REF, v => state = v); on(ROSTREF, v => roster = v); on(PROFREF, v => profiles = v); on(LISTREF, v => list = v);
+on(PROMREF, v => promos = v); on(GIVEREF, v => given = v);
+draw();
+</script>
+</body>
+</html>
