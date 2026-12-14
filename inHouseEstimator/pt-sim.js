@@ -14,7 +14,7 @@
    Turn it off: Casino Simulator page (playerTracker/simlock { off: true }). */
 import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { POKER_GAMES } from "./pg-menu.js";
-import { SIM_PERSONA, ROSTER, DEALERS, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew } from "./pt-people.js";
+import { SIM_PERSONA, ROSTER, DEALERS, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
 
 const BASE = CASINO !== "edh" ? {} : {
@@ -375,7 +375,7 @@ export function startSim(dbIn, onStatus) {
       /* 4. New arrivals until the room hits the target (a few per tick when it's way under). */
       const inRoom = simSeated.length + Object.values(wait).filter(v => v && v.sim).length;
       let arrivals = inRoom < target ? Math.min(2, Math.ceil((target - inRoom) / 3)) : (Math.random() < .04 ? 1 : 0);
-      const inT = tourneyCards(), pool = Object.keys(ROSTER).filter(c => home(c) && !onList(c).length && !inT.has(c));
+      const inT = tourneyCards(), pool = Object.keys(ROSTER).filter(c => home(c) && !onList(c).length && !inT.has(c) && casinoToday(c, d) === CASINO);   // players go to different casinos on different days
       const inWin = c => { const w = (TEST_STORY[c] || {}).when; if (!w) return true; const h = hr < w[0] && hr + 24 < w[1] ? hr + 24 : hr; return h >= w[0] && h < w[1]; };
       while (arrivals-- > 0 && pool.length) {
         const wts = pool.map(c => { const Ty = typeOf(c); return Ty.perWk * (Ty.days && !Ty.days.includes(d.getDay()) ? .2 : 1) * jobFree(c, d) * (Ty.night && (hr >= 23 || hr < 6) ? 4 : 1); });   // their job decides when they're free (pt-people.js JOBS)   // night owls show up overnight   // they come in at their usual time

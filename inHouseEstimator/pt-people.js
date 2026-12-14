@@ -1,6 +1,6 @@
 /* Player Tracker test people, shared by every Player Tracker page (player-tracker, players, dealers,
    dealer-table, floor, waitlist). All made up.
-   - 200 test players, card numbers 100001-100200, each with a full profile (fake 555-01xx phone,
+   - 300 test players, card numbers 100001-100300 (100201-100300 added Dec 2026, mostly Park West and Capitol regulars), each with a full profile (fake 555-01xx phone,
      example.com email, birthday, notes). The first 10 are the original test players.
    - 10 test dealers. Each dealer's four-digit number is their ID and what they enter on the
      Dealers page keypad to log in. */
@@ -27,13 +27,14 @@ const NOTES = ["Likes seat 1.", "Prefers end seats.", "Regular on weekends.", "U
 const pad = (n, w) => String(n).padStart(w, "0");
 
 export const ROSTER = {}, TEST_PHONES = {}, TEST_INFO = {};
-for (let i = 1; i <= 200; i++) {
+export const TEST_COUNT = 300;
+for (let i = 1; i <= TEST_COUNT; i++) {
   const c = String(100000 + i);
   let name;
   if (i <= 10) name = FIRST10[i - 1];
   else { const k = i - 11; name = FIRSTS[k % FIRSTS.length] + " " + LASTS[(k * 7 + Math.floor(k / FIRSTS.length)) % LASTS.length]; }
   ROSTER[c] = name;
-  TEST_PHONES[c] = i <= 10 ? PHONES10[i - 1] : (i <= 100 ? "530" : "707") + "55501" + pad(i % 100, 2);
+  TEST_PHONES[c] = i <= 10 ? PHONES10[i - 1] : (i <= 100 ? "530" : i <= 200 ? "707" : "559") + "55501" + pad(i % 100, 2);
   const [f, ...l] = name.toLowerCase().replace(/[^a-z ]/g, "").split(" ");
   TEST_INFO[c] = {
     email: f + "." + (l.join("") || "player") + i + "@example.com",
@@ -49,9 +50,9 @@ const NICKS = ["Ace", "Big Mike", "The Rock", "Lucky", "Cowboy", "Doc", "Slick",
 /* Test logins (the Customer App): about 3 in 5 test players have one. Username = their name, password = their phone
    number (digits). The rest have a card but no login. The list is on the Test logins page (test-logins.html). */
 export const TEST_LOGIN = {};
-for (let i = 1; i <= 200; i++) if (i <= 10 || i % 5 === 1 || i % 5 === 2 || i % 5 === 4) TEST_LOGIN[String(100000 + i)] = true;
+for (let i = 1; i <= TEST_COUNT; i++) if (i <= 10 || i % 5 === 1 || i % 5 === 2 || i % 5 === 4) TEST_LOGIN[String(100000 + i)] = true;
 export const TEST_ALIAS = {};
-for (let i = 1; i <= 200; i++) {
+for (let i = 1; i <= TEST_COUNT; i++) {
   if (i <= 10 || i % 4 !== 2) continue;   // about 1 in 4; the first 10 (Phil Ivey, Amarillo Slim ...) keep their famous names
   const c = String(100000 + i), w = ROSTER[c].split(" ");
   TEST_ALIAS[c] = i % 3 === 0 ? (i % 24 === 6 ? w[0][0] + "." + w[w.length - 1][0] + "." : w[0][0] + w[w.length - 1][0])   // initials: "K.W." or "KW"
@@ -71,13 +72,15 @@ export const PLAYER_TYPES = {
 };
 export const TEST_TYPE = {};
 {
-  const cards = Object.keys(ROSTER); let x = 777;
-  const r = () => (x = (x * 9301 + 49297) % 233280) / 233280;
-  for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; }
-  let k = 0;
-  Object.entries(PLAYER_TYPES).forEach(([t, v], n, all) => {
-    const cnt = n === all.length - 1 ? cards.length - k : Math.round(cards.length * v.pct / 100);
-    cards.slice(k, k + cnt).forEach(c => TEST_TYPE[c] = t); k += cnt;
+  /* the first 200 keep the exact types they always had; the newer players get their own shuffle */
+  [[Object.keys(ROSTER).filter(c => +c <= 100200), 777], [Object.keys(ROSTER).filter(c => +c > 100200), 2024]].forEach(([cards, seed]) => {
+    let x = seed; const r = () => (x = (x * 9301 + 49297) % 233280) / 233280;
+    for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; }
+    let k = 0;
+    Object.entries(PLAYER_TYPES).forEach(([t, v], n, all) => {
+      const cnt = n === all.length - 1 ? cards.length - k : Math.round(cards.length * v.pct / 100);
+      cards.slice(k, k + cnt).forEach(c => TEST_TYPE[c] = t); k += cnt;
+    });
   });
 }
 
@@ -166,6 +169,20 @@ export function jobFree(c, d = new Date()) {
   if (J.pay === "fri" && (dayFor === 5 || dayFor === 6)) f *= 1.6;                                      // just got paid
   if (J.pay === "semi" && [1, 2, 15, 16].includes(d.getDate())) f *= 1.5;
   return f;
+}
+/* ---- Players share the casinos: each has a home casino and sometimes plays somewhere else. casinoToday() picks where
+   they go on a given day (same answer all day). The first 200 are mostly EDH people, the newer 100 mostly Park West and
+   Capitol. ---- */
+export const TEST_HOME = {};
+{
+  let x = 5151; const r = () => (x = (x * 9301 + 49297) % 233280) / 233280;
+  for (const c of Object.keys(ROSTER)) { const q = r();
+    TEST_HOME[c] = +c <= 100200 ? (q < .7 ? "edh" : q < .9 ? "parkwest" : "capitol") : (q < .5 ? "parkwest" : q < .8 ? "capitol" : "edh"); }
+}
+export function casinoToday(c, d = new Date()) {
+  const ds = d.getFullYear() * 400 + d.getMonth() * 32 + d.getDate(), h = Math.abs(Math.sin(+c * 12.9898 + ds * 78.233) * 43758.5453) % 1;
+  const homeC = TEST_HOME[c] || "edh"; if (h < .75) return homeC;   // usually their home casino
+  const others = Object.keys(CASINOS).filter(k => k !== homeC); return others[Math.floor((h - .75) / .25 * others.length)] || homeC;
 }
 /* Work in the morning: when this player has to leave by (ms), or Infinity. */
 export function jobCurfew(c, d = new Date()) {
