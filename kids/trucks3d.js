@@ -1023,7 +1023,8 @@ export function buildTruck(t) {
     outer.onBeforeRender = () => { const tt = performance.now() / 1000 + k * .13, ph = tt % 2.2, on = ph < .45;
       const sc = on ? (.6 + Math.sin(ph / .45 * Math.PI) * .9) * (.85 + Math.random() * .3) : .001; fire.scale.set(on ? .8 + Math.random() * .3 : .001, sc, on ? .8 + Math.random() * .3 : .001); };
   });
-  if (t.deco === 'rainbow' || t.deco === 'lavender') truck.userData.sparkle = true;   // Rainbow's exhaust is rainbow sparkles, not smoke
+  if (t.deco === 'rainbow' || t.deco === 'lavender') truck.userData.sparkle = true;
+  if (t.deco === 'lavender') { truck.userData.sparkColors = ['#c9a8f0', '#a66bff', '#ff8fc8', '#e6d6ff', '#ffffff']; truck.userData.trail = '#a66bff'; }   // purple sparkles and a purple trail behind her   // Rainbow's exhaust is rainbow sparkles, not smoke
   return truck;
 }
 
@@ -1464,22 +1465,23 @@ export class Exhaust {
     if (truck && truck.parent && truck.userData.stacks) {
       this.acc += dt * rate;
       if (this.acc >= 1) truck.updateMatrixWorld(true);
-      while (this.acc >= 1) { this.acc -= 1; truck.userData.stacks.forEach(s => this.spawn(s.getWorldPosition(this.v), rate, truck.userData.sparkle)); }
+      while (this.acc >= 1) { this.acc -= 1; truck.userData.stacks.forEach(s => this.spawn(s.getWorldPosition(this.v), rate, truck.userData.sparkle, truck.userData.sparkColors));
+        if (truck.userData.trail && rate > 7) this.spawnTrail(truck); }   // trail only while driving
     }
     for (let i = this.live.length - 1; i >= 0; i--) {
       const p = this.live[i]; p.age += dt;
       const f = p.age / p.life;
       if (f >= 1) { p.s.visible = false; (p.spark ? p.home : this.pool).push(p); this.live.splice(i, 1); continue; }
-      p.s.position.addScaledVector(p.vel, dt); p.vel.y += dt * .25; p.vel.multiplyScalar(1 - dt * .6);
-      const sc = p.spark ? p.size * (1 - f * .5) * (.75 + .25 * Math.sin(p.age * 22 + p.ph)) : p.size * (1 + f * 2.2); p.s.scale.set(sc, sc, sc);   // sparkles twinkle and shrink
+ if (!p.flat) { p.s.position.addScaledVector(p.vel, dt); p.vel.y += dt * .25; p.vel.multiplyScalar(1 - dt * .6); }
+      const sc = p.flat ? p.size * (1 + f * .4) : p.spark ? p.size * (1 - f * .5) * (.75 + .25 * Math.sin(p.age * 22 + p.ph)) : p.size * (1 + f * 2.2); p.s.scale.set(sc, sc, sc);   // sparkles twinkle and shrink
       p.s.material.opacity = p.alpha * (1 - f);
     }
   }
   clear() {   // wipe every puff/sparkle still in the air (otherwise they freeze in place once nothing updates them)
     this.live.forEach(p => { p.s.visible = false; (p.spark ? p.home : this.pool).push(p); }); this.live.length = 0; this.acc = 0;
   }
-  spawn(pos, rate, spark) {
-    if (spark) return this.spawnSpark(pos);
+  spawn(pos, rate, spark, cols) {
+    if (spark) return this.spawnSpark(pos, cols);
     const p = this.pool.pop() || (() => {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex(), color: '#6b6b6b', transparent: true, depthWrite: false }));
       this.scene.add(s); return { s, vel: new THREE.Vector3() };
@@ -1491,7 +1493,20 @@ export class Exhaust {
     p.s.material.color.set(heavy ? '#4a4a4a' : '#7a7a7a');
     p.spark = false; this.live.push(p);
   }
-  spawnSpark(pos) {   // a few colored star sparkles instead of one puff of smoke
+  spawnTrail(truck) {   // a soft glowing purple patch on the ground behind each back wheel, fading away
+    this.trails = this.trails || [];
+    [-.75, .75].forEach(z => {
+      const p = this.trails.pop() || (() => {
+        const s = new THREE.Mesh(new THREE.CircleGeometry(.5, 20), new THREE.MeshBasicMaterial({ map: sparkleTex(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+        s.rotation.x = -Math.PI / 2; this.scene.add(s); return { s, vel: new THREE.Vector3(), spark: true, flat: true, home: this.trails };
+      })();
+      p.s.visible = true; p.s.position.copy(truck.localToWorld(this.v.set(-1.5, .06, z)));
+      p.s.material.color.set(truck.userData.trail);
+      p.age = 0; p.life = 1.6; p.size = 1 + Math.random() * .3; p.alpha = .85;
+      this.live.push(p);
+    });
+  }
+  spawnSpark(pos, cols) {   // a few colored star sparkles instead of one puff of smoke
     this.sparks = this.sparks || [];
     for (let k = 0; k < 3; k++) {
       const p = this.sparks.pop() || (() => {
@@ -1501,7 +1516,7 @@ export class Exhaust {
       p.s.visible = true; p.s.position.copy(pos);
       p.vel.set((Math.random() - .5) * 1.2 - .3, 1 + Math.random() * 1.2, (Math.random() - .5) * 1.2);
       p.age = 0; p.life = .9 + Math.random() * .7; p.size = .22 + Math.random() * .14; p.alpha = 1; p.ph = Math.random() * 6.3;
-      p.s.material.color.set(SPARK_COLORS[Math.floor(Math.random() * SPARK_COLORS.length)]);
+      const pal = cols || SPARK_COLORS; p.s.material.color.set(pal[Math.floor(Math.random() * pal.length)]);
       this.live.push(p);
     }
   }
