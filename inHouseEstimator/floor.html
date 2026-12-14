@@ -66,6 +66,13 @@ html.embed main{display:flex;flex-direction:column;min-height:0}
 html.embed #plan{flex:1;min-height:0;height:auto;width:100%;background:none;border:0;border-radius:0}
 html.embed .extwall{display:none}   /* just the tables floating and the inside walls */
 .cols{display:grid;grid-template-columns:1fr;gap:24px;align-items:start}
+/* Promotions on the floor: logged-in players and what they have waiting, plus a pop-up when one sits down. */
+.prow{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.1)}
+.prow:last-child{border-bottom:0}
+.pchip{display:inline-block;font-size:13px;font-weight:700;border-radius:999px;padding:2px 10px;background:rgba(227,182,74,.18);color:var(--gold);margin:2px 4px 2px 0}
+.pchip.hr{background:rgba(56,189,248,.18);color:#7dd3fc}
+#promoToast{position:fixed;right:16px;bottom:16px;max-width:360px;background:#0b1220;border:2px solid var(--gold);border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.6);z-index:50;cursor:pointer}
+html.embed #promoBox,html.embed #promoToast{display:none}
 @media (max-width:760px){html.embed .cols{grid-template-columns:1fr}}
 .gbox{background:#0b1220;border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:10px 12px;margin-top:12px}
 .gh{display:flex;align-items:center;gap:8px;margin-bottom:8px}
@@ -146,13 +153,18 @@ body.moving #plan{outline:2px dashed var(--gold);outline-offset:-2px}
       <div id="pgBox" hidden></div>   <!-- the Games menu (pg-menu.js) -->
       <div id="tbar" hidden><div id="tpLive"></div><div id="tpEdit"></div></div>
       <svg id="plan" viewBox="0 0 900 560"></svg>
+      <div id="promoBox"><h2>Promotions (logged in)</h2>
+        <div class="box" id="promoList"><div class="empty">Loading...</div></div>
+        <p class="hint">Hourly money is paid automatically while this page or the Promotions page is open. <a href="./promotions.html" style="color:var(--gold)">Promotions &rsaquo;</a></p></div>
     </main>
   </div>
 </div>
+<div id="promoToast" hidden></div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { autoPayHourly, waitingFor, hourlyAmt } from "./promo-auto.js";   // promotions on the floor
 import { ROSTER, DEALERS, CASINO, casinoDoc, withCasino, openGameNames, liveLists, expired } from "./pt-people.js";
 import { startSim } from "./pt-sim.js";
 import { pg, setPg, pgName, pgAll, stakesFor, STAKES_NL, mountPgMenu } from "./pg-menu.js";   // the Games menu (poker and table games)   // 200 test players, 10 test dealers
@@ -261,6 +273,35 @@ function planTable(n, tb, open, bySeat, dealer, nSeated, nBreak, pos) {
 const CALLS = { drinks: "Drinks", service: "Service", chips: "Chips", floor: "Floor" };
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+/* ---- Promotions: who's logged in with what, hourly money paid automatically, pop-up when someone sits down ---- */
+let promos = {}, avail = {}, given = {}, promoSeen = null, toastT = 0;
+const PROMREF = doc(db, "playerTracker", "promos"), AVAILREF = doc(db, "playerTracker", "promoAvail"), GIVEREF = doc(db, "playerTracker", "promoGiven");
+const gameOf = n => { const t = TABLES[n]; return !t ? "" : t.variant ? "Poker" : t.game; };
+const money = v => "$" + (+v || 0).toFixed(2).replace(/\.00$/, "");
+function drawPromos() {
+  autoPayHourly({ state, promos, given, gameOf, isPlayer, nameOf, setDoc, GIVEREF, fail });
+  const rows = waitingFor({ state, promos, avail, gameOf });
+  /* hourly money earned today, for players seated now */
+  const H = Object.entries(promos).filter(([, v]) => v && v.type === "hourly");
+  const hourly = c => H.map(([, v]) => [v, hourlyAmt(state[c], v, gameOf)]).filter(([, a]) => a > 0);
+  const seatedHourly = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && isPlayer(c) && hourly(c).length).map(([c]) => c);
+  const cards = [...new Set([...rows.map(r => r.c), ...seatedHourly])];
+  const chips = c => { const r = rows.find(x => x.c === c);
+    return (r ? r.items.map(i => `<span class="pchip">${esc(i.v.name)}${i.amt && i.v.type !== "hourly" ? " &middot; " + money(i.amt) : ""}</span>`).join("") : "")
+      + hourly(c).map(([v, a]) => `<span class="pchip hr">${esc(v.name)} &middot; ${money(a)} paid</span>`).join(""); };
+  $("promoList").innerHTML = cards.length ? cards.map(c => { const p = state[c];
+    return `<div class="prow"><b>${esc(nameOf(c))}</b><span class="hint">Table ${p.table || 1}${p.seat ? " &middot; Seat " + p.seat : ""}</span><div style="flex-basis:100%">${chips(c)}</div></div>`; }).join("")
+    : `<div class="empty">No logged-in players have a promotion right now.</div>`;
+  /* pop-up for a player who just sat down with promotions waiting */
+  const now = new Set(rows.map(r => r.c));
+  if (promoSeen) { const fresh = rows.find(r => !promoSeen.has(r.c));
+    if (fresh) { const t = $("promoToast"), p = fresh.p;
+      t.innerHTML = `<div class="hint" style="color:var(--gold);font-weight:700;text-transform:uppercase;letter-spacing:.08em">Promotion waiting</div>
+        <div style="font-size:18px;font-weight:700">${esc(nameOf(fresh.c))} <span class="hint">Table ${p.table || 1}${p.seat ? " &middot; Seat " + p.seat : ""}</span></div><div>${chips(fresh.c)}</div>`;
+      t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 12000); } }
+  promoSeen = now;
+}
+$("promoToast").onclick = () => $("promoToast").hidden = true;
 const ago = t => { const m = Math.max(0, Math.floor((Date.now() - t) / 60000)); return m < 1 ? "just now" : m < 60 ? m + "m" : Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
 const fail = () => { $("warn").style.display = "block"; };
 let state = {}, roster = {}, profiles = {}, tables = {}, calls = {}, wait = {}, games = {}, plan = {};
@@ -277,6 +318,7 @@ const isPlayer = c => !!(ROSTER[c] || roster[c]);
 const loaded = new Set(), NEED = 9;
 function draw() {
   if (loaded.size < NEED) return;
+  drawPromos();
   /* Floor plan: every table where the floor put it. Skipped mid-drag so the table doesn't jump. */
   /* The building (drawn with the room measurer's sketch tool, in feet) goes under the tables. The plan grows to fit it. */
   let bld = "", vbW = 900, vbH = 560;
@@ -595,6 +637,9 @@ onAuthStateChanged(getAuth(app), u => {
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(doc(db, "playerTracker", "guests"), snap => { guests = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+  onSnapshot(PROMREF, snap => { promos = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+  onSnapshot(AVAILREF, snap => { avail = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+  onSnapshot(GIVEREF, snap => { given = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   setInterval(draw, 30000);   // keep the times ticking
 });
 </script>
