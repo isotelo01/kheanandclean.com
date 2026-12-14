@@ -59,7 +59,10 @@ export function startSim(dbIn, onStatus) {
     const listOf = gid => Object.entries(wait).filter(([, v]) => v && v.game === gid && !expired(v)).sort((a, b) => (a[1].ord ?? a[1].at) - (b[1].ord ?? b[1].at));
     const delWait = ids => { if (!ids.length) return; const u = {}; ids.forEach(id => { u[id] = deleteField(); delete wait[id]; }); setDoc(R("waitlist"), u, { merge: true }).catch(fail); };
     const addWait = (c, gid, call, front) => { const id = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-      if (!front && Math.random() < .4) { const other = Object.keys(games).filter(g => g !== gid && !onList(c).some(([, w]) => w.game === g));   // players sign up for more than one game
+      const gname = (games[gid] || {}).name || "", nl = /no-?limit/i.test(gname);
+      if (!front && Math.random() < (nl ? .5 : .4)) {   // players sign up for more than one game; no-limit players for other no-limit stakes (1/2, 1/3, 2/5)
+        let other = Object.keys(games).filter(g => g !== gid && !onList(c).some(([, w]) => w.game === g));
+        if (nl) { const st = ["1/2", "1/3", "2/5"].filter(x => !gname.startsWith(x + " ")); other = [gidFor(st[Math.floor(Math.random() * st.length)] + " No-Limit Hold'em")].filter(g => g !== gid && !onList(c).some(([, w]) => w.game === g)); }
         if (other.length) { const g2 = other[Math.floor(Math.random() * other.length)], id2 = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
           wait[id2] = { name: ROSTER[c], card: c, game: g2, at: Date.now(), sim: true, simGiveUp: Date.now() + rnd(30, 120) * MIN }; setDoc(R("waitlist"), { [id2]: wait[id2] }, { merge: true }).catch(fail); } }
       const v = { name: ROSTER[c], card: c, game: gid, at: Date.now(), sim: true, simGiveUp: Date.now() + rnd(30, 120) * MIN, ...(call ? { call: true, simArrive: Date.now() + rnd(10, 45) * MIN, simNoShow: Math.random() < .15 } : {}), ...(front ? { ord: front } : {}) };
