@@ -54,6 +54,31 @@ function breakTrip(c) {   // where they go when they get up, and for how long (m
 const breakGap = c => { const P = personaOf(c); let lo = 20, hi = 70;   // minutes until they get up again
   if (has(c, /smoke/i)) { lo = 12; hi = 35; } if (has(c, /headphones|plays every hand/i) || P.kind === "Professional") { lo = 40; hi = 110; }
   return rnd(lo, hi); };
+/* ---- Money: each visit they bring a bankroll and the game is played out hand by hand (well, in bunches every tick).
+   Table games: the house edge for that game, plus luck (a bell curve that grows with the number of hands).
+   Poker: their skill (Professional wins over time, drinkers and degenerates lose) minus the rake, plus luck, so a good
+   player can still have a bad night. They go home when they bust (loss chasers sometimes rebuy), hit their goal, or time's up. */
+const gauss = () => Math.sqrt(-2 * Math.log(Math.random() || .5)) * Math.cos(2 * Math.PI * Math.random());
+const EDGE = { "Blackjack": [.012, 1.15, 70], "Baccarat": [.011, .95, 72], "Three Card Poker": [.034, 1.6, 55], "Ultimate Texas Hold'em": [.022, 2.4, 45] };   // [house edge, spread per hand, hands an hour]
+const POKER_WR = { Professional: 7, "Semi-pro": 2.5, Recreational: -7, Drinker: -11, Degenerate: -13, "Comp hunter": -6 };   // big blinds won per 100 hands (after rake)
+const bbOf = stakes => { const n = String(stakes || "1/3").split("/").map(Number); return n[1] || n[0] || 3; };
+function moneyIn(c, T, t) {   // what they bring and bet this visit
+  const P = personaOf(c);
+  if (t.poker) { const bb = bbOf(t.stakes || T.stakes[0]); const buy = Math.round(bb * 100 * rnd(.6, 1.6) / 20) * 20; return { simBank: buy, simBuy: buy, simBet: bb }; }
+  const lo = T.bet[0] || 10, hi = T.bet[1] || 25, bet = Math.max(5, Math.round(rnd(lo, hi) / 5) * 5);
+  const buy = Math.round(bet * rnd(12, 30) / 20) * 20;
+  return { simBank: buy, simBuy: buy, simBet: bet, simRebuys: P.kind === "Degenerate" || has(c, /chases losses/i) ? 2 : 0 };
+}
+/* minutes of play -> win/loss for this stretch */
+function playOut(c, p, t, mins) {
+  const P = personaOf(c);
+  if (t.poker) { const hands = mins / 60 * 30, wr = (POKER_WR[P.kind] ?? -6) + (has(c, /plays every hand/i) ? -4 : 0) + (has(c, /folds everything/i) ? 1 : 0);
+    return Math.round((hands / 100 * wr + Math.sqrt(hands) * 9 * gauss()) * p.simBet); }   // about 90 bb spread per 100 hands
+  const [edge, sd, hph] = EDGE[t.game] || EDGE.Blackjack, hands = mins / 60 * hph;
+  let bet = p.simBet; if (has(c, /shot-taker|plays up/i) && p.simBank > p.simBuy * 1.3) bet = Math.round(bet * 1.5 / 5) * 5;   // presses when winning
+  const skill = t.game === "Blackjack" && has(c, /never splits/i) ? .01 : 0;
+  return Math.round(-hands * bet * (edge + skill) + Math.sqrt(hands) * bet * sd * gauss());
+}
 const isPokerName = g => /poker$|hold'?em|omaha|plo|stud/i.test(g || "") && !/three card|ultimate/i.test(g || "");
 
 let started = null;
@@ -103,12 +128,15 @@ export function startSim(dbIn, onStatus) {
     const heatSet = (n, s, warm) => { if (!s) return; setDoc(fsDoc(D, "playerTracker", "heat"), { [n + "_" + s]: { warm, at: Date.now(), sim: true } }, { merge: true }).catch(fail); };
     function sit(c, n, s, t) {
       const p = state[c] || { status: "out", totalMs: 0 }, T = typeOf(c), now = Date.now();
-      save(c, { ...p, status: "seated", seat: s, table: +n, since: null, waitAt: null, breakAt: now, sessionMs: 0, chair: null, sim: true,
+      const money = moneyIn(c, T, t);
+      save(c, { ...p, ...money, simPlayed: now, status: "seated", seat: s, table: +n, since: null, waitAt: null, breakAt: now, sessionMs: 0, chair: null, sim: true,
         simSit: now,   /* sits down right after logging in (next tick) */ simEnd: Math.min(now + stayHours(c, T) * 60 * MIN, Math.max(now + 30 * MIN, jobCurfew(c, new Date(now)))), simNext: null });   // work in the morning: they head home by their usual time
       log(c, "Logged in at seat " + s + ", walking to the seat", { tb: +n, sn: s });
+      log(c, (t.poker ? "Bought in $" : "Brought $") + money.simBank + (t.poker ? "" : ", betting about $" + money.simBet + " a hand"), { tb: +n, sn: s });
       if (!t.poker && T.bet[1]) { const b = Math.round(rnd(T.bet[0], T.bet[1]) / 5) * 5; log(c, "Wager $" + b + " (seat " + s + ")"); }
     }
     function leave(c, why) { const p = state[c]; if (!p || p.status !== "seated") return;
+      if (p.simBuy) { const net = (p.simBank || 0) - p.simBuy - (p.simRebought || 0); log(c, "Cashed out $" + Math.max(0, p.simBank || 0) + " (" + (net >= 0 ? "up $" + net : "down $" + -net) + ")", { net, tb: p.table }); }
       if (!DEALERS[c]) heatSet(p.table || 1, p.seat, false);   // they get up and go: the seat's sensor goes cold
       save(c, { status: "out", totalMs: liveMs(p), seat: null, since: null, waitAt: null, breakAt: null, chair: null, simSit: null });
       log(c, "Logged out" + (why ? " (" + why + ")" : "")); }
@@ -288,6 +316,24 @@ export function startSim(dbIn, onStatus) {
           continue; }
         if (p.breakAt) { if (now >= p.simBack) { if (p.simBack - p.breakAt > 15 * MIN) leave(c, "away 15 min"); else { heatSet(p.table, p.seat, true); save(c, { ...p, breakAt: null, simBack: null, since: clockStart(open, p.table), simNext: now + breakGap(c) * MIN }); log(c, "Heat sensor: back at seat " + p.seat + " (table " + p.table + ")", { tb: p.table, sn: p.seat }); } } continue; }
         if (now >= (p.simEnd || 0)) { leave(c); continue; }
+        /* play the hands since last tick */
+        const tb = TABLES()[p.table || 1];
+        if (p.simBuy && tb && p.since) {
+          const mins = (now - (p.simPlayed || now)) / MIN, P = personaOf(c);
+          if (mins >= .2) {
+            let bank = (p.simBank || 0) + playOut(c, p, tb, mins), extra = { simPlayed: now };
+            const up = bank - p.simBuy - (p.simRebought || 0);
+            if (bank <= 0) {
+              if ((p.simRebuys || 0) > 0 && Math.random() < .6) { extra = { ...extra, simBank: p.simBuy, simRebuys: p.simRebuys - 1, simRebought: (p.simRebought || 0) + p.simBuy };
+                save(c, { ...p, ...extra }); log(c, "Busted, rebought $" + p.simBuy + " (chasing it)"); continue; }
+              save(c, { ...p, simBank: 0 }); leave(c, "busted"); continue;
+            }
+            if (has(c, /quits when up/i) && up >= 200) { save(c, { ...p, simBank: bank }); leave(c, "up $" + up + ", quitting while ahead"); continue; }
+            if (P.kind === "Professional" && up > p.simBet * 250 && Math.random() < .3) { save(c, { ...p, simBank: bank }); leave(c, "booked a win"); continue; }
+            if (up > p.simBuy * 2 && Math.random() < .08) log(c, "Running hot: up $" + up);
+            save(c, { ...p, ...extra, simBank: bank }); Object.assign(p, extra, { simBank: bank });
+          }
+        }
         if (now >= (p.simNext || 0)) {
           if (Math.random() < .5) {   // quick trips mostly (bathroom, drink, car, smoke, call); now and then a long one (over 10 min = red)
             const [why, m] = breakTrip(c); heatSet(p.table, p.seat, false); save(c, { ...p, totalMs: liveMs(p), sessionMs: (p.sessionMs || 0) + (p.since ? now - p.since : 0), since: null, breakAt: now, simBack: now + m * MIN }); log(c, "Heat sensor: left seat " + p.seat + " (" + why + "), seat held"); }
