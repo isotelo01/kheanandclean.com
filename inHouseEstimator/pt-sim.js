@@ -306,7 +306,12 @@ export function startSim(dbIn, onStatus) {
       const bell = Math.sqrt(-2 * Math.log(rr(1) || .5)) * Math.cos(2 * Math.PI * rr(2));   // normal curve, middle = 0
       const dayMood = Math.min(1.8, Math.max(.5, 1 + .15 * bell + (rr(3) < .033 ? (rr(4) < .5 ? -.4 : .5) : 0)));
       const drift = 1 + .12 * Math.sin(d.getHours() / 3 + rr(5) * 6.28);
-      const target = Math.max(2, Math.round(4 * DAY_W[d.getDay()] * HOUR_W[d.getHours()] * dayMood * drift));   // slow room: about 2 to 10 players (was 14x)
+      const target = Math.max(2, Math.round(4 * DAY_W[d.getDay()] * HOUR_W[d.getHours()] * dayMood * drift));
+      /* EDH poker: a smooth evening taper (no steps) that starts at a different time each day (about 5 to 8 PM) and fades
+         toward a quarter of the daytime crowd; plus its own busy/slow day on a bell curve, so no two days look the same. */
+      const hf = d.getHours() + d.getMinutes() / 60, hx = hf < 6 ? hf + 24 : hf, taperAt = 17 + rr(7) * 3;
+      const pBell = Math.sqrt(-2 * Math.log(rr(8) || .5)) * Math.cos(2 * Math.PI * rr(9)), pokerDay = Math.min(1.5, Math.max(.6, 1 + .2 * pBell));
+      const pokerEve = pokerDay * (hx < taperAt ? 1 : .25 + .75 * Math.exp(-(hx - taperAt) / 2));   // slow room: about 2 to 10 players (was 14x)
       const simSeated = Object.entries(state).filter(([c, p]) => p && p.sim && p.status === "seated" && !DEALERS[c] && !p.tourney);
       tourneyTick(now, T);   // the day-shift tournament (below): takes over tables while it runs
       for (const k of Object.keys(T)) if (T[k].tourney) delete T[k];   // the cash game logic leaves tournament tables alone
@@ -406,7 +411,7 @@ export function startSim(dbIn, onStatus) {
       while (arrivals-- > 0 && pool.length) {
         const wts = pool.map(c => { const Ty = typeOf(c); return Ty.perWk * (Ty.days && !Ty.days.includes(d.getDay()) ? .2 : 1) * jobFree(c, d) * (Ty.night && (hr >= 23 || hr < 6) ? 4 : 1); });   // their job decides when they're free (pt-people.js JOBS)   // night owls show up overnight   // they come in at their usual time
         let r = Math.random() * wts.reduce((a, b) => a + b, 0), i = 0; while ((r -= wts[i]) > 0 && i < pool.length - 1) i++;
-        const c = pool.splice(i, 1)[0], Ty = typeOf(c), wantsPoker = Ty.games.includes("Poker") && Math.random() < (Ty.poker || (Ty.games.length === 1 ? 1 : .35)) * (hr >= 2 && hr < 9 && !Ty.night ? .1 : 1) * (CASINO === "edh" ? (hr >= 21 || hr < 2 ? .25 : hr >= 18 ? .5 : 1) : 1);   // poker players don't come in overnight; EDH poker tapers off in the evening
+        const c = pool.splice(i, 1)[0], Ty = typeOf(c), wantsPoker = Ty.games.includes("Poker") && Math.random() < (Ty.poker || (Ty.games.length === 1 ? 1 : .35)) * (hr >= 2 && hr < 9 && !Ty.night ? .1 : 1) * (CASINO === "edh" ? pokerEve : 1);   // poker players don't come in overnight; EDH poker tapers off in the evening
         if (wantsPoker) {
           const want = pickPoker(), pk = Object.entries(T).find(([, t]) => t.poker && t.gname === want.gname);   // a table running the game they want (if any)
           if (!pk) { addWait(c, gidFor(want.gname), Math.random() < .5); continue; }   // not running: on its list (starts an interest list)
