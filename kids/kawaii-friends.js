@@ -83,7 +83,7 @@
           '<circle cx="74" cy="122" r="4" fill="#fff"/><circle cx="134" cy="122" r="4" fill="#fff"/><circle cx="66" cy="134" r="2" fill="#fff"/><circle cx="126" cy="134" r="2" fill="#fff"/>' +
           '<path d="M88 146 Q100 166 112 146 Z" fill="#8a2342"/><ellipse cx="100" cy="155" rx="6" ry="4" fill="#ff7fa8"/>' });
     } },
-    /* Lavender Sparkle: from Isabel's purple unicorn plushie. Fluffy lavender fur, white fluffy muzzle, pink heart nose, sparkly purple horn,
+    /* Lavender Sparkle, by Isabel: from Isabel's purple unicorn plushie. Fluffy lavender fur, white fluffy muzzle, pink heart nose, sparkly purple horn,
        hot pink tuft of mane, big glittery eyes with lashes, a rainbow bead necklace with a little unicorn charm, and a bead bracelet. */
     lavender: { name: "Lavender Sparkle", animal: "unicorn", art: function () {
       var beads = "", cols = ["#ff5a7a", "#ffd93d", "#5fd068", "#4fb3ff", "#a66bff", "#ff8fc8"];
