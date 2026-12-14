@@ -46,6 +46,10 @@ for (let i = 1; i <= 200; i++) {
 const NICKS = ["Ace", "Big Mike", "The Rock", "Lucky", "Cowboy", "Doc", "Slick", "Nuts", "Shark", "Bubbles", "Tex", "Sarge",
   "Coach", "Smokey", "Rounder", "Junior", "Red", "Pockets", "Bigfoot", "Chip", "Duke", "Moose", "Sunny", "Viper", "Boots",
   "Queenie", "Stretch", "Maverick", "Grinder", "Hollywood"];
+/* Test logins (the Customer App): about 3 in 5 test players have one. Username = their name, password = their phone
+   number (digits). The rest have a card but no login. The list is on the Test logins page (test-logins.html). */
+export const TEST_LOGIN = {};
+for (let i = 1; i <= 200; i++) if (i <= 10 || i % 5 === 1 || i % 5 === 2 || i % 5 === 4) TEST_LOGIN[String(100000 + i)] = true;
 export const TEST_ALIAS = {};
 for (let i = 1; i <= 200; i++) {
   if (i <= 10 || i % 4 !== 2) continue;   // about 1 in 4; the first 10 (Phil Ivey, Amarillo Slim ...) keep their famous names

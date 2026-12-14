@@ -198,7 +198,7 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, arrayUnion, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { ROSTER, TEST_ALIAS, TEST_PHONES, TEST_INFO, TEST_TYPE, TEST_STORY, PLAYER_TYPES, DEALERS, CASINO, casinoDoc, withCasino, chairForSeat, clockStart } from "./pt-people.js";
+import { ROSTER, TEST_LOGIN, TEST_ALIAS, TEST_PHONES, TEST_INFO, TEST_TYPE, TEST_STORY, PLAYER_TYPES, DEALERS, CASINO, casinoDoc, withCasino, chairForSeat, clockStart } from "./pt-people.js";
 import { startSim } from "./pt-sim.js";
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 const app = initializeApp({
@@ -1292,7 +1292,10 @@ async function signInStart() {
     if (d.length === 11 && d[0] === "1") d = d.slice(1);
     if (d.length !== 10) { $("siMsg").textContent = "Enter all 10 digits."; return; }
     const h = await sha(d), found = idx["h_" + h];
-    if (found) { signedIn(found); return; }
+    if (found) {   // already a player: they log in with name + phone (a number alone isn't enough)
+      if (ROSTER[found] && !TEST_LOGIN[found]) { $("siMsg").textContent = "This card doesn't have a login yet. See the floor to set one up."; return; }
+      start1("You already have a login. Sign in with your name and phone number."); return;
+    }
     if (reqT && reqS) {   // seat link / NFC chip, number not in the system: they sit as a guest at that seat
       $("siBox").innerHTML = `<div class="who" style="font-size:22px">Not in the system</div><p class="note">We couldn't find that number.</p>
         <button class="btn" id="siGuest" style="width:100%;margin-top:10px">Log in as guest</button>
@@ -1329,18 +1332,30 @@ async function signInStart() {
       }, "text");
     }, "text");
   };
-  siStep("Player sign-in", "Enter your phone number (or just the last 4), or your player's card number.", "Phone or card number", "Continue", v => {
-    const d = digitsOf(v);
-    if (isPlayer(d)) { signedIn(d); return; }                 // player's card number
-    if (d.length === 4) {                                     // last 4 of their phone
-      const list = idx["l4_" + d] || [];
-      if (list.length === 1) { signedIn(list[0]); return; }
-      full(list.length ? "More than one player has those last 4. Enter your full phone number." : "Enter your full phone number.");
-      return;
-    }
-    if (d.length >= 10) { byPhone(d); return; }
-    $("siMsg").textContent = "Enter your phone number, the last 4, or your card number.";
-  });
+  /* Log in: username = your name, password = your phone number. New players sign up below. */
+  const norm = v => String(v || "").toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
+  function start1(msg) {
+    $("siBox").innerHTML = `<div class="who" style="font-size:22px">Player sign-in</div><p class="note">${msg || "Username is your name. Password is your phone number."}</p>
+      <input id="siUser" type="text" autocomplete="username" placeholder="Username (your name)" style="margin:10px 0 6px">
+      <input id="siPass" type="password" inputmode="numeric" autocomplete="current-password" placeholder="Password (your phone number)" style="margin:0 0 10px">
+      <button class="btn" id="siGo" style="width:100%">Log in</button>
+      <button class="btn ghost" id="siNew" style="width:100%;margin-top:8px">New player? Sign up</button><p class="note" id="siMsg" style="color:#fca5a5"></p>`;
+    const go = async () => {
+      const u = norm($("siUser").value); let d = digitsOf($("siPass").value); if (d.length === 11 && d[0] === "1") d = d.slice(1);
+      if (!u || d.length !== 10) { $("siMsg").textContent = "Enter your name and your 10-digit phone number."; return; }
+      const found = idx["h_" + await sha(d)];
+      const nameOk = c => [roster[c] && roster[c].name, ROSTER[c], (profiles[c] || {}).name].some(n => n && norm(n) === u);
+      if (found && nameOk(found)) {
+        if (ROSTER[found] && !TEST_LOGIN[found]) { $("siMsg").textContent = "This card doesn't have a login yet. See the floor to set one up."; return; }
+        signedIn(found); return;
+      }
+      $("siMsg").textContent = "That name and phone number don't match.";
+    };
+    $("siGo").onclick = go; $("siPass").onkeydown = e => { if (e.key === "Enter") go(); };
+    $("siNew").onclick = () => full("");
+    $("siUser").focus();
+  }
+  start1();
 }
 /* Keep the player's page upright: turned sideways, the page turns back so it still reads like portrait. */
 function keepPortrait() {
