@@ -50,7 +50,7 @@ export const TEST_ALIAS = {};
 for (let i = 1; i <= 200; i++) {
   if (i % 4 !== 2) continue;   // about 1 in 4
   const c = String(100000 + i), w = ROSTER[c].split(" ");
-  TEST_ALIAS[c] = i % 3 === 0 ? (Math.floor(i / 6) % 2 ? w[0][0] + "." + w[w.length - 1][0] + "." : w[0][0] + w[w.length - 1][0])   // initials: "K.W." or "KW"
+  TEST_ALIAS[c] = i % 3 === 0 ? (i % 24 === 6 ? w[0][0] + "." + w[w.length - 1][0] + "." : w[0][0] + w[w.length - 1][0])   // initials: "K.W." or "KW"
                               : NICKS[(i * 7) % NICKS.length];
 }
 
