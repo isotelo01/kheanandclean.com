@@ -398,11 +398,11 @@ $("tbl").addEventListener("click", e => { if (Date.now() - dragEndAt < 500) retu
 /* Players show as first name + last initial on Dealer Control ("John S."); logs keep the full name. Hoisted so draw() can use it. */
 function shortName(c) { const w = String(nameOf(c) || "").trim().split(/\s+/); return w.length > 1 ? w[0] + " " + w[w.length - 1][0].toUpperCase() + "." : w[0] || ""; }
 /* ---- seat menu ---- */
-let scanStream = null, scanRaf = 0, menuSeat = 0;
+let scanStream = null, scanRaf = 0, menuSeat = 0, scanGen = 0;   // scanGen: each new scan cancels any older one still opening the camera
 function showModal(html) { $("mbody").innerHTML = html; $("modal").hidden = false; }
 function closeModal() {
   if (scanStream) { scanStream.getTracks().forEach(t => t.stop()); scanStream = null; }
-  cancelAnimationFrame(scanRaf); menuSeat = 0;
+  cancelAnimationFrame(scanRaf); menuSeat = 0; scanGen++;
   $("modal").hidden = true; $("mbody").innerHTML = "";
 }
 $("mclose").onclick = closeModal;
@@ -581,13 +581,17 @@ function seatPlayer(c, n, how = "scanned") {
 async function startScan(n, plain = false) {
   /* HD first; if that gives no picture, try again once with the camera's own default settings (plain). */
   const want = plain ? { video: true, audio: false } : { video: { facingMode: "user", width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false };   /* the camera facing the dealer (screen side) */
-  try { scanStream = await navigator.mediaDevices.getUserMedia(want); }
-  catch (e) { if (!plain) return startScan(n, true); $("scanMsg").textContent = "Couldn't open the camera (" + (e.name || "error") + ")."; return; }
-  if (menuSeat !== n) { scanStream.getTracks().forEach(t => t.stop()); scanStream = null; return; }
+  if (scanStream) { scanStream.getTracks().forEach(t => t.stop()); scanStream = null; }   // never two cameras open at once
+  cancelAnimationFrame(scanRaf);
+  const gen = ++scanGen; let st;
+  try { st = await navigator.mediaDevices.getUserMedia(want); }
+  catch (e) { if (gen !== scanGen) return; if (!plain) return startScan(n, true); if ($("scanMsg")) $("scanMsg").textContent = "Couldn't open the camera (" + (e.name || "error") + ")."; return; }
+  if (gen !== scanGen || menuSeat !== n || !$("scanVid")) { st.getTracks().forEach(t => t.stop()); return; }   // menu closed or a newer scan started
+  scanStream = st;
   const v = $("scanVid"); v.muted = true; v.srcObject = scanStream; await v.play().catch(() => {});
   /* If no picture shows up in a few seconds, say so instead of sitting on a black box. */
   setTimeout(() => {
-    if (!(scanStream && menuSeat === n && !v.videoWidth && $("scanMsg"))) return;
+    if (gen !== scanGen || !(scanStream && menuSeat === n && !v.videoWidth && $("scanMsg"))) return;
     if (!plain) { scanStream.getTracks().forEach(t => t.stop()); scanStream = null; cancelAnimationFrame(scanRaf); $("scanMsg").textContent = "Retrying the camera…"; startScan(n, true); return; }
     $("scanMsg").textContent = "The camera isn't sending a picture. Close other apps or tabs using the camera, then close and tap the seat again.";
   }, 4000);
@@ -597,7 +601,7 @@ async function startScan(n, plain = false) {
   let fr = 0;
   const cv = $("scanCv"), ctx = cv.getContext("2d", { willReadFrequently: true });
   const tick = async () => {
-    if (!scanStream) return;
+    if (!scanStream || gen !== scanGen) return;   // an older scan's loop stops here
     let txt = null;
     if (v.readyState >= 2 && v.videoWidth) {
       if (det) { try { const res = await det.detect(v); if (res[0]) txt = res[0].rawValue; } catch (e) { det = null; } }
