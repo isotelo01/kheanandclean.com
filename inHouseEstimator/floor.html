@@ -165,6 +165,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { autoPayHourly, waitingFor, hourlyAmt } from "./promo-auto.js";   // promotions on the floor
+import { POKER_CORNER, tgPath, tgBackPath, tgRailPath, rrPt, evenAng } from "./pt-tables.js";   // master table shapes
 import { ROSTER, DEALERS, CASINO, casinoDoc, withCasino, openGameNames, liveLists, expired } from "./pt-people.js";
 import { startSim } from "./pt-sim.js";
 import { pg, setPg, pgName, pgAll, stakesFor, STAKES_NL, mountPgMenu } from "./pg-menu.js";   // the Games menu (poker and table games)   // 200 test players, 10 test dealers
@@ -233,7 +234,7 @@ const tblXf = p => `translate(${p.x} ${p.y}) translate(100 91) rotate(${p.rot ||
 const PLAN_DEFAULT = new Proxy({ 1: { x: 40, y: 30 }, 2: { x: 350, y: 30 }, 3: { x: 660, y: 30 }, 4: { x: 40, y: 300 }, 5: { x: 350, y: 300 } },
   { get: (o, n) => o[n] || { x: 40 + ((+n - 1) % 3) * 310, y: 30 + Math.floor((+n - 1) / 3) * 270 } });   // new tables: next spot in the grid
 function planTable(n, tb, open, bySeat, dealer, nSeated, nBreak, pos) {
-  const felt = open ? "#0f6b3a" : "#3a3f4b", rail = open ? "#5a3518" : "#2a2e37";
+  const felt = open ? "#0f6b3a" : "#3a3f4b", rail = open ? "#0a0a0a" : "#2a2e37";   // black rail
   const chair = (x, y, cx, cy, s) => {   // small chair at (x,y), turned to face the table centre (cx,cy)
     const p = bySeat[s];
     const f = !p ? "#0b1220" : p.guest ? "#a855f7" : p.breakAt ? (Date.now() - p.breakAt > 30 * 60000 ? "#ef4444" : Date.now() - p.breakAt > 10 * 60000 ? "#facc15" : "#3b82f6") : "#E3B64A";
@@ -253,12 +254,16 @@ function planTable(n, tb, open, bySeat, dealer, nSeated, nBreak, pos) {
   };
   let s = `<rect width="200" height="182" fill="transparent"/>`, label;
   if (tb.shape === "oval") {
-    s += `<ellipse cx="100" cy="62" rx="80" ry="42" fill="${rail}"/><ellipse data-felt="1" cx="100" cy="62" rx="71" ry="34" fill="${felt}"/>`;
-    tb.seats.forEach((st, k) => { const a = (-90 + 36 * (k + 1)) * Math.PI / 180; s += chair(100 + Math.cos(a) * 94, 62 + Math.sin(a) * 52, 100, 62, st); });
+    /* Poker: rectangle with big rounded corners (not a football oval). */
+    s += `<rect x="20" y="20" width="160" height="84" rx="${Math.round(42 * POKER_CORNER)}" fill="${rail}"/><rect data-felt="1" x="29" y="28" width="142" height="68" rx="${Math.round(34 * POKER_CORNER)}" fill="${felt}"/>`;
+    tb.seats.forEach((st, k) => { const [x, y] = rrPt(evenAng((k + 1) / (tb.seats.length + 1), 94, 54, 46), 94, 54, 46); s += chair(100 + x, 62 + y, 100, 62, st); });
     s += dealerSeat(100, 10, 100, 62);   // dealer in the open spot at the top
     label = 68;
   } else {
-    s += `<rect x="18" y="10" width="164" height="7" rx="2" fill="${rail}"/><path d="M18 16 A82 82 0 0 0 182 16 Z" fill="${rail}"/><path data-felt="1" d="M27 16 A73 73 0 0 0 173 16 Z" fill="${felt}"/>`;
+    /* Table games like the real ones: rail on the curve only, straight dealer side with a curved dealer cutout. */
+    s += `<path d="${tgRailPath(100, 16, 77.5)}" fill="none" stroke="${rail}" stroke-width="9"/>`
+       + `<path data-felt="1" d="${tgPath(100, 16, 73)}" fill="${felt}"/>`
+       + `<path d="${tgBackPath(100, 16, 73, 9)}" fill="none" stroke="${rail}" stroke-width="2"/>`;
     tb.seats.forEach((st, k) => { const a = Math.PI * ((k + 1) / (tb.seats.length + 1)); s += chair(100 + Math.cos(a) * 94, 16 + Math.sin(a) * 94, 100, 16, st); });
     s += dealerSeat(100, 0, 100, 40);   // dealer behind the flat rail
     label = 52;

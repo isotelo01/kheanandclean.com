@@ -115,6 +115,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, arrayUnion, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { ROSTER, DEALERS, CASINO, casinoDoc, withCasino, chairForSeat, clockStart } from "./pt-people.js";   // 200 test players, 10 test dealers
+import { RAIL_BLACK, POKER_CORNER, tgPath, tgBackPath, tgRailPath, rrPt, evenAng } from "./pt-tables.js";   // master table shapes
 import { startSim } from "./pt-sim.js";
 import { POKER_GAMES, TABLE_GAMES } from "./pg-menu.js";
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
@@ -202,12 +203,15 @@ const OX = 200, OY = 140, OW = 200, OH = 88;   // wider (was 160)
 /* Dealer end: the padded rail stops GAP_W either side of center, the felt runs out to a thin rail there.
    Overhead light (table coordinates before the turn: y 196 here is near the top of the screen). */
 const GAP_W = 58, LX = 200, LY = 196;
+/* Poker table shape: a rectangle with big rounded corners (not a football oval). OK = corner radius of the felt. */
+const OK = Math.round(OH * POKER_CORNER);
 /* The whole table is turned 180° so the dealer sits at the bottom of the screen (seat 1 still on the dealer's left). */
 const FY = 136, flip = (x, y) => [400 - x, 2 * FY - y];
 const seatXY = k => {   // k = 0-based position in TB.seats
   if (TB.shape === "oval") {
-    const a = -Math.PI / 2 + (k + 1) * 2 * Math.PI / (TB.seats.length + 1);
-    return flip(OX + Math.cos(a) * (OW - 20), OY + Math.sin(a) * (OH - 22));   // close to the rail: room in the middle for the stakes
+    const a = evenAng((k + 1) / (TB.seats.length + 1), OW - 20, OH - 22, OK - 21);
+    const [dx, dy] = rrPt(a, OW - 20, OH - 22, OK - 21);
+    return flip(OX + dx, OY + dy);   // close to the rail: room in the middle for the stakes
   }
   const a = Math.PI * ((k + 1) / (TB.seats.length + 1));
   return flip(cx + Math.cos(a) * (r - 38), cy + Math.sin(a) * (r - 38));
@@ -341,19 +345,18 @@ $("reqs").addEventListener("click", e => {
 });
 const RAIL = [[17, "#1a0e06"], [14, "#3e2410"], [11, "#6b3f1d"], [7, "#8f5e33"], [4, "#b07a46"], [1.5, "#d09a62"]];
 /* Poker table: black leather rail (from the El Dorado Hills emerald table picture): dark edges to a silver-grey shine on top. */
-const RAIL_BLACK = [[17, "#030303"], [14, "#121212"], [11, "#262626"], [7, "#3d3d3d"], [4, "#5e5e5e"], [1.5, "#8c8c8c"]];
 function tableBody(d) {
   const name = TB.game.toUpperCase(), long = name.length > 12;
   const label = (y) => `<text x="200" y="${y}" fill="rgba(255,255,255,.75)" font-size="${long ? 9 : 12}" font-weight="700" letter-spacing="${long ? 1.5 : 3}" text-anchor="middle">${esc(name)}</text>`;
   const dealerBox = (y) => `<rect x="140" y="${y}" width="120" height="24" rx="6" fill="#222" stroke="var(--gold)"/>`
     + `<text x="200" y="${y + 17}" fill="var(--gold)" font-size="11" font-weight="700" text-anchor="middle">${esc(d ? nameOf(d) : "NO DEALER")}</text>`;
   if (TB.shape === "oval") {   // poker: oval felt, one-piece rail all the way around
-    const fx = OX - OW, fy = OY - OH, fw = OW * 2, fh = OH * 2, rx = OH;
+    const fx = OX - OW, fy = OY - OH, fw = OW * 2, fh = OH * 2, rx = OK;
     /* Padded rail as one path (centerline 8 outside the felt) that stops at the dealer's spot with a rounded end
        on each side; the thin dealer rail runs between them. */
-    const y0 = fy - 8, R8 = rx + 8, xl = fx - 8 + R8, xr = fx + fw + 8 - R8, gl = OX - GAP_W, gr = OX + GAP_W;
-    const rail = `M${gr + 8} ${y0} L${xr} ${y0} A${R8} ${R8} 0 0 1 ${xr} ${y0 + 2 * R8}`
-      + ` L${xl} ${y0 + 2 * R8} A${R8} ${R8} 0 0 1 ${xl} ${y0} L${gl - 8} ${y0}`;   // straight to the dealer's spot; the round line ends give it a radius end
+    const y0 = fy - 8, y1 = fy + fh + 8, x0 = fx - 8, x1 = fx + fw + 8, R8 = rx + 8, gl = OX - GAP_W, gr = OX + GAP_W;
+    const rail = `M${gr + 8} ${y0} L${x1 - R8} ${y0} A${R8} ${R8} 0 0 1 ${x1} ${y0 + R8} L${x1} ${y1 - R8} A${R8} ${R8} 0 0 1 ${x1 - R8} ${y1}`
+      + ` L${x0 + R8} ${y1} A${R8} ${R8} 0 0 1 ${x0} ${y1 - R8} L${x0} ${y0 + R8} A${R8} ${R8} 0 0 1 ${x0 + R8} ${y0} L${gl - 8} ${y0}`;   // rounded-corner rectangle, straight to the dealer's spot; the round line ends give it a radius end
     const ty = fy - 15;   // thin dealer rail (outer edge of the table)
     const felt = f => `<rect x="${fx}" y="${fy}" width="${fw}" height="${fh}" rx="${rx}" ${f}/><rect x="${gl - 6}" y="${ty}" width="${GAP_W * 2 + 12}" height="${fy - ty + 0.5}" ${f}/>`;   // felt out to the dealer rail (no overlap, so no seam)
     return `<rect x="${fx - 14}" y="${fy - 22}" width="${fw + 28}" height="${fh + 28}" rx="${rx + 14}" fill="#000" opacity=".55" filter="url(#tblSh)"/>`   // floor shadow, away from the light
@@ -368,12 +371,16 @@ function tableBody(d) {
       + `<path d="${rail}" fill="none" stroke="url(#leatherImg)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" opacity=".45" style="mix-blend-mode:overlay"/>`   // leather grain
       + `<rect x="${fx - 5}" y="${fy - 5}" width="${fw + 10}" height="${fh + 10}" rx="${rx + 5}" fill="none" stroke="url(#railLight)" stroke-width="3" mask="url(#dlrGap)"/>`;   // rail catching the light
   }
-  const m = r + 8, rp = `M${cx - m} ${cy - 6} L${cx + m} ${cy - 6} L${cx + m} ${cy} A ${m} ${m} 0 0 1 ${cx - m} ${cy} Z`;
-  return `<path d="M${cx - r} ${cy} A ${r} ${r} 0 0 0 ${cx + r} ${cy} Z" fill="url(#feltG)"/>`
-    + `<path d="M${cx - r} ${cy} A ${r} ${r} 0 0 0 ${cx + r} ${cy} Z" fill="#000" filter="url(#feltTex)"/>`
+  /* Table games, like the real ones (Up Pai Gow at Parkwest Cordova): straight dealer side with a curved dealer
+     cutout in the middle, black padded rail around the curve only, thin black edge along the dealer side. */
+  const moon = tgPath(cx, cy, r), back = tgBackPath(cx, cy, r, 16.5), rp = tgRailPath(cx, cy, r + 8);   // from pt-tables.js
+  return `<path d="${moon}" fill="url(#feltG)"/>`
+    + `<path d="${moon}" fill="#000" filter="url(#feltTex)"/>`
     + `<path d="M${cx - r + 2} ${cy} A ${r - 2} ${r - 2} 0 0 0 ${cx + r - 2} ${cy}" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="4"/>`
-    /* One-piece padded rail all the way around (back edge + curve): stacked strokes, dark outside to a light center line. */
-    + RAIL.map(([w, col]) => `<path d="${rp}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linejoin="round"/>`).join("");
+    + `<path d="${back}" fill="none" stroke="#050505" stroke-width="4"/>`   // thin dealer edge, cutout included
+    /* Black padded leather rail around the curve: stacked strokes, dark outside to a grey shine on top. */
+    + RAIL_BLACK.map(([w, col]) => `<path d="${rp}" fill="none" stroke="${col}" stroke-width="${w}"/>`).join("")
+    + `<path d="${rp}" fill="none" stroke="url(#leatherImg)" stroke-width="16" opacity=".45" style="mix-blend-mode:overlay"/>`;   // leather grain
 }
 /* Dealer name box, logo and game name, drawn upright on the turned table (dealer box at the bottom). */
 function tableDeco(d) {
