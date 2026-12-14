@@ -42,13 +42,13 @@ for (let i = 1; i <= 200; i++) {
   };
 }
 
-/* Test aliases: about 1 in 4 test players has one. Most are nicknames; some just go by their initials (J.R., "TK"). */
+/* Test aliases: about 1 in 4 of the everyday-named test players has one (not the famous gamblers). Most are nicknames; some just go by their initials (J.R., "TK"). */
 const NICKS = ["Ace", "Big Mike", "The Rock", "Lucky", "Cowboy", "Doc", "Slick", "Nuts", "Shark", "Bubbles", "Tex", "Sarge",
   "Coach", "Smokey", "Rounder", "Junior", "Red", "Pockets", "Bigfoot", "Chip", "Duke", "Moose", "Sunny", "Viper", "Boots",
   "Queenie", "Stretch", "Maverick", "Grinder", "Hollywood"];
 export const TEST_ALIAS = {};
 for (let i = 1; i <= 200; i++) {
-  if (i % 4 !== 2) continue;   // about 1 in 4
+  if (i <= 10 || i % 4 !== 2) continue;   // about 1 in 4; the first 10 (Phil Ivey, Amarillo Slim ...) keep their famous names
   const c = String(100000 + i), w = ROSTER[c].split(" ");
   TEST_ALIAS[c] = i % 3 === 0 ? (i % 24 === 6 ? w[0][0] + "." + w[w.length - 1][0] + "." : w[0][0] + w[w.length - 1][0])   // initials: "K.W." or "KW"
                               : NICKS[(i * 7) % NICKS.length];
