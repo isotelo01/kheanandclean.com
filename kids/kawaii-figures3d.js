@@ -154,8 +154,15 @@ const BUILD = {
     }
     ball(g, .1, '#ffe27a', [.45, 3.2, .55]); ball(g, .045, '#ff9a2e', [.45, 3.2, .64]);   // little flower clip
     const cols = ['#ff5a7a', '#ffd93d', '#5fd068', '#4fb3ff', '#a66bff', '#ff8fc8'];
-    for (let k = 0; k < 18; k++) { const a = Math.PI * (.1 + .8 * k / 17); ball(g, .065, mat(cols[k % 6], { roughness: .2 }), [-Math.cos(a) * .55, 1.42 - Math.sin(a) * .12, .3 + Math.sin(a) * .28]); }   // bead necklace
-    const charm = ball(g, .11, '#ffffff', [0, 1.2, .62], [1, 1, .4]); 
+    // bead necklace that glows: each bead lights up and fades, one after another around the necklace
+    for (let k = 0; k < 18; k++) {
+      const a = Math.PI * (.1 + .8 * k / 17), m = mat(cols[k % 6], { roughness: .2, emissive: cols[k % 6], emissiveIntensity: .2 });
+      const b = ball(g, .065, m, [-Math.cos(a) * .55, 1.42 - Math.sin(a) * .12, .3 + Math.sin(a) * .28]);
+      b.onBeforeRender = () => { m.emissiveIntensity = .15 + .85 * Math.max(0, Math.sin(performance.now() / 300 - k * .5)); };
+    }
+    const cm = mat('#ffffff', { emissive: '#fff3a0', emissiveIntensity: .3 });
+    const charm = ball(g, .11, cm, [0, 1.2, .62], [1, 1, .4]);
+    charm.onBeforeRender = () => { cm.emissiveIntensity = .3 + .7 * (.5 + .5 * Math.sin(performance.now() / 350)); };
     ball(g, .05, '#ff8fc8', [0, 1.22, .67], [1.4, .6, .4]);
     for (let k = 0; k < 5; k++) ball(g, .045, cols[(k + 2) % 6], [.62 + k * .03, .78 - k * .02, .32]);   // bracelet
     return g;

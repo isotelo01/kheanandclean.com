@@ -87,7 +87,10 @@
        hot pink tuft of mane, big glittery eyes with lashes, a rainbow bead necklace with a little unicorn charm, and a bead bracelet. */
     lavender: { name: "Lavender Sparkle", animal: "unicorn", art: function () {
       var beads = "", cols = ["#ff5a7a", "#ffd93d", "#5fd068", "#4fb3ff", "#a66bff", "#ff8fc8"];
-      for (var i = 0; i <= 12; i++) { var a = Math.PI * (0.08 + 0.84 * i / 12); beads += '<circle cx="' + (100 - Math.cos(a) * 40).toFixed(1) + '" cy="' + (186 + Math.sin(a) * 22).toFixed(1) + '" r="4.6" fill="' + cols[i % 6] + '" stroke="#fff" stroke-width="1"/>'; }
+      // her necklace glows: a soft light pulses behind each bead, one after another, like it's sparkling
+      for (var i = 0; i <= 12; i++) { var a = Math.PI * (0.08 + 0.84 * i / 12), bx = (100 - Math.cos(a) * 40).toFixed(1), by = (186 + Math.sin(a) * 22).toFixed(1);
+        beads += '<circle cx="' + bx + '" cy="' + by + '" r="9" fill="' + cols[i % 6] + '" opacity=".15"><animate attributeName="opacity" values=".1;.75;.1" dur="1.8s" begin="' + (i * 0.14).toFixed(2) + 's" repeatCount="indefinite"/></circle>' +
+          '<circle cx="' + bx + '" cy="' + by + '" r="4.6" fill="' + cols[i % 6] + '" stroke="#fff" stroke-width="1"/><circle cx="' + (bx - 1.5) + '" cy="' + (by - 1.5) + '" r="1.4" fill="#fff" opacity=".9"/>'; }
       var brace = ""; for (var j = 0; j < 5; j++) brace += '<circle cx="' + (132 + j * 4.5) + '" cy="' + (226 - j * 2) + '" r="3" fill="' + cols[(j + 2) % 6] + '"/>';
       var fluff = ""; [[70, 156], [78, 144], [100, 140], [122, 144], [130, 156], [122, 170], [100, 176], [78, 170]].forEach(function (q) { fluff += '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="13"/>'; });
       return base({ fur: "#c9a8f0", line: "#a585d6", limb: "#c9a8f0", belly: "#d9c2f7",
@@ -109,6 +112,8 @@
           '<g stroke="#2b1d22" stroke-width="3" stroke-linecap="round"><path d="M56 112 L46 104"/><path d="M60 106 L54 96"/><path d="M144 112 L154 104"/><path d="M140 106 L146 96"/></g>' +
           '<g fill="#fff" opacity=".8"><circle cx="58" cy="122" r="1.2"/><circle cx="82" cy="116" r="1.2"/><circle cx="118" cy="130" r="1.2"/><circle cx="142" cy="120" r="1.2"/></g>' +
           beads +   // rainbow bead necklace + unicorn charm
+          '<circle cx="100" cy="212" r="15" fill="#fff6b0" opacity=".2"><animate attributeName="opacity" values=".1;.8;.1" dur="1.8s" repeatCount="indefinite"/></circle>' +
+          '<path d="M114 200 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z" fill="#ffe27a"><animate attributeName="opacity" values="0;1;0" dur="1.2s" repeatCount="indefinite"/></path>' +
           '<circle cx="100" cy="212" r="9" fill="#fff" stroke="#ffd23f" stroke-width="2"/><path d="M93 214 Q100 202 107 214" stroke="#ff8fc8" stroke-width="2.5" fill="none"/><path d="M95 216 Q100 208 105 216" stroke="#7cc4ff" stroke-width="2" fill="none"/>' +
           brace });
     } },
