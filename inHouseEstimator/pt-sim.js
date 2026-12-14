@@ -20,9 +20,9 @@ const BASE = CASINO !== "edh" ? {} : {
   1: { game: "Blackjack", seats: [1, 2, 3, 4, 5, 6, 7] }, 2: { game: "Baccarat", seats: [1, 2, 3, 5, 6, 7, 8] },
   3: { game: "Poker", seats: [1, 2, 3, 4, 5, 6, 7, 8, 9] }, 4: { game: "Three Card Poker", seats: [1, 2, 3, 4, 5, 6, 7] },
   5: { game: "Ultimate Texas Hold'em", seats: [1, 2, 3, 4, 5, 6, 7] } };
-const HOUR_W = [.5, .35, .2, .1, .05, .05, .05, .1, .2, .3, .45, .6, .75, .8, .8, .8, 1.05, 1.25, 1.5, 1.65, 1.65, 1.45, 1.15, .8];   // swing (4 PM-12 AM) busier than days
+const HOUR_W = [1.25, .4, .2, .1, .05, .05, .05, .1, .2, .3, .45, .6, .75, .8, .8, .8, .9, 1.05, 1.5, 1.65, 1.7, 1.7, 1.6, 1.5];   // busiest 6 PM-1 AM, really slow overnight
 const DAY_W = [1.25, .7, .75, .85, 1, 1.45, 1.6];
-const POKER_OPEN = 9, POKER_BREAK = 4;           // open a poker game at 9 waiting; break it under 4 players
+const POKER_OPEN = 9, POKER_BREAK = 2;           // open a poker game at 9 waiting; it can run short and dwindle, breaks at 1 player or none
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -59,6 +59,9 @@ export function startSim(dbIn, onStatus) {
     const listOf = gid => Object.entries(wait).filter(([, v]) => v && v.game === gid && !expired(v)).sort((a, b) => (a[1].ord ?? a[1].at) - (b[1].ord ?? b[1].at));
     const delWait = ids => { if (!ids.length) return; const u = {}; ids.forEach(id => { u[id] = deleteField(); delete wait[id]; }); setDoc(R("waitlist"), u, { merge: true }).catch(fail); };
     const addWait = (c, gid, call, front) => { const id = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      if (!front && Math.random() < .4) { const other = Object.keys(games).filter(g => g !== gid && !onList(c).some(([, w]) => w.game === g));   // players sign up for more than one game
+        if (other.length) { const g2 = other[Math.floor(Math.random() * other.length)], id2 = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+          wait[id2] = { name: ROSTER[c], card: c, game: g2, at: Date.now(), sim: true, simGiveUp: Date.now() + rnd(30, 120) * MIN }; setDoc(R("waitlist"), { [id2]: wait[id2] }, { merge: true }).catch(fail); } }
       const v = { name: ROSTER[c], card: c, game: gid, at: Date.now(), sim: true, simGiveUp: Date.now() + rnd(30, 120) * MIN, ...(call ? { call: true, simArrive: Date.now() + rnd(10, 45) * MIN, simNoShow: Math.random() < .15 } : {}), ...(front ? { ord: front } : {}) };
       wait[id] = v; setDoc(R("waitlist"), { [id]: v }, { merge: true }).catch(fail); };
     const home = c => !state[c] || !state[c].status || state[c].status === "out";
@@ -226,7 +229,7 @@ export function startSim(dbIn, onStatus) {
 
       /* 3. Poker: open at 9 waiting, break under 4 (players back on the list, up front). Poker tables need a game picked. */
       const hr = d.getHours(), marathon = (+isoOf(d).replace(/-/g, "")) % 4 === 0;   // about one day in four a poker game runs all night
-      const breakAt = hr >= 1 && hr < 10 && !marathon ? 6 : POKER_BREAK;              // overnight, short games break sooner
+      const breakAt = hr >= 1 && hr < 10 && !marathon ? 3 : POKER_BREAK;              // overnight, short games break sooner
       for (const [n, t] of Object.entries(T).filter(([, t]) => t.poker)) {
         if (!t.variant) { const v = { variant: "No-Limit Hold'em", stakes: "1/3" }; tablelist[n] = { ...(tablelist[n] || {}), ...v }; setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail); t.variant = v.variant; t.stakes = v.stakes; t.gname = "1/3 No-Limit Hold'em"; }
         const gid = gidFor(t.gname), L = listOf(gid).filter(([, v]) => !v.call), pl = players(n);
