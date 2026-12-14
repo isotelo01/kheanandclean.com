@@ -105,7 +105,7 @@ input{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-ra
 <div id="dropPill" hidden></div>
 <div class="warn" id="warn">Not syncing with the server.</div>
 <div id="reqs"></div>
-<svg id="tbl" viewBox="-24 0 448 272" preserveAspectRatio="xMidYMid meet"></svg>
+<svg id="tbl" viewBox="-34 0 468 272" preserveAspectRatio="xMidYMid meet"></svg>
 <div id="modal" hidden><div class="mbox"><div id="mbody"></div><p style="margin:16px 0 0;text-align:right"><button class="btn ghost big" id="mclose">Close</button></p></div></div>
 <div id="ghost" hidden></div>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
@@ -198,7 +198,7 @@ function chipTray(x0, y0) {
 }
 const cx = 200, cy = 56, r = 170;
 /* Poker oval: felt 320x176 centered at (200,140); 10 spots around it, dealer at the top, seat 1 to the dealer's left. */
-const OX = 200, OY = 140, OW = 160, OH = 88;
+const OX = 200, OY = 140, OW = 200, OH = 88;   // wider (was 160)
 /* Dealer end: the padded rail stops GAP_W either side of center, the felt runs out to a thin rail there.
    Overhead light (table coordinates before the turn: y 196 here is near the top of the screen). */
 const GAP_W = 58, LX = 200, LY = 196;
@@ -389,13 +389,48 @@ function tableDeco(d) {
     const dlr = `<rect x="150" y="${dy}" width="100" height="22" rx="6" fill="#222" stroke="var(--gold)"/>`
       + `<text x="200" y="${dy + 15}" fill="var(--gold)" font-size="${d && nameOf(d).length > 14 ? 9 : 11}" font-weight="700" text-anchor="middle">${esc(d ? nameOf(d) : "NO DEALER")}</text>`;
     return dlr
-      + `<image href="../images/edh-casino-logo.png" x="172" y="${2 * FY - OY - 40}" width="56" height="44" opacity=".9"/>`
-      + `<text x="200" y="${2 * FY - OY + 20}" fill="rgba(255,255,255,.8)" font-size="${lg ? 10 : 12}" font-weight="700" letter-spacing="${lg ? 1.5 : 3}" text-anchor="middle">${esc(gm)}</text>`
-      + (stakes ? `<text x="200" y="${2 * FY - OY + 46}" fill="var(--gold)" font-size="24" font-weight="800" text-anchor="middle" filter="url(#numSh)">${esc(stakes)}</text>` : "");
+      + `<image href="../images/edh-casino-logo.png" x="172" y="${2 * FY - OY - 28}" width="56" height="44" opacity=".9"/>`
+      + `<text x="200" y="${2 * FY - OY + 30}" fill="rgba(255,255,255,.8)" font-size="${lg ? 10 : 12}" font-weight="700" letter-spacing="${lg ? 1.5 : 3}" text-anchor="middle">${esc(gm)}</text>`
+      + (stakes ? `<text x="200" y="${2 * FY - OY + 54}" fill="var(--gold)" font-size="24" font-weight="800" text-anchor="middle" filter="url(#numSh)">${esc(stakes)}</text>` : "")
+      + (() => { const gi = gameInfo(); let y = 2 * FY - OY + (stakes ? 70 : 46); let t = "";   // buy-ins, then the drop, small and centered under the stakes
+          for (const line of [gi.buy, gi.drop]) if (line) { t += `<text x="200" y="${y}" fill="rgba(255,255,255,.85)" font-size="${line.length > 30 ? 8 : 10}" font-weight="700" text-anchor="middle">${esc(line)}</text>`; y += 11; }
+          return t; })();
   }
   return dealerBox(2 * FY - (cy - 24))
     + `<image href="../images/edh-casino-logo.png" x="${cx - 30}" y="${2 * FY - cy - 84}" width="60" height="47" opacity=".9"/>`
     + label(2 * FY - cy - 20);
+}
+/* The game's drop and buy-ins, live from its Game Profile (poker: by players or percent; table games: flat or by action).
+   Poker shows them on the felt under the stakes; table games show the drop in the pill at the top left. */
+let gProfs = {}, gCustom = {};
+const money = v => "$" + (+v % 1 ? (+v).toFixed(2) : +v);
+function gameInfo() {
+  const out = { drop: "", buy: "" };
+  if (!TB) return out;
+  if (TB.variant) {   // poker: profile key is gameId|stakes
+    const id = Object.keys(POKER_GAMES).find(k => POKER_GAMES[k] === TB.variant) || Object.keys(gCustom).find(k => gCustom[k] && gCustom[k].name === TB.variant) || "";
+    const p = gProfs[id + "|" + (TB.stakes || "")] || {}, mode = p.dropMode || (p.dropPct ? "pct" : "players");
+    if (mode === "pct") out.drop = "Drop " + (+p.dropPct || 10) + "% max " + money(+p.dropCap || 5) + (+p.jp ? " + " + money(p.jp) + " jackpot" : "");
+    else {
+      const t = (p.dropTiers && p.dropTiers.length ? p.dropTiers : [{ p: 4, drop: 1, jp: 0 }, { p: 5, drop: 2, jp: 1 }, { p: 6, drop: 4, jp: 1 }, { p: 7, drop: 5, jp: 1 }]).slice().sort((a, b) => a.p - b.p);
+      out.drop = "Drop: " + t.map((x, i) => (i === 0 ? "≤" + x.p + " " : i === t.length - 1 ? x.p + "+ " : x.p + " ") + money(x.drop || 0) + (+x.jp ? "+" + (+x.jp) : "")).join(" · ");   // ≤4 $1 · 5 $2+1 (drop + jackpot)
+    }
+    const n = v => String(v || "").replace(/^\$/, "").trim();
+    const mn = n(p.minBuy), mx = n(p.maxBuy), match = p.maxBuyMatch === "table" ? "match table" : p.maxBuyMatch ? "match room" : "";
+    if (mn || mx || match) out.buy = "Buy-in: " + (mn ? "$" + mn : "") + (mn && (mx || match) ? " – " : "") + (mx ? "$" + mx : "") + (match ? (mx ? " or " : "") + match : "");
+  } else {   // table game: profile key is its table game id
+    const id = Object.keys(TABLE_GAMES).find(k => TABLE_GAMES[k].toLowerCase() === String(TB.game).toLowerCase()) || "";
+    const p = gProfs[id] || {};
+    if (p.tgMode === "action" && p.actTiers && p.actTiers.some(x => x.fee !== "" && x.fee != null)) out.drop = "Drop: " + p.actTiers.filter(x => x.fee !== "" && x.fee != null).map(x => money(x.from || 0) + (x.upTo ? "–" + money(x.upTo) : "+") + " " + money(x.fee)).join(" · ");
+    else if (p.flatDrop) out.drop = "Drop " + money(p.flatDrop) + " per hand";
+    if (out.drop && +p.jp) out.drop += " + " + money(p.jp) + " jackpot";
+  }
+  return out;
+}
+function showDrop() {
+  const txt = TB && TB.shape !== "oval" ? gameInfo().drop : "";   // poker: it's on the felt instead
+  $("dropPill").textContent = txt; $("dropPill").hidden = !txt;
+  try { draw(); } catch (e) {}
 }
 let dragEndAt = 0;   // right after a drag (move/swap), the click that follows is ignored so no seat menu pops open
 $("tbl").addEventListener("click", e => { if (Date.now() - dragEndAt < 500) return; const g = e.target.closest("[data-seat]"); if (g) openSeat(+g.dataset.seat); });
@@ -660,30 +695,8 @@ onAuthStateChanged(getAuth(app), async u => {
   const lbl = TB.variant ? (TB.stakes ? TB.stakes + " " : "") + TB.variant : TB.game;   // a poker table shows its stakes and game
   $("ttl").textContent = "Table " + T + ": " + lbl;
   $("tnum").textContent = "Table " + T;
-  /* Show this game's drop, live from its Game Profile (poker: by players or percent; table games: flat or by action). */
-  let profs = {}, custom = {};
-  const money = v => "$" + (+v % 1 ? (+v).toFixed(2) : +v);
-  const showDrop = () => {
-    let txt = "";
-    if (TB.variant) {   // poker: profile key is gameId|stakes
-      const id = Object.keys(POKER_GAMES).find(k => POKER_GAMES[k] === TB.variant) || Object.keys(custom).find(k => custom[k] && custom[k].name === TB.variant) || "";
-      const p = profs[id + "|" + (TB.stakes || "")] || {}, mode = p.dropMode || (p.dropPct ? "pct" : "players");
-      if (mode === "pct") txt = "Drop " + (+p.dropPct || 10) + "% max " + money(+p.dropCap || 5) + (+p.jp ? " + " + money(p.jp) + " jackpot" : "");
-      else {
-        const t = (p.dropTiers && p.dropTiers.length ? p.dropTiers : [{ p: 4, drop: 1, jp: 0 }, { p: 5, drop: 2, jp: 1 }, { p: 6, drop: 4, jp: 1 }, { p: 7, drop: 5, jp: 1 }]).slice().sort((a, b) => a.p - b.p);
-        txt = "Drop: " + t.map((x, i) => (i === 0 ? x.p + " or fewer " : i === t.length - 1 ? x.p + "+ " : x.p + " ") + money(x.drop || 0) + (+x.jp ? "+" + money(x.jp) : "")).join(" · ");
-      }
-    } else {   // table game: profile key is its table game id
-      const id = Object.keys(TABLE_GAMES).find(k => TABLE_GAMES[k].toLowerCase() === String(TB.game).toLowerCase()) || "";
-      const p = profs[id] || {};
-      if (p.tgMode === "action" && p.actTiers && p.actTiers.some(x => x.fee !== "" && x.fee != null)) txt = "Drop: " + p.actTiers.filter(x => x.fee !== "" && x.fee != null).map(x => money(x.from || 0) + (x.upTo ? "–" + money(x.upTo) : "+") + " " + money(x.fee)).join(" · ");
-      else if (p.flatDrop) txt = "Drop " + money(p.flatDrop) + " per hand";
-      if (txt && +p.jp) txt += " + " + money(p.jp) + " jackpot";
-    }
-    $("dropPill").textContent = txt; $("dropPill").hidden = !txt;
-  };
-  onSnapshot(doc(db, "playerTracker", "gameProfiles"), s => { profs = s.exists() ? s.data() : {}; showDrop(); }, () => {});
-  onSnapshot(doc(db, "playerTracker", "pokergames"), s => { custom = (s.exists() && s.data().custom) || {}; showDrop(); }, () => {});
+  onSnapshot(doc(db, "playerTracker", "gameProfiles"), s => { gProfs = s.exists() ? s.data() : {}; showDrop(); }, () => {});
+  onSnapshot(doc(db, "playerTracker", "pokergames"), s => { gCustom = (s.exists() && s.data().custom) || {}; showDrop(); }, () => {});
   document.title = "Table " + T + " · " + lbl;
   $("tabs").innerHTML = Object.keys(TABLES).map(n => `<a href="?t=${n}" class="${+n === T ? "on" : ""}" title="${esc(TABLES[n].game)}">${n}</a>`).join("");
   /* First draw waits for who's seated, so the seats don't fill in after the table shows. */
