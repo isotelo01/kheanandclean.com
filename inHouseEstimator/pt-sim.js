@@ -76,7 +76,7 @@ export function startSim(dbIn, onStatus) {
     function sit(c, n, s, t) {
       const p = state[c] || { status: "out", totalMs: 0 }, T = typeOf(c), now = Date.now();
       save(c, { ...p, status: "seated", seat: s, table: +n, since: null, waitAt: null, breakAt: now, sessionMs: 0, chair: null, sim: true,
-        simSit: now + rnd(.5, 3) * MIN, simEnd: now + rnd(T.hrs[0], T.hrs[1]) * 60 * MIN, simNext: null });
+        simSit: now,   /* sits down right after logging in (next tick) */ simEnd: now + rnd(T.hrs[0], T.hrs[1]) * 60 * MIN, simNext: null });
       log(c, "Logged in at seat " + s + ", walking to the seat", { tb: +n, sn: s });
       if (!t.poker && T.bet[1]) { const b = Math.round(rnd(T.bet[0], T.bet[1]) / 5) * 5; log(c, "Wager $" + b + " (seat " + s + ")"); }
     }
