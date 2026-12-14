@@ -379,9 +379,10 @@ export function startSim(dbIn, onStatus) {
         if (isOpen(n) && !open[n].simAt) { open[n].simAt = now; setDoc(R("tables"), { [n]: { simAt: now } }, { merge: true }).catch(fail); }
         if (!isOpen(n) && open[n] && open[n].simAt) { delete open[n].simAt; setDoc(R("tables"), { [n]: { simAt: deleteField() } }, { merge: true }).catch(fail); }
         /* Seat from the list: walk-ins (and callers who showed up), top of the list first. */
-        /* Must move: an open seat at the main game goes to the must-move player who's been there longest (first in, first out). */
+        /* Must move: when the main game drops below 8 players (7 left), the must-move player who's been there longest moves in (first in, first out). */
         const feeder = Object.keys(T).find(k => T[k].mustMove && +T[k].mmInto === +n && isOpen(k) && players(k).length);
         if (isOpen(n) && feeder) for (const s of freeSeats(n, t)) {
+          if (players(n).length >= 8) break;   // 8 or more at the main game: nobody moves
           const mm = players(feeder).filter(([, p]) => p.sim).sort((a, b) => (a[1].simPlayed || 0) - (b[1].simPlayed || 0))[0]; if (!mm) break;
           const [c, p] = mm; heatSet(feeder, p.seat, false); save(c, { ...p, table: +n, seat: s, simPlayed: Date.now() }); heatSet(n, s, true);
           log(c, "Moved from must move (Table " + feeder + ") to the main game, Table " + n + " seat " + s, { tb: +n, sn: s });
