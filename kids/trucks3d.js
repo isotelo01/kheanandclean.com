@@ -23,7 +23,7 @@ export const TRUCKS = [
   { name: 'Lavender Sparkle', body: '#c9a8f0', accent: '#ff2f8f', rim: '#ff6fb1', deco: 'lavender', face: 'happy',
     btn: 'linear-gradient(90deg, #c9a8f0, #ff8fc8)' },
   // Diablo: a low, wide pink sports car body on monster truck wheels (the monster-truck version of the pink sports car in Molly's Wonderland)
-  { name: 'Diablo', body: '#ff6fb5', accent: '#1b1b1b', rim: '#1b1b1b', deco: 'pinkrocket', shape: 'sports', face: 'happy' }
+  { name: 'Diablo', body: '#ff6fb5', accent: '#1b1b1b', rim: '#1b1b1b', deco: 'pinkrocket', shape: 'sports', face: 'happy', real: 'diablo' }
 ];
 // Big Tow: a good-guy tow truck monster truck (boom, hook, light bar). Not pickable yet; he watches races from the infield
 export const BIG_TOW = { name: 'Big Tow', body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' };
@@ -492,6 +492,56 @@ function fireTex(draw, w, h) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h; draw(cv.getContext('2d'));
   const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8; return tx;
 }
+/* ---------- Diablo 2.0: the Blender-built pink supercar body, cartoon (cel) shaded, bolted on top of the monster truck chassis ----------
+   The model loads once (it's a 2 MB file) and every Diablo truck gets a copy. Until it arrives the truck shows just its chassis. */
+let diabloGLB = null;
+function loadDiabloGLB() {
+  if (!diabloGLB) diabloGLB = import('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js')
+    .then(m => new m.GLTFLoader().loadAsync(new URL('./models/diablo-body.glb?v=36', import.meta.url).href));
+  return diabloGLB;
+}
+let toonRamp = null;
+function toon(color, emissive) {
+  if (!toonRamp) {   // 3 flat light steps: shadow, mid, lit
+    toonRamp = new THREE.DataTexture(new Uint8Array([90, 90, 90, 255, 175, 175, 175, 255, 255, 255, 255, 255]), 3, 1);
+    toonRamp.minFilter = toonRamp.magFilter = THREE.NearestFilter; toonRamp.needsUpdate = true;
+  }
+  const m = new THREE.MeshToonMaterial({ color, gradientMap: toonRamp, side: THREE.DoubleSide });
+  if (emissive) { m.emissive = new THREE.Color(emissive); m.emissiveIntensity = .9; }
+  return m;
+}
+let outlineMat = null;
+function outline() {   // black cartoon outline: the back faces, pushed out a little along their normals
+  if (!outlineMat) {
+    outlineMat = new THREE.MeshBasicMaterial({ color: '#1a0d14', side: THREE.BackSide });
+    outlineMat.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = position + normal * 0.03;'); };
+  }
+  return outlineMat;
+}
+function diabloBody(truck, t) {
+  const holder = new THREE.Group(); truck.add(holder);
+  const k = 2.4 / 2.9;                       // the car's axles are 116" (2.9 model units) apart, ours 2.4
+  holder.scale.setScalar(k);
+  holder.position.set(.275 * k, BODY_Y + .2, 0);   // centered between the axles; floor resting on the chassis posts
+  loadDiabloGLB().then(g => {
+    const car = g.scene.clone(true), extra = [];
+    car.traverse(o => {
+      if (!o.isMesh) return;
+      const n = (o.material && o.material.name) || '', c = o.material && o.material.color ? '#' + o.material.color.getHexString() : '#222';
+      o.material = n === 'paint' ? toon(t.body)
+        : n === 'glass' || n === 'eglass' ? toon('#2a3140')
+        : n === 'led' ? toon('#ffffff', '#ffffff')
+        : n === 'tail' ? toon('#ff2a44', '#ff1030')
+        : toon(c);
+      o.castShadow = true; o.receiveShadow = true;
+      if (n === 'paint' || n === 'glass' || n === 'eglass') extra.push(o);
+    });
+    extra.forEach(o => { const ln = new THREE.Mesh(o.geometry, outline()); ln.raycast = () => {}; o.add(ln); });
+    holder.add(car);
+  }).catch(() => {});
+  // smoke comes out of the two pipes in the middle of the diffuser
+  return [-.1, .1].map(z => { const tip = new THREE.Object3D(); tip.position.set(-1.64, 2.13, z); truck.add(tip); return tip; });
+}
 function fireBody(truck, t) {
   const k = 2.4 / 280;                                       // drawing axles are 280 apart, ours 2.4
   const X = x => (x - 275) * k, Y = y => 2.12 + (150 - y) * k;
@@ -700,6 +750,7 @@ export function buildTruck(t) {
   let stacks = [];
   if (t.real === 'avalanche') stacks = avalancheBody(truck, t);
   else if (t.real === 'firetruck') stacks = fireBody(truck, t);
+  else if (t.real === 'diablo') stacks = diabloBody(truck, t);
   if (t.real) {
     // the realistic bodies sit up high: lift posts, X-braces and frame rails tie them down to the chassis so they don't float
     const top = t.real === 'firetruck' ? 2.12 : BODY_Y + .32, base = BODY_Y - .1, h = top - base;
@@ -963,6 +1014,7 @@ export function buildTruck(t) {
   {
     const rear = t.real === 'avalanche' ? { x: -1.766 - .03, y: BODY_Y + .61, w: 1.1 }
       : t.real === 'firetruck' ? { x: (36 - 275) * (2.4 / 280) - .05, y: 2.12 + 25 * (2.4 / 280), w: 1.25 }
+      : t.real === 'diablo' ? { x: -1.64, y: 2.27, w: .9 }   // on the pink strip between the tail lights and the diffuser
       : { x: P(30, 0).x - .06, y: BODY_Y + P(0, 76).y, w: W * .85 };
     const tg = new THREE.Mesh(new THREE.PlaneGeometry(rear.w, rear.w / 4), new THREE.MeshStandardMaterial({ map: tailgateTex(t), transparent: true, roughness: .45, depthWrite: false }));
     tg.position.set(rear.x, rear.y, 0); tg.rotation.y = -Math.PI / 2; tg.renderOrder = 2; truck.add(tg);
