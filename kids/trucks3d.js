@@ -410,19 +410,19 @@ function avalancheBody(truck, t) {
   [1, -1].forEach(sd => {
     const sh = poly([[150, 73.6], [156, 73.6], [162, 72.6], [205, 51.5], [205, 51], [150, 51]]);
     const hole = new THREE.Path(); [[166, 66.5], [170, 66.5], [190, 55.5], [166, 55.5]].forEach(([i, h], k) => k ? hole.lineTo(X(i), Y(h)) : hole.moveTo(X(i), Y(h))); sh.holes.push(hole);
-    const d = BW * .14, m = ext(sh, d, paint, .02); m.position.z = sd * (BW * .45 - d / 2) - d / 2;
+    const d = BW * .14, m = ext(sh, d, black, .02);   // black buttresses to match the pillars and bed cover m.position.z = sd * (BW * .45 - d / 2) - d / 2;
   });
   // back window in the cab's rear wall, a third brake light on the roof edge
   const rg = mesh(new THREE.BoxGeometry(.03, 14 * s, BW * .62), std('#4d6a7c', { metalness: .3, roughness: .08 }), false); rg.position.set(X(164), Y(63.5), 0); rg.rotation.z = -.09; truck.add(rg);
   const rgf = mesh(new THREE.BoxGeometry(.025, 16 * s, BW * .66), black, false); rgf.position.set(X(163.6), Y(63.5), 0); rgf.rotation.z = -.09; truck.add(rgf);
   const cbl = mesh(new THREE.BoxGeometry(.03, .035, .32), std('#c4161c', { emissive: '#7a0000', roughness: .25 })); cbl.position.set(X(157), Y(73.6) + .01, 0); truck.add(cbl);
-  // black window pillars: A-pillar along the windshield, C-pillar behind the back door glass
+  // window pillars: black A-pillar along the windshield, truck-color C-pillar behind the back door glass
   [1, -1].forEach(sd => { const ap = ext(poly([[58, 53.4], [63, 53], [89.6, 72], [86.4, 73]]), BW * .09, black, .012); ap.position.z = sd * (BW * .45 - BW * .045) - BW * .045; });
-  ext(poly([[150, 53], [150, 71.6], [156, 71.6], [160.5, 53]]), BW * .9 + .09, black, 0);
+  ext(poly([[150, 53], [150, 71.6], [156, 71.6], [160.5, 53]]), BW * .9 + .09, paint, 0);   // C-pillar: truck color
   // side glass, B-pillar, windshield
   ext(poly([[64, 53.5], [89, 70.2], [111, 70.6], [111, 53.5]]), BW * .9 + .085, glass, 0);   // sits just outside the cab's rounded edge
   ext(poly([[116, 53.5], [116, 70.6], [150, 70.6], [150, 53.5]]), BW * .9 + .085, glass, 0);
-  ext(poly([[111, 53], [111, 71.5], [116, 71.5], [116, 53]]), BW * .9 + .09, black, 0);
+  ext(poly([[111, 53], [111, 71.5], [116, 71.5], [116, 53]]), BW * .9 + .09, paint, 0);   // B-pillar: truck color
   const a = new THREE.Vector2(X(60.5), Y(53)), b = new THREE.Vector2(X(87.5), Y(70.8));
   const ws = mesh(new THREE.BoxGeometry(.02, a.distanceTo(b) * .94, BW * .8), glass, false);
   { const d = b.clone().sub(a).normalize(), n = new THREE.Vector2(d.y, -d.x);   // push the glass out along the slope's face so it sits on top of the paint, not inside it
