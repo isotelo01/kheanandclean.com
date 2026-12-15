@@ -310,7 +310,7 @@ export function tire(t) {
   }
   [1, -1].forEach(side => {
     const rim = mesh(new THREE.CylinderGeometry(RR, RR, .08, 40), rimMat);
-    rim.rotation.x = Math.PI / 2; rim.position.z = side * (TIRE_W / 2 + .01); g.add(rim);
+    rim.rotation.x = Math.PI / 2; rim.position.z = side * (TIRE_W / 2 + .01); if (SPLIT) rim.userData.sidewall = side; g.add(rim);   // Tyda Mad's big rim only shows on the outside
     const hub = mesh(new THREE.CylinderGeometry(.13, .13, .14, 16), BLACK);
     hub.rotation.x = Math.PI / 2; hub.position.z = side * (TIRE_W / 2 + .03); hub.userData.sidewall = side; g.add(hub);   // hub + lug nuts: hidden on the inside of the tire
     const nLug = t.rimStyle === 'split' ? 6 : 5;
@@ -550,12 +550,11 @@ function fireBody(truck, t) {
   const a = new THREE.Vector2(X(466), Y(44)), b = new THREE.Vector2(X(484), Y(96));
   const ws = add(new THREE.BoxGeometry(.02, a.distanceTo(b), BW - .2), glass, (a.x + b.x) / 2 + .05, (a.y + b.y) / 2, 0, false);
   ws.rotation.z = Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2;
-  // friendly face on the front: big happy eyes, rosy cheeks, smile
+  // friendly face on the front: big happy eyes and a smile (no cheek blush)
   const faceTex = fireTex(c => {
     [[150, 1], [362, -1]].forEach(([x]) => {
       c.fillStyle = '#2b1d22'; c.beginPath(); c.ellipse(x, 90, 46, 58, 0, 0, Math.PI * 2); c.fill();
       c.fillStyle = '#fff'; c.beginPath(); c.arc(x + 16, 66, 17, 0, Math.PI * 2); c.fill(); c.beginPath(); c.arc(x - 12, 112, 8, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#ff9ec4'; c.beginPath(); c.ellipse(x + (x < 256 ? -30 : 30), 168, 36, 20, 0, 0, Math.PI * 2); c.fill();
     });
     c.fillStyle = '#8a2342'; c.strokeStyle = '#111'; c.lineWidth = 10;
     c.beginPath(); c.moveTo(176, 160); c.quadraticCurveTo(256, 290, 336, 160); c.closePath(); c.fill(); c.stroke();
@@ -1691,10 +1690,14 @@ export function buildArena(R = 40) {
   const outer = R + .3 + ROWS * STEP;
   prof.push(new THREE.Vector2(outer, BASE + ROWS * RISE + 1.4), new THREE.Vector2(outer + .4, BASE + ROWS * RISE + 1.4), new THREE.Vector2(outer + .4, 0));
   // stands in 32 pie slices, so just the slices between the camera and the track can be hidden
-  const standMat = new THREE.MeshStandardMaterial({ color: '#9aa3ad', roughness: .9, side: THREE.DoubleSide }), SLICES = 32, slices = [];
+  const standMat = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: .9, side: THREE.DoubleSide }), SLICES = 32, slices = [];
+  const TREAD = new THREE.Color('#b4bcc5'), RISER = new THREE.Color('#5f6873');
+  const splitProf = pr => { const out = [], kind = []; for (let k = 0; k < pr.length - 1; k++) { out.push(pr[k].clone(), pr[k + 1].clone()); const flat = Math.abs(pr[k].y - pr[k + 1].y) < 1e-3; kind.push(flat ? TREAD : RISER, flat ? TREAD : RISER); } return { out, kind }; };   // each step face gets its own color: flat rows light, upright faces dark
   const TH = 5.6, TD = 12, TPHI = Math.PI * 1.5, TW = Math.asin(4.5 / R);   // tunnel: roof height, depth, center (lathe angle), half-width (angle)
   const profOver = prof.map(v => new THREE.Vector2(v.x, Math.max(v.y, TH)));      // the stands' shape, cut off at the tunnel roof
-  const addSlice = (p0, pl, pr) => { if (pl <= 1e-4) return; const sl = new THREE.Mesh(new THREE.LatheGeometry(pr, 4, p0, pl), standMat);
+  const addSlice = (p0, pl, pr) => { if (pl <= 1e-4) return; const sp = splitProf(pr), geo = new THREE.LatheGeometry(sp.out, 4, p0, pl), n = geo.attributes.position.count, cols = new Float32Array(n * 3);
+    for (let v = 0; v < n; v++) sp.kind[v % sp.out.length].toArray(cols, v * 3); geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    const sl = new THREE.Mesh(geo, standMat);
     sl.userData.a = Math.atan2(Math.cos(p0 + pl / 2), Math.sin(p0 + pl / 2)); g.add(sl); slices.push(sl); };   // lathe puts x = sin, z = cos
   for (let k = 0; k < SLICES; k++) {
     const p0 = k / SLICES * Math.PI * 2, p1 = p0 + Math.PI * 2 / SLICES, t0 = TPHI - TW, t1 = TPHI + TW;
@@ -1789,7 +1792,7 @@ export function buildArena(R = 40) {
   g.add(...parts);
   // stadium seats: a plastic seat and seat back behind every spot (fans stand up in front of them to cheer)
   const NC = chairs.length, seatGeo = new THREE.BoxGeometry(.62, .08, .46), backGeo = new THREE.BoxGeometry(.62, .55, .07);
-  seatGeo.translate(0, .42, -.42); backGeo.translate(0, .7, -.66);
+  seatGeo.translate(0, .2, -.12); backGeo.translate(0, .52, -.36);   // the seat is right where the fan is, so sitting fans sit in it
   const chairSeat = new THREE.InstancedMesh(seatGeo, new THREE.MeshStandardMaterial({ roughness: .5 }), NC), chairBack = new THREE.InstancedMesh(backGeo, new THREE.MeshStandardMaterial({ roughness: .5 }), NC);
   const SEAT_COL = ['#1565c0', '#d62828', '#ffd60a'];
   chairs.forEach((c, i) => { c.q = new THREE.Quaternion().setFromAxisAngle(up, -c.a + Math.PI / 2 + Math.PI); const cc = col.set(SEAT_COL[c.sec % SEAT_COL.length]); chairSeat.setColorAt(i, cc); chairBack.setColorAt(i, cc); });
@@ -1807,7 +1810,8 @@ export function buildArena(R = 40) {
     seats.forEach((s, i) => {
       if (near(s.a) || s.star) { parts.forEach(o => o.setMatrixAt(i, zero)); return; }   // in front of the camera: out of the way (or a character is standing there)
       const wave = Math.sin(t * s.sp + s.ph), hop = s.jump ? Math.max(0, wave) * .3 : Math.abs(Math.sin(t * s.sp * .5 + s.ph)) * .05;
-      base.compose(pos.set(s.x, s.y + hop, s.z), s.q, one); base.scale(pos.set(1, s.tall, 1));
+      const sit = s.cheer ? 0 : -.3;   // fans who aren't cheering sit down in their seats (legs hidden in the row)
+      base.compose(pos.set(s.x, s.y + hop + sit, s.z), s.q, one); base.scale(pos.set(1, s.tall, 1));
       legs.setMatrixAt(i, tmp.multiplyMatrices(base, P_LEG)); bodies.setMatrixAt(i, tmp.multiplyMatrices(base, P_BODY));
       heads.setMatrixAt(i, tmp.multiplyMatrices(base, P_HEAD)); hair.setMatrixAt(i, tmp.multiplyMatrices(base, P_HAIR));
       eyes.setMatrixAt(i, tmp.multiplyMatrices(base, P_EYES)); mouth.setMatrixAt(i, tmp.multiplyMatrices(base, P_MOUTH));
