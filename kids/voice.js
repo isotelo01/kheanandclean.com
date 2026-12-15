@@ -385,7 +385,7 @@
         try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}
         ctx = new (global.AudioContext || global.webkitAudioContext)();
       }
-      if (ctx.state === "suspended") ctx.resume();
+      if (ctx.state !== "running") ctx.resume();   // "suspended", or iPad's "interrupted" after a call or Siri
       return ctx;
     } catch (e) { return null; }
   }
