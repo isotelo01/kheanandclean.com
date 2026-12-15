@@ -768,7 +768,9 @@ export function buildTruck(t) {
         const d = mesh(new THREE.CircleGeometry(pr, 24), pupMat, false); g.add(d);
         const hl = new THREE.Mesh(new THREE.CircleGeometry(pr * .28, 12), shine); hl.position.set(-pr * .35, pr * .35, .002); g.add(hl);
         g.position.set(cx, 0, .008); eyes.add(g); return { g, cx }; });
-      truck.userData.googly = { pupils, room: er - pr - .004, x: 0, y: -.3, vx: 0, vy: 0, sp: 0 };   // pupils start resting low, like real googly eyes
+      // eyelids (his yellow paint) that close from the top for blinks and winks
+      const lidMat = std(t.body, { roughness: .5 }), lids = pupils.map(p => { const lg = new THREE.Group(); lg.position.set(p.cx, er, .014); const lm = new THREE.Mesh(new THREE.CircleGeometry(er + .004, 32), lidMat); lm.position.y = -er; lg.add(lm); lg.scale.y = .001; eyes.add(lg); return lg; });
+      truck.userData.googly = { pupils, lids, room: er - pr - .004, x: 0, y: -.3, vx: 0, vy: 0, sp: 0, t: 0, tx: 0, ty: 0, nextLook: 1, nextBlink: 2, blink: null };   // pupils start resting low, like real googly eyes
     } ws.rotation.z = Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2; truck.add(ws);
   }
 
@@ -908,8 +910,16 @@ export function buildTruck(t) {
     const sw = mesh(new THREE.BoxGeometry(.4, .25, .5), blk); sw.position.set(.05, -.05, 0); bh.add(sw);
     // a real digging bucket on the end of the dipper: curled shell, side plates, teeth pointing in
     const dig = new THREE.Group(); dig.position.copy(k2); dig.rotation.z = .5; dig.scale.setScalar(1.45); bh.add(dig);
-    const dw = .5, shellP = new THREE.Shape([[.02, .05], [.14, .08], [.1, -.22], [-.12, -.42], [-.3, -.36], [-.16, -.26], [-.04, -.12]].map(([x, y]) => new THREE.Vector2(x, y)));
-    const dShell = mesh(new THREE.ExtrudeGeometry(shellP, { depth: dw, bevelEnabled: false }), yel); dShell.position.z = -dw / 2; dig.add(dShell);
+    // hollow scoop: a thin curved back dPlate, two side plates and a darker inside, open toward the teeth so it can actually dig
+    const dw = .5, TH = .03, dCurve = [[.02, .05], [.14, .08], [.15, -.08], [.1, -.22], [0, -.34], [-.12, -.42], [-.3, -.36]];
+    const dMid = [(dCurve[0][0] + dCurve[dCurve.length - 1][0]) / 2, (dCurve[0][1] + dCurve[dCurve.length - 1][1]) / 2];
+    const dIn = dCurve.map(([x, y]) => { const dx = dMid[0] - x, dy = dMid[1] - y, L = Math.hypot(dx, dy) || 1; return [x + dx / L * TH, y + dy / L * TH]; });
+    const dPlate = new THREE.Shape(dCurve.concat(dIn.slice().reverse()).map(([x, y]) => new THREE.Vector2(x, y)));
+    const dShell = mesh(new THREE.ExtrudeGeometry(dPlate, { depth: dw, bevelEnabled: false }), yel); dShell.position.z = -dw / 2; dig.add(dShell);
+    const dLining = mesh(new THREE.ExtrudeGeometry(new THREE.Shape(dIn.concat(dIn.map(([x, y]) => [x + (dMid[0] - x) * .04, y + (dMid[1] - y) * .04]).reverse()).map(([x, y]) => new THREE.Vector2(x, y))), { depth: dw - .06, bevelEnabled: false }), std('#5a4512', { roughness: .9 }));
+    dLining.position.z = -(dw - .06) / 2; dig.add(dLining);   // darker lining on the inside of the scoop so you can see its depth
+    const dSideP = new THREE.Shape(dCurve.map(([x, y]) => new THREE.Vector2(x, y)));   // side plates: the scoop's profile, closed by its open edge
+    [1, -1].forEach(sd => { const sp = mesh(new THREE.ExtrudeGeometry(dSideP, { depth: .03, bevelEnabled: false }), yel); sp.position.z = sd > 0 ? dw / 2 - .03 : -dw / 2; dig.add(sp); });
     const lip = mesh(new THREE.BoxGeometry(.2, .04, dw + .02), blk); lip.position.set(-.22, -.39, 0); lip.rotation.z = -.4; dig.add(lip);
     for (let k = 0; k < 4; k++) { const tooth = mesh(new THREE.ConeGeometry(.035, .14, 6), teethM); tooth.position.set(-.33, -.33, (k - 1.5) * dw / 4.2); tooth.rotation.z = 1.1; dig.add(tooth); }
     const link = mesh(new THREE.CylinderGeometry(.05, .05, dw + .06, 10), blk); link.rotation.x = Math.PI / 2; dig.add(link);
@@ -1416,7 +1426,7 @@ function googlyPhysics(G, s, dt) {
   const sp = s.speed || 0, acc = dt > 0 ? Math.max(-30, Math.min(30, (sp - G.sp) / dt)) : 0; G.sp = sp;
   const n = Math.ceil(dt / .01), h = dt / n;
   for (let i = 0; i < n; i++) {
-    G.vy += (-14 + (s.vF + s.vR) * 7 + (s.air ? 12 : 0)) * h; G.vx += (-acc * .5 + (s.roll || 0) * 30) * h;
+    G.vy += (-5 + (G.ty - G.y) * 12 + (s.vF + s.vR) * 7 + (s.air ? 12 : 0)) * h; G.vx += ((G.tx - G.x) * 12 - acc * .5 + (s.roll || 0) * 30) * h;   // lighter pull down, plus a pull toward where he's looking
     G.vx *= 1 - 1.5 * h; G.vy *= 1 - 1.5 * h;
     G.x += G.vx * h; G.y += G.vy * h;
     const r = Math.hypot(G.x, G.y);
@@ -1424,6 +1434,15 @@ function googlyPhysics(G, s, dt) {
     if (G.y < -.32) { G.y = -.32; if (G.vy < 0) G.vy *= -.5; }   // they rest on the smiling cheeks
   }
   G.pupils.forEach((p, k) => p.g.position.set(p.cx + G.x * G.room * (k ? 1.04 : .96), G.y * G.room, .008));   // the two eyes wobble almost together
+  // he looks around: a new spot every couple of seconds
+  G.t += dt;
+  if (G.t > G.nextLook) { const a = Math.random() * Math.PI * 2, r = Math.random() * .75; G.tx = Math.cos(a) * r; G.ty = Math.sin(a) * r * .8; G.nextLook = G.t + 1.2 + Math.random() * 2.3; }
+  // blinks every few seconds; about one in four is a wink with one eye
+  if (!G.blink && G.t > G.nextBlink) { const wink = Math.random() < .25; G.blink = { t0: G.t, len: wink ? .55 : .16, eyes: wink ? [Math.random() < .5 ? 0 : 1] : [0, 1] }; }
+  G.lids.forEach(l => { l.scale.y = .001; });
+  if (G.blink) { const u = (G.t - G.blink.t0) / G.blink.len;
+    if (u >= 1) { G.blink = null; G.nextBlink = G.t + 2 + Math.random() * 3.5; }
+    else { const close = u < .3 ? u / .3 : u > .7 ? (1 - u) / .3 : 1; G.blink.eyes.forEach(k => { G.lids[k].scale.y = Math.max(.001, close); }); } }
 }
 // Stinger's loader: the arms sit on hydraulic springs, so bumps and landings bounce them; the bucket swings a little behind;
 // speeding up and braking rock them; the backhoe on the back sways too
