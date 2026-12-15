@@ -295,9 +295,9 @@ export function tire(t) {
   const treadMat = std(t.tire ? '#e6e6e6' : '#141414', { roughness: .9 });
   g.add(mesh(treadGeo(ROUT, hw), treadMat));
   g.userData.mudMats = [rubberMat, treadMat].map(m => { m.userData.base = m.color.clone(); return m; });   // every truck's tires get muddy
-  const rimMat = std(t.rimStyle === 'split' ? '#4a4c4f' : t.rim, { metalness: .5, roughness: .3 });
+  const rimMat = t.rimStyle === 'split' ? std('#b9bfc5', { metalness: .55, roughness: .18 }) : std(t.rim, { metalness: .5, roughness: .3 });   // Tyda Mad: chrome wheels
   if (t.rimStyle === 'split') {   // Tyda Mad: dark gray wheel, 6 split spokes with a machined silver face and a silver outer lip
-    const silver = std('#e4e6e8', { metalness: .35, roughness: .3 });
+    const silver = std('#f6f8fa', { metalness: .3, roughness: .1 });   // bright chrome spokes and lip
     [1, -1].forEach(side => {
       const zf = side * (TIRE_W / 2 + .06);
       const lipR = mesh(new THREE.TorusGeometry(RR - .03, .035, 8, 48), silver); lipR.position.z = zf; lipR.userData.sidewall = side; g.add(lipR);
@@ -471,9 +471,9 @@ function avalancheBody(truck, t) {
   // dual exhaust out the back, under the rear bumper
   const stacks = [];
   [1, -1].forEach(sd => {
-    const ex = mesh(new THREE.CylinderGeometry(.055, .055, .6, 12), chrome);
-    ex.rotation.z = Math.PI / 2; ex.position.set(X(221.6) - .05, Y(16) - .06, sd * BW * .3); truck.add(ex);
-    const tip = new THREE.Object3D(); tip.position.set(ex.position.x - .32, ex.position.y, ex.position.z); truck.add(tip); stacks.push(tip);   // smoke comes out the pipe ends
+    const ex = mesh(new THREE.CylinderGeometry(.055, .055, .3, 12), chrome);   // half-length pipes
+    ex.rotation.z = Math.PI / 2; ex.position.set(X(221.6) - .2, Y(16) - .06, sd * BW * .3); truck.add(ex);
+    const tip = new THREE.Object3D(); tip.position.set(ex.position.x - .17, ex.position.y, ex.position.z); truck.add(tip); stacks.push(tip);   // smoke comes out the pipe ends
   });
   return stacks;
 }
