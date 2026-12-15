@@ -38,6 +38,18 @@
   body.stunting #flip, body.racing #flip, body.stunting #flip2, body.racing #flip2 { visibility: hidden; }
   /* Real Flip: same ramp, but only real tire gas/brake in the air */
   #flip2 { position: fixed; top: 196px; left: calc(50% + 120px); transform: translateX(-50%); font: inherit; font-size: 20px; font-weight: 900; padding: 9px 16px; border: none; border-radius: 18px; background: #1565c0; color: #fff; box-shadow: 0 6px 0 #1a1a1a; cursor: pointer; white-space: nowrap; }
+  #rfPanel { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: none; align-items: center; justify-content: center; z-index: 30; }
+  #rfPanel.on { display: flex; }
+  #rfPanel .box { position: relative; background: #fff; border-radius: 22px; padding: 14px 18px; width: min(92vw, 420px); max-height: 94vh; overflow: auto; text-align: center; box-shadow: 0 8px 0 #1a1a1a; }
+  #rfPanel h2 { margin: 0 0 4px; font-size: 22px; } #rfPanel p { margin: 0 0 8px; color: #444; font-size: 15px; }
+  #rfPanel .row { display: flex; align-items: center; gap: 8px; font-size: 22px; } #rfSpeed { flex: 1; height: 30px; accent-color: #1565c0; }
+  #rfVal { font-size: 26px; font-weight: 900; color: #1565c0; margin: 2px 0 6px; }
+  #rfLog { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; min-height: 6px; }
+  #rfLog span { font-weight: 800; font-size: 14px; padding: 3px 9px; border-radius: 12px; background: #eee; } #rfLog span.ok { background: #c8f0cf; } #rfLog span.no { background: #ffd6d2; }
+  #rfBest { font-weight: 800; color: #2e7d32; font-size: 15px; margin-top: 6px; min-height: 4px; }
+  #rfGo { margin-top: 10px; font: inherit; font-size: 24px; font-weight: 900; padding: 10px 34px; border: none; border-radius: 16px; background: #1565c0; color: #fff; box-shadow: 0 5px 0 #1a1a1a; cursor: pointer; }
+  #rfX { position: absolute; top: 8px; right: 8px; width: 38px; height: 38px; border-radius: 50%; border: none; background: #eee; font-size: 18px; font-weight: 900; cursor: pointer; }
+  @media (max-height: 500px) { #rfPanel h2 { font-size: 18px; } #rfPanel p { display: none; } #rfVal { font-size: 20px; } #rfGo { margin-top: 6px; padding: 6px 28px; font-size: 20px; } }
   body.embed #flip2 { top: auto; bottom: 26px; width: 76px; height: 76px; padding: 0; border-radius: 50%; font-size: 34px; left: calc(50% + 205px); }
   #trophy { position: fixed; top: 8px; left: 50%; transform: translate(-50%,0) scale(0); transform-origin: top center; text-align: center; pointer-events: none; transition: transform .45s cubic-bezier(.3,1.6,.5,1); z-index: 8; }
   #trophy.show { transform: translate(-50%,0) scale(1); }
@@ -139,6 +151,7 @@
 <button id="race">🏁 Race</button>
 <button id="flip">🔄 Flip!</button>
 <button id="flip2">⚙️ Real Flip</button>
+<div id="rfPanel"><div class="box"><button id="rfX" aria-label="Close">✕</button><h2>⚙️ Real Flip</h2><p>Pick a speed. Can <b id="rfWho"></b> land the backflip?</p><div class="row"><span>🐢</span><input type="range" id="rfSpeed" min="12" max="36" step="1"><span>🚀</span></div><div id="rfVal"></div><div id="rfLog"></div><div id="rfBest"></div><button id="rfGo">Go!</button></div></div>
 <div id="flipInfo"></div>
 <div id="trophy"><div class="cup">🏆</div><div class="first">1st PLACE</div><div class="who"></div><div class="rec"></div></div>
 <button class="round" id="raceX" aria-label="Stop the race">✕</button>
@@ -446,7 +459,9 @@ function endJump() {
   fitCam(); ctl.target.set(0, 1.5, 0); ctl.enabled = true; ctl.autoRotate = false;
   document.body.classList.remove('stunting', 'flipping');
   document.getElementById('banner').classList.remove('show');
+  const rfDone = stunt && stunt.kind === 'flip' && stunt.real ? { speed: stunt.speed, res: stunt.f.S.result } : null;
   stopEngine(); stunt = null;
+  if (rfDone) rfAfter(rfDone);
 }
 
 // where a truck is at time tau in the jump (k keeps each truck's own landing thud)
@@ -516,19 +531,19 @@ function buildFlipSet() {
   const stripe = std('#ffd60a'); const lip = mesh(new THREE.BoxGeometry(.14, .12, D + .05), stripe); lip.position.set(C.lipX + FLIP_OFF, C.lipY, 0); g.add(lip);
   return g;
 }
-function startBackflip(real = false) {
+function startBackflip(real = false, speed) {
   if (stunt || race || !current) return;
   flipSet = flipSet || buildFlipSet(); scene.add(flipSet); ring.visible = false;
   current.position.set(0, 0, 0); current.rotation.set(0, 0, 0); current.updateMatrixWorld(true);
   const bb = new THREE.Box3().setFromObject(current), name = ALL[curIdx].name, b = BUILDS[name] || BUILDS['Flame Fang'];
-  const f = makeFlipper(b, { x0: bb.min.x, x1: bb.max.x, y0: 1.62, y1: Math.min(3.6, bb.max.y) }, Math.random, real === true);
+  const f = makeFlipper(b, { x0: bb.min.x, x1: bb.max.x, y0: 1.62, y1: Math.min(3.6, bb.max.y) }, Math.random, real === true, speed ? { speed } : {});
   const bal = b.cx < -.1 ? 'heavy in the back' : b.cx > .05 ? 'heavy in the front' : 'balanced';
   document.getElementById('flipInfo').textContent = `${name}: ${b.m} tons, ${bal}` + (real === true ? ' · real physics' : '');
   Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 16, bottom: -16 }); sun.shadow.camera.updateProjectionMatrix();
   document.body.classList.add('stunting', 'flipping');
   ctl.enabled = true; ctl.autoRotate = false; current.userData.drop = 1;
   document.getElementById('banner').classList.remove('show');
-  stunt = { kind: 'flip', set: flipSet, f, snap: true, endAt: 0, was: 'run', said: false, t: 0, flame: b.boost ? makeFlame() : null };
+  stunt = { kind: 'flip', real: real === true, speed, set: flipSet, f, snap: true, endAt: 0, was: 'run', said: false, t: 0, flame: b.boost ? makeFlame() : null };
   if (stunt.flame) current.add(stunt.flame);
   if (wh) { wh = null; stopEngine(); }
   startEngine();
@@ -560,7 +575,27 @@ function flipStep(dt) {
   followCam(s, new THREE.Vector3(x - 4, 5 + y * .5, zoff), new THREE.Vector3(x + 2, 2 + y * .7, 0));
 }
 document.getElementById('flip').onclick = () => startBackflip(false);
-document.getElementById('flip2').onclick = () => startBackflip(true);
+/* Real Flip mini game: pick a speed, go, see if it lands; every try is listed, and the best landing speed is remembered for each truck */
+const rfP = document.getElementById('rfPanel'), rfS = document.getElementById('rfSpeed'), rfV = document.getElementById('rfVal'), rfLog = document.getElementById('rfLog'), rfBest = document.getElementById('rfBest');
+const rfName = () => ALL[curIdx].name, rfKey = () => 'realFlip:' + rfName();
+const rfLoad = () => { try { return JSON.parse(localStorage.getItem(rfKey()) || '{}') || {}; } catch (e) { return {}; } };
+let rfTries = [];
+function rfShow() {
+  document.getElementById('rfWho').textContent = rfName(); rfV.textContent = 'Speed ' + rfS.value;
+  rfLog.innerHTML = rfTries.map(t => `<span class="${t.ok ? 'ok' : 'no'}">${t.speed} ${t.ok ? '✓' : '✗'}</span>`).join('');
+  const d = rfLoad(); rfBest.textContent = d.best ? `⭐ ${rfName()} landed it at speed ${d.best.join(', ')}` : '';
+  rfP.classList.add('on');
+}
+function rfOpen() { if (stunt || race || !current) return; if (rfP.dataset.truck !== rfName()) { rfTries = []; rfP.dataset.truck = rfName(); rfS.value = 22; } rfShow(); }
+function rfAfter(r) {
+  const ok = r.res === 'flip'; rfTries.push({ speed: r.speed, ok }); if (rfTries.length > 12) rfTries.shift();
+  if (ok) { const d = rfLoad(); d.best = [...new Set([...(d.best || []), r.speed])].sort((a, b) => a - b).slice(-6); try { localStorage.setItem(rfKey(), JSON.stringify(d)); } catch (e) {} }
+  rfShow();
+}
+rfS.oninput = () => { rfV.textContent = 'Speed ' + rfS.value; };
+document.getElementById('rfGo').onclick = () => { rfP.classList.remove('on'); startBackflip(true, +rfS.value); };
+document.getElementById('rfX').onclick = () => rfP.classList.remove('on');
+document.getElementById('flip2').onclick = rfOpen;
 
 /* ---------- crush stunt: drive over 4 cars ---------- */
 const CRUSH_X = [-2.9, -1.45, 0, 1.45, 2.9], CRUSH_START = -15, CRUSH_END = 12, CRUSH_V = 6.5, CAR_HALF = .68;   // 5 cars side by side
