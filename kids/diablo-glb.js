@@ -14,7 +14,7 @@ let cache = null;
 export async function loadDiablo({ color = '#ff6fb5' } = {}) {
   if (!cache) {
     const loader = new GLTFLoader();
-    cache = Promise.all([loader.loadAsync(base + 'diablo-body.glb?v=6'), loader.loadAsync(base + 'diablo-wheel.glb?v=1')]);
+    cache = Promise.all([loader.loadAsync(base + 'diablo-body.glb?v=7'), loader.loadAsync(base + 'diablo-wheel.glb?v=1')]);
   }
   const [body, wheel] = await cache;
   const g = new THREE.Group();
@@ -26,7 +26,7 @@ export async function loadDiablo({ color = '#ff6fb5' } = {}) {
     o.material = o.material.clone();
     const m = o.material, n = m.name;
     m.side = THREE.DoubleSide;   // the body is a thin shell: show its inside when a door is open
-    if (n === 'paint') m.color.set(color);
+    if (n === 'paint') { o.material = new THREE.MeshPhysicalMaterial({ name: 'paint', color, roughness: .22, metalness: .05, clearcoat: 1, clearcoatRoughness: .04, side: THREE.DoubleSide }); }   // glossy paint with a clear coat
     if (n === 'eglass') { m.transparent = true; m.opacity = .2; m.depthWrite = false; o.castShadow = false; o.renderOrder = 2; }
     if (n === 'glass') { m.roughness = .05; m.metalness = .7; }
     if (n === 'led') { m.emissive.set('#ffffff'); m.emissiveIntensity = 1.2; }
@@ -39,7 +39,7 @@ export async function loadDiablo({ color = '#ff6fb5' } = {}) {
   g.userData.doors = doors;
   // on each door: a mirror on a slim black stalk at the front, and a recessed handle slot at the back
   const blackM = new THREE.MeshStandardMaterial({ color: '#111', roughness: .4, metalness: .4 });
-  const paintM = new THREE.MeshStandardMaterial({ color, roughness: .3, metalness: .25 });
+  const paintM = new THREE.MeshPhysicalMaterial({ color, roughness: .22, metalness: .05, clearcoat: 1, clearcoatRoughness: .04 });
   doors.forEach(d => {
     const out = d.name === 'DoorA' ? -1 : 1;       // which way is outward for this door
     const stalk = new THREE.Mesh(new THREE.BoxGeometry(3 * IN, 1 * IN, 4.5 * IN), blackM); stalk.position.set(-4 * IN, 6 * IN, out * 2 * IN); d.add(stalk);
