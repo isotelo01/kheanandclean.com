@@ -71,13 +71,13 @@ export async function loadDiablo({ color = '#ff6fb5' } = {}) {
     badge.position.copy(nose.point).addScaledVector(n, .15 * IN);
     badge.lookAt(badge.position.clone().add(n)); g.add(badge);
   }
-  // crease lines on the hood: two lines running from the windshield toward the badge, like the toy's hood
-  const lineM = new THREE.MeshStandardMaterial({ color: '#7a2a52', roughness: .5 });
+  // creases on the hood: two soft pink ridges in the paint (not dark panel lines), running from the windshield toward the badge
+  const lineM = new THREE.MeshPhysicalMaterial({ color, roughness: .22, metalness: .05, clearcoat: 1, clearcoatRoughness: .04 });
   [1, -1].forEach(sd => {
     const pts = [];
     for (let k = 0; k <= 24; k++) { const i = 36 - k * (30 / 24), y = sd * (10 - k * (6 / 24));
-      const h = hitAt(new THREE.Vector3(X(i), Y(80), y * IN), new THREE.Vector3(0, -1, 0)); if (h) pts.push(h.point.clone().add(new THREE.Vector3(0, .12 * IN, 0))); }
-    if (pts.length > 3) g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, .18 * IN, 5), lineM));
+      const h = hitAt(new THREE.Vector3(X(i), Y(80), y * IN), new THREE.Vector3(0, -1, 0)); if (h) pts.push(h.point.clone().add(new THREE.Vector3(0, -.22 * IN, 0))); }
+    if (pts.length > 3) g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 90, .36 * IN, 10), lineM));
   });
 
   // doors swing out on a hinge at their front edge; openDoors(0) = shut, openDoors(1) = wide open
