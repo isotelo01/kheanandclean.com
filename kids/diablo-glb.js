@@ -14,7 +14,7 @@ let cache = null;
 export async function loadDiablo({ color = '#ff6fb5' } = {}) {
   if (!cache) {
     const loader = new GLTFLoader();
-    cache = Promise.all([loader.loadAsync(base + 'diablo-body.glb?v=31'), loader.loadAsync(base + 'diablo-wheel.glb?v=1')]);
+    cache = Promise.all([loader.loadAsync(base + 'diablo-body.glb?v=36'), loader.loadAsync(base + 'diablo-wheel.glb?v=1')]);
   }
   const [body, wheel] = await cache;
   const g = new THREE.Group();
@@ -64,11 +64,13 @@ export async function loadDiablo({ color = '#ff6fb5' } = {}) {
     badgeTex.needsUpdate = true;
   };
   art.onload = drawBadge; art.src = new URL('./tevy-shooting-star-art.jpg', import.meta.url).href; drawBadge();
-  const nose = hitAt(new THREE.Vector3(X(-30), Y(12.5), 0), new THREE.Vector3(-1, 0, 0));
+  // the badge sits on the pink front frame piece, between the hood tip and the air intake below (like the toy)
+  const nose = hitAt(new THREE.Vector3(X(3.6), Y(80), 0), new THREE.Vector3(0, -1, 0));
   if (nose) {
-    const badge = new THREE.Mesh(new THREE.PlaneGeometry(6.6 * IN, 7.7 * IN), new THREE.MeshStandardMaterial({ map: badgeTex, transparent: true, roughness: .25, metalness: .2 }));
+    const badge = new THREE.Mesh(new THREE.PlaneGeometry(3.4 * IN, 4.0 * IN), new THREE.MeshStandardMaterial({ map: badgeTex, transparent: true, roughness: .25, metalness: .2 }));
     const n = nose.face.normal.clone().transformDirection(nose.object.matrixWorld);
-    badge.position.copy(nose.point).addScaledVector(n, .15 * IN);
+    badge.position.copy(nose.point).addScaledVector(n, .12 * IN);
+    badge.up.set(X(30) - X(3.6), 0, 0).normalize();   // top of the shield points back toward the windshield
     badge.lookAt(badge.position.clone().add(n)); g.add(badge);
   }
   // creases on the hood: two soft pink ridges in the paint (not dark panel lines), running from the windshield toward the badge
