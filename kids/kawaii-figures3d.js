@@ -132,39 +132,93 @@ const BUILD = {
     for (let k = 0; k < 5; k++) ball(g, .18 - k * .015, mat(RB[k % 3], { roughness: .7 }), [0, .75 - k * .12, -.62 - k * .14]);   // rainbow tail
     return g;
   },
-  lavender() {   // Lavender Sparkle (Isabel's plushie): fluffy lavender unicorn, white muzzle, pink heart nose, sparkly purple horn, hot pink tuft, rainbow bead necklace
-    const g = chibi({ fur: '#c9a8f0', belly: '#d9c2f7', limb: '#c9a8f0' });
-    [-1, 1].forEach(sd => {
-      const e = new THREE.Mesh(new THREE.ConeGeometry(.28, .75, 24), mat('#c9a8f0')); e.position.set(sd * .72, 3.2, -.1); e.rotation.z = -sd * .35; g.add(e);   // ears
-      const i = new THREE.Mesh(new THREE.ConeGeometry(.15, .46, 24), mat(sd < 0 ? '#9fd3ff' : '#ffb3e0')); i.position.set(sd * .72, 3.15, .04); i.rotation.z = -sd * .35; g.add(i);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(.17, .035, 8, 24), mat('#e6e6f2', { metalness: .7, roughness: .2 })); ring.position.set(sd * .4, 2.33, 1.02); g.add(ring);   // glittery eye ring
-      [0, 1].forEach(k => stick(g, .022, .22, '#2b1d22', [sd * (.58 + k * .05), 2.5 + k * .09, .93], [0, 0, sd * (.7 + k * .4)]));   // lashes
+  lavender() {   // Lavender Sparkle (Isabel's plushie) as a toy-style pony: slim body on long legs, big round head, white muzzle, pink heart nose, sparkly purple horn, flowing hot pink mane and tail, rainbow bead necklace
+    const g = new THREE.Group(), fur = mat('#c9a8f0'), hoofM = mat('#a585d6'), maneM = mat('#ff2f8f', { roughness: .6 });
+    ball(g, .38, fur, [0, 1.25, -.12], [1, .95, 1.6]);                          // slim barrel body
+    ball(g, .3, fur, [0, 1.17, -.58], [.85, 1.05, 1.05]);                       // round rump
+    ball(g, .25, fur, [0, 1.22, .3], [.95, 1, 1]);                              // chest
+    [[-.16, .32], [.16, .32], [-.16, -.6], [.16, -.6]].forEach(([x, z]) => {   // long slim legs tapering down to little hooves
+      const l = new THREE.Mesh(new THREE.CylinderGeometry(.15, .105, 1.0, 16), fur); l.position.set(x, .6, z); g.add(l);
+      ball(g, .15, fur, [x, 1.08, z]);   // rounded top of the leg
+      const h = new THREE.Mesh(new THREE.CylinderGeometry(.105, .125, .11, 16), hoofM); h.position.set(x, .05, z); g.add(h);
     });
-    ball(g, .42, '#ffffff', [0, 2.0, .85], [1.15, .85, .6]);                    // white fluffy muzzle
-    [-1, 1].forEach(sd => ball(g, .07, '#ff6fa8', [sd * .05, 2.1, 1.12], [1, 1, .6]));   // heart nose (two bumps + point)
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(.07, .1, 12), mat('#ff6fa8')); tip.position.set(0, 2.03, 1.12); tip.rotation.z = Math.PI; g.add(tip);
-    smile(g, 1.92, 1.08);
+    const neck = ball(g, .17, fur, [0, 1.68, .4], [1, 2.3, 1.1]); neck.rotation.x = -.3;   // slim upright neck
+    ball(g, .56, fur, [0, 2.25, .5], [1, .95, 1]);                              // big round head
+    ball(g, .3, '#ffffff', [0, 2.04, .92], [.85, .72, 1]);                      // short white muzzle
+    [-1, 1].forEach(sd => ball(g, .045, '#ff6fa8', [sd * .035, 2.12, 1.2], [1, 1, .6]));   // heart nose (two bumps + point)
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(.045, .07, 12), mat('#ff6fa8')); tip.position.set(0, 2.07, 1.21); tip.rotation.z = Math.PI; g.add(tip);
+    [-1, 1].forEach(sd => ball(g, .03, '#a5527a', [sd * .1, 2.03, 1.18], [1, 1.4, .5]));   // nostrils
+    [-1, 1].forEach(sd => { const t = new THREE.Mesh(new THREE.TorusGeometry(.045, .015, 8, 16, Math.PI), mat('#2b1d22')); t.rotation.z = Math.PI; t.position.set(sd * .045, 1.95, 1.17); g.add(t); });   // little smile
+    [-1, 1].forEach(sd => {
+      ball(g, .17, '#ffffff', [sd * .24, 2.31, .96], [.85, 1.2, .35], [0, sd * .3, 0]);       // big eye whites
+      ball(g, .13, '#2b1d22', [sd * .245, 2.29, .99], [.85, 1.15, .3], [0, sd * .3, 0]);      // dark eye
+      ball(g, .08, '#8a4fd8', [sd * .25, 2.26, 1.01], [.85, 1.1, .3], [0, sd * .3, 0]);       // purple sparkle
+      ball(g, .04, '#ffffff', [sd * .22, 2.36, 1.03]); ball(g, .02, '#ffffff', [sd * .27, 2.22, 1.03]);   // shines
+      [0, 1, 2].forEach(k => stick(g, .016, .11, '#2b1d22', [sd * (.36 + k * .02), 2.42 - k * .05, .9], [0, 0, -sd * (.6 + k * .4)]));   // lashes flicking out
+      ball(g, .09, '#ff9ec4', [sd * .36, 2.08, .9], [1, .6, .3], [0, sd * .6, 0]);             // cheeks
+      ball(g, .13, fur, [sd * .27, 2.72, .36], [.6, 1.6, .45], [-.2, 0, -sd * .2]);              // pony ears
+      ball(g, .085, sd < 0 ? '#9fd3ff' : '#ffb3e0', [sd * .27, 2.72, .41], [.55, 1.45, .3], [-.2, 0, -sd * .2]);
+    });
     const hornM = mat('#b38be8', { metalness: .45, roughness: .25, emissive: '#7a4fd0', emissiveIntensity: .12 });
-    const horn = new THREE.Group(); horn.position.set(.1, 3.2, .4); horn.rotation.set(.35, 0, -.12); g.add(horn);
-    const hc = new THREE.Mesh(new THREE.ConeGeometry(.15, .85, 24), hornM); hc.position.y = .42; horn.add(hc);
-    [.12, .32, .52].forEach((y, k) => { const r = new THREE.Mesh(new THREE.TorusGeometry(.13 - k * .035, .02, 8, 20), mat('#e6d6ff')); r.position.y = y; r.rotation.x = Math.PI / 2 - .25; horn.add(r); });
-    for (let k = 0; k < 9; k++) {   // hot pink tuft behind the horn
-      const t = new THREE.Mesh(new THREE.ConeGeometry(.07, .55, 8), mat('#ff2f8f', { roughness: .8 }));
-      t.position.set(-.35 + k * .09, 3.35 + Math.sin(k) * .05, .05 - (k % 2) * .15); t.rotation.set(-.3, 0, (k - 4) * .12); g.add(t);
-    }
-    ball(g, .1, '#ffe27a', [.45, 3.2, .55]); ball(g, .045, '#ff9a2e', [.45, 3.2, .64]);   // little flower clip
+    const horn = new THREE.Group(); horn.position.set(0, 2.72, .72); horn.rotation.set(.45, 0, 0); g.add(horn);
+    const hc = new THREE.Mesh(new THREE.ConeGeometry(.09, .55, 24), hornM); hc.position.y = .27; horn.add(hc);
+    [.08, .21, .34].forEach((y, k) => { const r = new THREE.Mesh(new THREE.TorusGeometry(.08 - k * .022, .014, 8, 20), mat('#e6d6ff')); r.position.y = y; r.rotation.x = Math.PI / 2; horn.add(r); });
+    // smooth sculpted hair like a toy pony: tapered locks that flow and end in curls
+    const maneHi = mat('#ff6fc2', { roughness: .35 }); maneM.roughness = .35;   // glossy, two-tone pink hair
+    // each lock: a tapered tube along the curve with soft waves rippling down it, hung from its root so it can bounce
+    const lock = (pts, r0, r1, o = {}) => {
+      const base = new THREE.CatmullRomCurve3(pts.map(q => new THREE.Vector3(...q))), N = 40, waves = o.waves || 3, amp = o.amp == null ? .05 : o.amp, wp = [];
+      for (let i = 0; i <= N; i++) {
+        const t = i / N, P = base.getPointAt(t), T = base.getTangentAt(t), side = new THREE.Vector3(1, 0, 0).cross(T).normalize();
+        wp.push(P.add(side.multiplyScalar(Math.sin(t * Math.PI * waves) * amp * Math.min(1, t * 3))));
+      }
+      const c = new THREE.CatmullRomCurve3(wp), seg = 90, rs = 14, root = wp[0].clone();
+      const geo = new THREE.TubeGeometry(c, seg, 1, rs, false), pos = geo.attributes.position, v = new THREE.Vector3();
+      for (let i = 0; i <= seg; i++) {
+        const t = i / seg, P = c.getPointAt(t), r = r0 + (r1 - r0) * Math.pow(t, .8) + Math.sin(t * Math.PI) * (r0 - r1) * .25;
+        for (let j = 0; j <= rs; j++) { const n = i * (rs + 1) + j; v.fromBufferAttribute(pos, n).sub(P).multiplyScalar(r).add(P).sub(root); pos.setXYZ(n, v.x, v.y, v.z); }
+      }
+      geo.computeVertexNormals();
+      const m2 = o.hi ? maneHi : maneM, pivot = new THREE.Group(); pivot.position.copy(root); g.add(pivot);
+      const m = new THREE.Mesh(geo, m2); m.castShadow = true; pivot.add(m);
+      const tipB = ball(pivot, r1, m2, wp[N].clone().sub(root).toArray()); ball(g, r0, m2, root.toArray());
+      // hair physics: each lock is a little spring. When she moves, jumps or turns, the hair lags behind, swings and bounces, then settles
+      const ph = o.phase || 0, kick = (o.bounce == null ? .07 : o.bounce) * .5, H = { ax: 0, az: 0, vx: 0, vz: 0, last: null, lv: new THREE.Vector3(), t: 0 };
+      const wpos = new THREE.Vector3(), vel = new THREE.Vector3(), acc = new THREE.Vector3(), q = new THREE.Quaternion();
+      m.onBeforeRender = () => {
+        const now = performance.now() / 1000, dt = H.t ? Math.min(.05, Math.max(.001, now - H.t)) : .016; H.t = now;
+        pivot.getWorldPosition(wpos);
+        if (H.last) { vel.copy(wpos).sub(H.last).divideScalar(dt); acc.copy(vel).sub(H.lv).divideScalar(dt); H.lv.copy(vel); } else { H.last = new THREE.Vector3(); acc.set(0, 0, 0); }
+        H.last.copy(wpos);
+        g.getWorldQuaternion(q); acc.applyQuaternion(q.invert()).clampLength(0, 60);   // movement in her own frame
+        const fx = acc.z * 1.2 + acc.y * .7, fz = -acc.x * 1.2;                  // hair swings opposite to how she speeds up
+        H.vx += (fx - 70 * H.ax - 7 * H.vx) * dt; H.vz += (fz - 70 * H.az - 7 * H.vz) * dt;
+        H.ax = Math.max(-.7, Math.min(.7, H.ax + H.vx * dt)); H.az = Math.max(-.5, Math.min(.5, H.az + H.vz * dt));
+        pivot.rotation.x = H.ax + Math.sin(now * 2 + ph * 6) * kick * .3;          // plus a soft idle sway
+        pivot.rotation.z = H.az + Math.sin(now * 1.6 + ph * 9) * kick * .2;
+      };
+    };
+    lock([[.04, 2.84, .42], [-.08, 2.86, .74], [-.32, 2.64, .92], [-.46, 2.38, .88], [-.48, 2.14, .78], [-.38, 2.08, .72], [-.33, 2.18, .74]], .15, .045, { waves: 2, amp: .03, bounce: .05 });   // big swoopy forelock curling by her cheek
+    lock([[.08, 2.84, .48], [.2, 2.8, .74], [.34, 2.64, .86], [.4, 2.46, .82], [.34, 2.38, .78]], .1, .035, { hi: 1, waves: 1.5, amp: .02, phase: .3, bounce: .05 });
+    lock([[0, 2.82, .28], [0, 2.66, -.04], [-.04, 2.3, -.1], [-.06, 1.94, -.02], [-.08, 1.64, -.08], [-.1, 1.46, -.24], [-.08, 1.56, -.34], [-.06, 1.66, -.26]], .2, .05, { waves: 4, amp: .06, phase: .1 });   // thick wavy mane down her neck
+    lock([[-.13, 2.76, .2], [-.18, 2.5, -.06], [-.24, 2.12, -.06], [-.26, 1.8, .04], [-.28, 1.56, .08], [-.22, 1.56, .18]], .15, .04, { hi: 1, waves: 3.5, amp: .05, phase: .25 });
+    lock([[.12, 2.76, .22], [.15, 2.5, -.02], [.17, 2.16, -.04], [.18, 1.86, .04], [.16, 1.68, .1]], .13, .04, { waves: 3, amp: .05, phase: .4 });
+    lock([[0, 1.34, -.78], [0, 1.5, -1.0], [0, 1.38, -1.24], [0, 1.0, -1.36], [0, .64, -1.26], [0, .42, -1.08], [0, .48, -.94], [0, .6, -.98]], .19, .05, { waves: 4, amp: .07, phase: .15, bounce: .1 });   // big glamorous wavy tail
+    lock([[.08, 1.32, -.82], [.13, 1.42, -1.06], [.16, 1.2, -1.26], [.16, .86, -1.3], [.12, .62, -1.18], [.1, .58, -1.06]], .14, .04, { hi: 1, waves: 3.5, amp: .06, phase: .35, bounce: .1 });
+    lock([[-.08, 1.32, -.82], [-.13, 1.44, -1.04], [-.16, 1.26, -1.26], [-.16, .92, -1.36], [-.13, .7, -1.3], [-.1, .66, -1.18]], .14, .04, { waves: 3.5, amp: .06, phase: .55, bounce: .1 });
+    ball(g, .06, '#ffe27a', [.24, 2.7, .74]); ball(g, .028, '#ff9a2e', [.26, 2.71, .79]);   // little flower clip
     const cols = ['#ff5a7a', '#ffd93d', '#5fd068', '#4fb3ff', '#a66bff', '#ff8fc8'];
-    // bead necklace that glows: each bead lights up and fades, one after another around the necklace
-    for (let k = 0; k < 18; k++) {
-      const a = Math.PI * (.1 + .8 * k / 17), m = mat(cols[k % 6], { roughness: .2, emissive: cols[k % 6], emissiveIntensity: .2 });
-      const b = ball(g, .065, m, [-Math.cos(a) * .55, 1.42 - Math.sin(a) * .12, .3 + Math.sin(a) * .28]);
+    // bead necklace that glows: each bead lights up and fades, one after another, snug at the base of her neck
+    for (let k = 0; k < 16; k++) {
+      const a = Math.PI * (.05 + .9 * k / 15), m = mat(cols[k % 6], { roughness: .2, emissive: cols[k % 6], emissiveIntensity: .2 });
+      const b = ball(g, .038, m, [-Math.cos(a) * .2, 1.52 - Math.sin(a) * .06, .38 + Math.sin(a) * .22]);
       b.onBeforeRender = () => { m.emissiveIntensity = .15 + .85 * Math.max(0, Math.sin(performance.now() / 300 - k * .5)); };
     }
     const cm = mat('#ffffff', { emissive: '#fff3a0', emissiveIntensity: .3 });
-    const charm = ball(g, .11, cm, [0, 1.2, .62], [1, 1, .4]);
+    const charm = ball(g, .065, cm, [0, 1.4, .62], [1, 1, .4]);
     charm.onBeforeRender = () => { cm.emissiveIntensity = .3 + .7 * (.5 + .5 * Math.sin(performance.now() / 350)); };
-    ball(g, .05, '#ff8fc8', [0, 1.22, .67], [1.4, .6, .4]);
-    for (let k = 0; k < 5; k++) ball(g, .045, cols[(k + 2) % 6], [.62 + k * .03, .78 - k * .02, .32]);   // bracelet
+    ball(g, .03, '#ff8fc8', [0, 1.41, .65], [1.4, .6, .4]);
+    for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; ball(g, .03, cols[(k + 2) % 6], [.15 + Math.cos(a) * .095, .35, .32 + Math.sin(a) * .095]); }   // bead bracelet on her front leg
     return g;
   },
   shootingstar() {   // Shooting Star (drawn by Tevy): white unicorn, gold striped horn, extra-long blue/green/pink mane down one side, little wings, lashes

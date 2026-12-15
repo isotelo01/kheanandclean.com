@@ -95,7 +95,7 @@ export function lavenderDeco() {
   for (let i = 0, x = 38; x < 188; x += 9, i++) d += `<circle cx="${x}" cy="66" r="4" fill="${cols[i % 6]}" stroke="#fff" stroke-width="1"/>`;
   const star = (x, y, r, c) => `<path d="M${x} ${y - r} L${x + r * .3} ${y - r * .3} L${x + r} ${y} L${x + r * .3} ${y + r * .3} L${x} ${y + r} L${x - r * .3} ${y + r * .3} L${x - r} ${y} L${x - r * .3} ${y - r * .3} Z" fill="${c}"/>`;
   d += star(46, 80, 6, '#fff6b0') + star(176, 79, 5, '#fff') + star(160, 90, 3.5, '#ffe27a') + star(58, 92, 3.5, '#fff');
-  return d + `<text x="112" y="88" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="11" fill="#fff" stroke="#a24bd1" stroke-width="3" paint-order="stroke" letter-spacing=".5">LAVENDER SPARKLE</text>`;
+  return d + `<text x="34" y="60.5" textLength="156" lengthAdjust="spacingAndGlyphs" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="10" fill="#fff" stroke="#a24bd1" stroke-width="3" paint-order="stroke">LAVENDER SPARKLE</text>`;   // her name runs the whole length of the side, front to back, above the bead stripe where the wheels don't hide it
 }
 
 // happy face for Rainbow: big sparkly eyes, rosy cheeks, open smile
@@ -766,9 +766,36 @@ export function buildTruck(t) {
     for (let i = 0; i < hp.count; i++) { const x = hp.getX(i), y = hp.getY(i), z = hp.getZ(i), ang = Math.atan2(z, x), k = 1 + .16 * Math.sin(ang * 2 + y * 22); hp.setXYZ(i, x * k, y, z * k); }
     hornGeo.computeVertexNormals();
     const horn = mesh(hornGeo, hornM); horn.position.set(P(176, 0).x + .12, roofY + .4, 0); horn.rotation.z = -.45; truck.add(horn);
-    const pink = std('#ff2f8f', { roughness: .8 });
-    for (let i = 0; i < 11; i++) { const tuft = mesh(new THREE.ConeGeometry(.08, .55, 8), pink); tuft.position.set(P(150 + (i % 4) * 4, 0).x, roofY + .22, -.36 + i * .072); tuft.rotation.set((i - 5) * .08, 0, .5); truck.add(tuft); }
-    const clip = mesh(new THREE.SphereGeometry(.1, 14, 10), std('#ffe27a')); clip.position.set(P(160, 0).x, roofY + .18, .42); truck.add(clip);
+    // smooth wavy hot pink hair, like her pony: tapered glossy locks with soft waves, ending in curls
+    const tailM = std('#ff2f8f', { roughness: .35 }), tailHi = std('#ff6fc2', { roughness: .35 });
+    const lock = (parent, pts, r0, r1, m, ph) => {
+      const base = new THREE.CatmullRomCurve3(pts.map(q => new THREE.Vector3(...q))), N = 40, wp = [];
+      for (let i = 0; i <= N; i++) { const u = i / N, p = base.getPointAt(u), tg = base.getTangentAt(u), side = new THREE.Vector3(0, 0, 1).cross(tg).normalize(); wp.push(p.add(side.multiplyScalar(Math.sin(u * Math.PI * 3.5 + ph) * .05 * Math.min(1, u * 3)))); }
+      const c = new THREE.CatmullRomCurve3(wp), seg = 90, rs = 14, geo = new THREE.TubeGeometry(c, seg, 1, rs, false), pos = geo.attributes.position, v = new THREE.Vector3();
+      for (let i = 0; i <= seg; i++) { const u = i / seg, p = c.getPointAt(u), r = r0 + (r1 - r0) * Math.pow(u, .8) + Math.sin(u * Math.PI) * (r0 - r1) * .25;
+        for (let j = 0; j <= rs; j++) { const n = i * (rs + 1) + j; v.fromBufferAttribute(pos, n).sub(p).multiplyScalar(r).add(p); pos.setXYZ(n, v.x, v.y, v.z); } }
+      geo.computeVertexNormals(); const body = mesh(geo, m); parent.add(body);
+      [[wp[0], r0], [wp[N], r1]].forEach(([q, r]) => { const e = mesh(new THREE.SphereGeometry(r, 14, 10), m); e.position.copy(q); parent.add(e); });
+      return body;
+    };
+    const x0 = P(160, 0).x;   // mane: flows from behind the horn back over the roof and down the back of the cab
+    [[-.28, .16, tailM, 0], [-.1, .18, tailHi, .7], [.1, .18, tailM, 1.4], [.28, .15, tailHi, 2.1]].forEach(([z, r0, m, ph]) =>
+      lock(truck, [[x0, roofY + .12, z], [x0 - .3, roofY + .2, z * 1.1], [x0 - .62, roofY + .1, z * 1.2], [x0 - .85, roofY - .15, z * 1.25], [x0 - .93, roofY - .45, z * 1.25], [x0 - .82, roofY - .62, z * 1.2], [x0 - .72, roofY - .52, z * 1.15]], r0, .045, m, ph));
+    // her big wavy pony tail off the back of the truck, with springy physics so it swings and bounces as she drives and jumps
+    const rootP = new THREE.Vector3(P(28, 0).x, BODY_Y + P(0, 60).y, 0), tail = new THREE.Group(); tail.position.copy(rootP); truck.add(tail);
+    const tailBody = [[0, .19, tailM, 0], [.12, .14, tailHi, .6], [-.12, .14, tailM, 1.2]].map(([zo, r0, m, ph]) =>
+      lock(tail, [[0, 0, zo], [-.28, .12, zo], [-.52, -.08, zo * 1.3], [-.66, -.42, zo * 1.5], [-.68, -.78, zo * 1.5], [-.56, -.98, zo * 1.3], [-.46, -.9, zo * 1.2]], r0, .045, m, ph))[0];
+    const H = { ax: 0, az: 0, vx: 0, vz: 0, last: null, lv: new THREE.Vector3(), t: 0 }, wpos = new THREE.Vector3(), vel = new THREE.Vector3(), acc = new THREE.Vector3(), q = new THREE.Quaternion();
+    tailBody.onBeforeRender = () => {   // the tail lags behind when she speeds up, flops when she lands, then settles with a soft sway
+      const now = performance.now() / 1000, dt = H.t ? Math.min(.05, Math.max(.001, now - H.t)) : .016; H.t = now;
+      tail.getWorldPosition(wpos);
+      if (H.last) { vel.copy(wpos).sub(H.last).divideScalar(dt); acc.copy(vel).sub(H.lv).divideScalar(dt); H.lv.copy(vel); } else { H.last = new THREE.Vector3(); acc.set(0, 0, 0); }
+      H.last.copy(wpos); truck.getWorldQuaternion(q); acc.applyQuaternion(q.invert()).clampLength(0, 60);
+      const fz = -acc.x * .9 + acc.y * .5, fx = acc.z * .9;
+      H.vz += (fz - 60 * H.az - 6 * H.vz) * dt; H.vx += (fx - 60 * H.ax - 6 * H.vx) * dt;
+      H.az = Math.max(-.6, Math.min(.6, H.az + H.vz * dt)); H.ax = Math.max(-.5, Math.min(.5, H.ax + H.vx * dt));
+      tail.rotation.z = H.az + Math.sin(now * 2) * .04; tail.rotation.x = H.ax + Math.sin(now * 1.6) * .03;
+    };
   } else if (t.deco === 'rainbow') {
     const gold = std('#ffd23f', { metalness: .6, roughness: .25, emissive: '#ffb800', emissiveIntensity: .2 });
     const hornGeo = new THREE.ConeGeometry(.17, .95, 40, 48), hp = hornGeo.attributes.position;   // a twisted unicorn horn: two spiral ridges winding up to the tip
