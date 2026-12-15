@@ -14,7 +14,7 @@ let cache = null;
 export async function loadDiablo({ color = '#ff6fb5' } = {}) {
   if (!cache) {
     const loader = new GLTFLoader();
-    cache = Promise.all([loader.loadAsync(base + 'diablo-body.glb?v=22'), loader.loadAsync(base + 'diablo-wheel.glb?v=1')]);
+    cache = Promise.all([loader.loadAsync(base + 'diablo-body.glb?v=24'), loader.loadAsync(base + 'diablo-wheel.glb?v=1')]);
   }
   const [body, wheel] = await cache;
   const g = new THREE.Group();
@@ -27,7 +27,21 @@ export async function loadDiablo({ color = '#ff6fb5' } = {}) {
     const m = o.material, n = m.name;
     m.side = THREE.DoubleSide;   // the body is a thin shell: show its inside when a door is open
     if (n === 'paint') { o.material = new THREE.MeshPhysicalMaterial({ name: 'paint', color, roughness: .22, metalness: .05, clearcoat: 1, clearcoatRoughness: .04, side: THREE.DoubleSide }); }   // glossy paint with a clear coat
-    if (n === 'eglass') { m.transparent = true; m.opacity = .2; m.depthWrite = false; o.castShadow = false; o.renderOrder = 2; }
+    if (n === 'eglass') {   // engine glass: a see-through honeycomb screen over the V10, like the toy's textured back window
+      const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+      x.fillStyle = 'rgba(30,30,36,.35)'; x.fillRect(0, 0, 128, 128); x.strokeStyle = 'rgba(15,15,18,.95)'; x.lineWidth = 5;
+      const R = 16, H = R * Math.sqrt(3);
+      for (let row = -1; row < 6; row++) for (let col = -1; col < 6; col++) {
+        const cx = col * R * 1.5, cy = row * H + (col % 2 ? H / 2 : 0); x.beginPath();
+        for (let k = 0; k < 6; k++) { const a = Math.PI / 3 * k; x.lineTo(cx + R * Math.cos(a), cy + R * Math.sin(a)); } x.closePath(); x.stroke(); }
+      const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+      o.material = new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: .4, metalness: .3, side: THREE.DoubleSide });
+      // the glass has no texture coordinates of its own, so lay the honeycomb on from above
+      const pa = o.geometry.attributes.position, uv = new Float32Array(pa.count * 2);
+      for (let k = 0; k < pa.count; k++) { uv[k * 2] = pa.getX(k) * 9; uv[k * 2 + 1] = pa.getZ(k) * 9; }
+      o.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      o.castShadow = false; o.renderOrder = 2;
+    }
     if (n === 'glass') { m.roughness = .05; m.metalness = .7; }
     if (n === 'led') { m.emissive.set('#ffffff'); m.emissiveIntensity = 1.2; }
     if (n === 'tail') { m.emissive.set('#ff1030'); m.emissiveIntensity = .9; }
