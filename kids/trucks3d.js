@@ -1,7 +1,8 @@
 // Shared 3D monster trucks, school bus and cars for Whistler's Monster Trucks.
 // Used by whistler-trucks-3d.html (garage + stunts) and whistler-trucks.html (the game).
 import * as THREE from "three";
-import { makeKawaii } from "./kawaii-figures3d.js";
+import { makeKawaii, KAWAII_IDS } from "./kawaii-figures3d.js";
+import { makeFigure } from "./molly-figures3d.js";
 
 // Same four trucks as the 2D game.
 export const TRUCKS = [
@@ -1727,16 +1728,36 @@ export function buildArena(R = 40) {
   let hideA = null;   // angle of the camera when it's back in the stands (null: show everybody)
   const near = a => hideA !== null && Math.abs(Math.atan2(Math.sin(a - hideA), Math.cos(a - hideA))) < .8;
   // fans: one body + one head per seat (instanced so it stays fast)
-  const seats = [];
+  const seats = [], chairs = [];
   for (let r = 0; r < ROWS; r++) {
     const rad = R + .3 + r * STEP + STEP * .55, n = Math.floor(Math.PI * 2 * rad / .95);
     for (let i = 0; i < n; i++) {
-      if (i % 26 < 2 || Math.random() < .1) continue;         // aisles and a few empty seats
+      if (i % 26 < 2) continue;                                // aisles
       const a = i / n * Math.PI * 2;
       if (BASE + (r + 1) * RISE < 6.2 && Math.abs(Math.atan2(Math.sin(a - Math.PI), Math.cos(a - Math.PI))) < Math.asin(4.5 / R) + .03) continue;   // no fans in the tunnel opening (rows above it stay full)
-      seats.push({ x: Math.cos(a) * rad, z: Math.sin(a) * rad, y: BASE + (r + 1) * RISE, a, ph: Math.random() * 6.28, sp: 4 + Math.random() * 6, jump: Math.random() < .35 });
+      const st = { x: Math.cos(a) * rad, z: Math.sin(a) * rad, y: BASE + (r + 1) * RISE, a, r, sec: Math.floor(i / 26), ph: Math.random() * 6.28, sp: 4 + Math.random() * 6, jump: Math.random() < .35 };
+      chairs.push(st);
+      if (Math.random() < .1) continue;                        // a few empty seats
+      seats.push(st);
     }
   }
+  // Molly's Wonderland characters cheering in the front rows, one of each (Rainbow drives her own truck, so she isn't in the stands)
+  const CHARS = ['molly', 'pippi', ...KAWAII_IDS.filter(id => id !== 'alicorn')], stars = [];
+  CHARS.forEach((id, k) => {
+    const want = .35 + k / CHARS.length * (Math.PI * 2 - .7) + Math.PI, row = k % 2;   // spread around, skipping the tunnel end
+    let best = null, bd = 9;
+    seats.forEach(st => { if (st.r !== row || st.star) return; const d = Math.abs(Math.atan2(Math.sin(st.a - want), Math.cos(st.a - want))); if (d < bd) { bd = d; best = st; } });
+    if (!best) return;
+    best.star = true;
+    const f = (id === 'molly' || id === 'pippi' ? makeFigure(id, {}) : makeKawaii(id)).group;
+    const bb = new THREE.Box3().setFromObject(f), h = bb.max.y - bb.min.y || 1, sc = 2.2 / h;
+    f.scale.setScalar(sc); f.position.y = -bb.min.y * sc;
+    const holder = new THREE.Group(); holder.add(f); holder.position.set(best.x, best.y, best.z);
+    holder.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -best.a + Math.PI / 2 + Math.PI);   // face the track, like the fans
+    holder.traverse(o => { if (o.isMesh) { o.castShadow = false; } });
+    g.add(holder); stars.push({ holder, f, a: best.a, ph: Math.random() * 6.28, base: holder.quaternion.clone() });
+  });
+  g.userData.stars = stars.map(st => st.holder);
   const shirts = ['#d62828', '#1565c0', '#ffd60a', '#1d7a2e', '#ff8c1a', '#7b2cbf', '#ffffff', '#222222', '#e91e63', '#00acc1'];
   const skins = ['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac', '#a0522d'];
   const pants = ['#2c3e66', '#3b3b3b', '#5a4632', '#1f2a44', '#6b6b6b'], hairs = ['#1b1b1b', '#4a2f1a', '#8a5a2b', '#d9b26a', '#a33a1f'];
@@ -1759,10 +1780,25 @@ export function buildArena(R = 40) {
   });
   const parts = [legs, bodies, heads, hair, armL, armR, eyes, mouth];
   g.add(...parts);
+  // stadium seats: a plastic seat and seat back behind every spot (fans stand up in front of them to cheer)
+  const NC = chairs.length, seatGeo = new THREE.BoxGeometry(.62, .08, .46), backGeo = new THREE.BoxGeometry(.62, .55, .07);
+  seatGeo.translate(0, .42, -.42); backGeo.translate(0, .7, -.66);
+  const chairSeat = new THREE.InstancedMesh(seatGeo, new THREE.MeshStandardMaterial({ roughness: .5 }), NC), chairBack = new THREE.InstancedMesh(backGeo, new THREE.MeshStandardMaterial({ roughness: .5 }), NC);
+  const SEAT_COL = ['#1565c0', '#d62828', '#ffd60a'];
+  chairs.forEach((c, i) => { c.q = new THREE.Quaternion().setFromAxisAngle(up, -c.a + Math.PI / 2 + Math.PI); const cc = col.set(SEAT_COL[c.sec % SEAT_COL.length]); chairSeat.setColorAt(i, cc); chairBack.setColorAt(i, cc); });
+  g.add(chairSeat, chairBack);
+  function placeChairs() {
+    chairs.forEach((c, i) => {
+      if (near(c.a)) { chairSeat.setMatrixAt(i, zero); chairBack.setMatrixAt(i, zero); return; }
+      base.compose(pos.set(c.x, c.y, c.z), c.q, one); chairSeat.setMatrixAt(i, base); chairBack.setMatrixAt(i, base);
+    });
+    chairSeat.instanceMatrix.needsUpdate = chairBack.instanceMatrix.needsUpdate = true;
+    stars.forEach(st => { st.holder.visible = !near(st.a); });
+  }
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
   function place(t) {
     seats.forEach((s, i) => {
-      if (near(s.a)) { parts.forEach(o => o.setMatrixAt(i, zero)); return; }   // in front of the camera: out of the way
+      if (near(s.a) || s.star) { parts.forEach(o => o.setMatrixAt(i, zero)); return; }   // in front of the camera: out of the way (or a character is standing there)
       const wave = Math.sin(t * s.sp + s.ph), hop = s.jump ? Math.max(0, wave) * .3 : Math.abs(Math.sin(t * s.sp * .5 + s.ph)) * .05;
       base.compose(pos.set(s.x, s.y + hop, s.z), s.q, one); base.scale(pos.set(1, s.tall, 1));
       legs.setMatrixAt(i, tmp.multiplyMatrices(base, P_LEG)); bodies.setMatrixAt(i, tmp.multiplyMatrices(base, P_BODY));
@@ -1774,7 +1810,19 @@ export function buildArena(R = 40) {
     });
     parts.forEach(o => { o.instanceMatrix.needsUpdate = true; });
   }
-  place(0);
+  place(0); placeChairs();
+  // the characters cheer: hop, wiggle side to side, and every so often a happy spin
+  const yAx = new THREE.Vector3(0, 1, 0), wq = new THREE.Quaternion();
+  function cheerStars(t) {
+    stars.forEach(st => {
+      const k = t * 5 + st.ph, cyc = (t * .25 + st.ph) % 4;
+      if (st.y0 === undefined) st.y0 = st.holder.position.y;
+      st.holder.position.y = st.y0 + Math.max(0, Math.sin(k)) * .45;
+      const spin = cyc < .5 ? cyc / .5 * Math.PI * 2 : 0;
+      st.holder.quaternion.copy(st.base).multiply(wq.setFromAxisAngle(yAx, Math.sin(k * .5) * .35 + spin));
+      st.f.rotation.z = Math.sin(k) * .12;
+    });
+  }
   // light towers
   const pole = std('#777', { metalness: .6 }), lamp = std('#fffbe0', { emissive: '#fff3b0', emissiveIntensity: .8 });
   for (let k = 0; k < 6; k++) {
@@ -1784,11 +1832,11 @@ export function buildArena(R = 40) {
   }
   let last = 0;
   g.userData.update = (t, cam) => {
-    if (t - last > 1 / 30) { last = t; place(t); }   // cheer at 30 fps to save battery
+    if (t - last > 1 / 30) { last = t; place(t); cheerStars(t); }   // cheer at 30 fps to save battery
     if (cam) {   // camera swung into the stands: hide only the part of the crowd between the camera and the track
       const was = hideA; hideA = Math.hypot(cam.position.x, cam.position.z) < R - 1 ? null : Math.atan2(cam.position.z, cam.position.x);
       slices.forEach(sl => { sl.visible = !near(sl.userData.a); });
-      if ((was === null) !== (hideA === null) || (hideA !== null && Math.abs(hideA - was) > .02)) place(t);
+      if ((was === null) !== (hideA === null) || (hideA !== null && Math.abs(hideA - was) > .02)) { place(t); placeChairs(); }
     }
   };
   return g;
