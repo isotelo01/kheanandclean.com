@@ -128,16 +128,23 @@
       return sharedFill(p.id);
     }).then(function () { checkClips(p, myGen); setTimeout(prepareAll, 1500); return clips; });
   }
-  // One shared set of lines: anything this kid hasn't recorded uses another kid's recording.
+  // One master set of lines shared by everybody: for each line, the NEWEST recording (by anyone, on any device) wins.
+  // Older recordings with no time on them: this kid's own first, then another kid's.
   function sharedFill(myId) {
     if (CFG.share === false) return Promise.resolve();
     return siteKids().then(function (kids) {
+      var me = kids.filter(function (k) { return k.id === myId; })[0], best = {};
       kids.forEach(function (k) {
         if (k.id === myId) return;
         Object.keys(k.clips).forEach(function (key) {
           (others[key] = others[key] || []).push({ url: k.clips[key], name: k.name });
-          if (!clips[key]) { clips[key] = k.clips[key]; owner[key] = k.name; }
+          var t = k.times[key] || 0;
+          if (!best[key] || t > best[key].t) best[key] = { t: t, url: k.clips[key], name: k.name };
         });
+      });
+      Object.keys(best).forEach(function (key) {
+        var mine = me ? (me.times[key] || 0) : 0, b = best[key];
+        if (!clips[key] || b.t > mine) { clips[key] = b.url; owner[key] = b.name; }
       });
     });
   }
@@ -200,6 +207,7 @@
           ownRemote[key] = url;
           var data = { name: p.name, updatedAt: f.F.serverTimestamp(), clips: {} };
           data.clips[key] = url;
+          data.clipTimes = {}; data.clipTimes[key] = Date.now();   // when it was recorded: the newest recording of a line is the one everybody hears
           return f.F.setDoc(f.F.doc(f.F.getFirestore(f.app), "kidVoices", p.id), data, { merge: true });
         })
         .then(function () { return "shared"; });
@@ -254,8 +262,10 @@
       return (j.documents || []).map(function (d) {
         var f = d.fields || {}, clipsF = (f.clips && f.clips.mapValue && f.clips.mapValue.fields) || {}, c = {};
         Object.keys(clipsF).forEach(function (k) { if (clipsF[k].stringValue) c[k] = clipsF[k].stringValue; });
+        var timesF = (f.clipTimes && f.clipTimes.mapValue && f.clipTimes.mapValue.fields) || {}, tm = {};
+        Object.keys(timesF).forEach(function (k) { tm[k] = +(timesF[k].integerValue || timesF[k].doubleValue || 0); });
         var fr = ((f.friends && f.friends.arrayValue && f.friends.arrayValue.values) || []).map(function (v) { return v.stringValue; });
-        return { id: d.name.split("/").pop(), name: (f.name && f.name.stringValue) || d.name.split("/").pop(), clips: c,
+        return { id: d.name.split("/").pop(), name: (f.name && f.name.stringValue) || d.name.split("/").pop(), clips: c, times: tm,
                  stars: +((f.stars && f.stars.integerValue) || 0), friends: fr,
                  password: (f.password && f.password.stringValue) || "" };
       });
