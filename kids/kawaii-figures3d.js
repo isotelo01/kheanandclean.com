@@ -147,7 +147,7 @@ const BUILD = {
     ball(g, .3, '#ffffff', [0, 2.04, .92], [.85, .72, 1]);                      // short white muzzle
     [-1, 1].forEach(sd => ball(g, .045, '#ff6fa8', [sd * .035, 2.12, 1.2], [1, 1, .6]));   // heart nose (two bumps + point)
     const tip = new THREE.Mesh(new THREE.ConeGeometry(.045, .07, 12), mat('#ff6fa8')); tip.position.set(0, 2.07, 1.21); tip.rotation.z = Math.PI; g.add(tip);
-    [-1, 1].forEach(sd => ball(g, .03, '#a5527a', [sd * .1, 2.03, 1.18], [1, 1.4, .5]));   // nostrils
+    [-1, 1].forEach(sd => ball(g, .045, '#8a3e66', [sd * .17, 2.02, 1.13], [.65, 1.5, .35], [0, sd * .75, sd * .35]));   // horse nostrils out on the sides of the muzzle, angled like little commas
     [-1, 1].forEach(sd => { const t = new THREE.Mesh(new THREE.TorusGeometry(.045, .015, 8, 16, Math.PI), mat('#2b1d22')); t.rotation.z = Math.PI; t.position.set(sd * .045, 1.95, 1.17); g.add(t); });   // little smile
     [-1, 1].forEach(sd => {
       ball(g, .17, '#ffffff', [sd * .24, 2.31, .96], [.85, 1.2, .35], [0, sd * .3, 0]);       // big eye whites
