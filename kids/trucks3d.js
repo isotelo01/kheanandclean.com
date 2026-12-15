@@ -21,12 +21,16 @@ export const TRUCKS = [
   { name: 'Stinger',       body: '#f2a900', accent: '#1a1a1a', rim: '#1a1a1a', deco: 'backhoe', face: 'mouth', wsEyes: true },   // his eyes are in the windshield, his grin is on the grille
   // Lavender Sparkle (Isabel's unicorn) as a truck: lavender paint, glowing rainbow bead stripe, purple horn with a hot pink tuft, stars, pink wheels
   { name: 'Lavender Sparkle', body: '#c9a8f0', accent: '#ff2f8f', rim: '#ff6fb1', deco: 'lavender', face: 'happy',
-    btn: 'linear-gradient(90deg, #c9a8f0, #ff8fc8)' }
+    btn: 'linear-gradient(90deg, #c9a8f0, #ff8fc8)' },
+  // Pink Rocket: a low, wide pink sports car body on monster truck wheels (the monster-truck version of the pink sports car in Molly's Wonderland)
+  { name: 'Pink Rocket', body: '#ff6fb5', accent: '#1b1b1b', rim: '#1b1b1b', deco: 'pinkrocket', shape: 'sports', face: 'happy' }
 ];
 // Big Tow: a good-guy tow truck monster truck (boom, hook, light bar). Not pickable yet; he watches races from the infield
 export const BIG_TOW = { name: 'Big Tow', body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' };
 // side outline for each body shape (2D drawing coordinates; front is on the right)
 export const SHAPES = {
+  sports:    { body: [[26,100],[26,70],[36,64],[98,58],[124,38],[158,36],[188,54],[214,60],[222,66],[222,100]],   // low wedge: long hood, sloped glass, short tail
+               windows: [[[106,56],[127,41],[150,40],[150,56]], [[154,56],[154,40],[164,40],[182,55]]], ws: [[164, 40], [186, 54]], stackX: 40, faceTop: 66 },
   pickup:    { body: [[30,100],[30,62],[40,52],[112,52],[124,22],[178,22],[189,30],[196,52],[214,56],[222,68],[222,100]],
                windows: [[[128,50],[120,50],[128,28],[174,28],[182,50]]], stackX: 105 },
   avalanche: { body: [[30,100],[30,56],[34,51],[52,51],[100,24],[110,22],[170,22],[182,27],[194,50],[219,51],[222,54],[222,100]],
@@ -71,6 +75,9 @@ export function decoSVG(t) {
     for (let row = 0; row < 3; row++) for (let x = 42 + (row % 2) * 8; x < 186; x += 16)
       d += `<path d="M${x - 8} ${66 + row * 12} a8 8 0 0 0 16 0" fill="${t.accent}" stroke="#111" stroke-width="1.5"/>`;
   }
+  else if (t.deco === 'pinkrocket') d = `<rect x="30" y="90" width="160" height="8" fill="#1b1b1b"/>
+    <path d="M158 72 C151 63 138 68 145 77 L158 88 L171 77 C178 68 165 63 158 72 Z" fill="#fff" stroke="#111" stroke-width="2.5"/>
+    <text x="92" y="80" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="13" fill="#fff" stroke="#111" stroke-width="2.5" paint-order="stroke">PINK ROCKET</text>`;
   else if (t.deco === 'mad') d = madDeco(t);
   else if (t.deco === 'rainbow') d = rainbowDeco();
   else if (t.deco === 'lavender') d = lavenderDeco();
@@ -782,7 +789,7 @@ export function buildTruck(t) {
     // double-sided so the far side shows a mirror image with the paint still facing forward
     const m = new THREE.Mesh(decoGeo, new THREE.MeshStandardMaterial({ map: decoTex, transparent: true, roughness: .4, side: THREE.DoubleSide }));
     m.position.set((dTL.x + dBR.x) / 2, BODY_Y + (dTL.y + dBR.y) / 2, side * (W / 2 + .056));
-    if ((t.deco === 'rainbow' || t.deco === 'lavender' || t.deco === 'tow' || t.deco === 'backhoe') && side < 0) m.rotation.y = Math.PI;   // names read the right way on both sides
+    if ((t.deco === 'rainbow' || t.deco === 'lavender' || t.deco === 'tow' || t.deco === 'backhoe' || t.deco === 'pinkrocket') && side < 0) m.rotation.y = Math.PI;   // names read the right way on both sides
     truck.add(m);
   });
 
