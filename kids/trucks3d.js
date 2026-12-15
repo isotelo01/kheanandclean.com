@@ -410,7 +410,7 @@ function avalancheBody(truck, t) {
   [1, -1].forEach(sd => {
     const sh = poly([[150, 73.6], [156, 73.6], [162, 72.6], [205, 51.5], [205, 51], [150, 51]]);
     const hole = new THREE.Path(); [[166, 66.5], [170, 66.5], [190, 55.5], [166, 55.5]].forEach(([i, h], k) => k ? hole.lineTo(X(i), Y(h)) : hole.moveTo(X(i), Y(h))); sh.holes.push(hole);
-    const d = BW * .14, m = ext(sh, d, black, .02);   // black buttresses to match the pillars and bed cover m.position.z = sd * (BW * .45 - d / 2) - d / 2;
+    const d = BW * .14, m = ext(sh, d, black, .02); m.position.z = sd * (BW * .45 - d / 2) - d / 2;   // black buttresses, one on each side
   });
   // back window in the cab's rear wall, a third brake light on the roof edge
   const rg = mesh(new THREE.BoxGeometry(.03, 14 * s, BW * .62), std('#4d6a7c', { metalness: .3, roughness: .08 }), false); rg.position.set(X(164), Y(63.5), 0); rg.rotation.z = -.09; truck.add(rg);
