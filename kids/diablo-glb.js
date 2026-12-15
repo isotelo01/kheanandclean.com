@@ -6,7 +6,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { buildEngine } from "./supercar-engine.js?v=1";
 
 const IN = 1 / 40;
-const LEN = 178, WID = 80, FA = 42, RA = 149, WR = 13.2;
+const LEN = 178, WID = 80, FA = 42, RA = 158, WR = 14.2;
 const X = i => (LEN / 2 - i) * IN, Y = h => h * IN;
 const base = new URL('./models/', import.meta.url).href;
 let cache = null;
@@ -14,7 +14,7 @@ let cache = null;
 export async function loadDiablo({ color = '#ff6fb5' } = {}) {
   if (!cache) {
     const loader = new GLTFLoader();
-    cache = Promise.all([loader.loadAsync(base + 'diablo-body.glb?v=3'), loader.loadAsync(base + 'diablo-wheel.glb?v=1')]);
+    cache = Promise.all([loader.loadAsync(base + 'diablo-body.glb?v=4'), loader.loadAsync(base + 'diablo-wheel.glb?v=1')]);
   }
   const [body, wheel] = await cache;
   const g = new THREE.Group();
@@ -47,7 +47,7 @@ export async function loadDiablo({ color = '#ff6fb5' } = {}) {
   [FA, RA].forEach(ci => [1, -1].forEach(sd => {
     const w = new THREE.Group(), m = wheel.scene.clone(true);
     m.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; if (o.material.name === 'caliper') { o.material = o.material.clone(); o.material.color.set(color); } } });
-    m.scale.z = sd * (ci === RA ? 12.5 / 10.5 : 1);
+    const k = WR / 13.2; m.scale.set(k, k, k * sd * (ci === RA ? 12.5 / 10.5 : 1));   // wheel model is built at a 13.2" radius
     w.add(m); w.position.set(X(ci), Y(WR), sd * (WID / 2 - (ci === RA ? 6.6 : 6.2)) * IN);
     g.add(w); wheels.push(w);
   }));
