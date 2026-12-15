@@ -284,7 +284,8 @@ export function tire(t) {
   rubber.rotation.x = Math.PI / 2; g.add(rubber);
   // white "WHISTLER" lettering around both sidewalls
   const SW_OUT = ROUT - .17, swGeo = new THREE.RingGeometry(.44, SW_OUT, 64), swMat = new THREE.MeshStandardMaterial({ map: sidewallTex(SW_OUT), roughness: .85 });
-  [1, -1].forEach(side => {
+  const SPLIT = t.rimStyle === 'split', RR = SPLIT ? SW_OUT : .42;   // Tyda Mad: no lettering, the rim fills that space (low-profile look)
+  if (!SPLIT) [1, -1].forEach(side => {
     const sw = new THREE.Mesh(swGeo, swMat);
     sw.position.z = side * (hw + .004); if (side < 0) sw.rotation.y = Math.PI;
     sw.userData.sidewall = side; g.add(sw);
@@ -299,16 +300,16 @@ export function tire(t) {
     const silver = std('#e4e6e8', { metalness: .35, roughness: .3 });
     [1, -1].forEach(side => {
       const zf = side * (TIRE_W / 2 + .06);
-      const lipR = mesh(new THREE.TorusGeometry(.4, .025, 8, 40), silver); lipR.position.z = zf; lipR.userData.sidewall = side; g.add(lipR);
+      const lipR = mesh(new THREE.TorusGeometry(RR - .03, .035, 8, 48), silver); lipR.position.z = zf; lipR.userData.sidewall = side; g.add(lipR);
       for (let k = 0; k < 6; k++) [-.2, .2].forEach(off => {   // each spoke splits into a V: together at the hub, apart at the lip
-        const a = k / 6 * Math.PI * 2, p0 = new THREE.Vector2(Math.cos(a) * .15, Math.sin(a) * .15), p1 = new THREE.Vector2(Math.cos(a + off) * .39, Math.sin(a + off) * .39);
-        const sp = mesh(new THREE.BoxGeometry(p0.distanceTo(p1), .05, .03), silver);
+        const a = k / 6 * Math.PI * 2, p0 = new THREE.Vector2(Math.cos(a) * .2, Math.sin(a) * .2), p1 = new THREE.Vector2(Math.cos(a + off * .8) * (RR - .05), Math.sin(a + off * .8) * (RR - .05));
+        const sp = mesh(new THREE.BoxGeometry(p0.distanceTo(p1), .075, .035), silver);
         sp.position.set((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, zf); sp.rotation.z = Math.atan2(p1.y - p0.y, p1.x - p0.x); sp.userData.sidewall = side; g.add(sp);
       });
     });
   }
   [1, -1].forEach(side => {
-    const rim = mesh(new THREE.CylinderGeometry(.42, .42, .08, 24), rimMat);
+    const rim = mesh(new THREE.CylinderGeometry(RR, RR, .08, 40), rimMat);
     rim.rotation.x = Math.PI / 2; rim.position.z = side * (TIRE_W / 2 + .01); g.add(rim);
     const hub = mesh(new THREE.CylinderGeometry(.13, .13, .14, 16), BLACK);
     hub.rotation.x = Math.PI / 2; hub.position.z = side * (TIRE_W / 2 + .03); hub.userData.sidewall = side; g.add(hub);   // hub + lug nuts: hidden on the inside of the tire
@@ -393,6 +394,9 @@ function avalancheBody(truck, t) {
   const well = (ci, r) => { const cx = X(ci), cy = Y(16); for (let k = 0; k <= 18; k++) { const a = k / 18 * Math.PI; lower.lineTo(cx - r * Math.cos(a), cy + r * Math.sin(a)); } };
   well(186, .47); well(39, .47); lower.lineTo(X(0), Y(16));
   ext(lower, BW, paint);
+  // hood: raised center section (like the real truck's) with a crease line down each side of it
+  ext(poly([[3, 46.4], [55, 51], [55, 53], [8, 48.4]]), BW * .5, paint, .03);
+  [1, -1].forEach(sd => { const cr = ext(poly([[5, 47], [55, 51.4], [55, 51.8], [6, 47.4]]), .025, std('#000', { transparent: true, opacity: .45 }), 0); cr.position.z = sd * (BW * .25 + .045) - .0125; });
   // inner wheel well liners: a black arch over each tire and a wall in the middle, so you can't see through the body
   const liner = std('#111', { roughness: .95, side: THREE.DoubleSide });
   [186, 39].forEach(ci => {
@@ -412,6 +416,9 @@ function avalancheBody(truck, t) {
   const rg = mesh(new THREE.BoxGeometry(.03, 14 * s, BW * .62), std('#4d6a7c', { metalness: .3, roughness: .08 }), false); rg.position.set(X(164), Y(63.5), 0); rg.rotation.z = -.09; truck.add(rg);
   const rgf = mesh(new THREE.BoxGeometry(.025, 16 * s, BW * .66), black, false); rgf.position.set(X(163.6), Y(63.5), 0); rgf.rotation.z = -.09; truck.add(rgf);
   const cbl = mesh(new THREE.BoxGeometry(.03, .035, .32), std('#c4161c', { emissive: '#7a0000', roughness: .25 })); cbl.position.set(X(157), Y(73.6) + .01, 0); truck.add(cbl);
+  // black window pillars: A-pillar along the windshield, C-pillar behind the back door glass
+  [1, -1].forEach(sd => { const ap = ext(poly([[58, 53.4], [63, 53], [89.6, 72], [86.4, 73]]), BW * .09, black, .012); ap.position.z = sd * (BW * .45 - BW * .045) - BW * .045; });
+  ext(poly([[150, 53], [150, 71.6], [156, 71.6], [160.5, 53]]), BW * .9 + .09, black, 0);
   // side glass, B-pillar, windshield
   ext(poly([[64, 53.5], [89, 70.2], [111, 70.6], [111, 53.5]]), BW * .9 + .085, glass, 0);   // sits just outside the cab's rounded edge
   ext(poly([[116, 53.5], [116, 70.6], [150, 70.6], [150, 53.5]]), BW * .9 + .085, glass, 0);
@@ -424,7 +431,7 @@ function avalancheBody(truck, t) {
   // roof rails
   [1, -1].forEach(sd => { const r = mesh(new THREE.BoxGeometry(56 * s, .035, .04), black); r.position.set(X(126), Y(73.6) + .055, sd * BW * .36); truck.add(r); });
   // bed cover seam + rear "midgate" line
-  const tonneau = std('#5a5e62', { roughness: .8 });
+  const tonneau = std('#161616', { roughness: .7 });   // black bed cover
   const cover = mesh(new THREE.BoxGeometry(60 * s, .05, BW * .9), tonneau); cover.position.set(X(191.5), Y(51) + .02, 0); truck.add(cover);
   const lip = mesh(new THREE.BoxGeometry(3 * s, .07, BW * .9), black); lip.position.set(X(220), Y(51) + .03, 0); truck.add(lip);
   [180, 202].forEach(i => { const seam = mesh(new THREE.BoxGeometry(.012, .052, BW * .88), black); seam.position.set(X(i), Y(51) + .022, 0); truck.add(seam); });
@@ -461,12 +468,12 @@ function avalancheBody(truck, t) {
   const plate = new THREE.Mesh(new THREE.PlaneGeometry(12 * s, 6 * s), new THREE.MeshStandardMaterial({ map: plateTex, roughness: .4 }));
   plate.position.set(X(221.6) - .07, Y(25), 0); plate.rotation.y = -Math.PI / 2; truck.add(plate);
 
-  // exhaust stacks standing up out of the bed
+  // dual exhaust out the back, under the rear bumper
   const stacks = [];
   [1, -1].forEach(sd => {
-    const ex = mesh(new THREE.CylinderGeometry(.06, .06, .6, 12), chrome);
-    ex.position.set(X(196), Y(51) + .3, sd * BW * .28); truck.add(ex);
-    const tip = new THREE.Object3D(); tip.position.set(ex.position.x, ex.position.y + .32, ex.position.z); truck.add(tip); stacks.push(tip);
+    const ex = mesh(new THREE.CylinderGeometry(.055, .055, .6, 12), chrome);
+    ex.rotation.z = Math.PI / 2; ex.position.set(X(221.6) - .05, Y(16) - .06, sd * BW * .3); truck.add(ex);
+    const tip = new THREE.Object3D(); tip.position.set(ex.position.x - .32, ex.position.y, ex.position.z); truck.add(tip); stacks.push(tip);   // smoke comes out the pipe ends
   });
   return stacks;
 }
