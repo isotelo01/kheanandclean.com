@@ -42,16 +42,18 @@ export const BUILDS = {
 // box = the truck body's outline in model space (origin on the ground between the wheels): {x0, x1, y0, y1}
 // real = true: no made-up air twist. In the air the only control is the tires: gas spins them faster (the truck rotates back),
 // brake stops them (the nose drops), using the real weight of the tires and real engine and brake strength
-export function makeFlipper(build, box, rnd = Math.random, real = false) {
+// opts (for other courses, like the title screen): ground(x) → {y, s}, startX, speed, cruise (just keep driving: no flip, no driver)
+export function makeFlipper(build, box, rnd = Math.random, real = false, opts = {}) {
+  const G = opts.ground || ground;
   const b = build, m = b.m, I = m * b.k2;
   const kW = m * FG / .26, cW = m * 6.5;    // tire springs and dampers (sized to the weight)
   const rel = (x, y) => [x - b.cx, y - b.cy];
   const wheels = [rel(-WHEEL_X, 1), rel(WHEEL_X, 1)];
   const hull = [rel(box.x0, box.y1), rel(box.x1, box.y1), rel(box.x0, box.y0 + .2), rel(box.x1, box.y0 + .2), rel(0, box.y1)];
-  const speed = 22 * Math.sqrt(b.pow) * (1 - (m - 4.5) * .025) * (b.boost || 1) + (rnd() - .5) * 2.2;   // run-up speed: every try is a little different
+  const speed = opts.speed ?? 22 * Math.sqrt(b.pow) * (1 - (m - 4.5) * .025) * (b.boost || 1) + (rnd() - .5) * 2.2;   // run-up speed: every try is a little different
   const skill = .75 + rnd() * .35;          // how well the driver times the gas in the air
   const S = {
-    x: COURSE.startX + b.cx, y: b.cy, vx: 0, vy: 0, th: 0, om: 0, m, I, b,
+    x: (opts.startX ?? COURSE.startX) + b.cx, y: b.cy, vx: opts.cruise ? speed : 0, vy: 0, th: 0, om: 0, m, I, b,
     phase: 'run', air: 0, wasAir: false, airTime: 0, turned: 0, contacts: 0, roofHit: false,
     wheelSpin: 0, ww: 0, real, u: 0, speed, skill, miss: (rnd() - .5) * 1.1, impact: 0, landed: false, result: null, t: 0, settle: 0
   };
@@ -64,7 +66,7 @@ export function makeFlipper(build, box, rnd = Math.random, real = false) {
     const touch = [];
     for (const r of wheels) {
       const rx = r[0] * c - r[1] * s, ry = r[0] * s + r[1] * c, px = S.x + rx, py = S.y + ry;
-      const g = ground(px), cs = Math.cos(g.s), sn = Math.sin(g.s);
+      const g = G(px), cs = Math.cos(g.s), sn = Math.sin(g.s);
       const d = 1 - (py - g.y) * cs;        // how far the tire is squashed into the dirt
       if (d > 0) touch.push({ rx, ry, g, cs, sn, d: Math.min(d, .55) });
     }
@@ -89,7 +91,7 @@ export function makeFlipper(build, box, rnd = Math.random, real = false) {
     }
     // body hitting the dirt (roof, bumpers)
     for (const r of hull) {
-      const rx = r[0] * c - r[1] * s, ry = r[0] * s + r[1] * c, px = S.x + rx, py = S.y + ry, g = ground(px);
+      const rx = r[0] * c - r[1] * s, ry = r[0] * s + r[1] * c, px = S.x + rx, py = S.y + ry, g = G(px);
       const d = g.y - py; if (d <= 0) continue;
       nHull++;
       if (r === hull[0] || r === hull[1] || r === hull[4]) S.roofHit = true;
@@ -123,7 +125,7 @@ export function makeFlipper(build, box, rnd = Math.random, real = false) {
     const n = Math.max(1, Math.ceil(dt / (1 / 900))), h = dt / n;
     for (let i = 0; i < n; i++) {
       step(h);
-      if (S.phase === 'run' && S.contacts === 0 && S.x > COURSE.lipX - 2) { S.phase = 'air'; S.th0 = S.th; }
+      if (!opts.cruise && S.phase === 'run' && S.contacts === 0 && S.x > COURSE.lipX - 2) { S.phase = 'air'; S.th0 = S.th; }
       if (S.phase === 'air') {
         S.airTime += h;
         if ((S.contacts > 0 || S.hullContacts > 0) && S.airTime > .25) { S.phase = 'land'; S.landed = true; }

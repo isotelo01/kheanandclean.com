@@ -931,10 +931,12 @@ setTruck(0);
 window.__yardResolve();
 </script>
 <script type="module">
-// ---- title screen: the mini race in real 3D. Trucks drive along the bottom 2 seconds apart and jump 3 school buses;
+// ---- title screen: the mini race in real 3D. Trucks drive along the bottom 2 seconds apart, up a ramp and over 3 school buses,
+// then drop off the end (no exit ramp) - real physics: weight, tire springs and gravity (flip-physics.js), nothing scripted;
 // the picture sits on top of the page (taps go straight through it), so a jumping truck flies up over the buttons ----
 import * as THREE from "three";
 import { TRUCKS, BIG_TOW, buildTruck, schoolBus, suspUpdate, TIRE_R } from "./trucks3d.js?v=56";
+import { makeFlipper, BUILDS } from "./flip-physics.js?v=5";
 const home = document.getElementById('home');
 const H = 300, cv = document.createElement('canvas');
 cv.style.cssText = `position:absolute;left:0;right:0;bottom:0;width:100%;height:${H}px;pointer-events:none;z-index:5;opacity:0;transition:opacity .6s`;
@@ -948,16 +950,19 @@ const VIEW_H = 15, cam = new THREE.PerspectiveCamera(30, 1, .1, 200);
 const dist = VIEW_H / 2 / Math.tan(15 * Math.PI / 180); cam.position.set(0, VIEW_H / 2 - .6, dist); cam.lookAt(0, VIEW_H / 2 - .6, 0);
 // road, ramps and buses (buses shrunk and parked side by side, fronts toward you, like a real monster truck bus jump)
 const road = new THREE.Mesh(new THREE.BoxGeometry(400, .5, 6), new THREE.MeshStandardMaterial({ color: '#5a3a1f', roughness: 1 })); road.position.y = -.25; scene.add(road);
-const RH = 1.6, RL = 2.8, BUS_S = .62, BUS_L = 2.3 * BUS_S, SPAN = BUS_L * 3 + .4;   // BUS_L: room each bus takes along the road (its width)
+const BUS_S = .62, BUS_L = 2.3 * BUS_S, SPAN = BUS_L * 3 + .4;   // BUS_L: room each bus takes along the road (its width)
+const RH = (() => { const b = schoolBus(); b.scale.setScalar(BUS_S); b.updateMatrixWorld(true); return new THREE.Box3().setFromObject(b).max.y; })(), RL = RH * 6;   // a long, gentle ramp up to the bus roofs (a steep one stands the trucks up on their tails)
 const rampMat = new THREE.MeshStandardMaterial({ color: '#8a8a8a', metalness: .4, roughness: .5 });
 const wedge = (x0, x1) => { const sh = new THREE.Shape([new THREE.Vector2(x0, 0), new THREE.Vector2(x1, 0), new THREE.Vector2(x0 < x1 ? x1 : x1, RH)]); const m = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 3, bevelEnabled: false }), rampMat); m.position.z = -1.5; scene.add(m); };
 const r1 = -SPAN / 2, l0 = SPAN / 2;
-wedge(r1 - RL, r1); { const sh = new THREE.Shape([new THREE.Vector2(l0, 0), new THREE.Vector2(l0, RH), new THREE.Vector2(l0 + RL, 0)]); const m = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 3, bevelEnabled: false }), rampMat); m.position.z = -1.5; scene.add(m); }
+wedge(r1 - RL, r1);   // up ramp only: they drive off the far end of the buses
+const busEnd = r1 + .2 + BUS_L * 3;
+const groundAt = x => x > r1 - RL && x <= r1 ? { y: (x - (r1 - RL)) / RL * RH, s: Math.atan2(RH, RL) } : x > r1 && x < busEnd ? { y: RH, s: 0 } : { y: 0, s: 0 };
 for (let i = 0; i < 3; i++) { const b = schoolBus(); b.scale.setScalar(BUS_S); b.rotation.y = 0; b.position.set(r1 + .2 + BUS_L * (i + .5), 0, -1.2); scene.add(b); }
 // trucks (Big Tow drives by last; tap him to look at him)
 const list = [...TRUCKS, BIG_TOW].map(t => { const m = buildTruck(t); m.visible = false; scene.add(m); return m; });
 const tap = document.createElement('div'); tap.style.cssText = 'position:absolute;width:110px;height:100px;z-index:6;cursor:pointer;display:none'; tap.onclick = () => window.open3d && window.open3d('tow'); home.appendChild(tap);
-const SPEED = 9, GAP = 2, peak = 2.6;
+const SPEED = 9, GAP = 2;
 let last = performance.now(), halfW = 20;
 function resize() { const w = home.clientWidth; ren.setSize(w, H, false); cam.aspect = w / H; cam.updateProjectionMatrix(); halfW = VIEW_H * cam.aspect / 2; }
 addEventListener('resize', resize); resize();
@@ -967,18 +972,22 @@ function frame(now) {
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   if (!home.classList.contains('on')) return;
   if (cv.width !== Math.round(home.clientWidth * ren.getPixelRatio())) resize();
-  const t = now / 1000, travel = (halfW * 2 + 10) / SPEED, P = Math.max(list.length * GAP, travel + .5);
+  const t = now / 1000, travel = (halfW * 2 + 10) / SPEED, P = Math.max(list.length * GAP, travel * 1.3 + .5);
   list.forEach((m, i) => {
-    const k = ((t - i * GAP) % P + P) % P;
-    if (k > travel) { m.visible = false; if (i === list.length - 1) tap.style.display = 'none'; return; }
+    const run = Math.floor((t - i * GAP) / P), k = ((t - i * GAP) % P + P) % P;
+    if (m.userData.run !== run) {   // a new lap: start this truck's physics at the left edge
+      m.userData.run = run; m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(m), name = i === list.length - 1 ? 'Big Tow' : TRUCKS[i].name;
+      m.userData.sim = makeFlipper(BUILDS[name] || BUILDS['Flame Fang'], { x0: bb.min.x, x1: bb.max.x, y0: 1.62, y1: Math.min(3.6, bb.max.y) }, Math.random, false, { ground: groundAt, startX: -halfW - 5, speed: SPEED, cruise: true });
+    }
+    const S = m.userData.sim.S;
+    if (k > travel * 1.5 || S.x > halfW + 6) { m.visible = false; if (i === list.length - 1) tap.style.display = 'none'; return; }
     m.visible = true;
-    const x = -halfW - 5 + k * SPEED; let y = 0, rot = 0, air = false;
-    if (x > r1 - RL && x <= r1) { y = (x - (r1 - RL)) / RL * RH; rot = Math.atan2(RH, RL); }                       // up the ramp
-    else if (x > r1 && x < l0) { const u = (x - r1) / (l0 - r1); y = RH + Math.sin(u * Math.PI) * peak; rot = Math.atan2(RH, RL) * (1 - 2 * u); air = true; }   // flying over the buses
-    else if (x >= l0 && x < l0 + RL) { y = (1 - (x - l0) / RL) * RH; rot = -Math.atan2(RH, RL); }                    // down the other side
-    m.position.set(x, y, .4); m.rotation.set(0, 0, rot);
-    m.userData.wheels.forEach(w => w.rotation.z -= SPEED * dt / TIRE_R);
-    suspUpdate(m, dt, air);
+    m.userData.sim.update(dt);
+    const c = Math.cos(S.th), sn = Math.sin(S.th), b = S.b, x = S.x - (b.cx * c - b.cy * sn), y = S.y - (b.cx * sn + b.cy * c);
+    m.position.set(x, y, .4); m.rotation.set(0, 0, S.th);
+    m.userData.wheels.forEach(w => w.rotation.z -= Math.hypot(S.vx, S.vy) * dt / TIRE_R);
+    suspUpdate(m, dt, S.contacts === 0);
     if (i === list.length - 1) {   // keep the tap target on Big Tow
       v.set(x, y + 1.6, .4).project(cam); const r = cv.getBoundingClientRect(), hr = home.getBoundingClientRect();
       tap.style.display = 'block'; tap.style.left = (r.left - hr.left + (v.x + 1) / 2 * r.width - 55) + 'px'; tap.style.top = (r.top - hr.top + (1 - v.y) / 2 * r.height - 50 + home.scrollTop) + 'px';
