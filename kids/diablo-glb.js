@@ -14,7 +14,7 @@ let cache = null;
 export async function loadDiablo({ color = '#ff6fb5' } = {}) {
   if (!cache) {
     const loader = new GLTFLoader();
-    cache = Promise.all([loader.loadAsync(base + 'diablo-body.glb?v=5'), loader.loadAsync(base + 'diablo-wheel.glb?v=1')]);
+    cache = Promise.all([loader.loadAsync(base + 'diablo-body.glb?v=6'), loader.loadAsync(base + 'diablo-wheel.glb?v=1')]);
   }
   const [body, wheel] = await cache;
   const g = new THREE.Group();
@@ -37,6 +37,17 @@ export async function loadDiablo({ color = '#ff6fb5' } = {}) {
   // doors swing out on a hinge at their front edge; openDoors(0) = shut, openDoors(1) = wide open
   const doors = [b.getObjectByName('DoorA'), b.getObjectByName('DoorB')].filter(Boolean);
   g.userData.doors = doors;
+  // on each door: a mirror on a slim black stalk at the front, and a recessed handle slot at the back
+  const blackM = new THREE.MeshStandardMaterial({ color: '#111', roughness: .4, metalness: .4 });
+  const paintM = new THREE.MeshStandardMaterial({ color, roughness: .3, metalness: .25 });
+  doors.forEach(d => {
+    const out = d.name === 'DoorA' ? -1 : 1;       // which way is outward for this door
+    const stalk = new THREE.Mesh(new THREE.BoxGeometry(3 * IN, 1 * IN, 4.5 * IN), blackM); stalk.position.set(-4 * IN, 6 * IN, out * 2 * IN); d.add(stalk);
+    const pod = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), paintM); pod.scale.set(3.6 * IN, 2.2 * IN, 3.2 * IN); pod.position.set(-5 * IN, 7.2 * IN, out * 5 * IN); pod.castShadow = true; d.add(pod);
+    const glassM = new THREE.Mesh(new THREE.CircleGeometry(1, 20), new THREE.MeshStandardMaterial({ color: '#cfd8e0', metalness: .9, roughness: .05 }));
+    glassM.scale.set(2.4 * IN, 1.5 * IN, 1); glassM.position.set(-8.4 * IN, 7.2 * IN, out * 5 * IN); glassM.rotation.y = -Math.PI / 2; d.add(glassM);
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(7 * IN, 1.1 * IN, .6 * IN), blackM); handle.position.set(-52 * IN, 3.5 * IN, out * .1 * IN); d.add(handle);
+  });
   g.userData.openDoors = t => doors.forEach(d => { d.rotation.y = (d.name === 'DoorA' ? -1 : 1) * 1.15 * t; });
 
   // cabin: dark floor and walls, dash, two bucket seats with a pink stripe, steering wheel on the left
