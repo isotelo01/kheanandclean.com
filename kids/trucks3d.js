@@ -311,6 +311,7 @@ export function tire(t) {
   [1, -1].forEach(side => {
     const rim = mesh(new THREE.CylinderGeometry(RR, RR, .08, 40), rimMat);
     rim.rotation.x = Math.PI / 2; rim.position.z = side * (TIRE_W / 2 + .01); if (SPLIT) rim.userData.sidewall = side; g.add(rim);   // Tyda Mad's big rim only shows on the outside
+    if (SPLIT) { const back = mesh(new THREE.CylinderGeometry(RR, RR, .04, 40), std('#2a2b2d', { roughness: .6 })); back.rotation.x = Math.PI / 2; back.position.z = side * (TIRE_W / 2 - .02); g.add(back); }   // dark wheel back so the inside of the tire doesn't look hollow
     const hub = mesh(new THREE.CylinderGeometry(.13, .13, .14, 16), BLACK);
     hub.rotation.x = Math.PI / 2; hub.position.z = side * (TIRE_W / 2 + .03); hub.userData.sidewall = side; g.add(hub);   // hub + lug nuts: hidden on the inside of the tire
     const nLug = t.rimStyle === 'split' ? 6 : 5;
