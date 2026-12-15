@@ -202,17 +202,42 @@ document.getElementById('nextT').onclick = () => stepTruck(1);
 addEventListener('keydown', e => { if (race) return; if (e.key === 'ArrowLeft') stepTruck(-1); if (e.key === 'ArrowRight') stepTruck(1); });
 
 /* ---------- race record: every race, the winner gets a win, everyone else in it gets a loss (saved on this device) ---------- */
-function loadRec() { try { return JSON.parse(localStorage.getItem('trucksRecord') || '{}') || {}; } catch (e) { return {}; } }
+function loadLocalRec() { try { return JSON.parse(localStorage.getItem('trucksRecord') || '{}') || {}; } catch (e) { return {}; } }
+// one shared record for every device: Firestore doc truckStats/race (fields <slug>_w, <slug>_bw, <slug>_l); this device's own copy is the backup
+let sharedRec = null, fbStats = null;
+const FB_CFG = { apiKey: 'AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg', authDomain: 'khean-estimator-78f3e.firebaseapp.com', projectId: 'khean-estimator-78f3e', storageBucket: 'khean-estimator-78f3e.firebasestorage.app', messagingSenderId: '581692353222', appId: '1:581692353222:web:21f62f057ac5506bbb45c7' };
+function statsDb() {
+  if (!fbStats) fbStats = Promise.all([import('https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js'), import('https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js')])
+    .then(([A, F]) => { const app = A.getApps().length ? A.getApp() : A.initializeApp(FB_CFG); return { F, ref: F.doc(F.getFirestore(app), 'truckStats', 'race') }; });
+  return fbStats;
+}
+function pullShared() {
+  statsDb().then(({ F, ref }) => F.getDoc(ref)).then(snap => {
+    const d = snap.exists() ? snap.data() : {}, out = {};
+    ALL.forEach(t => { const k = slugName(t.name); out[t.name] = { w: d[k + '_w'] || 0, bw: d[k + '_bw'] || 0, l: d[k + '_l'] || 0 }; });
+    sharedRec = out; showRec(); if (rp && rp.classList.contains('on')) document.querySelectorAll('#rpList .rpRec').forEach((e, i) => { e.textContent = recShort(ALL[i].name); });
+  }).catch(e => console.warn('shared truck stats not available', e));
+}
+function pushShared(upd) {
+  statsDb().then(({ F, ref }) => { const inc = {}; Object.entries(upd).forEach(([k, n]) => { inc[k] = F.increment(n); }); return F.setDoc(ref, inc, { merge: true }); })
+    .then(pullShared).catch(e => console.warn('could not save shared truck stats', e));
+}
+function loadRec() { return sharedRec || loadLocalRec(); }
 function recOf(name) { const r = loadRec()[name] || {}; return { w: r.w || 0, bw: r.bw || 0, l: r.l || 0 }; }
 // W = fair wins, W* = wins where someone tapped-boosted that truck, L = losses
-function recShort(name) { const r = recOf(name); return r.w + 'W' + (r.bw ? ' ' + r.bw + 'W*' : '') + ' ' + r.l + 'L'; }
-function recText(name) { const r = recOf(name); return '🏆 ' + r.w + ' W' + (r.bw ? '  ·  ' + r.bw + ' W*' : '') + '  ·  ' + r.l + ' L'; }
+// win % = all wins (fair + boosted) out of every race that truck was in
+function winPct(r) { const n = r.w + r.bw + r.l; return n ? Math.round((r.w + r.bw) / n * 100) + '%' : '–'; }
+function recShort(name) { const r = recOf(name); return winPct(r) + ' · ' + r.w + 'W' + (r.bw ? ' ' + r.bw + 'W*' : '') + ' ' + r.l + 'L'; }
+function recText(name) { const r = recOf(name); return '🏆 ' + winPct(r) + '  ·  ' + r.w + ' W' + (r.bw ? '  ·  ' + r.bw + ' W*' : '') + '  ·  ' + r.l + ' L'; }
 function showRec() { const n = document.getElementById('name'); let e = document.getElementById('rec'); if (!e) { e = document.createElement('span'); e.id = 'rec'; } e.textContent = recText(ALL[curIdx].name); n.appendChild(e); }
 function saveRaceResult(winTi, allTi, boosted) {
-  const all = loadRec();
-  allTi.forEach(ti => { const nm = ALL[ti].name, r = all[nm] || (all[nm] = { w: 0, l: 0 }); if (ti !== winTi) r.l++; else if (boosted) r.bw = (r.bw || 0) + 1; else r.w++; });
+  const all = loadLocalRec(), upd = {};
+  allTi.forEach(ti => { const nm = ALL[ti].name, r = all[nm] || (all[nm] = { w: 0, l: 0 }), k = slugName(nm) + (ti !== winTi ? '_l' : boosted ? '_bw' : '_w');
+    if (ti !== winTi) r.l++; else if (boosted) r.bw = (r.bw || 0) + 1; else r.w++;
+    upd[k] = 1;
+    if (sharedRec && sharedRec[nm]) { const sr = sharedRec[nm]; if (ti !== winTi) sr.l++; else if (boosted) sr.bw++; else sr.w++; } });   // show it right away
   try { localStorage.setItem('trucksRecord', JSON.stringify(all)); } catch (e) {}
-  showRec();
+  showRec(); pushShared(upd);
 }
 
 function show(i) {
@@ -1388,6 +1413,7 @@ function loop() {
   requestAnimationFrame(loop);
 }
 loop();
+pullShared();   // load the shared win/loss record
 
 let vw = innerWidth, vh = innerHeight;
 function fitView() { if (innerWidth === vw && innerHeight === vh) return; vw = innerWidth; vh = innerHeight; ren.setSize(vw, vh); cam.aspect = vw / vh; cam.updateProjectionMatrix(); if (!stunt) fitCam(); }
