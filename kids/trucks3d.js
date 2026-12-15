@@ -10,7 +10,7 @@ export const TRUCKS = [
   { name: 'Thunder Bolt',  body: '#1565c0', accent: '#ffd60a', rim: '#c0c0c0', deco: 'bolt' },
   { name: 'Dragon Roar',   body: '#1d7a2e', accent: '#a0e426', rim: '#ff6f00', deco: 'dragon' },
   // shaped like a later (2007+) Avalanche: long crew cab, short bed, body-color sail panels, blunt front, no gray trim
-  { name: 'Tyda Mad',      body: '#c9a66b', accent: '#d62828', rim: '#c0c0c0', deco: 'mad', shape: 'avalanche', real: 'avalanche' },  // 2.0: realistic body
+  { name: 'Tyda Mad',      body: '#c9a66b', accent: '#d62828', rim: '#c0c0c0', rimStyle: 'split', deco: 'mad', shape: 'avalanche', real: 'avalanche' },  // 2.0: realistic body
   // Rainbow the alicorn from Molly's Wonderland as a truck: white, pink/green/blue mane, gold horn, happy face
   { name: 'Rainbow',       body: '#ffffff', accent: '#ffffff', rim: '#ff6fb1', tire: '#f4f4f4', mud: true, deco: 'rainbow', face: 'happy',
     btn: 'linear-gradient(90deg, #ff6fb1, #3fbf73, #3f9be0)' },  // white body, so her button gets her mane colors
@@ -293,14 +293,27 @@ export function tire(t) {
   const treadMat = std(t.tire ? '#e6e6e6' : '#141414', { roughness: .9 });
   g.add(mesh(treadGeo(ROUT, hw), treadMat));
   g.userData.mudMats = [rubberMat, treadMat].map(m => { m.userData.base = m.color.clone(); return m; });   // every truck's tires get muddy
-  const rimMat = std(t.rim, { metalness: .5, roughness: .3 });
+  const rimMat = std(t.rimStyle === 'split' ? '#4a4c4f' : t.rim, { metalness: .5, roughness: .3 });
+  if (t.rimStyle === 'split') {   // Tyda Mad: dark gray wheel, 6 split spokes with a machined silver face and a silver outer lip
+    const silver = std('#e4e6e8', { metalness: .35, roughness: .3 });
+    [1, -1].forEach(side => {
+      const zf = side * (TIRE_W / 2 + .06);
+      const lipR = mesh(new THREE.TorusGeometry(.4, .025, 8, 40), silver); lipR.position.z = zf; lipR.userData.sidewall = side; g.add(lipR);
+      for (let k = 0; k < 6; k++) [-.2, .2].forEach(off => {   // each spoke splits into a V: together at the hub, apart at the lip
+        const a = k / 6 * Math.PI * 2, p0 = new THREE.Vector2(Math.cos(a) * .15, Math.sin(a) * .15), p1 = new THREE.Vector2(Math.cos(a + off) * .39, Math.sin(a + off) * .39);
+        const sp = mesh(new THREE.BoxGeometry(p0.distanceTo(p1), .05, .03), silver);
+        sp.position.set((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, zf); sp.rotation.z = Math.atan2(p1.y - p0.y, p1.x - p0.x); sp.userData.sidewall = side; g.add(sp);
+      });
+    });
+  }
   [1, -1].forEach(side => {
     const rim = mesh(new THREE.CylinderGeometry(.42, .42, .08, 24), rimMat);
     rim.rotation.x = Math.PI / 2; rim.position.z = side * (TIRE_W / 2 + .01); g.add(rim);
     const hub = mesh(new THREE.CylinderGeometry(.13, .13, .14, 16), BLACK);
     hub.rotation.x = Math.PI / 2; hub.position.z = side * (TIRE_W / 2 + .03); hub.userData.sidewall = side; g.add(hub);   // hub + lug nuts: hidden on the inside of the tire
-    for (let b = 0; b < 5; b++) {
-      const a = b / 5 * Math.PI * 2, bolt = mesh(new THREE.CylinderGeometry(.04, .04, .12, 8), BLACK);
+    const nLug = t.rimStyle === 'split' ? 6 : 5;
+    for (let b = 0; b < nLug; b++) {
+      const a = b / nLug * Math.PI * 2, bolt = mesh(new THREE.CylinderGeometry(.04, .04, .12, 8), BLACK);
       bolt.rotation.x = Math.PI / 2; bolt.position.set(Math.cos(a) * .27, Math.sin(a) * .27, side * (TIRE_W / 2 + .03)); bolt.userData.sidewall = side; g.add(bolt);
     }
   });
@@ -318,25 +331,33 @@ export class Helix extends THREE.Curve {
    sits on the monster truck's front axle. Big wheel wells, like a real monster truck body. */
 const AV_IN = 3.6 / 221.6;   // world units per inch
 function avalancheFrontSVG(t) {
-  // 2003-05 Silverado/Avalanche front: tall headlamps at the corners, chrome-framed grille split by a
-  // body-color bar (no logo), body-color bumper with fog lamps and a black lower opening
-  const mesh = (x, y, w, h) => { let d = ''; for (let i = x + 3; i < x + w; i += 6) d += `<path d="M${i} ${y} v${h}" stroke="#2c2c2c" stroke-width="1.6"/>`; for (let j = y + 3; j < y + h; j += 5) d += `<path d="M${x} ${j} h${w}" stroke="#2c2c2c" stroke-width="1.2"/>`; return d; };
+  // from the real truck: big clear headlamps over the turn lamps at the corners, diamond-mesh grille split by a
+  // full-width chrome bar (no badge), dark gray bumper cover, chrome bumper strip, fog lights and the black TYDA MAD plate
   const lamp = (x, flip) => `<g transform="${flip ? `translate(${2 * x + 58} 0) scale(-1 1)` : ''}">
-      <path d="M${x} 6 H${x + 58} V46 H${x + 8} Q${x} 46 ${x} 38 Z" fill="#cfd8de" stroke="#222" stroke-width="2"/>
-      <circle cx="${x + 18}" cy="22" r="11" fill="#f4f7f9" stroke="#8a949a" stroke-width="2"/><circle cx="${x + 18}" cy="22" r="4" fill="#fff" stroke="#999"/>
-      <circle cx="${x + 42}" cy="22" r="10" fill="#f4f7f9" stroke="#8a949a" stroke-width="2"/><circle cx="${x + 42}" cy="22" r="3.5" fill="#fff" stroke="#999"/>
-      <rect x="${x + 4}" y="36" width="50" height="7" rx="2" fill="#f0a020" opacity=".9"/></g>`;
+      <path d="M${x} 5 H${x + 58} V31 H${x + 6} Q${x} 31 ${x} 25 Z" fill="#fff3c2" stroke="#3a3a3a" stroke-width="2"/>
+      <ellipse cx="${x + 26}" cy="18" rx="20" ry="9" fill="#fffbe8"/>
+      <path d="M${x} 40 H${x + 58} V56 H${x + 6} Q${x} 56 ${x} 50 Z" fill="#d9d4c4" stroke="#3a3a3a" stroke-width="2"/>
+      <rect x="${x + 2}" y="42" width="9" height="12" rx="2" fill="#f0a020"/></g>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 266 100" width="1064" height="400">
+    <defs>
+      <pattern id="dm" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="#1a1a1a"/><rect width="7" height="1.6" fill="#5a5a5a"/><rect width="1.6" height="7" fill="#5a5a5a"/></pattern>
+      <linearGradient id="cr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#b9bec2"/><stop offset=".55" stop-color="#7b8287"/><stop offset="1" stop-color="#e8eaec"/></linearGradient>
+    </defs>
     <rect width="266" height="100" fill="${t.body}"/>
-    ${lamp(3, false)}${lamp(205, true)}
-    <rect x="66" y="4" width="134" height="48" rx="3" fill="#111" stroke="#d8d8d8" stroke-width="4"/>
-    ${mesh(70, 8, 126, 14)}${mesh(70, 38, 126, 11)}
-    <rect x="68" y="23" width="130" height="13" fill="${t.body}" stroke="#d8d8d8" stroke-width="2.5"/>
-    <path d="M2 58 H264" stroke="rgba(0,0,0,.35)" stroke-width="2"/>
-    <rect x="76" y="70" width="114" height="18" rx="4" fill="#141414"/>${mesh(78, 72, 110, 14)}
-    <rect x="112" y="58" width="42" height="11" rx="1.5" fill="#f2f2f2" stroke="#555" stroke-width="1.5"/>
-    <circle cx="40" cy="79" r="8" fill="#eef3f6" stroke="#333" stroke-width="2.5"/><circle cx="226" cy="79" r="8" fill="#eef3f6" stroke="#333" stroke-width="2.5"/>
-    <path d="M6 94 H260" stroke="rgba(0,0,0,.3)" stroke-width="3"/>
+    ${lamp(4, false)}${lamp(204, true)}
+    <rect x="66" y="3" width="134" height="55" rx="4" fill="${t.body}" stroke="rgba(0,0,0,.35)" stroke-width="1.5"/>
+    <rect x="72" y="7" width="122" height="22" rx="2" fill="url(#dm)"/>
+    <rect x="76" y="40" width="114" height="15" rx="2" fill="url(#dm)"/>
+    <rect x="2" y="30" width="262" height="8" rx="3" fill="url(#cr)" stroke="#6b7075" stroke-width=".8"/>
+    <rect x="0" y="60" width="266" height="15" fill="#5b5f63"/>
+    <rect x="76" y="66" width="50" height="7" rx="2" fill="#111"/><rect x="140" y="66" width="50" height="7" rx="2" fill="#111"/>
+    <path d="M0 75 H100 L106 80 H160 L166 75 H266 V87 H0 Z" fill="url(#cr)" stroke="#6b7075" stroke-width=".8"/>
+    <rect x="0" y="87" width="266" height="13" fill="#4d5155"/>
+    <rect x="16" y="88" width="40" height="10" rx="2" fill="#fff6c8" stroke="#333" stroke-width="1.5"/><rect x="210" y="88" width="40" height="10" rx="2" fill="#fff6c8" stroke="#333" stroke-width="1.5"/>
+    <rect x="68" y="89" width="28" height="9" rx="2" fill="#111"/><rect x="170" y="89" width="28" height="9" rx="2" fill="#111"/>
+    <rect x="109" y="77" width="48" height="22" rx="2" fill="#0d0d0d" stroke="#888" stroke-width="1"/>
+    <text x="133" y="84" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="5" letter-spacing=".8" fill="#e8c56a">CALIFORNIA</text>
+    <text x="133" y="96" text-anchor="middle" font-family="Arial Narrow, Arial, sans-serif" font-weight="900" font-size="11" fill="#e8c56a">TYDA MAD</text>
   </svg>`;
 }
 function avalancheSideSVG(t, frontRight) {
@@ -379,7 +400,17 @@ function avalancheBody(truck, t) {
     const wall = mesh(new THREE.CircleGeometry(.47, 24, 0, Math.PI), liner, false); wall.position.set(X(ci), Y(16), 0); truck.add(wall);
   });
   // cab + sail panels (the Avalanche's sloped "flying buttresses" from the roof down to the bed)
-  ext(poly([[56, 51], [60, 52.5], [88, 71.2], [96, 73.6], [156, 73.6], [162, 72.6], [205, 51.5], [205, 51]]), BW * .9, paint, .035);
+  ext(poly([[56, 51], [60, 52.5], [88, 71.2], [96, 73.6], [156, 73.6], [160, 72.8], [162, 51]]), BW * .9, paint, .035);
+  // the Avalanche's sail panels: one on each side from the roof down to the bed, with the open triangle cut through them
+  [1, -1].forEach(sd => {
+    const sh = poly([[150, 73.6], [156, 73.6], [162, 72.6], [205, 51.5], [205, 51], [150, 51]]);
+    const hole = new THREE.Path(); [[166, 66.5], [170, 66.5], [190, 55.5], [166, 55.5]].forEach(([i, h], k) => k ? hole.lineTo(X(i), Y(h)) : hole.moveTo(X(i), Y(h))); sh.holes.push(hole);
+    const d = BW * .14, m = ext(sh, d, paint, .02); m.position.z = sd * (BW * .45 - d / 2) - d / 2;
+  });
+  // back window in the cab's rear wall, a third brake light on the roof edge
+  const rg = mesh(new THREE.BoxGeometry(.03, 14 * s, BW * .62), std('#4d6a7c', { metalness: .3, roughness: .08 }), false); rg.position.set(X(164), Y(63.5), 0); rg.rotation.z = -.09; truck.add(rg);
+  const rgf = mesh(new THREE.BoxGeometry(.025, 16 * s, BW * .66), black, false); rgf.position.set(X(163.6), Y(63.5), 0); rgf.rotation.z = -.09; truck.add(rgf);
+  const cbl = mesh(new THREE.BoxGeometry(.03, .035, .32), std('#c4161c', { emissive: '#7a0000', roughness: .25 })); cbl.position.set(X(157), Y(73.6) + .01, 0); truck.add(cbl);
   // side glass, B-pillar, windshield
   ext(poly([[64, 53.5], [89, 70.2], [111, 70.6], [111, 53.5]]), BW * .9 + .085, glass, 0);   // sits just outside the cab's rounded edge
   ext(poly([[116, 53.5], [116, 70.6], [150, 70.6], [150, 53.5]]), BW * .9 + .085, glass, 0);
@@ -392,16 +423,23 @@ function avalancheBody(truck, t) {
   // roof rails
   [1, -1].forEach(sd => { const r = mesh(new THREE.BoxGeometry(56 * s, .035, .04), black); r.position.set(X(126), Y(73.6) + .055, sd * BW * .36); truck.add(r); });
   // bed cover seam + rear "midgate" line
-  const cover = mesh(new THREE.BoxGeometry(16 * s, .012, BW * .86), black); cover.position.set(X(213), Y(51) + .026, 0); truck.add(cover);
+  const tonneau = std('#5a5e62', { roughness: .8 });
+  const cover = mesh(new THREE.BoxGeometry(60 * s, .05, BW * .9), tonneau); cover.position.set(X(191.5), Y(51) + .02, 0); truck.add(cover);
+  const lip = mesh(new THREE.BoxGeometry(3 * s, .07, BW * .9), black); lip.position.set(X(220), Y(51) + .03, 0); truck.add(lip);
+  [180, 202].forEach(i => { const seam = mesh(new THREE.BoxGeometry(.012, .052, BW * .88), black); seam.position.set(X(i), Y(51) + .022, 0); truck.add(seam); });
 
   // front: headlamps, grille, bumper (drawn), with a little depth for the grille bar
   const fH = (46 - 16) * s, front = new THREE.Mesh(new THREE.PlaneGeometry(BW + .03, fH), new THREE.MeshStandardMaterial({ map: svgTexture(avalancheFrontSVG(t), 1064, 400), roughness: .35, metalness: .2 }));
   front.position.set(X(0) + .022, Y(31), 0); front.rotation.y = Math.PI / 2; truck.add(front);
-  [1, -1].forEach(sd => {   // headlights on
-    const z = sd * (BW / 2 - .16), y = Y(40.5), x = X(0) + .035;
-    const lens = mesh(new THREE.BoxGeometry(.02, .15, .2), LIT, false); lens.position.set(x, y, z); truck.add(lens);
+  [1, -1].forEach(sd => {   // headlights and fog lights on
+    const z = sd * (BW / 2 - .16), y = Y(41.5), x = X(0) + .035;
+    const lens = mesh(new THREE.BoxGeometry(.02, .1, .2), LIT, false); lens.position.set(x, y, z); truck.add(lens);
     lampGlow(truck, x + .06, y, z, .6);
+    const fz = sd * (BW / 2 - BW * 36 / 266), fy = Y(46 - 93 * .3);
+    const fog = mesh(new THREE.BoxGeometry(.02, .045, .19), LIT, false); fog.position.set(x, fy, fz); truck.add(fog);
+    lampGlow(truck, x + .05, fy, fz, .38);
   });
+  const bar = mesh(new THREE.BoxGeometry(.035, 2.4 * s, BW + .02), chrome); bar.position.set(X(0) + .03, Y(46 - 34 * .3), 0); truck.add(bar);
   // sides: door seams, handles, name
   [1, -1].forEach(sd => {
     const tex = svgTexture(avalancheSideSVG(t, sd > 0), 2216, 350);
@@ -411,10 +449,16 @@ function avalancheBody(truck, t) {
     const arm = mesh(new THREE.BoxGeometry(.05, .03, .08), black); arm.position.set(X(63), Y(54), sd * (BW * .45 + .04)); truck.add(arm);
     const mir = mesh(new THREE.BoxGeometry(.05, .13, .14), paint); mir.position.set(X(64), Y(55), sd * (BW * .45 + .13)); truck.add(mir);
     // taillights
-    const tl = mesh(new THREE.BoxGeometry(.03, 17 * s, .1), std('#c4161c', { emissive: '#5a0000', roughness: .25 })); tl.position.set(X(221.6) - .015, Y(39), sd * (BW / 2 - .07)); truck.add(tl);
+    const red = std('#d0141b', { emissive: '#8a0000', emissiveIntensity: 1.2, roughness: .2, metalness: .1 }), clear = std('#f2f2f2', { emissive: '#666', roughness: .15 });
+    const tl = mesh(new THREE.BoxGeometry(.04, 16 * s, .17), red); tl.position.set(X(221.6) - .012, Y(42), sd * (BW / 2 - .085)); truck.add(tl);
+    const bu = mesh(new THREE.BoxGeometry(.04, 4 * s, .17), clear); bu.position.set(X(221.6) - .012, Y(32), sd * (BW / 2 - .085)); truck.add(bu);
+    const wrap = mesh(new THREE.BoxGeometry(5 * s, 16 * s, .02), red); wrap.position.set(X(219.5), Y(42), sd * (BW / 2 + .01)); truck.add(wrap);
   });
   // rear bumper
   const rb = mesh(new THREE.BoxGeometry(.06, 6 * s, BW), chrome); rb.position.set(X(221.6) - .03, Y(19), 0); truck.add(rb);
+  const plateTex = svgTexture(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 24" width="384" height="192"><rect width="48" height="24" rx="2" fill="#0d0d0d" stroke="#888"/><text x="24" y="7" text-anchor="middle" font-family="Arial" font-weight="700" font-size="5" letter-spacing=".8" fill="#e8c56a">CALIFORNIA</text><text x="24" y="19.5" text-anchor="middle" font-family="Arial Narrow, Arial" font-weight="900" font-size="11" textLength="40" lengthAdjust="spacingAndGlyphs" fill="#e8c56a">TYDA MAD</text></svg>`, 384, 192);
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(12 * s, 6 * s), new THREE.MeshStandardMaterial({ map: plateTex, roughness: .4 }));
+  plate.position.set(X(221.6) - .07, Y(25), 0); plate.rotation.y = -Math.PI / 2; truck.add(plate);
 
   // exhaust stacks standing up out of the bed
   const stacks = [];
