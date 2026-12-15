@@ -1038,8 +1038,31 @@ function goWild(r) { if (!r || r.done || r.flip) return; r.wild = { t: 0, dur: 1
 const crashOrSave = r => Math.random() < .5 ? startFlip(r) : goWild(r);
 function startFlip(r, dir) {
   if (!r || r.done || r.flip || r.air) return;
-  const big = Math.random() < .4;   // sometimes one full roll first, then onto its side
-  r.flip = { t: 0, dir: dir || (Math.random() < .5 ? -1 : 1), end: Math.PI / 2 + (big ? Math.PI * 2 : 0), hops: big ? 3 : 2, k: 0 }; r.wild = null; r.nitro = 0; thud();
+  // a real rollover: the truck is a solid block with its own weight, height and center of gravity; it gets tripped sideways,
+  // then gravity and the dirt decide how it tumbles, bounces and where it ends up (wheels, side or roof)
+  const d = dir || (Math.random() < .5 ? -1 : 1), bd = BUILDS[ALL[r.ti].name] || BUILDS['Flame Fang'];
+  const H = Math.max(2.6, new THREE.Box3().setFromObject(r.truck).max.y - r.truck.position.y), cy = Math.min(H * .6, bd.cy), m = bd.m;
+  const sp = Math.min(1, r.v / 14);   // faster crash = bigger tumble
+  r.flip = { t: 0, dir: d, phase: 'tumble', m, cy, H, a: 1.65, I: m * (1.65 * 1.65 * 4 + H * H) / 12,
+             u: 0, Y: cy, vu: d * (1 + 2 * sp), vy: 1.5 + Math.random() * 2 + 2 * sp, th: 0, w: d * (2.5 + Math.random() * 3 + 4 * sp), restT: 0, lat0: r.lat, hit: 0 };
+  r.wild = null; r.nitro = 0; thud();
+}
+// one step of the rollover: contact points around the truck's outline push back out of the dirt (springy, with scrape friction)
+function rollStep(f, h) {
+  const g = G_RACE, pts = [[-f.a, -f.cy], [f.a, -f.cy], [-f.a, f.H - f.cy], [f.a, f.H - f.cy], [0, f.H - f.cy], [-f.a, (f.H / 2) - f.cy], [f.a, (f.H / 2) - f.cy]];
+  const c = Math.cos(f.th), sn = Math.sin(f.th), K = f.m * 2600, C = f.m * 55, MU = .55;
+  let Fy = -f.m * g, Fu = 0, T = 0, touching = false, hard = 0;
+  pts.forEach(([sz, sy]) => {
+    const ry = sy * c - sz * sn, rz = sy * sn + sz * c, y = f.Y + ry;           // where this point is (height above the dirt)
+    if (y >= 0) return;
+    touching = true;
+    const vyp = f.vy - f.w * rz, vzp = f.vu + f.w * ry;                          // how fast it's moving
+    const n = Math.max(0, -y * K - vyp * C), fr = -MU * n * Math.max(-1, Math.min(1, vzp / .4));
+    Fy += n; Fu += fr; T += ry * fr - rz * n; hard = Math.max(hard, -vyp);
+  });
+  f.vy += Fy / f.m * h; f.vu += Fu / f.m * h; f.w += T / f.I * h; f.w *= 1 - .15 * h;
+  f.Y += f.vy * h; f.u += f.vu * h; f.th += f.w * h;
+  return { touching, hard };
 }
 // hidden wheel health: hits wear down the wheel that got hit; at zero it pops off, rolls away and the truck crashes onto that corner
 const WHEEL = (front, side) => (front ? 2 : 0) + (side > 0 ? 0 : 1);   // wheels are built rear(+z, -z), front(+z, -z)
@@ -1166,26 +1189,46 @@ function raceStep(dt) {
     } else if (!r.flip) { r.y += (g - r.y) * Math.min(1, dt * 18); r.pitch += (Math.atan2(hf - hr, 2.4) - r.pitch) * Math.min(1, dt * 14); }
     // crash: barrel roll, land back on the wheels, then nitro to catch up
     let roll = 0, hop = 0, dip = 0;
-    if (r.flip) {   // crash: tips forward, tumbles over onto its side, slides to a stop, lies there, then blinks back onto the track
+    if (r.flip) {   // rollover: real tumble (see rollStep), then if it ended up on its side or roof it heaves itself back onto its wheels
       const f = r.flip; f.t += dt; r.y += (g - r.y) * Math.min(1, dt * 10); r.pitch *= .9;
-      if (f.t < 1.4) {
-        const p = f.t / 1.4, e = 1 - Math.pow(1 - p, 2.2);
-        roll = f.dir * e * f.end; dip = -Math.sin(Math.min(1, p * 1.8) * Math.PI) * .9 * (1 - p);   // nose digs in, then it rolls
-        hop = Math.abs(Math.sin(p * Math.PI * f.hops)) * 1.5 * (1 - p);
-        r.v *= 1 - dt * 1.6;
-        const k = Math.floor(p * f.hops * 2); if (k !== f.k) { f.k = k; if (k) thud(); }
-      } else if (f.t < 2.5) { roll = f.dir * Math.PI / 2; r.v *= Math.max(0, 1 - dt * 6); }   // lying there
-      else if (f.t < 3.2) {   // it heaves itself back over onto its wheels (you see it the whole time, no vanishing)
-        const k = (f.t - 2.5) / .7, e = k * k * (3 - 2 * k), last = f.dir * (Math.PI / 2);   // finish from lying on its side
-        roll = last * (1 - e); hop = Math.sin(k * Math.PI) * 1.1; r.v = 0;
-        if (k > .9 && !f.down) { f.down = 1; thud(); suspKick(r.truck, 4); }
+      if (f.phase === 'tumble') {
+        let hit = 0, touch = false; for (let k = 0; k < 12; k++) { const o = rollStep(f, dt / 12); hit = Math.max(hit, o.hard); touch = touch || o.touching; }
+        if (hit > 2.5 && f.t - f.hit > .18) { f.hit = f.t; thud(); }                // a thud each time it slams into the dirt
+        r.v *= Math.max(0, 1 - dt * (touch ? 2.2 : .3));                              // scraping along slows it down
+        const flat = Math.abs(f.th - Math.round(f.th / (Math.PI / 2)) * Math.PI / 2) < .35;   // really lying on a side, the roof or the wheels (not balanced on an edge)
+        const still = touch && flat && Math.abs(f.w) < .5 && Math.abs(f.vy) < .6 && Math.abs(f.vu) < .8;
+        f.restT = still ? f.restT + dt : 0;
+        if (f.restT > .45 || f.t > 5) {
+          const up = Math.round(f.th / (Math.PI * 2)) * Math.PI * 2;                    // nearest "wheels down"
+          if (Math.abs(f.th - up) < .45) { f.phase = 'land'; f.t0 = f.t; f.from = f.th; f.to = up; suspKick(r.truck, 4); }
+          else { f.phase = 'lie'; f.t0 = f.t; f.from = f.th; f.to = f.th + Math.sign(up - f.th || 1) * 0 + (up - f.th); f.Y0 = f.Y; f.u0 = f.u; }
+        }
+      } else if (f.phase === 'lie') {
+        r.v *= Math.max(0, 1 - dt * 6);
+        if (f.t - f.t0 > 1) { f.phase = 'heave'; f.t0 = f.t; }
+      } else if (f.phase === 'heave' || f.phase === 'land') {   // roll the rest of the way back onto its wheels
+        const dur = f.phase === 'land' ? .35 : .8, k = Math.min(1, (f.t - f.t0) / dur), e = k * k * (3 - 2 * k);
+        f.th = f.from + (f.to - f.from) * e; r.v = 0;
+        const c = Math.cos(f.th), sn = Math.sin(f.th);
+        // keep the low edge on the dirt while it turns, plus a little lift in the middle of the heave
+        const low = Math.min(...[[-f.a, -f.cy], [f.a, -f.cy], [-f.a, f.H - f.cy], [f.a, f.H - f.cy]].map(([sz, sy]) => sy * c - sz * sn));
+        f.Y = -low + (f.phase === 'heave' ? Math.sin(k * Math.PI) * .6 : 0); f.vy = f.vu = f.w = 0;
+        if (k >= 1) {
+          if (!f.down) { f.down = 1; thud(); suspKick(r.truck, 4); }
+          r.flip = null; r.truck.visible = true; r.cool = 0; r.v = 0; r.lat = r.latT = r.d; r.latV = 0;
+          r.hp = [100, 100, 100, 100]; r.truck.userData.wheels.forEach(w => w.visible = true);
+        }
       }
-      else {   // back on its wheels in its lane, wheels fixed
-        r.flip = null; r.truck.visible = true; r.cool = 0; r.v = 0; r.lat = r.latT = r.d; r.latV = 0;
-        r.hp = [100, 100, 100, 100]; r.truck.userData.wheels.forEach(w => w.visible = true);
+      if (r.flip) {
+        // the body spins about its center of gravity; the model's origin is on the ground under it, so place the origin from the center
+        const c = Math.cos(f.th), sn = Math.sin(f.th);
+        if (f.sgn === undefined) {   // which way the truck's own +z points along the track's lanes
+          const yaw = ovalAt(R0.s0 + r.s, r.lat).yaw, zx = Math.sin(yaw), zz = Math.cos(yaw), a0 = ovalAt(R0.s0 + r.s, r.lat), a1 = ovalAt(R0.s0 + r.s, r.lat + 1);
+          f.sgn = Math.sign((a1.x - a0.x) * zx + (a1.z - a0.z) * zz) || 1;
+        }
+        roll = f.th; hop = f.Y - f.cy * c;
+        r.lat = f.lat0 + f.sgn * (f.u - f.cy * sn); r.latT = r.lat; r.latV = 0;
       }
-      const ra = Math.abs(roll) % (Math.PI * 2);
-      hop += 1.45 * Math.abs(Math.sin(ra)) + Math.max(0, -Math.cos(ra)) * 3.2;   // lying on its side (or roof) holds the body up off the dirt
     }
     // put the truck there; it turns a little while it steers back into its lane
     const p = ovalAt(R0.s0 + r.s, r.lat), moving = r.v > .5 && !r.air && !r.flip, b = bump(R0.t * 1.3 + r.ti, moving);
