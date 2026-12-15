@@ -144,18 +144,18 @@ const BUILD = {
     });
     const neck = ball(g, .17, fur, [0, 1.68, .4], [1, 2.3, 1.1]); neck.rotation.x = -.3;   // slim upright neck
     ball(g, .56, fur, [0, 2.25, .5], [1, .95, 1]);                              // big round head
-    ball(g, .3, '#ffffff', [0, 2.04, .92], [.85, .72, 1]);                      // short white muzzle
-    [-1, 1].forEach(sd => ball(g, .045, '#ff6fa8', [sd * .035, 2.12, 1.2], [1, 1, .6]));   // heart nose (two bumps + point)
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(.045, .07, 12), mat('#ff6fa8')); tip.position.set(0, 2.07, 1.21); tip.rotation.z = Math.PI; g.add(tip);
-    [-1, 1].forEach(sd => ball(g, .045, '#8a3e66', [sd * .17, 2.02, 1.13], [.65, 1.5, .35], [0, sd * .75, sd * .35]));   // horse nostrils out on the sides of the muzzle, angled like little commas
-    [-1, 1].forEach(sd => { const t = new THREE.Mesh(new THREE.TorusGeometry(.045, .015, 8, 16, Math.PI), mat('#2b1d22')); t.rotation.z = Math.PI; t.position.set(sd * .045, 1.95, 1.17); g.add(t); });   // little smile
+    ball(g, .22, '#ffffff', [0, 2.02, .95], [.85, .8, 1.25]);                   // small white snout that pokes forward, like a toy pony's
+    [-1, 1].forEach(sd => ball(g, .03, '#ff6fa8', [sd * .024, 2.1, 1.19], [1, 1, .6]));   // little heart nose on top of the snout (two bumps + point)
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(.03, .05, 12), mat('#ff6fa8')); tip.position.set(0, 2.065, 1.2); tip.rotation.z = Math.PI; g.add(tip);
+    [-1, 1].forEach(sd => ball(g, .032, '#7a2f5a', [sd * .11, 2.02, 1.185], [.7, 1.35, .4], [0, sd * .6, sd * .35]));   // nostrils out on the sides of the snout
+    ball(g, .055, '#6a2348', [0, 1.89, 1.12], [1.3, .75, .5]); ball(g, .03, '#ff7aa8', [0, 1.875, 1.14], [1.2, .6, .4]);   // happy open mouth under the snout
     [-1, 1].forEach(sd => {
-      ball(g, .17, '#ffffff', [sd * .24, 2.31, .96], [.85, 1.2, .35], [0, sd * .3, 0]);       // big eye whites
-      ball(g, .13, '#2b1d22', [sd * .245, 2.29, .99], [.85, 1.15, .3], [0, sd * .3, 0]);      // dark eye
-      ball(g, .08, '#8a4fd8', [sd * .25, 2.26, 1.01], [.85, 1.1, .3], [0, sd * .3, 0]);       // purple sparkle
-      ball(g, .04, '#ffffff', [sd * .22, 2.36, 1.03]); ball(g, .02, '#ffffff', [sd * .27, 2.22, 1.03]);   // shines
-      [0, 1, 2].forEach(k => stick(g, .016, .11, '#2b1d22', [sd * (.36 + k * .02), 2.42 - k * .05, .9], [0, 0, -sd * (.6 + k * .4)]));   // lashes flicking out
-      ball(g, .09, '#ff9ec4', [sd * .36, 2.08, .9], [1, .6, .3], [0, sd * .6, 0]);             // cheeks
+      ball(g, .2, '#ffffff', [sd * .27, 2.27, .93], [.85, 1.2, .35], [0, sd * .35, 0]);       // big eye whites, set wide on the sides of her face
+      ball(g, .155, '#2b1d22', [sd * .275, 2.25, .985], [.85, 1.15, .3], [0, sd * .35, 0]);     // dark eye
+      ball(g, .1, '#8a4fd8', [sd * .28, 2.22, 1.015], [.85, 1.1, .3], [0, sd * .35, 0]);        // purple sparkle
+      ball(g, .045, '#ffffff', [sd * .24, 2.33, 1.04]); ball(g, .022, '#ffffff', [sd * .31, 2.17, 1.035]);   // shines
+      [0, 1, 2].forEach(k => stick(g, .016, .11, '#2b1d22', [sd * (.4 + k * .025), 2.43 - k * .06, .88], [0, 0, -sd * (.6 + k * .4)]));   // lashes flicking out
+      ball(g, .08, '#ff9ec4', [sd * .43, 2.0, .82], [1, .6, .3], [0, sd * .6, 0]);             // cheeks
       ball(g, .13, fur, [sd * .27, 2.72, .36], [.6, 1.6, .45], [-.2, 0, -sd * .2]);              // pony ears
       ball(g, .085, sd < 0 ? '#9fd3ff' : '#ffb3e0', [sd * .27, 2.72, .41], [.55, 1.45, .3], [-.2, 0, -sd * .2]);
     });
