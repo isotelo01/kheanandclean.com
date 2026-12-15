@@ -14,7 +14,7 @@ let cache = null;
 export async function loadDiablo({ color = '#ff6fb5' } = {}) {
   if (!cache) {
     const loader = new GLTFLoader();
-    cache = Promise.all([loader.loadAsync(base + 'diablo-body.glb?v=4'), loader.loadAsync(base + 'diablo-wheel.glb?v=1')]);
+    cache = Promise.all([loader.loadAsync(base + 'diablo-body.glb?v=5'), loader.loadAsync(base + 'diablo-wheel.glb?v=1')]);
   }
   const [body, wheel] = await cache;
   const g = new THREE.Group();
@@ -25,6 +25,7 @@ export async function loadDiablo({ color = '#ff6fb5' } = {}) {
     o.castShadow = o.receiveShadow = true;
     o.material = o.material.clone();
     const m = o.material, n = m.name;
+    m.side = THREE.DoubleSide;   // the body is a thin shell: show its inside when a door is open
     if (n === 'paint') m.color.set(color);
     if (n === 'eglass') { m.transparent = true; m.opacity = .2; m.depthWrite = false; o.castShadow = false; o.renderOrder = 2; }
     if (n === 'glass') { m.roughness = .05; m.metalness = .7; }
@@ -32,6 +33,28 @@ export async function loadDiablo({ color = '#ff6fb5' } = {}) {
     if (n === 'tail') { m.emissive.set('#ff1030'); m.emissiveIntensity = .9; }
   });
   g.add(b);
+
+  // doors swing out on a hinge at their front edge; openDoors(0) = shut, openDoors(1) = wide open
+  const doors = [b.getObjectByName('DoorA'), b.getObjectByName('DoorB')].filter(Boolean);
+  g.userData.doors = doors;
+  g.userData.openDoors = t => doors.forEach(d => { d.rotation.y = (d.name === 'DoorA' ? -1 : 1) * 1.15 * t; });
+
+  // cabin: dark floor and walls, dash, two bucket seats with a pink stripe, steering wheel on the left
+  const trimM = new THREE.MeshStandardMaterial({ color: '#1c1d21', roughness: .85 }), seatM = new THREE.MeshStandardMaterial({ color: '#141414', roughness: .7 });
+  const stripeM = new THREE.MeshStandardMaterial({ color, roughness: .4 });
+  const part = (l, h, w, i, y, z, m, rz = 0) => { const p = new THREE.Mesh(new THREE.BoxGeometry(l * IN, h * IN, w * IN), m); p.position.set(X(i), Y(y), z * IN); p.rotation.z = rz; p.castShadow = p.receiveShadow = true; g.add(p); return p; };
+  part(80, 1, 56, 84, 7.5, 0, trimM);                                  // floor
+  part(1, 20, 56, 44, 17, 0, trimM);                                   // front wall
+  part(12, 6, 54, 52, 25, 0, new THREE.MeshStandardMaterial({ color: '#26282d', roughness: .6 }));   // dash
+  part(30, 6, 7, 78, 11, 0, trimM);                                    // center console
+  [1, -1].forEach(sd => {
+    part(17, 4, 16, 96, 11.5, sd * 13, seatM);                          // seat cushion
+    part(4, 22, 16, 106, 21, sd * 13, seatM, .3);                       // seat back, leaning back
+    part(4.4, 15, 5, 105.8, 21, sd * 13, stripeM, .3);                  // pink stripe
+    part(3, 6, 10, 109.5, 34, sd * 13, seatM, .3);                      // headrest
+  });
+  const sw = new THREE.Mesh(new THREE.TorusGeometry(7 * IN, .9 * IN, 10, 32), new THREE.MeshStandardMaterial({ color: '#111', roughness: .5 }));
+  sw.position.set(X(68), Y(25), -13 * IN); sw.rotation.y = Math.PI / 2; sw.rotation.x = -.35; g.add(sw);
 
   // engine bay under the clear glass: dark floor and walls, so you see the engine and not the inside of the body
   const bayM = new THREE.MeshStandardMaterial({ color: '#1c1d21', roughness: .85 });
