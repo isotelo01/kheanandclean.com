@@ -592,7 +592,6 @@ function fireBody(truck, t) {
   };
   ladder(3.35, .78, .07, steel, -.25, 0, std('#9a9a9a', { metalness: .7 }));        // base section
   ladder(2.0, .6, .055, chrome, 1.75, .05, std('#b5b5b5', { metalness: .7 }));      // fly section sliding out the front
-  const tipL = mesh(new THREE.SphereGeometry(.07, 16, 12), std('#ff3b30', { emissive: '#ff1a1a', emissiveIntensity: .6 })); tipL.position.set(3.7, .1, 0); pivot.add(tipL);
   // lift cylinder from the turntable up to the ladder
   const c0 = new THREE.Vector3(X(118), Y(70) + .3, 0), c1 = new THREE.Vector3(X(196), Y(70) + .62, 0);
   const cyl = add(new THREE.CylinderGeometry(.06, .06, c0.distanceTo(c1), 12), chrome, (c0.x + c1.x) / 2, (c0.y + c1.y) / 2, 0);
@@ -885,7 +884,8 @@ export function buildTruck(t) {
     // front loader: two arms pinned beside the cab, reaching past the face to a wide bucket; they bounce on their own (see loaderPhysics)
     const pin = new THREE.Vector3(P(150, 0).x, BODY_Y + P(0, 64).y, 0), arms = new THREE.Group(); arms.position.copy(pin); truck.add(arms);
     const reach = new THREE.Vector3(P(274, 0).x - pin.x, BODY_Y + P(0, 92).y - pin.y, 0);   // long arms: the bucket sits out past the front tires
-    [1, -1].forEach(sd => { const z = sd * (W / 2 + .14);   // arms run down the outside of the body beam(arms, new THREE.Vector3(0, 0, z), new THREE.Vector3(reach.x, reach.y, z), .12, .16, yel);
+    [1, -1].forEach(sd => { const z = sd * (W / 2 + .14);   // arms run down the outside of the body
+      beam(arms, new THREE.Vector3(0, 0, z), new THREE.Vector3(reach.x, reach.y, z), .12, .16, yel);
       const pv = mesh(new THREE.CylinderGeometry(.09, .09, .3, 12), blk); pv.rotation.x = Math.PI / 2; pv.position.set(0, 0, z); arms.add(pv);
       const cyl = beam(truck, new THREE.Vector3(P(176, 0).x, BODY_Y + P(0, 98).y, z), new THREE.Vector3(pin.x + reach.x * .55, pin.y + reach.y * .55 - .05, z), .07, .07, chrome); cyl.userData.loaderRam = true; });   // lift rams
     const bucket = new THREE.Group(); bucket.position.copy(reach); arms.add(bucket);
