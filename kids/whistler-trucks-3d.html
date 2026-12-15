@@ -69,6 +69,7 @@
   #rpList button { font: inherit; font-size: 13px; font-weight: 800; padding: 4px 2px 6px; border-radius: 14px; border: 4px solid transparent; color: #fff; opacity: .5; cursor: pointer; transition: transform .18s, opacity .18s; display: flex; flex-direction: column; align-items: center; gap: 2px; line-height: 1.1; }
   #rpList button canvas { width: 100%; aspect-ratio: 4 / 3; display: block; pointer-events: none; }
   #rpList button.on { opacity: 1; border-color: #ffd60a; transform: scale(1.08); z-index: 1; }
+  #rpList .rpRec { font-size: 11px; font-weight: 800; background: rgba(0,0,0,.35); padding: 1px 6px; border-radius: 8px; }
   #rpList button.pop { animation: rpPop .3s ease-out; }
   @keyframes rpPop { 0% { transform: scale(1); } 45% { transform: scale(1.22); } 100% { transform: scale(1.08); } }
   @media (max-height: 520px) { #rpList button canvas { aspect-ratio: 2 / 1; } #racePick h2 { font-size: 20px; margin: 0 0 6px; } #racePick p { display: none; } #racePick #rpLaps, #racePick #rpGo { display: inline-flex; vertical-align: middle; margin-top: 8px; } #racePick #rpGo { padding: 8px 26px; font-size: 20px; margin-left: 10px; } }
@@ -92,6 +93,9 @@
     #pick { display: none; }
     #view canvas { width: 100% !important; height: 100% !important; display: block; }
   }
+  /* each truck's race record (wins - losses), next to its name */
+  #rec { display: inline-block; vertical-align: middle; margin-left: 8px; font-size: 15px; font-weight: 900; color: #1a1a1a; text-shadow: none; background: rgba(255,255,255,.92); padding: 3px 10px; border-radius: 14px; white-space: nowrap; }
+  #trophy .rec { font-size: clamp(15px, 3vw, 22px); font-weight: 900; color: #1a1a1a; background: rgba(255,255,255,.92); display: inline-block; padding: 4px 14px; border-radius: 16px; margin-top: 4px; }
   #hint { position: fixed; top: 196px; left: 50%; transform: translateX(-50%); background: rgba(255,255,255,.85); padding: 6px 14px; border-radius: 20px; font-weight: 700; font-size: 15px; transition: opacity .6s; pointer-events: none; }
 </style>
 </head>
@@ -108,7 +112,7 @@
 <button id="race">🏁 Race</button>
 <button id="flip">🔄 Flip!</button>
 <div id="flipInfo"></div>
-<div id="trophy"><div class="cup">🏆</div><div class="first">1st PLACE</div><div class="who"></div></div>
+<div id="trophy"><div class="cup">🏆</div><div class="first">1st PLACE</div><div class="who"></div><div class="rec"></div></div>
 <button class="round" id="raceX" aria-label="Stop the race">✕</button>
 <button class="round" id="raceCam" aria-label="Change camera">🎥</button>
 <button class="round" id="raceRedo" aria-label="Race again">🔁</button>
@@ -197,12 +201,27 @@ document.getElementById('prevT').onclick = () => stepTruck(-1);
 document.getElementById('nextT').onclick = () => stepTruck(1);
 addEventListener('keydown', e => { if (race) return; if (e.key === 'ArrowLeft') stepTruck(-1); if (e.key === 'ArrowRight') stepTruck(1); });
 
+/* ---------- race record: every race, the winner gets a win, everyone else in it gets a loss (saved on this device) ---------- */
+function loadRec() { try { return JSON.parse(localStorage.getItem('trucksRecord') || '{}') || {}; } catch (e) { return {}; } }
+function recOf(name) { const r = loadRec()[name] || {}; return { w: r.w || 0, bw: r.bw || 0, l: r.l || 0 }; }
+// W = fair wins, W* = wins where someone tapped-boosted that truck, L = losses
+function recShort(name) { const r = recOf(name); return r.w + 'W' + (r.bw ? ' ' + r.bw + 'W*' : '') + ' ' + r.l + 'L'; }
+function recText(name) { const r = recOf(name); return '🏆 ' + r.w + ' W' + (r.bw ? '  ·  ' + r.bw + ' W*' : '') + '  ·  ' + r.l + ' L'; }
+function showRec() { const n = document.getElementById('name'); let e = document.getElementById('rec'); if (!e) { e = document.createElement('span'); e.id = 'rec'; } e.textContent = recText(ALL[curIdx].name); n.appendChild(e); }
+function saveRaceResult(winTi, allTi, boosted) {
+  const all = loadRec();
+  allTi.forEach(ti => { const nm = ALL[ti].name, r = all[nm] || (all[nm] = { w: 0, l: 0 }); if (ti !== winTi) r.l++; else if (boosted) r.bw = (r.bw || 0) + 1; else r.w++; });
+  try { localStorage.setItem('trucksRecord', JSON.stringify(all)); } catch (e) {}
+  showRec();
+}
+
 function show(i) {
   curIdx = i;
   if (current) scene.remove(current);
   current = trucks[i]; current.position.y = 3; current.userData.drop = 0;
   scene.add(current);
   document.getElementById('name').textContent = ALL[i].name;
+  showRec();
   [...pick.children].forEach((b, k) => b.classList.toggle('sel', k === i));
 }
 // ?truck=0-3 opens that truck; ?embed=1 is the pop-up inside the game (no picker, no home button)
@@ -844,7 +863,7 @@ const lapOf = r => Math.floor(Math.max(0, r.s) / OV.P);
 const boostReady = r => race && race.go && !r.done && !r.flip && r.boostLap !== lapOf(r);
 function tryBoost(r) {
   if (!boostReady(r)) return;
-  r.boostLap = lapOf(r); r.nitro = 1.6; r.tapT = 1.6; r.cool = 5; whoosh();   // same as a normal nitro, no voice
+  r.boostLap = lapOf(r); r.tapped = true; r.nitro = 1.6; r.tapT = 1.6; r.cool = 5; whoosh();   // same as a normal nitro, no voice
 }
 { // a tap (not a drag) on or near a truck boosts it
   let down = null; const v = new THREE.Vector3();
@@ -1038,7 +1057,7 @@ function raceStep(dt) {
       // where it stops: the first ones across roll on about a quarter lap, the last ones stop right past the line, spread across the lanes so they don't pile up
       const n = rs.length, gap = Math.max(6, Math.min(7, (OV.P * .25 - 1.5) / Math.max(1, n - 2))), k = R0.finished;
       r.stopAt = R0.D + 1.5 + Math.max(0, n - Math.max(2, k)) * gap; r.d = r.latT = Math.max(-LIM, Math.min(LIM, r.lat)); r.swerve = 0;   // stay in its own lane (no cutting across), each stops a truck-length+ apart
-      if (!R0.winner) { R0.winner = r; r.doneT = R0.t; ban.textContent = ALL[r.ti].name.toUpperCase() + ' WINS!'; ban.classList.add('show'); thud(); sayVO('race_win_' + slugName(ALL[r.ti].name)); celebrate(ALL[r.ti].name); pyroShow('win'); }
+      if (!R0.winner) { R0.winner = r; r.doneT = R0.t; ban.textContent = ALL[r.ti].name.toUpperCase() + ' WINS!'; ban.classList.add('show'); thud(); sayVO('race_win_' + slugName(ALL[r.ti].name)); saveRaceResult(r.ti, rs.map(x => x.ti), !!r.tapped); celebrate(ALL[r.ti].name); pyroShow('win'); }
     }
   });
   // bumping: trucks side by side push apart, bounce off, then steer back; a hard hit can roll the truck behind
@@ -1241,7 +1260,7 @@ class MudSpray {
 }
 // the winner's party: a bouncing trophy, "1st PLACE", their name, confetti and cheering
 function celebrate(name) {
-  const tr = document.getElementById('trophy'); tr.querySelector('.who').textContent = name; tr.classList.add('show');
+  const tr = document.getElementById('trophy'); tr.querySelector('.who').textContent = name; tr.querySelector('.rec').textContent = recText(name); tr.classList.add('show');
   const cols = ['#ff5fa8', '#ffd23f', '#5fe08a', '#5fb8ff', '#b47cff', '#ff8c1a', '#ffffff'];
   for (let i = 0; i < 90; i++) {
     const c = document.createElement('div'); c.className = 'confetti';
@@ -1283,7 +1302,7 @@ function drawRp() { [...rpList.children].forEach(b => b.classList.toggle('on', r
 document.getElementById('race').onclick = () => {
   if (stunt || race) return;
   rpSel = [curIdx, (curIdx + 1) % ALL.length];
-  rpList.innerHTML = ALL.map((t, i) => `<button data-i="${i}" style="background:${t.btn || t.body}"><canvas width="200" height="150"></canvas>${t.name}</button>`).join('');
+  rpList.innerHTML = ALL.map((t, i) => `<button data-i="${i}" style="background:${t.btn || t.body}"><canvas width="200" height="150"></canvas>${t.name}<span class="rpRec">${recShort(t.name)}</span></button>`).join('');
   drawRp(); rp.classList.add('on'); sayVO('race_pick'); spinMinis();
 };
 rpList.onclick = e => {
