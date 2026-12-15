@@ -22,8 +22,8 @@ export const TRUCKS = [
   // Lavender Sparkle (Isabel's unicorn) as a truck: lavender paint, glowing rainbow bead stripe, purple horn with a hot pink tuft, stars, pink wheels
   { name: 'Lavender Sparkle', body: '#c9a8f0', accent: '#ff2f8f', rim: '#ff6fb1', deco: 'lavender', face: 'happy',
     btn: 'linear-gradient(90deg, #c9a8f0, #ff8fc8)' },
-  // Pink Rocket: a low, wide pink sports car body on monster truck wheels (the monster-truck version of the pink sports car in Molly's Wonderland)
-  { name: 'Pink Rocket', body: '#ff6fb5', accent: '#1b1b1b', rim: '#1b1b1b', deco: 'pinkrocket', shape: 'sports', face: 'happy' }
+  // Diablo: a low, wide pink sports car body on monster truck wheels (the monster-truck version of the pink sports car in Molly's Wonderland)
+  { name: 'Diablo', body: '#ff6fb5', accent: '#1b1b1b', rim: '#1b1b1b', deco: 'pinkrocket', shape: 'sports', face: 'happy' }
 ];
 // Big Tow: a good-guy tow truck monster truck (boom, hook, light bar). Not pickable yet; he watches races from the infield
 export const BIG_TOW = { name: 'Big Tow', body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' };
@@ -77,7 +77,7 @@ export function decoSVG(t) {
   }
   else if (t.deco === 'pinkrocket') d = `<rect x="30" y="90" width="160" height="8" fill="#1b1b1b"/>
     <path d="M158 72 C151 63 138 68 145 77 L158 88 L171 77 C178 68 165 63 158 72 Z" fill="#fff" stroke="#111" stroke-width="2.5"/>
-    <text x="92" y="80" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="13" fill="#fff" stroke="#111" stroke-width="2.5" paint-order="stroke">PINK ROCKET</text>`;
+    <text x="92" y="80" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="13" fill="#fff" stroke="#111" stroke-width="2.5" paint-order="stroke">DIABLO</text>`;
   else if (t.deco === 'mad') d = madDeco(t);
   else if (t.deco === 'rainbow') d = rainbowDeco();
   else if (t.deco === 'lavender') d = lavenderDeco();
