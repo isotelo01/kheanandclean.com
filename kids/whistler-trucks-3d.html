@@ -261,16 +261,22 @@ function statsDb() {
     .then(([A, F]) => { const app = A.getApps().length ? A.getApp() : A.initializeApp(FB_CFG); return { F, ref: F.doc(F.getFirestore(app), 'truckStats', 'race') }; });
   return fbStats;
 }
+// live: when anybody on any device finishes a race, the scoreboard here updates on its own
+let liveStats = false;
 function pullShared() {
-  statsDb().then(({ F, ref }) => F.getDoc(ref)).then(snap => {
+  if (!liveStats) { liveStats = true; statsDb().then(({ F, ref }) => F.onSnapshot(ref, applyShared, e => { liveStats = false; console.warn('live truck stats stopped', e); })).catch(() => { liveStats = false; }); }
+  statsDb().then(({ F, ref }) => F.getDoc(ref)).then(applyShared).catch(e => console.warn('shared truck stats not available', e));
+}
+function applyShared(snap) {
+  {
     const d = snap.exists() ? snap.data() : {}, out = {};
     ALL.forEach(t => { const k = slugName(t.name); out[t.name] = { w: d[k + '_w'] || 0, bw: d[k + '_bw'] || 0, l: d[k + '_l'] || 0 }; });
     sharedRec = out; showRec(); if (rp && rp.classList.contains('on')) document.querySelectorAll('#rpList .rpRec').forEach((e, i) => { e.textContent = recShort(ALL[i].name); });
-  }).catch(e => console.warn('shared truck stats not available', e));
+  }
 }
 function pushShared(upd) {
   statsDb().then(({ F, ref }) => { const inc = {}; Object.entries(upd).forEach(([k, n]) => { inc[k] = F.increment(n); }); return F.setDoc(ref, inc, { merge: true }); })
-    .then(pullShared).catch(e => console.warn('could not save shared truck stats', e));
+    .catch(e => console.warn('could not save shared truck stats', e));   // the live listener picks up the new totals
 }
 function loadRec() { return sharedRec || loadLocalRec(); }
 function recOf(name) { const r = loadRec()[name] || {}; return { w: r.w || 0, bw: r.bw || 0, l: r.l || 0 }; }
