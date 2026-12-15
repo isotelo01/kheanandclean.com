@@ -14,7 +14,7 @@ let cache = null;
 export async function loadDiablo({ color = '#ff6fb5' } = {}) {
   if (!cache) {
     const loader = new GLTFLoader();
-    cache = Promise.all([loader.loadAsync(base + 'diablo-body.glb?v=18'), loader.loadAsync(base + 'diablo-wheel.glb?v=1')]);
+    cache = Promise.all([loader.loadAsync(base + 'diablo-body.glb?v=20'), loader.loadAsync(base + 'diablo-wheel.glb?v=1')]);
   }
   const [body, wheel] = await cache;
   const g = new THREE.Group();
@@ -33,6 +33,38 @@ export async function loadDiablo({ color = '#ff6fb5' } = {}) {
     if (n === 'tail') { m.emissive.set('#ff1030'); m.emissiveIntensity = .9; }
   });
   g.add(b);
+
+  // badge on the nose: a shield with a gold rim holding Tevy's rainbow unicorn drawing
+  b.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster(), bodyMeshes = []; b.traverse(o => { if (o.isMesh) bodyMeshes.push(o); });
+  const hitAt = (from, dir) => { ray.set(from, dir.normalize()); const h = ray.intersectObjects(bodyMeshes, false)[0]; return h || null; };
+  const art = new Image(); art.crossOrigin = 'anonymous';
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 300;
+  const badgeTex = new THREE.CanvasTexture(cv); badgeTex.colorSpace = THREE.SRGBColorSpace;
+  const shield = c => { c.beginPath(); c.moveTo(20, 18); c.quadraticCurveTo(128, -4, 236, 18); c.lineTo(230, 170); c.quadraticCurveTo(212, 250, 128, 292); c.quadraticCurveTo(44, 250, 26, 170); c.closePath(); };
+  const drawBadge = () => {
+    const c = cv.getContext('2d'); c.clearRect(0, 0, 256, 300);
+    shield(c); c.fillStyle = '#000'; c.fill();
+    if (art.complete && art.naturalWidth) { c.save(); shield(c); c.clip(); c.drawImage(art, 18, 26, 220, 214); c.restore(); }
+    shield(c); c.lineWidth = 14; c.strokeStyle = '#e8b923'; c.stroke(); c.lineWidth = 4; c.strokeStyle = '#fff4c2'; c.stroke();
+    badgeTex.needsUpdate = true;
+  };
+  art.onload = drawBadge; art.src = new URL('./tevy-shooting-star-art.jpg', import.meta.url).href; drawBadge();
+  const nose = hitAt(new THREE.Vector3(X(-30), Y(12.5), 0), new THREE.Vector3(-1, 0, 0));
+  if (nose) {
+    const badge = new THREE.Mesh(new THREE.PlaneGeometry(6.6 * IN, 7.7 * IN), new THREE.MeshStandardMaterial({ map: badgeTex, transparent: true, roughness: .25, metalness: .2 }));
+    const n = nose.face.normal.clone().transformDirection(nose.object.matrixWorld);
+    badge.position.copy(nose.point).addScaledVector(n, .15 * IN);
+    badge.lookAt(badge.position.clone().add(n)); g.add(badge);
+  }
+  // crease lines on the hood: two lines running from the windshield toward the badge, like the toy's hood
+  const lineM = new THREE.MeshStandardMaterial({ color: '#7a2a52', roughness: .5 });
+  [1, -1].forEach(sd => {
+    const pts = [];
+    for (let k = 0; k <= 24; k++) { const i = 36 - k * (30 / 24), y = sd * (10 - k * (6 / 24));
+      const h = hitAt(new THREE.Vector3(X(i), Y(80), y * IN), new THREE.Vector3(0, -1, 0)); if (h) pts.push(h.point.clone().add(new THREE.Vector3(0, .12 * IN, 0))); }
+    if (pts.length > 3) g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, .18 * IN, 5), lineM));
+  });
 
   // doors swing out on a hinge at their front edge; openDoors(0) = shut, openDoors(1) = wide open
   const doors = [b.getObjectByName('DoorA'), b.getObjectByName('DoorB')].filter(Boolean);
