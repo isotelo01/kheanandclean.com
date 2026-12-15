@@ -1671,8 +1671,10 @@ export function buildArena(R = 40) {
     box(.5, .6, HW * 2 + 1, sMat(10, 1), x0 + .2, H + .3, 0);
     const sc = document.createElement('canvas'); sc.width = 1024; sc.height = 256; const c3 = sc.getContext('2d');
     c3.fillStyle = '#111'; c3.fillRect(0, 0, 1024, 256); c3.strokeStyle = '#ffd60a'; c3.lineWidth = 14; c3.strokeRect(10, 10, 1004, 236);
-    c3.font = '900 120px "Arial Black", Arial, sans-serif'; c3.textAlign = 'center'; c3.textBaseline = 'middle'; c3.fillStyle = '#ffd60a'; c3.strokeStyle = '#d62828'; c3.lineWidth = 10;
-    c3.strokeText('MONSTER TRUCKS', 512, 134); c3.fillText('MONSTER TRUCKS', 512, 134);
+    let fs = 130; const fnt = () => `900 ${fs}px "Arial Black", "Helvetica Neue", Arial, sans-serif`; c3.font = fnt();
+    while (c3.measureText('MONSTER TRUCKS').width > 900 && fs > 40) { fs -= 4; c3.font = fnt(); }   // shrink to fit inside the frame, so no letters get cut off
+    c3.textAlign = 'center'; c3.textBaseline = 'middle'; c3.lineJoin = 'round'; c3.fillStyle = '#ffd60a'; c3.strokeStyle = '#d62828'; c3.lineWidth = 12;
+    c3.strokeText('MONSTER TRUCKS', 512, 132); c3.fillText('MONSTER TRUCKS', 512, 132);
     const st = new THREE.CanvasTexture(sc); st.colorSpace = THREE.SRGBColorSpace;
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2 + 1, (HW * 2 + 1) / 4), new THREE.MeshStandardMaterial({ map: st, roughness: .5, emissive: '#ffffff', emissiveMap: st, emissiveIntensity: .35 }));
     sign.position.set(x0 + .5, H + 1.9, 0); sign.rotation.y = Math.PI / 2; tg.add(sign);
@@ -1685,10 +1687,10 @@ export function buildArena(R = 40) {
   for (let r = 0; r < ROWS; r++) {
     const rad = R + .3 + r * STEP + STEP * .55, n = Math.floor(Math.PI * 2 * rad / .95);
     for (let i = 0; i < n; i++) {
-      if (i % 26 < 2 || Math.random() < .22) continue;        // aisles and empty seats
+      if (i % 26 < 2 || Math.random() < .1) continue;         // aisles and a few empty seats
       const a = i / n * Math.PI * 2;
-      if (BASE + r * RISE < 5.6 && Math.abs(Math.atan2(Math.sin(a - Math.PI), Math.cos(a - Math.PI))) < Math.asin(4.5 / R) + .03) continue;   // no fans in the tunnel opening (rows above it stay full)
-      seats.push({ x: Math.cos(a) * rad, z: Math.sin(a) * rad, y: BASE + r * RISE, a, ph: Math.random() * 6.28, sp: 4 + Math.random() * 6, jump: Math.random() < .35 });
+      if (BASE + (r + 1) * RISE < 6.2 && Math.abs(Math.atan2(Math.sin(a - Math.PI), Math.cos(a - Math.PI))) < Math.asin(4.5 / R) + .03) continue;   // no fans in the tunnel opening (rows above it stay full)
+      seats.push({ x: Math.cos(a) * rad, z: Math.sin(a) * rad, y: BASE + (r + 1) * RISE, a, ph: Math.random() * 6.28, sp: 4 + Math.random() * 6, jump: Math.random() < .35 });
     }
   }
   const shirts = ['#d62828', '#1565c0', '#ffd60a', '#1d7a2e', '#ff8c1a', '#7b2cbf', '#ffffff', '#222222', '#e91e63', '#00acc1'];
@@ -1696,20 +1698,22 @@ export function buildArena(R = 40) {
   const pants = ['#2c3e66', '#3b3b3b', '#5a4632', '#1f2a44', '#6b6b6b'], hairs = ['#1b1b1b', '#4a2f1a', '#8a5a2b', '#d9b26a', '#a33a1f'];
   const N = seats.length, inst = (geo) => new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: .8 }), N);
   const legs = inst(new THREE.BoxGeometry(.42, .46, .34)), bodies = inst(new THREE.BoxGeometry(.5, .52, .3)), heads = inst(new THREE.SphereGeometry(.19, 10, 8));
+  const eyes = inst(new THREE.BoxGeometry(.2, .05, .02)), mouth = inst(new THREE.BoxGeometry(.09, .03, .02));   // a face on every fan
   const hair = inst(new THREE.SphereGeometry(.2, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2)), armL = inst(new THREE.BoxGeometry(.12, .44, .12)), armR = inst(new THREE.BoxGeometry(.12, .44, .12));
   [hair].forEach(o => o.geometry.translate(0, .02, 0)); [armL, armR].forEach(o => o.geometry.translate(0, -.2, 0));   // arms swing from the shoulder
   const col = new THREE.Color(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), pos = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   const L = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z), base = new THREE.Matrix4(), tmp = new THREE.Matrix4(), rot = new THREE.Matrix4();
-  const P_LEG = L(0, .23, .05), P_BODY = L(0, .72, 0), P_HEAD = L(0, 1.18, 0), P_HAIR = L(0, 1.2, 0), SH_L = L(-.32, .94, 0), SH_R = L(.32, .94, 0);
+  const P_EYES = L(0, 1.22, .18), P_MOUTH = L(0, 1.1, .175), P_LEG = L(0, .23, .05), P_BODY = L(0, .72, 0), P_HEAD = L(0, 1.18, 0), P_HAIR = L(0, 1.2, 0), SH_L = L(-.32, .94, 0), SH_R = L(.32, .94, 0);
   seats.forEach((s, i) => {
     s.q = new THREE.Quaternion().setFromAxisAngle(up, -s.a + Math.PI / 2 + Math.PI);   // face the middle
     s.cheer = Math.random() < .55; s.cap = Math.random() < .3; s.tall = .9 + Math.random() * .2;
     const shirt = shirts[(i * 3 + (i >> 2)) % shirts.length];
     bodies.setColorAt(i, col.set(shirt)); armL.setColorAt(i, col.set(shirt)); armR.setColorAt(i, col.set(shirt));
     legs.setColorAt(i, col.set(pants[(i * 5) % pants.length])); heads.setColorAt(i, col.set(skins[(i * 7) % skins.length]));
+    eyes.setColorAt(i, col.set('#1b1b1b')); mouth.setColorAt(i, col.set('#7a2a2a'));
     hair.setColorAt(i, col.set(s.cap ? shirts[(i * 11 + 4) % shirts.length] : hairs[(i * 13) % hairs.length]));
   });
-  const parts = [legs, bodies, heads, hair, armL, armR];
+  const parts = [legs, bodies, heads, hair, armL, armR, eyes, mouth];
   g.add(...parts);
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
   function place(t) {
@@ -1719,6 +1723,7 @@ export function buildArena(R = 40) {
       base.compose(pos.set(s.x, s.y + hop, s.z), s.q, one); base.scale(pos.set(1, s.tall, 1));
       legs.setMatrixAt(i, tmp.multiplyMatrices(base, P_LEG)); bodies.setMatrixAt(i, tmp.multiplyMatrices(base, P_BODY));
       heads.setMatrixAt(i, tmp.multiplyMatrices(base, P_HEAD)); hair.setMatrixAt(i, tmp.multiplyMatrices(base, P_HAIR));
+      eyes.setMatrixAt(i, tmp.multiplyMatrices(base, P_EYES)); mouth.setMatrixAt(i, tmp.multiplyMatrices(base, P_MOUTH));
       const lift = s.cheer ? 2.6 + wave * .35 : .15 + Math.max(0, wave) * .2;   // cheering fans throw their arms up and wave them
       armL.setMatrixAt(i, tmp.multiplyMatrices(base, SH_L).multiply(rot.makeRotationZ(-lift)));
       armR.setMatrixAt(i, tmp.multiplyMatrices(base, SH_R).multiply(rot.makeRotationZ(lift)));
