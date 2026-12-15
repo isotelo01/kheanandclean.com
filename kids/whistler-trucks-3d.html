@@ -35,7 +35,10 @@
   body:not(.embed) #race { left: calc(50% - 40px); }
   body.embed #flip { top: auto; bottom: 26px; width: 76px; height: 76px; padding: 0; border-radius: 50%; font-size: 34px; left: calc(50% + 123px); }
   body.embed #jump { left: calc(50% - 123px); } body.embed #crush { left: calc(50% + 41px); } body.embed #race { left: calc(50% - 41px); }
-  body.stunting #flip, body.racing #flip { visibility: hidden; }
+  body.stunting #flip, body.racing #flip, body.stunting #flip2, body.racing #flip2 { visibility: hidden; }
+  /* Real Flip: same ramp, but only real tire gas/brake in the air */
+  #flip2 { position: fixed; top: 196px; left: calc(50% + 120px); transform: translateX(-50%); font: inherit; font-size: 20px; font-weight: 900; padding: 9px 16px; border: none; border-radius: 18px; background: #1565c0; color: #fff; box-shadow: 0 6px 0 #1a1a1a; cursor: pointer; white-space: nowrap; }
+  body.embed #flip2 { top: auto; bottom: 26px; width: 76px; height: 76px; padding: 0; border-radius: 50%; font-size: 34px; left: calc(50% + 205px); }
   #trophy { position: fixed; top: 8px; left: 50%; transform: translate(-50%,0) scale(0); transform-origin: top center; text-align: center; pointer-events: none; transition: transform .45s cubic-bezier(.3,1.6,.5,1); z-index: 8; }
   #trophy.show { transform: translate(-50%,0) scale(1); }
   body.racing #name, body.racing #nameRow { visibility: hidden; }   /* the top is for the trophy */
@@ -83,6 +86,7 @@
     #top { padding: 6px 10px; } #top .round { width: 44px; height: 44px; font-size: 20px; } #name { font-size: 26px; }
     body:not(.embed) #jump, body:not(.embed) #crush, body:not(.embed) #race { top: 58px; font-size: 17px; padding: 7px 14px; border-radius: 14px; box-shadow: 0 4px 0 #1a1a1a; }
     body:not(.embed) #jump { left: calc(50% - 135px); } body:not(.embed) #crush { left: 50%; } body:not(.embed) #race { left: calc(50% + 135px); } body:not(.embed) #flip { top: 58px; left: calc(50% + 260px); font-size: 17px; padding: 7px 14px; border-radius: 14px; box-shadow: 0 4px 0 #1a1a1a; }
+    body:not(.embed) #flip2 { top: 104px; left: calc(50% + 260px); font-size: 15px; padding: 6px 12px; border-radius: 14px; box-shadow: 0 4px 0 #1a1a1a; }
     #pick { bottom: 8px; grid-template-columns: repeat(6, auto); gap: 6px; }
     #pick button { font-size: 14px; padding: 6px 9px; border-width: 3px; border-radius: 12px; box-shadow: 0 3px 0 rgba(0,0,0,.35); }
     #hint { display: none; }
@@ -125,6 +129,7 @@
 <button id="crush">💥 Crush!</button>
 <button id="race">🏁 Race</button>
 <button id="flip">🔄 Flip!</button>
+<button id="flip2">⚙️ Real Flip</button>
 <div id="flipInfo"></div>
 <div id="trophy"><div class="cup">🏆</div><div class="first">1st PLACE</div><div class="who"></div><div class="rec"></div></div>
 <button class="round" id="raceX" aria-label="Stop the race">✕</button>
@@ -152,7 +157,7 @@ try { localStorage.setItem('trucksProfiles', JSON.stringify([{ id: 'whistler', n
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=56";
-import { makeFlipper, BUILDS, COURSE, ground as flipGround } from "./flip-physics.js?v=3";
+import { makeFlipper, BUILDS, COURSE, ground as flipGround } from "./flip-physics.js?v=4";
 const ALL = [...TRUCKS, BIG_TOW];   // Big Tow is pickable here too (last one)
 
 
@@ -275,6 +280,8 @@ if (qs.has('embed')) {
   document.getElementById('race').textContent = '🏁';
   document.getElementById('flip').textContent = '🔄';
   document.getElementById('flip').setAttribute('aria-label', 'Backflip');
+  document.getElementById('flip2').textContent = '⚙️';
+  document.getElementById('flip2').setAttribute('aria-label', 'Real physics backflip');
   document.getElementById('race').setAttribute('aria-label', 'Race');
   pick.style.display = 'none';
   document.querySelector('#top a').style.visibility = 'hidden';
@@ -460,7 +467,7 @@ function poseTruck(truck, p, z, dt, scale, tau) {
 }
 function stuntStep(dt) {
   const s = stunt;
-  const scale = jumpPose(s.tau, s, null).inAir ? .38 : 1;     // slow motion over the buses
+  const scale = 1;     // real speed over the buses (no slow motion)
   s.tau += dt * scale;
   const a = jumpPose(s.tau, s, ''), b = jumpPose(s.tau - BUDDY_LAG, s, '2');   // your truck, and the buddy a split second behind
   if (a.done && b.done) return endJump();
@@ -500,14 +507,14 @@ function buildFlipSet() {
   const stripe = std('#ffd60a'); const lip = mesh(new THREE.BoxGeometry(.14, .12, D + .05), stripe); lip.position.set(C.lipX + FLIP_OFF, C.lipY, 0); g.add(lip);
   return g;
 }
-function startBackflip() {
+function startBackflip(real = false) {
   if (stunt || race || !current) return;
   flipSet = flipSet || buildFlipSet(); scene.add(flipSet); ring.visible = false;
   current.position.set(0, 0, 0); current.rotation.set(0, 0, 0); current.updateMatrixWorld(true);
   const bb = new THREE.Box3().setFromObject(current), name = ALL[curIdx].name, b = BUILDS[name] || BUILDS['Flame Fang'];
-  const f = makeFlipper(b, { x0: bb.min.x, x1: bb.max.x, y0: 1.62, y1: Math.min(3.6, bb.max.y) });
+  const f = makeFlipper(b, { x0: bb.min.x, x1: bb.max.x, y0: 1.62, y1: Math.min(3.6, bb.max.y) }, Math.random, real === true);
   const bal = b.cx < -.1 ? 'heavy in the back' : b.cx > .05 ? 'heavy in the front' : 'balanced';
-  document.getElementById('flipInfo').textContent = `${name}: ${b.m} tons, ${bal}`;
+  document.getElementById('flipInfo').textContent = `${name}: ${b.m} tons, ${bal}` + (real === true ? ' · real physics' : '');
   Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 16, bottom: -16 }); sun.shadow.camera.updateProjectionMatrix();
   document.body.classList.add('stunting', 'flipping');
   ctl.enabled = true; ctl.autoRotate = false; current.userData.drop = 1;
@@ -525,7 +532,7 @@ function flipStep(dt) {
   const c = Math.cos(S.th), sn = Math.sin(S.th), b = S.b;
   current.position.set(S.x - (b.cx * c - b.cy * sn) + FLIP_OFF, S.y - (b.cx * sn + b.cy * c), 0);
   current.rotation.set(0, 0, S.th);
-  const sp = S.phase === 'air' ? 10 + S.u * 14 : Math.hypot(S.vx, S.vy);   // in the air the tires spin up when it gasses, stop when it brakes
+  const sp = S.phase === 'air' ? (S.real ? -S.ww : 10 + S.u * 14) : Math.hypot(S.vx, S.vy);   // in the air the tires spin up when it gasses, stop when it brakes
   current.userData.wheels.forEach(w => w.rotation.z -= sp * dt * scale / TIRE_R); muddy(current, dt * scale * Math.hypot(S.vx, S.vy));
   if (s.was === 'air' && S.phase === 'land') { thud(); suspKick(current, Math.min(7, S.impact * 1.5 + 2)); }
   s.was = S.phase;
@@ -543,7 +550,8 @@ function flipStep(dt) {
   const zoff = 22 * Math.max(1, .85 / cam.aspect);
   followCam(s, new THREE.Vector3(x - 4, 5 + y * .5, zoff), new THREE.Vector3(x + 2, 2 + y * .7, 0));
 }
-document.getElementById('flip').onclick = startBackflip;
+document.getElementById('flip').onclick = () => startBackflip(false);
+document.getElementById('flip2').onclick = () => startBackflip(true);
 
 /* ---------- crush stunt: drive over 4 cars ---------- */
 const CRUSH_X = [-2.9, -1.45, 0, 1.45, 2.9], CRUSH_START = -15, CRUSH_END = 12, CRUSH_V = 6.5, CAR_HALF = .68;   // 5 cars side by side

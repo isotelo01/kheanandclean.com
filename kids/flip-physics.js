@@ -40,7 +40,9 @@ export const BUILDS = {
 };
 
 // box = the truck body's outline in model space (origin on the ground between the wheels): {x0, x1, y0, y1}
-export function makeFlipper(build, box, rnd = Math.random) {
+// real = true: no made-up air twist. In the air the only control is the tires: gas spins them faster (the truck rotates back),
+// brake stops them (the nose drops), using the real weight of the tires and real engine and brake strength
+export function makeFlipper(build, box, rnd = Math.random, real = false) {
   const b = build, m = b.m, I = m * b.k2;
   const kW = m * FG / .26, cW = m * 6.5;    // tire springs and dampers (sized to the weight)
   const rel = (x, y) => [x - b.cx, y - b.cy];
@@ -51,7 +53,7 @@ export function makeFlipper(build, box, rnd = Math.random) {
   const S = {
     x: COURSE.startX + b.cx, y: b.cy, vx: 0, vy: 0, th: 0, om: 0, m, I, b,
     phase: 'run', air: 0, wasAir: false, airTime: 0, turned: 0, contacts: 0, roofHit: false,
-    wheelSpin: 0, u: 0, speed, skill, miss: (rnd() - .5) * 1.1, impact: 0, landed: false, result: null, t: 0, settle: 0
+    wheelSpin: 0, ww: 0, real, u: 0, speed, skill, miss: (rnd() - .5) * 1.1, impact: 0, landed: false, result: null, t: 0, settle: 0
   };
   const tmp = { c: 0, s: 0 };
   function world(r) { const c = Math.cos(S.th), s = Math.sin(S.th); return [S.x + r[0] * c - r[1] * s, S.y + r[0] * s + r[1] * c]; }
@@ -96,7 +98,16 @@ export function makeFlipper(build, box, rnd = Math.random) {
       fx += fr; fy += N; tq += rx * N - ry * fr;
     }
     // in the air: spinning the tires (gas) or stopping them (brake) twists the truck the other way
-    if (!nWheel && S.phase === 'air') tq += S.u * AIR_TQ * 4.5 * b.k2 * b.pow * (b.air || 1);
+    if (nWheel) S.ww = -(S.vx * c + S.vy * s);   // on the ground the tires roll with the truck (radius 1)
+    else if (S.phase === 'air') {
+      if (real) {
+        const IW = m * .16, TE = m * 9 * b.pow, TB = m * 22;   // 4 big tires ~ 16% of the truck's spin weight; engine and brake torque at the tires
+        let tw = 0;
+        if (S.u > 0 && S.ww > -48) tw = -TE * S.u;                                   // gas: tires spin faster forward
+        else if (S.u < 0 && S.ww < 0) tw = Math.min(-S.ww * IW / h, TB * -S.u);    // brake: tires slow toward stopped
+        S.ww += tw / IW * h; tq -= tw;                                              // whatever twists the tires twists the truck the other way
+      } else tq += S.u * AIR_TQ * 4.5 * b.k2 * b.pow * (b.air || 1);
+    }
     S.vx += fx / m * h; S.vy += fy / m * h; S.om += tq / I * h;
     S.om *= 1 - .03 * h;
     S.x += S.vx * h; S.y += S.vy * h; S.th += S.om * h;
