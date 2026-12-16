@@ -37,11 +37,11 @@
         '<circle cx="75" cy="119" r="6" fill="#fff"/><circle cx="135" cy="119" r="6" fill="#fff"/><circle cx="65" cy="133" r="3" fill="#fff"/><circle cx="125" cy="133" r="3" fill="#fff"/>';
     return base({ fur: fur, line: line, belly: "#ffffff",
       earsBack: wing(-1) + wing(1) +
-        blobs([[34, 96, 22], [26, 124, 22], [30, 152, 20], [42, 176, 16], [48, 74, 20]], L) +      // mane down the left side
-        blobs([[166, 96, 22], [174, 124, 22], [170, 152, 20], [158, 176, 16], [152, 74, 20]], R),  // and the right side
+        (o.mane || (blobs([[34, 96, 22], [26, 124, 22], [30, 152, 20], [42, 176, 16], [48, 74, 20]], L) +      // mane down the left side
+        blobs([[166, 96, 22], [174, 124, 22], [170, 152, 20], [158, 176, 16], [152, 74, 20]], R))),  // and the right side
       earsFront: '<path d="M56 74 L54 40 L80 60 Z M144 74 L146 40 L120 60 Z" fill="' + fur + '" stroke="' + line + '" stroke-width="2.5"/>',
       face: '<path d="M90 150 Q95 157 100 150 Q105 157 110 150" stroke="#2b1d22" stroke-width="3" fill="none" stroke-linecap="round"/>' + (o.extra || ""),
-      top: blobs([[78, 60, 13], [92, 52, 13], [108, 52, 13], [122, 60, 13]], L) +   // fluffy bangs
+      top: (o.bangs !== undefined ? o.bangs : blobs([[78, 60, 13], [92, 52, 13], [108, 52, 13], [122, 60, 13]], L)) +   // fluffy bangs
         (o.hat || ('<path d="M90 56 L100 6 L110 56 Z" fill="' + (o.horn || "#fff6c9") + '" stroke="#d6b84a" stroke-width="2"/>' +
           '<g stroke="#e6c95a" stroke-width="2.5"><path d="M93 44 L107 39"/><path d="M95 32 L105 28"/><path d="M97 20 L103 17"/></g>')) +
         eyes });
@@ -149,6 +149,29 @@
         hat: '<g transform="rotate(-16 100 50)"><path d="M58 66 Q100 -10 150 58 Z" fill="#e53935" stroke="#a11d1d" stroke-width="2.5"/><circle cx="104" cy="8" r="12" fill="#fff"/>' +
           '<rect x="52" y="56" width="104" height="18" rx="9" fill="#fff"/></g>',
         extra: '<g fill="#fff" stroke="#9ccbe8" stroke-width="1"><path d="M40 196 l4 10 l10 -4 l-4 10 l10 4 l-10 4 l4 10 l-10 -4 l-4 10 l-4 -10 l-10 4 l4 -10 l-10 -4 l10 -4 l-4 -10 l10 4 z"/><path d="M166 182 l3 7 l7 -3 l-3 7 l7 3 l-7 3 l3 7 l-7 -3 l-3 7 l-3 -7 l-7 3 l3 -7 l-7 -3 l7 -3 l-3 -7 l7 3 z"/></g>' });
+    } },
+    /* Pumpkin, by Tevy: the Halloween unicorn. Orange like a pumpkin, with pumpkin ridges, a green stem and leaf, and a jack-o'-lantern smile. Only comes at Halloween. */
+    pumpkin: { name: "Pumpkin", animal: "unicorn", season: "halloween", art: function () {
+      return tevyUni({ fur: "#ff9a3c", line: "#d4661a", maneL: "#e8741f", maneR: "#e8741f",
+        bangs: '<g fill="none" stroke="#e07a24" stroke-width="3"><path d="M70 66 Q60 118 72 176"/><path d="M130 66 Q140 118 128 176"/></g>' +
+          '<path d="M96 54 Q94 40 104 32" stroke="#3f8f2e" stroke-width="7" fill="none" stroke-linecap="round"/><path d="M104 40 C116 28 132 34 128 44 C120 48 110 46 104 40Z" fill="#5fd068"/>',
+        extra: '<path d="M84 160 L92 166 L100 160 L108 166 L116 160 Q100 178 84 160Z" fill="#7a3d0a"/>' });
+    } },
+    /* Gobbles, by Tevy: the Thanksgiving unicorn who looks like a turkey. Brown, with a big fan of red, orange and yellow tail feathers behind her. Only comes at Thanksgiving. */
+    gobbles: { name: "Gobbles", animal: "unicorn", season: "thanksgiving", art: function () {
+      var fan = "", cols = ["#e53935", "#ff8a2a", "#ffc21a", "#8d5a2b", "#e53935", "#ff8a2a", "#ffc21a", "#8d5a2b", "#e53935"];
+      for (var i = 0; i < 9; i++) { var a = Math.PI * (1.05 + i * 0.1125), x = (100 + Math.cos(a) * 92).toFixed(1), y = (150 + Math.sin(a) * 92).toFixed(1);
+        fan += '<ellipse cx="' + x + '" cy="' + y + '" rx="22" ry="44" fill="' + cols[i] + '" stroke="#6b3d14" stroke-width="2" transform="rotate(' + (a * 180 / Math.PI + 90).toFixed(1) + ' ' + x + ' ' + y + ')"/>'; }
+      return tevyUni({ fur: "#c08048", line: "#8a5326", maneL: "#8d5a2b", maneR: "#8d5a2b", mane: fan, bangs: "",
+        extra: '<path d="M96 146 L104 146 L100 154 Z" fill="#ffb02e"/><path d="M104 150 Q112 156 108 168 Q100 164 104 150Z" fill="#e53935"/>' });
+    } },
+    /* Heartie, by Tevy: the Valentine's Day unicorn. Pink, and her hair is made of hearts. Only comes for Valentine's Day. */
+    heartie: { name: "Heartie", animal: "unicorn", season: "valentine", art: function () {
+      var heart = function (x, y, r, c) { return '<path transform="translate(' + x + ' ' + y + ') scale(' + (r / 10) + ')" d="M0 -3 C-3 -11 -13 -10 -12 -1 C-11 6 -3 10 0 14 C3 10 11 6 12 -1 C13 -10 3 -11 0 -3Z" fill="' + c + '" stroke="#c2185b" stroke-width="' + (15 / r) + '"/>'; };
+      var hs = function (pts) { var s = ""; pts.forEach(function (q, i) { s += heart(q[0], q[1], q[2], ["#ff4f8b", "#ff8fb8", "#e91e63"][i % 3]); }); return s; };
+      return tevyUni({ fur: "#ffe1ee", line: "#f29bbf", maneL: "#ff4f8b", maneR: "#ff8fb8", horn: "#ffd1e3",
+        mane: hs([[36, 92, 20], [28, 122, 20], [32, 152, 18], [44, 178, 14], [50, 70, 18], [164, 92, 20], [172, 122, 20], [168, 152, 18], [156, 178, 14], [150, 70, 18]]),
+        bangs: hs([[78, 62, 12], [94, 54, 12], [110, 54, 12], [124, 62, 12]]) });
     } },
     /* Shooting Star: drawn by Tevy, cleaned up. Flying unicorn with a gold striped horn, an extra-long blue/green/pink mane
        that comes out behind the horn and flows down one side (pink in front of the ear), little wings, round tummy.
