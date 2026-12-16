@@ -121,6 +121,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, arrayUnion, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { ROSTER, DEALERS, CASINO, casinoDoc, withCasino, chairForSeat, clockStart } from "./pt-people.js";   // 200 test players, 10 test dealers
+import { cashSettings, gameDay, cashDocName, newId, usd, cashTotals, cashLevel, LEVEL_TEXT, LEVEL_COLOR, DEALER_MAX } from "./pt-cash.js";   // buy-ins for Title 31
 const FLOOR = new URLSearchParams(location.search).has("floor");   // opened from the Floor page: floor-man extras
 if (FLOOR) { document.getElementById("floorBar").hidden = false; document.getElementById("floorBack").href = withCasino("./floor.html"); }
 import { RAIL_BLACK, tgPath, tgBackPath, tgRailPath } from "./pt-tables.js";   // master table shapes
@@ -179,6 +180,15 @@ const guestIn = n => (Object.entries(guests).find(([, g]) => g && !g.end && g.t 
 const saveGuest = (id, g) => { guests[id] = g; draw(); setDoc(GUESTREF, { [id]: g }, { merge: true }).catch(fail); };
 const endGuest = id => { if (guests[id] && !guests[id].end) saveGuest(id, { ...guests[id], end: Date.now() }); };
 const dealerOn = () => Object.keys(DEALERS).find(d => onT(get(d)));
+/* Cash for Title 31 (pt-cash.js): the dealer enters buy-ins from the seat menu. Totals are per player, per game day,
+   and include what the cage and other tables entered. */
+let cashSet = cashSettings({}), cashDay = "", cashTx = {}, cashStop = null;
+function watchCash() {   // follow the current game day's record (it changes at the hour set on the Cage page)
+  const d = gameDay(Date.now(), cashSet.dayStart); if (d === cashDay) return;
+  cashDay = d; cashTx = {}; if (cashStop) cashStop();
+  cashStop = onSnapshot(doc(db, "playerTracker", cashDocName(d)), s => { cashTx = (s.exists() && s.data().tx) || {}; }, () => {});
+}
+const cashIn = c => (cashTotals(cashTx)[c] || { in: 0 }).in;
 const fail = () => { $("warn").style.display = "block"; };
 
 function logEvent(c, a, w) { setDoc(LOGREF, { events: arrayUnion({ c, a, t: Date.now(), ...(w || {}) }) }, { merge: true }).catch(fail); }   // w = { tb, sn } when seated
@@ -530,8 +540,10 @@ function openSeat(n) {
   /* Moving/swapping seats: drag the player's name on the table (see dragName below). */
   showModal(`<div class="mt">Seat ${n}: ${esc(shortName(c))}</div>
     <div class="ln"><span>Seated for</span><b>${fmtHrs(seatedMs(p))}</b></div>
+    <div class="ln"><span>Cash in, this game day</span><b style="color:${LEVEL_COLOR[cashLevel(cashIn(c), cashSet)]}">${usd(cashIn(c))}${cashLevel(cashIn(c), cashSet) ? " &middot; " + LEVEL_TEXT[cashLevel(cashIn(c), cashSet)] : ""}</b></div>
     ${p.breakAt ? `<div class="ln"><span>On break for</span><b style="color:${seatColor(p)}">${fmtHrs(Date.now() - p.breakAt)}</b></div>` : ""}
     ${TB.shape === "oval" ? "" : `<button class="wager" id="wgOpen"><span>Wager</span><b>${p.wager ? "$" + esc(p.wager) : "Tap"}</b></button>`}   <!-- poker tables: no wager -->
+    <button class="wager" id="buyOpen"><span>Buy-in</span><b>Tap</b></button>
     <div class="grid" style="margin-top:14px">${p.breakAt ? `<button class="btn ok huge" id="brkBtn">Back from break</button>` : `<button class="btn huge" id="brkBtn">Break</button>`}
       <button class="btn ghost" id="outBtn">Log out</button></div>`);
   $("brkBtn").onclick = () => {
@@ -541,6 +553,7 @@ function openSeat(n) {
     closeModal();
   };
   if ($("wgOpen")) $("wgOpen").onclick = () => openPad(c, n);   // poker tables have no Wager button
+  $("buyOpen").onclick = () => openBuy(c, n);
   $("outBtn").onclick = () => {
     const q = get(c);
     save(c, { status: "out", totalMs: liveMs(q), seat: null, since: null, waitAt: null, wager: null, breakAt: null, sessionMs: 0 },
@@ -619,6 +632,43 @@ const endNameDrag = e => {
 };
 addEventListener("pointerup", endNameDrag);
 addEventListener("pointercancel", endNameDrag);
+
+/* Buy-in at the table (cash for chips), for Title 31. No typing: tap the thousands (1 to 5), and .5 for $500 more.
+   Over $5,000 the dealer calls the floor. Goes on the game day's cash record (Cage page) and in the player's log. */
+function openBuy(c, n) {
+  let th = 0, half = false;
+  const over = () => th * 1000 + (half ? 500 : 0) > DEALER_MAX, amount = () => Math.min(DEALER_MAX, th * 1000 + (half ? 500 : 0));
+  showModal(`<div class="mt">Buy-in: ${esc(shortName(c))}</div>
+    <div class="ln"><span>Cash in, this game day</span><b>${usd(cashIn(c))}</b></div>
+    <div class="padv" id="buyV"></div>
+    <div class="pad">${[1, 2, 3, 4, 5].map(k => `<button data-th="${k}">${k}</button>`).join("")}<button data-half="1">.5</button></div>
+    <p class="note" id="buyMsg" style="min-height:1.5em;margin:8px 0 0">1 to 5 = thousands. .5 = $500 more.</p>
+    <div class="grid"><button class="btn" id="buySave" style="flex:1">Save buy-in</button><button class="btn ghost" id="buyFloor">Over 5: call floor</button><button class="btn ghost" id="buyBack">Back</button></div>`);
+  const show = () => {
+    $("buyV").textContent = usd(amount());
+    $("mbody").querySelectorAll("[data-th]").forEach(b => { const on = +b.dataset.th === th; b.style.background = on ? "var(--gold)" : ""; b.style.color = on ? "#000" : ""; });
+    const hb = $("mbody").querySelector("[data-half]"); hb.style.background = half ? "var(--gold)" : ""; hb.style.color = half ? "#000" : "";
+    $("buyMsg").textContent = over() ? "Over $5,000: call the floor." : "1 to 5 = thousands. .5 = $500 more.";
+  };
+  show();
+  $("mbody").querySelectorAll("[data-th]").forEach(b => b.onclick = () => { th = th === +b.dataset.th ? 0 : +b.dataset.th; show(); });
+  $("mbody").querySelector("[data-half]").onclick = () => { half = !half; show(); };
+  $("buyBack").onclick = () => openSeat(n);
+  $("buyFloor").onclick = () => {
+    setDoc(CALLREF, { ["c" + Date.now()]: { t: T, kind: "floor", at: Date.now(), seat: n, why: "Buy-in over $5,000" } }, { merge: true })
+      .then(() => { $("buyMsg").textContent = "Floor called for a buy-in over $5,000."; }, fail);
+  };
+  $("buySave").onclick = () => {
+    const a = amount(); if (!a) { $("buyMsg").textContent = "Tap an amount first."; return; }
+    if (over()) { $("buyMsg").textContent = "Over $5,000: call the floor."; return; }
+    watchCash();
+    const d = dealerOn(), id = newId(), t = { c, n: nameOf(c), k: "in", a, at: Date.now(), by: "dealer", tb: T, sn: n }; if (d) t.who = DEALERS[d];
+    cashTx[id] = t;
+    setDoc(doc(db, "playerTracker", cashDocName(cashDay)), { tx: { [id]: t } }, { merge: true }).catch(fail);
+    logEvent(c, "Bought in " + usd(a) + " (seat " + n + ")", { tb: T, sn: n });
+    openSeat(n);
+  };
+}
 
 /* Number pad for the wager. */
 function openPad(c, n, gid) {   // gid: a guest's wager instead of a player's
@@ -760,6 +810,8 @@ onAuthStateChanged(getAuth(app), async u => {
   onSnapshot(doc(db, "playerTracker", "tables"), snap => { tables = snap.exists() ? snap.data() : {}; }, () => {});
   onSnapshot(doc(db, "playerTracker", "layout"), snap => { layout = snap.exists() ? snap.data() : {}; }, () => {});   // where table 1's chairs are
   onSnapshot(GUESTREF, snap => { guests = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+  onSnapshot(doc(db, "playerTracker", "cash"), snap => { cashSet = cashSettings(snap.exists() ? snap.data() : {}); watchCash(); }, () => {});   // game day hour, log line
+  watchCash(); setInterval(watchCash, 60000);
   onSnapshot(REQREF, snap => { requests = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});

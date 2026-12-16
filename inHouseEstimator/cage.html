@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Cage</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Cage (Player Tracker): cash tracking for Title 31.
+   Cage tab: look a player up, enter chips sold (cash in) or chips cashed (cash out) with the exact amount; their running
+     total for the game day turns yellow at the log line and red close to $10,000.
+   Suspicious activity tab: the day's notes (SAR section), for floor and compliance staff.
+   Daily report tab: the game day's totals, the multiple transaction log, anyone over $10,000 and the suspicious activity notes.
+   Settings tab: the hour the game day starts and stops, the log line, the red warning line.
+   Dealers enter buy-ins on Dealer Control (same data); the test casino fills it in too. Data and math: pt-cash.js. */
+.daybar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.daybar b{font-size:18px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.chip{height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:#fff;font:700 15px system-ui,sans-serif;cursor:pointer}
+.chip.on{background:var(--gold);border-color:var(--gold);color:#000}
+.box{margin-bottom:14px}
+.who{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.who input{max-width:260px}
+.hit{display:flex;align-items:center;gap:10px;padding:12px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.hit:last-child{border-bottom:0}
+.hit .nm{flex:1;min-width:0}
+.hit .nm b{display:block}
+.hit .nm span{font-size:13px;color:var(--muted)}
+.amt{font-weight:700;white-space:nowrap;text-align:right}
+.amt small{display:block;font-weight:600;font-size:12px;color:var(--muted)}
+.tag{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 10px;white-space:nowrap}
+.tag.mtl{background:#facc15;color:#000}.tag.warn,.tag.ctr{background:#f87171;color:#000}.tag.test{background:rgba(255,255,255,.15);color:#fff}
+.phead{display:flex;align-items:flex-start;gap:10px;margin-bottom:12px}
+.phead b{font-size:22px}
+.tot2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.tot{border:2px solid var(--line);border-radius:14px;padding:12px}
+.tot span{display:block;font-size:13px;color:var(--muted)}
+.tot b{display:block;font-size:30px;line-height:1.2}
+.tot i{display:block;font-style:normal;font-weight:700;font-size:14px;min-height:20px}
+.tot.mtl{border-color:#facc15}.tot.mtl b,.tot.mtl i{color:#facc15}
+.tot.warn,.tot.ctr{border-color:#f87171}.tot.warn b,.tot.warn i,.tot.ctr b,.tot.ctr i{color:#f87171}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.two .btn{height:56px;font-size:16px;white-space:normal;line-height:1.15}
+#amt{height:60px;font-size:26px;font-weight:700;text-align:center}
+#msg{min-height:22px;font-weight:600}
+.tx{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:15px}
+.tx:last-child{border-bottom:0}
+.tx .w{flex:1;min-width:0;color:var(--muted);font-size:13px}
+.tx.void b,.tx.void .w{text-decoration:line-through;opacity:.55}
+.undo{background:none;border:1px solid var(--line);color:var(--muted);border-radius:8px;height:32px;padding:0 10px;font:600 13px system-ui,sans-serif;cursor:pointer}
+textarea{display:block;width:100%;min-height:110px;background:var(--field);color:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;font:16px system-ui,sans-serif}
+.form{display:grid;gap:10px}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.num{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.num span{display:block;font-size:13px;color:var(--muted)}
+.num b{font-size:24px}
+table{border-collapse:collapse;width:100%}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;font-size:14px;vertical-align:top}
+th{color:var(--gold);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+td.r,th.r{text-align:right;white-space:nowrap}
+.sub td{font-size:13px;color:var(--muted);border-bottom:0;padding-top:2px;padding-bottom:2px}
+.scroll{overflow:auto}
+.set{display:grid;grid-template-columns:minmax(0,1fr) 170px;gap:10px;align-items:center;margin-bottom:12px}
+.warnline{color:var(--bad);font-weight:700;margin-bottom:10px}
+h2{font-size:18px;margin:20px 0 8px;color:var(--gold)}
+@media (max-width:560px){.tot b{font-size:24px}.set{grid-template-columns:1fr}}
+@media print{
+  body{background:#fff;color:#000;padding:0}
+  .noprint,.back,.chips,.daybar button,#pt-logo-badge{display:none!important}
+  .box,.num{background:#fff;border-color:#999}
+  th{color:#000}.hint,.num span,.sub td,.tx .w{color:#333}
+  th,td{border-color:#999}
+  h1,h2,.top h1{color:#000}
+  .tag{border:1px solid #000;background:#fff!important;color:#000!important}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" data-p="player-tracker-hub.html" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a>
+  <div class="top"><h1>Cage</h1></div>
+  <div class="warnline" id="warn" hidden>Not syncing with the server.</div>
+  <div class="daybar"><button class="btn ghost sm" id="prev">&lsaquo;</button><b id="dayLbl"></b><button class="btn ghost sm" id="next">&rsaquo;</button><button class="btn sm" id="todayBtn" hidden>Today</button><span class="hint" id="dayHrs"></span></div>
+  <div class="chips noprint" id="tabs"><button class="chip on" data-tab="cage">Cage</button><button class="chip" data-tab="sar">Suspicious activity</button><button class="chip" data-tab="report">Daily report</button><button class="chip" data-tab="set">Settings</button></div>
+  <div class="who noprint"><span class="lbl">Your name</span><input id="who" placeholder="Who is entering this" autocomplete="off" maxlength="40"></div>
+
+  <!-- Cage: look a player up, enter cash in or cash out -->
+  <section id="tab-cage">
+    <div class="box" id="pBox" hidden>
+      <div class="phead"><div style="flex:1;min-width:0"><b id="pName"></b><div class="hint" id="pSub"></div></div><button class="x" id="pClose" title="Close">&times;</button></div>
+      <div class="tot2">
+        <div class="tot" id="pInBox"><span>Cash in, this game day</span><b id="pIn">$0</b><i id="pInTxt"></i></div>
+        <div class="tot" id="pOutBox"><span>Cash out, this game day</span><b id="pOut">$0</b><i id="pOutTxt"></i></div>
+      </div>
+      <div id="entry">
+        <input id="amt" inputmode="decimal" placeholder="Exact amount" autocomplete="off">
+        <div class="two"><button class="btn" id="sold">Chips sold<br>(cash in)</button><button class="btn ghost" id="cashed">Chips cashed<br>(cash out)</button></div>
+        <div id="msg"></div>
+      </div>
+      <div class="hint" id="pastNote" hidden>This is an earlier game day. Tap Today to enter cash.</div>
+      <div class="lbl" style="margin-top:12px">This game day</div>
+      <div id="pList"></div>
+    </div>
+    <input id="q" type="search" placeholder="Find a player: name, card # or phone" autocomplete="off" style="margin-bottom:12px">
+    <div class="box" id="hitsBox"><div class="lbl" id="hitsLbl"></div><div id="hits"></div></div>
+  </section>
+
+  <!-- Suspicious activity: the day's notes -->
+  <section id="tab-sar" hidden>
+    <div class="box">
+      <div class="hint" style="margin-bottom:12px">For floor and compliance staff. Never tell a player that a note or a report was written about them. This page has no login yet, so use test names only for now.</div>
+      <div class="form noprint" id="sarForm">
+        <input id="sarPlayer" placeholder="Player (name or card #)" autocomplete="off" list="names"><datalist id="names"></datalist>
+        <input id="sarAmt" inputmode="decimal" placeholder="Amount (if there is one)" autocomplete="off">
+        <textarea id="sarNote" placeholder="What happened"></textarea>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn" id="sarSave">Save note</button><span class="hint" id="sarMsg"></span></div>
+      </div>
+      <div class="hint" id="sarPast" hidden>This is an earlier game day. Tap Today to write a note.</div>
+    </div>
+    <div class="box"><div class="lbl">Notes for this game day</div><div id="sarList"></div></div>
+  </section>
+
+  <!-- Daily report -->
+  <section id="tab-report" hidden>
+    <p class="noprint" style="margin:0 0 12px"><button class="btn sm" id="print">Print</button></p>
+    <div id="report"></div>
+  </section>
+
+  <!-- Settings -->
+  <section id="tab-set" hidden>
+    <div class="box">
+      <div class="set"><div><b>Game day starts at</b><div class="hint" id="stopTxt"></div></div><select id="sDay"></select></div>
+      <div class="set"><div><b>Log line (MTL)</b><div class="hint">A player goes on the log when one cash transaction is this much, or several add up to it in a game day. The total turns yellow.</div></div><input id="sMtl" inputmode="numeric" autocomplete="off"></div>
+      <div class="set"><div><b>Red warning</b><div class="hint">The total turns red here, before it reaches $10,000.</div></div><input id="sWarn" inputmode="numeric" autocomplete="off"></div>
+      <div class="hint">More than $10,000 cash in, or cash out, by one player in one game day needs a currency transaction report. That line is set by federal rule and can't be changed here.</div>
+      <div class="hint" id="setMsg" style="margin-top:8px;font-weight:600"></div>
+    </div>
+  </section>
+</div>
+<script type="module">
+import { doc as fsDoc, arrayUnion } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { CASINO, CASINO_NAME, ROSTER, TEST_PHONES, casinoDoc } from "./pt-people.js";
+import { db, setDoc, sub, esc, $, ROSTREF, PROFREF } from "./tourney.js";
+import { cashSettings, gameDay, dayBounds, shiftDay, cashDocName, newId, parseAmount, usd, hourLabel, dayLabel, timeLabel, cashTotals, cashLevel, playerLevel, onLog, LEVEL_TEXT, CTR } from "./pt-cash.js";
+
+document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
+const R = n => casinoDoc(fsDoc)(db, "playerTracker", n);
+const fail = () => { $("warn").hidden = false; };
+const digitsOf = v => String(v || "").replace(/\D/g, "");
+const fmtPhone = d => d && d.length === 10 ? "(" + d.slice(0, 3) + ") " + d.slice(3, 6) + "-" + d.slice(6) : "";
+
+let S = cashSettings({}), day = gameDay(Date.now(), S.dayStart), follow = true;   // follow = stay on the current game day as it rolls over
+let data = {}, roster = {}, profiles = {}, sel = null, tab = "cage", stop = null;
+const today = () => gameDay(Date.now(), S.dayStart);
+const nameOf = c => (profiles[c] && profiles[c].name) || (roster[c] && roster[c].name) || ROSTER[c] || c;
+const phoneOf = c => digitsOf((profiles[c] && profiles[c].phone) || TEST_PHONES[c] || "");
+const allCards = () => Object.keys(ROSTER).concat(Object.keys(roster).filter(k => !ROSTER[k]));
+const who = () => $("who").value.trim().slice(0, 40);
+try { $("who").value = localStorage.getItem("ptCashWho") || ""; } catch (e) {}
+$("who").oninput = () => { try { localStorage.setItem("ptCashWho", who()); } catch (e) {} };
+
+/* ---- which game day is on screen ---- */
+function setDay(d) {
+  day = d; follow = d === today(); data = {};
+  if (stop) stop();
+  stop = sub(R(cashDocName(d)), v => { $("warn").hidden = true; data = v; draw(); }, fail);
+  draw();
+}
+$("prev").onclick = () => setDay(shiftDay(day, -1));
+$("next").onclick = () => { if (day < today()) setDay(shiftDay(day, 1)); };
+$("todayBtn").onclick = () => setDay(today());
+setInterval(() => { if (follow && day !== today()) setDay(today()); }, 30000);   // the game day rolled over
+
+/* ---- tabs ---- */
+const TABS = ["cage", "sar", "report", "set"];
+function setTab(t) { tab = TABS.includes(t) ? t : "cage"; document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  TABS.forEach(x => { $("tab-" + x).hidden = x !== tab; }); try { history.replaceState(null, "", "#" + tab); } catch (e) {} draw(); }
+$("tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) setTab(b.dataset.tab); };
+
+const tagOf = lv => lv ? `<span class="tag ${lv}">${LEVEL_TEXT[lv]}</span>` : "";
+const txLine = ([id, t], canUndo) => `<div class="tx${t.void ? " void" : ""}"><b>${t.k === "out" ? "Out" : "In"} ${usd(t.a)}</b>
+  <span class="w">${timeLabel(t.at)} &middot; ${t.by === "dealer" || t.tb ? "Table " + esc(t.tb || "?") + (t.sn ? ", seat " + esc(t.sn) : "") : "Cage"}${t.who ? " &middot; " + esc(t.who) : ""}${t.sim ? " &middot; test" : ""}${t.void ? " &middot; taken back" : ""}</span>
+  ${canUndo && !t.void ? `<button class="undo noprint" data-undo="${esc(id)}">Take back</button>` : ""}</div>`;
+
+/* ---- Cage tab ---- */
+function drawCage(T) {
+  const live = day === today();
+  /* the player that's open */
+  $("pBox").hidden = !sel;
+  if (sel) {
+    const p = T[sel] || { in: 0, out: 0, list: [] }, ph = phoneOf(sel);
+    $("pName").textContent = nameOf(sel);
+    $("pSub").textContent = "#" + sel + (ph ? " · " + fmtPhone(ph) : "");
+    [["In", p.in], ["Out", p.out]].forEach(([k, v]) => { const lv = cashLevel(v, S);
+      $("p" + k).textContent = usd(v); $("p" + k + "Txt").textContent = LEVEL_TEXT[lv]; $("p" + k + "Box").className = "tot " + lv; });
+    $("entry").hidden = !live; $("pastNote").hidden = live;
+    $("pList").innerHTML = p.list.length ? p.list.map(x => txLine(x, live)).join("") : `<div class="hint">Nothing yet.</div>`;
+    preview();
+  }
+  /* the list: search results, or everyone on the log */
+  const q = $("q").value.trim().toLowerCase(), qd = digitsOf(q);
+  let cards;
+  if (q) { cards = allCards().filter(c => nameOf(c).toLowerCase().includes(q) || (qd && (c.includes(qd) || phoneOf(c).includes(qd)))).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+    $("hitsLbl").textContent = cards.length + (cards.length === 1 ? " player" : " players"); cards = cards.slice(0, 40); }
+  else { cards = Object.values(T).filter(p => onLog(p, S)).sort((a, b) => Math.max(b.in, b.out) - Math.max(a.in, a.out)).map(p => p.c);
+    $("hitsLbl").textContent = "On the log this game day (" + usd(S.mtl) + " or more): " + cards.length; }
+  $("hits").innerHTML = cards.length ? cards.map(c => { const p = T[c], ph = phoneOf(c);
+    return `<div class="hit" data-c="${esc(c)}"><div class="nm"><b>${esc(nameOf(c))}</b><span>#${esc(c)}${ph ? " &middot; " + fmtPhone(ph) : ""}</span></div>
+      ${p ? `<div class="amt">In ${usd(p.in)}<small>Out ${usd(p.out)}</small></div>${tagOf(playerLevel(p, S))}` : ""}</div>`; }).join("")
+    : `<div class="hint">${q ? "No players match." : "Nobody yet."}</div>`;
+}
+$("q").oninput = () => draw();
+$("hits").onclick = e => { const h = e.target.closest("[data-c]"); if (!h) return; sel = h.dataset.c; $("amt").value = ""; $("msg").textContent = ""; draw(); $("pBox").scrollIntoView({ block: "nearest" }); if (day === today()) $("amt").focus(); };
+$("pClose").onclick = () => { sel = null; draw(); };
+/* While typing: what the totals would become. */
+function preview() {
+  const a = parseAmount($("amt").value), p = cashTotals(data.tx)[sel] || { in: 0, out: 0 };
+  if (!a) { if (!$("msg").dataset.keep) $("msg").textContent = ""; return; }
+  delete $("msg").dataset.keep;
+  const i = cashLevel(p.in + a, S), o = cashLevel(p.out + a, S);
+  $("msg").style.color = ""; $("msg").innerHTML = "Sold: cash in becomes <b>" + usd(p.in + a) + "</b>" + (i ? " (" + LEVEL_TEXT[i].toLowerCase() + ")" : "") + ". Cashed: cash out becomes <b>" + usd(p.out + a) + "</b>" + (o ? " (" + LEVEL_TEXT[o].toLowerCase() + ")" : "") + ".";
+}
+$("amt").oninput = preview;
+function addCash(k) {
+  if (!sel) return;
+  const a = parseAmount($("amt").value);
+  const say = (t, c) => { $("msg").textContent = t; $("msg").style.color = c || ""; $("msg").dataset.keep = "1"; };
+  if (!a) { say("Type the exact amount first.", "#f87171"); $("amt").focus(); return; }
+  if (day !== today()) { setDay(today()); return; }
+  const id = newId(), t = { c: sel, n: nameOf(sel), k, a, at: Date.now(), by: "cage" }; if (who()) t.who = who();
+  (data.tx = data.tx || {})[id] = t;
+  setDoc(R(cashDocName(day)), { tx: { [id]: t } }, { merge: true }).catch(fail);
+  setDoc(R("log"), { events: arrayUnion({ c: sel, a: "Cage: " + (k === "in" ? "bought " + usd(a) + " in chips (cash in)" : "cashed " + usd(a) + " in chips (cash out)"), t: t.at }) }, { merge: true }).catch(() => {});
+  $("amt").value = "";
+  const p = cashTotals(data.tx)[sel], tot = k === "in" ? p.in : p.out, lv = cashLevel(tot, S);
+  draw();
+  say("Saved: " + usd(a) + (k === "in" ? " in" : " out") + ". " + (k === "in" ? "Cash in" : "Cash out") + " this game day: " + usd(tot) + (lv ? ". " + LEVEL_TEXT[lv] + "." : "."), lv === "mtl" ? "#facc15" : lv ? "#f87171" : "#4ade80");
+}
+$("sold").onclick = () => addCash("in");
+$("cashed").onclick = () => addCash("out");
+$("amt").onkeydown = e => { if (e.key === "Enter") e.preventDefault(); };   // Enter doesn't pick in or out for you
+/* Take back a wrong entry: it stays on the record, crossed out, and stops counting. */
+document.addEventListener("click", e => {
+  const u = e.target.closest("[data-undo]"), su = e.target.closest("[data-sundo]");
+  if (u && data.tx && data.tx[u.dataset.undo]) { const t = data.tx[u.dataset.undo];
+    if (!confirm("Take back " + (t.k === "out" ? "cash out " : "cash in ") + usd(t.a) + " for " + (t.n || t.c) + "?")) return;
+    const v = { void: true, voidAt: Date.now() }; if (who()) v.voidBy = who(); Object.assign(t, v);
+    setDoc(R(cashDocName(day)), { tx: { [u.dataset.undo]: v } }, { merge: true }).catch(fail); draw(); }
+  if (su && data.sar && data.sar[su.dataset.sundo]) { if (!confirm("Take back this note?")) return;
+    const v = { void: true, voidAt: Date.now() }; if (who()) v.voidBy = who(); Object.assign(data.sar[su.dataset.sundo], v);
+    setDoc(R(cashDocName(day)), { sar: { [su.dataset.sundo]: v } }, { merge: true }).catch(fail); draw(); }
+});
+
+/* ---- Suspicious activity tab ---- */
+const sarRows = () => Object.entries(data.sar || {}).filter(([, s]) => s && s.note).sort((a, b) => b[1].at - a[1].at);
+const sarLine = ([id, s], canUndo) => `<div class="tx${s.void ? " void" : ""}" style="align-items:flex-start"><div style="flex:1;min-width:0"><b>${esc(s.n || "No player named")}${s.c ? " <span class='hint'>#" + esc(s.c) + "</span>" : ""}${s.amt ? " &middot; " + usd(s.amt) : ""}</b>
+  <div>${esc(s.note)}</div><div class="w">${timeLabel(s.at)}${s.who ? " &middot; " + esc(s.who) : ""}${s.sim ? " &middot; test" : ""}${s.void ? " &middot; taken back" : ""}</div></div>
+  ${canUndo && !s.void ? `<button class="undo noprint" data-sundo="${esc(id)}">Take back</button>` : ""}</div>`;
+function drawSar() {
+  const live = day === today(), rows = sarRows();
+  $("sarForm").hidden = !live; $("sarPast").hidden = live;
+  $("sarList").innerHTML = rows.length ? rows.map(x => sarLine(x, live)).join("") : `<div class="hint">No notes for this game day.</div>`;
+}
+$("sarSave").onclick = () => {
+  const say = t => { $("sarMsg").textContent = t; };
+  const raw = $("sarPlayer").value.trim().slice(0, 80), note = $("sarNote").value.trim().slice(0, 2000), amt = parseAmount($("sarAmt").value);
+  if (!note) { say("Write what happened first."); $("sarNote").focus(); return; }
+  if (day !== today()) { setDay(today()); return; }
+  /* a typed name or card number that matches one player exactly is tied to that player */
+  const rl = raw.toLowerCase(), m = raw ? allCards().filter(c => c === raw || c === raw.replace(/^#/, "") || nameOf(c).toLowerCase() === rl) : [];
+  const c = m.length === 1 ? m[0] : "", id = newId(), s = { c, n: c ? nameOf(c) : raw, note, at: Date.now() }; if (amt) s.amt = amt; if (who()) s.who = who();
+  (data.sar = data.sar || {})[id] = s;
+  setDoc(R(cashDocName(day)), { sar: { [id]: s } }, { merge: true }).then(() => say("Saved."), () => { fail(); say("Couldn't save. Try again."); });
+  $("sarPlayer").value = $("sarAmt").value = $("sarNote").value = ""; draw();
+};
+
+/* ---- Daily report tab ---- */
+function drawReport(T) {
+  const P = Object.values(T), tx = Object.values(data.tx || {}).filter(t => t && !t.void && +t.a > 0), [a, b] = dayBounds(day, S.dayStart);
+  const sum = k => tx.filter(t => (t.k === "out") === (k === "out")).reduce((x, t) => x + +t.a, 0);
+  const log = P.filter(p => onLog(p, S)).sort((x, y) => Math.max(y.in, y.out) - Math.max(x.in, x.out)), ctr = P.filter(p => p.in > CTR || p.out > CTR), sar = sarRows().filter(([, s]) => !s.void);
+  const how = p => { const one = p.bigIn >= S.mtl || p.bigOut >= S.mtl; return one ? "One transaction of " + usd(Math.max(p.bigIn, p.bigOut)) : "Added up over " + p.count + " transactions"; };
+  $("report").innerHTML = `<div class="box"><b style="font-size:20px">${esc(CASINO_NAME)}: daily cash report</b>
+      <div class="hint">Game day ${dayLabel(day)}, ${hourLabel(S.dayStart)} to ${hourLabel(S.dayStart)} the next day${Date.now() < b ? " (still open)" : ""}. Log line ${usd(S.mtl)}.</div></div>
+    <div class="nums">${[["Cash in", usd(sum("in"))], ["Cash out", usd(sum("out"))], ["Transactions", tx.length], ["Players", P.filter(p => p.count).length], ["On the log", log.length], ["Over $10,000", ctr.length], ["Suspicious activity notes", sar.length]]
+      .map(([l, v]) => `<div class="num"><span>${l}</span><b>${v}</b></div>`).join("")}</div>
+    <h2>Over $10,000 (currency transaction report needed)</h2>
+    <div class="box">${ctr.length ? `<div class="scroll"><table><tr><th>Player</th><th class="r">Cash in</th><th class="r">Cash out</th></tr>${ctr.map(p => `<tr><td>${esc(p.n)} <span class="hint">#${esc(p.c)}</span></td><td class="r">${usd(p.in)}</td><td class="r">${usd(p.out)}</td></tr>`).join("")}</table></div>` : `<div class="hint">Nobody.</div>`}</div>
+    <h2>Multiple transaction log (${usd(S.mtl)} or more)</h2>
+    <div class="box">${log.length ? `<div class="scroll"><table><tr><th>Player</th><th class="r">Cash in</th><th class="r">Cash out</th><th>How</th><th>First</th><th>Last</th><th></th></tr>${log.map(p => `<tr><td>${esc(p.n)} <span class="hint">#${esc(p.c)}</span></td><td class="r">${usd(p.in)}</td><td class="r">${usd(p.out)}</td><td>${how(p)}</td><td>${timeLabel(p.first)}</td><td>${timeLabel(p.last)}</td><td>${tagOf(playerLevel(p, S))}</td></tr>
+        ${p.list.filter(([, t]) => !t.void).reverse().map(([, t]) => `<tr class="sub"><td colspan="7">${timeLabel(t.at)} &middot; ${t.k === "out" ? "out" : "in"} ${usd(t.a)} &middot; ${t.tb ? "table " + esc(t.tb) + (t.sn ? ", seat " + esc(t.sn) : "") : "cage"}${t.who ? " &middot; " + esc(t.who) : ""}${t.sim ? " &middot; test" : ""}</td></tr>`).join("")}`).join("")}</table></div>` : `<div class="hint">Nobody reached the log line.</div>`}</div>
+    <h2>Suspicious activity</h2>
+    <div class="box">${sar.length ? sar.map(x => sarLine(x, false)).join("") : `<div class="hint">No notes.</div>`}</div>`;
+}
+$("print").onclick = () => print();
+
+/* ---- Settings tab ---- */
+$("sDay").innerHTML = [...Array(24)].map((_, h) => `<option value="${h}">${hourLabel(h)}</option>`).join("");
+function drawSet() {
+  const f = document.activeElement;
+  if (f !== $("sDay")) $("sDay").value = S.dayStart;
+  if (f !== $("sMtl")) $("sMtl").value = usd(S.mtl);
+  if (f !== $("sWarn")) $("sWarn").value = usd(S.warn);
+  $("stopTxt").textContent = "It stops at " + hourLabel(S.dayStart) + " the next day. Anything before " + hourLabel(S.dayStart) + " counts toward the day before.";
+}
+const saveSet = patch => setDoc(R("cash"), patch, { merge: true }).then(() => { $("setMsg").textContent = "Saved."; }, () => { fail(); $("setMsg").textContent = "Couldn't save. Try again."; });
+$("sDay").onchange = () => saveSet({ dayStart: +$("sDay").value });
+$("sMtl").onchange = () => { const v = parseAmount($("sMtl").value); if (v) saveSet({ mtl: Math.round(v) }); else drawSet(); $("sMtl").blur(); };
+$("sWarn").onchange = () => { const v = parseAmount($("sWarn").value); if (v) saveSet({ warn: Math.round(v) }); else drawSet(); $("sWarn").blur(); };
+
+function draw() {
+  const T = cashTotals(data.tx), live = day === today();
+  $("dayLbl").textContent = "Game day " + dayLabel(day); $("dayHrs").textContent = hourLabel(S.dayStart) + " to " + hourLabel(S.dayStart);
+  $("todayBtn").hidden = live; $("next").disabled = live; $("next").style.opacity = live ? .35 : 1;
+  if (tab === "cage") drawCage(T); else if (tab === "sar") drawSar(); else if (tab === "report") drawReport(T); else drawSet();
+}
+
+/* ---- start (no login for now: Player Tracker is open to anyone with the link while testing) ---- */
+sub(R("cash"), v => { const was = S.dayStart; S = cashSettings(v); if (follow && (S.dayStart !== was || day !== today())) setDay(today()); else draw(); }, fail);
+sub(ROSTREF, v => { roster = v; fillNames(); draw(); });
+sub(PROFREF, v => { profiles = v; draw(); });
+function fillNames() { $("names").innerHTML = allCards().map(c => `<option value="${esc(nameOf(c))}">`).join(""); }
+fillNames();
+setDay(day);
+setTab((location.hash || "").slice(1));
+</script>
+<script src="pt-logo.js"></script>
+</body>
+</html>

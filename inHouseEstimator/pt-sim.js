@@ -16,6 +16,7 @@ import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc } fro
 import { POKER_GAMES } from "./pg-menu.js";
 import { SIM_PERSONA, ROSTER, DEALERS, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
+import { cashSettings, gameDay, cashDocName, newId, SAR_MIN } from "./pt-cash.js";   // cash record for Title 31 (Cage page)
 
 const BASE = CASINO !== "edh" ? {} : {
   1: { game: "Blackjack", seats: [1, 2, 3, 4, 5, 6, 7] }, 2: { game: "Baccarat", seats: [1, 2, 3, 5, 6, 7, 8] },
@@ -109,6 +110,14 @@ export function startSim(dbIn, onStatus) {
     const freeSeats = (n, t) => t.seats.filter(s => !seated(n, s) && !Object.values(guests).some(g => g && !g.end && +g.t === +n && g.s === s));
     const log = (c, a, w) => setDoc(R("log"), { events: arrayUnion({ c, a, t: Date.now(), sim: true, ...(w || {}) }) }, { merge: true }).catch(fail);
     const save = (c, p) => { state[c] = p; setDoc(R("poc"), { [c]: p }, { merge: true }).catch(fail); };
+    /* Cash for Title 31 (pt-cash.js, Cage page): test players' buy-ins, re-buys and cash-outs of $500 or more go on the
+       game day's cash record, like a dealer or the cage entering them. Now and then a big player buys in, barely plays and
+       cashes out; the floor writes that up as a suspicious activity note. */
+    let cashSet = {};
+    const cashRef = () => R(cashDocName(gameDay(Date.now(), cashSettings(cashSet).dayStart)));
+    const cash = (c, k, a, w) => { if (!(a >= 500)) return;
+      setDoc(cashRef(), { tx: { [newId()]: { c, n: ROSTER[c] || c, k, a: Math.round(a), at: Date.now(), by: k === "in" ? "dealer" : "cage", sim: true, ...(w || {}) } } }, { merge: true }).catch(fail); };
+    const sarNote = (c, amt, note) => setDoc(cashRef(), { sar: { [newId()]: { c, n: ROSTER[c] || c, amt: Math.round(amt), note, who: "Floor (test)", at: Date.now(), sim: true } } }, { merge: true }).catch(fail);
     const liveMs = p => (p.totalMs || 0) + (p.status === "seated" && p.since ? Date.now() - p.since : 0);
     const gidFor = name => { let g = Object.entries(games).find(([, v]) => v && v.name === name); if (g) return g[0];
       const id = "g" + Date.now().toString(36); games[id] = { name, at: Date.now() }; setDoc(R("waitgames"), { [id]: games[id] }, { merge: true }).catch(fail); return id; };
@@ -134,16 +143,21 @@ export function startSim(dbIn, onStatus) {
     function sit(c, n, s, t) {
       const p = state[c] || { status: "out", totalMs: 0 }, T = typeOf(c), now = Date.now();
       const money = moneyIn(c, T, t);
-      save(c, { ...p, ...money, simPlayed: now, status: "seated", seat: s, table: +n, since: null, waitAt: null, breakAt: now, sessionMs: 0, chair: null, sim: true,
+      if (money.simBuy >= SAR_MIN && Math.random() < .12) { money.simQuickMin = Math.round(rnd(6, 14)); money.simQuick = now + money.simQuickMin * MIN; }   // buys in big, leaves after a few minutes
+      cash(c, "in", money.simBuy - (p.simKeep || 0), { tb: +n, sn: s });   // chips they kept when their last table closed aren't new cash
+      save(c, { ...p, ...money, simKeep: null, simPlayed: now, status: "seated", seat: s, table: +n, since: null, waitAt: null, breakAt: now, sessionMs: 0, chair: null, sim: true,
         simSit: now,   /* sits down right after logging in (next tick) */ simEnd: Math.min(now + stayHours(c, T) * 60 * MIN, Math.max(now + 30 * MIN, jobCurfew(c, new Date(now)))), simNext: null });   // work in the morning: they head home by their usual time
       log(c, "Logged in at seat " + s + ", walking to the seat", { tb: +n, sn: s });
       log(c, (t.poker ? "Bought in $" : "Brought $") + money.simBank + (t.poker ? "" : ", betting about $" + money.simBet + " a hand"), { tb: +n, sn: s });
       if (!t.poker && T.bet[1]) { const b = Math.round(rnd(T.bet[0], T.bet[1]) / 5) * 5; log(c, "Wager $" + b + " (seat " + s + ")"); }
     }
     function leave(c, why) { const p = state[c]; if (!p || p.status !== "seated") return;
-      if (p.simBuy) { const net = (p.simBank || 0) - p.simBuy - (p.simRebought || 0); log(c, "Cashed out $" + Math.max(0, p.simBank || 0) + " (" + (net >= 0 ? "up $" + net : "down $" + -net) + ")", { net, tb: p.table }); }
+      const keep = /^(game broke|table closed|table taken)/.test(why || "");   // the table went away: they keep their chips, no cash changes hands
+      if (p.simBuy) { if (!keep) cash(c, "out", Math.max(0, p.simBank || 0));
+        if (p.simQuick && !keep && (p.simBank || 0) >= SAR_MIN) sarNote(c, p.simBank, "Bought in $" + p.simBuy.toLocaleString("en-US") + " at table " + (p.table || 1) + ", played about " + (p.simQuickMin || 10) + " minutes with very little action, then cashed out $" + Math.round(p.simBank).toLocaleString("en-US") + ".");
+        const net = (p.simBank || 0) - p.simBuy - (p.simRebought || 0); log(c, "Cashed out $" + Math.max(0, p.simBank || 0) + " (" + (net >= 0 ? "up $" + net : "down $" + -net) + ")", { net, tb: p.table }); }
       if (!DEALERS[c]) heatSet(p.table || 1, p.seat, false);   // they get up and go: the seat's sensor goes cold
-      save(c, { status: "out", totalMs: liveMs(p), seat: null, since: null, waitAt: null, breakAt: null, chair: null, simSit: null });
+      save(c, { status: "out", totalMs: liveMs(p), seat: null, since: null, waitAt: null, breakAt: null, chair: null, simSit: null, simQuick: null, simQuickMin: null, simKeep: keep && p.simBuy ? Math.max(0, p.simBank || 0) : null });
       log(c, "Logged out" + (why ? " (" + why + ")" : "")); }
 
     /* Dealers on shift right now (Dealer Schedule weeks: Monday's date -> dealer -> 0..6 (Mon..Sun) -> shift id). */
@@ -326,6 +340,7 @@ export function startSim(dbIn, onStatus) {
           continue; }
         if (p.breakAt) { if (now >= p.simBack) { if (p.simBack - p.breakAt > 15 * MIN) leave(c, "away 15 min"); else { heatSet(p.table, p.seat, true); save(c, { ...p, breakAt: null, simBack: null, since: clockStart(open, p.table), simNext: now + breakGap(c) * MIN }); log(c, "Heat sensor: back at seat " + p.seat + " (table " + p.table + ")", { tb: p.table, sn: p.seat }); } } continue; }
         if (now >= (p.simEnd || 0)) { leave(c); continue; }
+        if (p.simQuick && now >= p.simQuick) { leave(c, "left after a few minutes"); continue; }
         /* play the hands since last tick */
         const tb = TABLES()[p.table || 1];
         if (p.simBuy && tb && p.since) {
@@ -335,7 +350,7 @@ export function startSim(dbIn, onStatus) {
             const up = bank - p.simBuy - (p.simRebought || 0);
             if (bank <= 0) {
               if ((p.simRebuys || 0) > 0 && Math.random() < .6) { extra = { ...extra, simBank: p.simBuy, simRebuys: p.simRebuys - 1, simRebought: (p.simRebought || 0) + p.simBuy };
-                save(c, { ...p, ...extra }); log(c, "Busted, rebought $" + p.simBuy + " (chasing it)"); continue; }
+                save(c, { ...p, ...extra }); log(c, "Busted, rebought $" + p.simBuy + " (chasing it)"); cash(c, "in", p.simBuy, { tb: p.table, sn: p.seat }); continue; }
               save(c, { ...p, simBank: 0 }); leave(c, "busted"); continue;
             }
             if (has(c, /quits when up/i) && up >= 200) { save(c, { ...p, simBank: bank }); leave(c, "up $" + up + ", quitting while ahead"); continue; }
@@ -474,7 +489,7 @@ export function startSim(dbIn, onStatus) {
     }
 
     on("poc", v => state = v); on("tables", v => open = v); on("tablelist", v => tablelist = v); on("waitgames", v => games = v);
-    on("waitlist", v => wait = v); on("dealerSched", v => sched = v); on("simlock", v => lock = v); on("guests", v => guests = v); on("rotation", v => rot = v);
+    on("waitlist", v => wait = v); on("dealerSched", v => sched = v); on("cash", v => cashSet = v); on("simlock", v => lock = v); on("guests", v => guests = v); on("rotation", v => rot = v);
     on("tournaments", v => tours = v); on("tclock", v => clocks = v);
     on("simPersonas", v => personaEdits = v); on("gameProfiles", v => profiles = v); on("pokerHands", v => hands = v);
     setTimeout(() => { tick(); timer = setInterval(tick, TICK); }, 4000);   // give the listeners a moment to load
