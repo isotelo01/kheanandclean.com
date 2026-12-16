@@ -1184,49 +1184,61 @@ export function buildTruck(t) {
   return truck;
 }
 
-/* ---------- T-Rex: the dinosaur riding through the pickup ---------- */
-// red-orange skin with yellow tiger-flame stripes (the stripes wrap around the body and tail)
+/* ---------- T-Rex: the dino built into the pickup ---------- */
+// his paint: red-orange with yellow down his back that drips down his sides (like the truck's paint, upside down).
+// Texture across = along the body, up/down = around it, with the middle row on top of his back.
 let _rexSkin = null;
 function rexSkinTex() {
   if (_rexSkin) return _rexSkin;
-  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256; const c = cv.getContext('2d');
-  c.fillStyle = '#e8401c'; c.fillRect(0, 0, 256, 256);
-  c.fillStyle = '#ffc21a'; c.strokeStyle = '#b52a0c'; c.lineWidth = 3;
-  [[30, 70], [150, 50]].forEach(([x, w]) => {   // jagged flame stripes
-    c.beginPath(); c.moveTo(x, 0); c.lineTo(x + w, 0);
-    for (let y = 0; y <= 256; y += 32) c.lineTo(x + w * .55 + (y % 64 ? 14 : -10), y);
-    c.lineTo(x + w * .45, 256);
-    for (let y = 256; y >= 0; y -= 32) c.lineTo(x + w * .25 + (y % 64 ? -12 : 10), y);
-    c.closePath(); c.fill(); c.stroke();
-  });
-  _rexSkin = new THREE.CanvasTexture(cv); _rexSkin.colorSpace = THREE.SRGBColorSpace;
-  _rexSkin.wrapS = _rexSkin.wrapT = THREE.RepeatWrapping; return _rexSkin;
+  const Wd = 512, Hd = 256, cv = document.createElement('canvas'); cv.width = Wd; cv.height = Hd; const c = cv.getContext('2d');
+  const img = c.createImageData(Wd, Hd), d = img.data;
+  const drip = x => {   // how far the yellow reaches down his side at x: a band plus long rounded drips
+    let h = 40 + 5 * Math.sin(x / Wd * Math.PI * 4);
+    for (let k = 0; k < 6; k++) { const cx = (k + .5) * Wd / 6 + (k % 2 ? 14 : -10), w = 24 + (k % 3) * 5, len = 26 + ((k * 23) % 34), q = (x - cx) / w;
+      if (Math.abs(q) < 1) h = Math.max(h, 40 + len * Math.sqrt(1 - q * q)); }
+    return h;
+  };
+  for (let x = 0; x < Wd; x++) { const h = drip(x);
+    for (let y = 0; y < Hd; y++) { const off = Math.abs(y - Hd / 2), i = (y * Wd + x) * 4;
+      const col = off < h - 3 ? [255, 194, 26] : off < h ? [181, 42, 12] : [232, 64, 28];   // yellow, thin dark edge, red
+      d[i] = col[0]; d[i + 1] = col[1]; d[i + 2] = col[2]; d[i + 3] = 255; } }
+  c.putImageData(img, 0, 0);
+  _rexSkin = new THREE.CanvasTexture(cv); _rexSkin.colorSpace = THREE.SRGBColorSpace; _rexSkin.wrapS = THREE.RepeatWrapping; return _rexSkin;
 }
-// a smooth tube along points whose thickness follows r(u), u = 0 at the first point, 1 at the last
-function rexTube(pts, r, mat, rings = 18) {
-  const c = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), seg = 60;
-  const geo = new THREE.TubeGeometry(c, seg, 1, rings, false), pos = geo.attributes.position, v = new THREE.Vector3();
-  for (let i = 0; i <= seg; i++) { const u = i / seg, p = c.getPointAt(u), k = r(u);
-    for (let j = 0; j <= rings; j++) { const n = i * (rings + 1) + j; v.fromBufferAttribute(pos, n).sub(p).multiplyScalar(k).add(p); pos.setXYZ(n, v.x, v.y, v.z); } }
+// a smooth tube along points whose thickness follows r(u), u = 0 at the first point, 1 at the last; painted so the yellow runs down his back
+function rexTube(pts, r, mat, rings = 24) {
+  const c = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), seg = 64;
+  const geo = new THREE.TubeGeometry(c, seg, 1, rings, false), pos = geo.attributes.position, uv = geo.attributes.uv, v = new THREE.Vector3(), up = new THREE.Vector3();
+  for (let i = 0; i <= seg; i++) { const u = i / seg, p = c.getPointAt(u), tg = c.getTangentAt(u), k = r(u);
+    up.set(-tg.y, tg.x, 0); if (up.y < -.05 || (Math.abs(up.y) <= .05 && up.x > 0)) up.negate(); up.normalize();   // his back: up, or toward the tail where he stands upright
+    for (let j = 0; j <= rings; j++) { const n = i * (rings + 1) + j; v.fromBufferAttribute(pos, n).sub(p);
+      uv.setXY(n, u, .5 + Math.atan2(v.z, v.dot(up)) / (2 * Math.PI));
+      v.multiplyScalar(k).add(p); pos.setXYZ(n, v.x, v.y, v.z); } }
   geo.computeVertexNormals();
   const m = mesh(geo, mat), g = new THREE.Group(); g.add(m);
   [[0, r(0)], [1, r(1)]].forEach(([u, k]) => { if (k < .02) return; const cap = mesh(new THREE.SphereGeometry(k, 18, 12), mat); cap.position.copy(c.getPointAt(u)); g.add(cap); });
-  g.userData.curve = c; return g;
+  return g;
+}
+// same paint on a round piece of his head: yellow on top dripping down the sides
+function rexPaint(geo, sx) {
+  const pos = geo.attributes.position, uv = geo.attributes.uv;
+  for (let n = 0; n < pos.count; n++) uv.setXY(n, (pos.getX(n) + 1) * sx, .5 + Math.atan2(pos.getZ(n), pos.getY(n)) / (2 * Math.PI));
+  return geo;
 }
 function trexRider(truck) {
-  const skinTex = rexSkinTex();
-  const skin = (rep) => { const tx = skinTex.clone(); tx.needsUpdate = true; tx.repeat.set(rep, 1); return std('#ffffff', { map: tx, roughness: .45, metalness: .15 }); };
+  const skin = (rep) => { const tx = rexSkinTex().clone(); tx.needsUpdate = true; tx.repeat.set(rep, 1); return std('#ffffff', { map: tx, roughness: .45, metalness: .15 }); };
   const red = std('#e8401c', { roughness: .45, metalness: .15 }), yellow = std('#ffc21a', { roughness: .45, metalness: .15 });
   const white = std('#fffbea', { roughness: .3 }), dark = std('#1b0a08', { roughness: .6 }), mouthM = std('#7a1020', { roughness: .7 });
-  // the dino rides INSIDE the truck: his body is hidden in the cab, his neck comes up out of the hood in front of the windshield,
-  // and his tail comes out the back of the cab, lies along the bed and sweeps up off the back
-  const hoodY = BODY_Y + P(0, 56).y;
-  const neck = rexTube([[.75, hoodY - .05, 0], [1.15, hoodY + .1, 0], [1.42, hoodY + .45, 0], [1.6, hoodY + .9, 0]], u => .58 - u * .24, skin(2.5));
+  const headSkin = skin(1);
+  // he's built into the truck: his body fills the cab, his thick neck grows up out of the hood in front of the windshield,
+  // and his tail grows out of the back of the cab, runs over the bed and sweeps up off the back
+  const hoodY = BODY_Y + P(0, 56).y, bedY = BODY_Y + P(0, 52).y;
+  const neck = rexTube([[.5, hoodY - .12, 0], [1.0, hoodY + .12, 0], [1.28, hoodY + .55, 0], [1.42, hoodY + .98, 0]], u => .74 - u * .3, skin(1));
   truck.add(neck);
   // head: big skull and snout, roaring with the jaw wide open, out over the hood
-  const head = new THREE.Group(); head.position.set(1.85, hoodY + 1.2, 0); head.rotation.z = -.12; head.scale.setScalar(1.35); truck.add(head);
-  const skull = mesh(new THREE.SphereGeometry(.42, 28, 20), red); skull.scale.set(1.25, .95, .9); head.add(skull);
-  const snout = mesh(new THREE.SphereGeometry(.34, 28, 20), red); snout.scale.set(1.55, .62, .78); snout.position.set(.5, .02, 0); head.add(snout);
+  const head = new THREE.Group(); head.position.set(1.72, hoodY + 1.28, 0); head.rotation.z = -.12; head.scale.setScalar(1.5); truck.add(head);
+  const skull = mesh(rexPaint(new THREE.SphereGeometry(.42, 32, 22), .7), headSkin); skull.scale.set(1.25, .95, .9); head.add(skull);
+  const snout = mesh(rexPaint(new THREE.SphereGeometry(.34, 32, 22), .9), headSkin); snout.scale.set(1.55, .62, .78); snout.position.set(.5, .02, 0); head.add(snout);
   const nose = mesh(new THREE.SphereGeometry(.2, 20, 14), red); nose.scale.set(1, .8, 1.1); nose.position.set(.88, .12, 0); head.add(nose);
   [1, -1].forEach(sd => { const n = mesh(new THREE.SphereGeometry(.035, 8, 6), dark); n.position.set(1.02, .16, sd * .08); head.add(n); });
   const throat = mesh(new THREE.SphereGeometry(.3, 20, 14), mouthM); throat.scale.set(1.4, .5, .7); throat.position.set(.35, -.2, 0); head.add(throat);   // dark inside of the mouth
@@ -1238,18 +1250,17 @@ function trexRider(truck) {
     up.position.set(x, -.17 + i * .012, sd * (.2 - i * .015)); up.rotation.x = Math.PI; head.add(up);
     const lo = mesh(new THREE.ConeGeometry(.032, .11, 6), white); lo.position.set(x + .06, .12, sd * (.19 - i * .015)); jaw.add(lo);
   });
-  [1, -1].forEach(sd => {   // fierce eyes under heavy yellow brows
+  [1, -1].forEach(sd => {   // fierce eyes under heavy brows
     const eye = mesh(new THREE.SphereGeometry(.1, 16, 12), white); eye.position.set(.18, .2, sd * .3); head.add(eye);
     const pupil = mesh(new THREE.SphereGeometry(.055, 12, 10), dark); pupil.position.set(.24, .2, sd * .35); head.add(pupil);
-    const brow = mesh(new THREE.BoxGeometry(.32, .07, .12), yellow); brow.position.set(.18, .32, sd * .3); brow.rotation.z = -.35; head.add(brow);
+    const brow = mesh(new THREE.BoxGeometry(.32, .07, .12), red); brow.position.set(.18, .32, sd * .3); brow.rotation.z = -.35; head.add(brow);
   });
-  // tail: out of the back of the cab, along the top of the bed and way off the back; it swings side to side as he drives
-  const bedY = BODY_Y + P(0, 52).y;
-  const tail = new THREE.Group(); tail.position.set(-.05, bedY + .2, 0); truck.add(tail);
-  const tr = u => .5 * Math.pow(1 - u, 1.1) + .03;
-  const tailTube = rexTube([[.4, -.05, 0], [-.5, .02, 0], [-1.4, .18, 0], [-2.4, .55, 0], [-3.3, 1.1, 0]], tr, skin(4));
+  // tail: thick where it comes out of the cab, along the top of the bed and way off the back; it swings side to side as he drives
+  const tail = new THREE.Group(); tail.position.set(-.05, bedY + .22, 0); truck.add(tail);
+  const tr = u => .56 * Math.pow(1 - u, 1.1) + .03;
+  const tailTube = rexTube([[.15, -.2, 0], [-.6, -.02, 0], [-1.4, .2, 0], [-2.35, .6, 0], [-3.2, 1.2, 0]], tr, skin(1.4));
   tail.add(tailTube);
-  tailTube.children[0].onBeforeRender = () => { const s = performance.now() / 1000; tail.rotation.y = Math.sin(s * 2.4) * .14; tail.rotation.z = Math.sin(s * 1.7) * .04; };
+  tailTube.children[0].onBeforeRender = () => { const s = performance.now() / 1000; tail.rotation.y = Math.sin(s * 2.4) * .12; tail.rotation.z = Math.sin(s * 1.7) * .04; };
 }
 
 /* ---------- school bus ---------- */
