@@ -254,6 +254,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=66";
 import { makeFlipper, BUILDS, COURSE, ground as flipGround } from "./flip-physics.js?v=9";
+import { bakeFrame } from "./bake.js?v=1";
 const ALL = [...TRUCKS, BIG_TOW];   // Big Tow is pickable here too (last one)
 
 
@@ -1816,11 +1817,15 @@ document.getElementById('raceCam').onclick = () => { if (!race) return; const or
 setBounceSound(() => thud());
 /* ---------- animate ---------- */
 const clock = new THREE.Clock();
+// Before each frame is drawn, the parts that don't move against each other are joined into a few big pieces (bake.js), so there is far
+// less to send to the graphics chip. Add ?nobake=1 to the address to switch it off (to compare).
+const bakeOn = qs.get('nobake') !== '1', bakeKeep = r => trucks.includes(r) || r === arena || r === ovalSet || r === flipSet || r === stuntSet || r === pyroSet;
+function draw() { if (bakeOn) bakeFrame(scene, { keep: bakeKeep }); ren.render(scene, cam); }
 function loop() {
   const dt = Math.min(clock.getDelta(), .12), t = clock.elapsedTime;
   arena.userData.update(t, cam);
-  if (race) { raceStep(dt); if (mud) mud.update(dt); ren.render(scene, cam); requestAnimationFrame(loop); return; }
-  if (stunt) { (stunt.kind === 'crush' ? crushStep : stunt.kind === 'flip' ? flipStep : stuntStep)(dt); smoke.update(dt, current, 24); if (buddy && smoke2) smoke2.update(dt, buddy, 24); ren.render(scene, cam); requestAnimationFrame(loop); return; }
+  if (race) { raceStep(dt); if (mud) mud.update(dt); draw(); requestAnimationFrame(loop); return; }
+  if (stunt) { (stunt.kind === 'crush' ? crushStep : stunt.kind === 'flip' ? flipStep : stuntStep)(dt); smoke.update(dt, current, 24); if (buddy && smoke2) smoke2.update(dt, buddy, 24); draw(); requestAnimationFrame(loop); return; }
   if (current) {
     // drop in with a bounce, then idle with a little engine shake
     const u = current.userData;
@@ -1848,7 +1853,7 @@ function loop() {
     smoke.update(dt, current, driving || wh ? 16 : 7);
   }
   ctl.update(); keepAboveGround();
-  ren.render(scene, cam);
+  draw();
   if (!document.body.classList.contains('ready')) document.body.classList.add('ready');   // first frame drawn: show the buttons
   requestAnimationFrame(loop);
 }
