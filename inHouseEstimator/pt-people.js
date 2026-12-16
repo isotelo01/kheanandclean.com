@@ -286,8 +286,13 @@ export const DEALERS = {
   "1762": "Jackpot Jake",     "5094": "Pocket Rockets Ray", "7381": "Wild Card Wanda", "4615": "Boxcar Bobby",
   /* 30-37: enough dealers for the test schedule's busy weekends, nobody over 40 hours */
   "2213": "Splash Pot Pete",  "3374": "Kicker Kim",       "4486": "Nuts Nolan",      "5627": "Muck Mandy",
-  "6748": "Burn Card Bev",    "7859": "Straddle Steve",   "8961": "Rivered Rosa",    "9073": "Bad Beat Bart"
+  "6748": "Burn Card Bev",    "7859": "Straddle Steve",   "8961": "Rivered Rosa",    "9073": "Bad Beat Bart",
+  /* 38-40: dual rates (DUAL below) */
+  "1129": "Two Hats Hank",    "2740": "Dual Rate Dee",    "3955": "Split Shift Sal"
 };
+/* Dual rates: dealers who also run the floor. On the schedule each covers one shift's floor manager on that manager's two
+   days off, and deals three days. */
+export const DUAL = ["1129", "2740", "3955"];
 
 /* 10 test chip runners: number -> name (scheduled on the Dealer Schedule page, Chip runners tab). */
 export const RUNNERS = {
@@ -295,7 +300,8 @@ export const RUNNERS = {
   "R106": "Rollie Bankroll", "R107": "Marker Mike",  "R108": "Cash Cassidy", "R109": "Token Tina",    "R110": "Sweep Sullivan",
   "R111": "Color Up Connie", "R112": "Fill Slip Phil", "R113": "Dual Duty Dana (runner / dealer)"
 };
-/* 9 test floor managers (2 a shift, whole shift). */
+/* 9 test floor managers. One works each shift (the first three are on the schedule, five shifts a week each; the dual
+   rates above cover their days off). */
 export const FLOOR = {
   "F201": "Boss Man Bennett", "F202": "Pit Boss Paula", "F203": "Comp Card Carl", "F204": "Floor Call Fiona", "F205": "Seat Open Sean",
   "F206": "Ruling Rachel",    "F207": "Table Change Tom", "F208": "Must Move Mia", "F209": "Final Say Frank"

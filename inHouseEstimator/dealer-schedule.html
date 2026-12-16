@@ -62,7 +62,7 @@ tr.cnt td.ok b{color:var(--ok)}
 </div>
 <script type="module">
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { CASINO, DEALERS, RUNNERS, FLOOR, casinoDoc } from "./pt-people.js";
+import { CASINO, DEALERS, RUNNERS, FLOOR, DUAL, casinoDoc } from "./pt-people.js";
 import { db, setDoc, deleteField, sub, esc, $ } from "./tourney.js";
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
 const SREF = casinoDoc(fsDoc)(db, "playerTracker", "dealerSched");
@@ -85,13 +85,16 @@ const START = {
   rday:   { role: "runner", name: "Runner Day", start: "08:00", end: "16:00", color: "#E3B64A", at: 22, need: 2 },
   rmid:   { role: "runner", name: "Runner Mid", start: "12:00", end: "20:00", color: "#4ade80", at: 23, need: 1 },
   rswing: { role: "runner", name: "Runner Swing", start: "16:00", end: "00:00", color: "#7dd3fc", at: 24, need: 2 },
-  /* floor managers: 2 a shift, the whole shift */
-  fgrave: { role: "floor", name: "Floor Graveyard", start: "00:00", end: "08:00", color: "#c084fc", at: 31, need: 2 },
-  fday:   { role: "floor", name: "Floor Day", start: "08:00", end: "16:00", color: "#E3B64A", at: 32, need: 2 },
-  fswing: { role: "floor", name: "Floor Swing", start: "16:00", end: "00:00", color: "#7dd3fc", at: 33, need: 2 } };
+  /* floor managers: 1 a shift, the whole shift */
+  fgrave: { role: "floor", name: "Floor Graveyard", start: "00:00", end: "08:00", color: "#c084fc", at: 31, need: 1 },
+  fday:   { role: "floor", name: "Floor Day", start: "08:00", end: "16:00", color: "#E3B64A", at: 32, need: 1 },
+  fswing: { role: "floor", name: "Floor Swing", start: "16:00", end: "00:00", color: "#7dd3fc", at: 33, need: 1 } };
 /* Tabs: Dealers / Chip runners. Each has its own people and its own shifts (shift.role). */
 let role = "dealer";
-const PEOPLE = () => role === "runner" ? RUNNERS : role === "floor" ? FLOOR : DEALERS;
+/* Dual rates (dealers who also run the floor) are on both the Dealers and the Floor managers lists. */
+const dualName = d => DEALERS[d] + " (dual rate)";
+const PEOPLE = () => role === "runner" ? RUNNERS : role === "floor" ? { ...FLOOR, ...Object.fromEntries(DUAL.filter(d => DEALERS[d]).map(d => [d, dualName(d)])) }
+  : Object.fromEntries(Object.entries(DEALERS).map(([d, n]) => [d, DUAL.includes(d) ? dualName(d) : n]));
 let data = {}, monday = mondayOf(new Date());
 const shifts = () => data.shifts || START;
 /* Need per day (Mon..Sun): a shift's needs[] when it has one, else the same need every day. */
@@ -117,7 +120,8 @@ function drawGrid() {
   const end = new Date(monday); end.setDate(end.getDate() + 6);
   $("wkLbl").textContent = monday.toLocaleDateString([], { month: "short", day: "numeric" }) + " – " + end.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
   const days = [...Array(7)].map((_, i) => { const d = new Date(monday); d.setDate(d.getDate() + i); return d; });
-  const opts = sel => `<option value="">Off</option>` + S.map(([id, s]) => `<option value="${esc(id)}"${id === sel ? " selected" : ""}>${esc(s.name)}</option>`).join("");
+  const opts = sel => `<option value="">Off</option>` + S.map(([id, s]) => `<option value="${esc(id)}"${id === sel ? " selected" : ""}>${esc(s.name)}</option>`).join("")
+    + (sel && shifts()[sel] && !S.some(([id]) => id === sel) ? `<option value="${esc(sel)}" selected>${esc(shifts()[sel].name)}</option>` : "");   // a dual rate's shift on the other list (dealing / floor)
   const D = Object.entries(PEOPLE()).sort((a, b) => a[1].localeCompare(b[1]));
   let h = `<tr><th class="nm">${role === "runner" ? "Chip runner" : role === "floor" ? "Floor manager" : "Dealer"}</th>${days.map(d => `<th class="${iso(d) === today ? "today" : ""}">${d.toLocaleDateString([], { weekday: "short" })}<br>${d.getMonth() + 1}/${d.getDate()}</th>`).join("")}</tr>`;
   h += D.map(([num, name]) => `<tr><td class="nm">${esc(name)} <span class="hint">#${num}</span></td>${days.map((_, i) => {
@@ -187,8 +191,38 @@ function seedSchedule() {
       });
     }
   });
-  data.weeks = weeks; data.seedV = 9; if (!data.rotation) data.rotation = 40;
-  setDoc(SREF, { shifts: data.shifts, weeks, seedV: 9, rotation: data.rotation, seeded: true }).catch(fail); draw();
+  floorPlan(weeks, data.shifts);
+  data.weeks = weeks; data.seedV = 9; data.floorV = 1; if (!data.rotation) data.rotation = 40;
+  setDoc(SREF, { shifts: data.shifts, weeks, seedV: 9, floorV: 1, rotation: data.rotation, seeded: true }).catch(fail); draw();
+}
+/* Floor managers: one a shift (Graveyard 12 AM, Day 8 AM, Swing 4 PM), five shifts a week each. A dual rate (a dealer who
+   also runs the floor) takes that shift's other two days and deals three days, so they work five shifts too.
+   Fills this week and the next three: the floor managers' rows and the dual rates' rows, nobody else's. */
+const FLOOR_PLAN = [   // floor shift, its floor manager, their days off (0 = Monday), the dual rate, the shift they deal, the days they deal
+  ["fday",   "F201", [1, 2], DUAL[0], "day8",  [4, 5, 6]],
+  ["fswing", "F202", [0, 1], DUAL[1], "swing", [3, 4, 5]],
+  ["fgrave", "F203", [2, 3], DUAL[2], "grave", [4, 5, 6]] ];
+function floorPlan(weeks, sh) {   // changes weeks in place; returns the same rows as a patch to save
+  const patch = {};
+  for (let w = 0; w < 4; w++) {
+    const m = new Date(mondayOf(new Date())); m.setDate(m.getDate() + 7 * w);
+    const k = iso(m), wk = weeks[k] = weeks[k] || {}, pw = patch[k] = {}, rows = {};
+    Object.keys(FLOOR).forEach(f => { rows[f] = {}; });
+    FLOOR_PLAN.forEach(([fs, boss, off, dual, ds, dd]) => {
+      if (!sh[fs] || !FLOOR[boss]) return;
+      for (let i = 0; i < 7; i++) if (!off.includes(i)) rows[boss][i] = fs;
+      if (!dual || !DEALERS[dual]) return;
+      rows[dual] = {}; off.forEach(i => { rows[dual][i] = fs; }); if (sh[ds]) dd.forEach(i => { rows[dual][i] = ds; });
+    });
+    for (const [num, row] of Object.entries(rows)) { wk[num] = row; pw[num] = {}; for (let i = 0; i < 7; i++) pw[num][i] = row[i] || deleteField(); }
+  }
+  return patch;
+}
+function seedFloor() {
+  ensureShifts(); const sp = {};
+  ["fgrave", "fday", "fswing"].forEach(id => { const s = { ...(data.shifts[id] || START[id]), need: 1 }; delete s.needs; data.shifts[id] = s; sp[id] = { ...s, needs: deleteField() }; });
+  const weeks = floorPlan(data.weeks = data.weeks || {}, data.shifts);
+  data.floorV = 1; save({ shifts: sp, weeks, floorV: 1 }); draw();
 }
 /* Rotation length (minutes); start times line up on it. */
 function drawRot() {
@@ -199,7 +233,7 @@ function drawRot() {
 $("rot").addEventListener("input", () => { const v = parseInt($("rot").value); if (v >= 5 && v <= 240) { data.rotation = v; save({ rotation: v }); drawRot(); } });
 draw();
 let first = true;
-sub(SREF, v => { data = v; draw(); drawRot(); if (first) { first = false; if ((data.seedV || 0) < 9) seedSchedule(); } }, fail);   // test schedule v2 (staggered shifts) replaces the first test one
+sub(SREF, v => { data = v; draw(); drawRot(); if (first) { first = false; if ((data.seedV || 0) < 9) seedSchedule(); else if ((data.floorV || 0) < 1) seedFloor(); } }, fail);   // test schedule v2 (staggered shifts) replaces the first test one
 </script>
 <script src="pt-logo.js"></script>
 </body>
