@@ -39,7 +39,7 @@
       earsBack: wing(-1) + wing(1) +
         (o.mane || (blobs([[34, 96, 22], [26, 124, 22], [30, 152, 20], [42, 176, 16], [48, 74, 20]], L) +      // mane down the left side
         blobs([[166, 96, 22], [174, 124, 22], [170, 152, 20], [158, 176, 16], [152, 74, 20]], R))),  // and the right side
-      earsFront: '<path d="M56 74 L54 40 L80 60 Z M144 74 L146 40 L120 60 Z" fill="' + fur + '" stroke="' + line + '" stroke-width="2.5"/>',
+      earsFront: o.ears || ('<path d="M56 74 L54 40 L80 60 Z M144 74 L146 40 L120 60 Z" fill="' + fur + '" stroke="' + line + '" stroke-width="2.5"/>'),
       face: '<path d="M90 150 Q95 157 100 150 Q105 157 110 150" stroke="#2b1d22" stroke-width="3" fill="none" stroke-linecap="round"/>' + (o.extra || ""),
       top: (o.bangs !== undefined ? o.bangs : blobs([[78, 60, 13], [92, 52, 13], [108, 52, 13], [122, 60, 13]], L)) +   // fluffy bangs
         (o.hat || ('<path d="M90 56 L100 6 L110 56 Z" fill="' + (o.horn || "#fff6c9") + '" stroke="#d6b84a" stroke-width="2"/>' +
@@ -172,6 +172,22 @@
       return tevyUni({ fur: "#ffe1ee", line: "#f29bbf", maneL: "#ff4f8b", maneR: "#ff8fb8", horn: "#ffd1e3",
         mane: hs([[36, 92, 20], [28, 122, 20], [32, 152, 18], [44, 178, 14], [50, 70, 18], [164, 92, 20], [172, 122, 20], [168, 152, 18], [156, 178, 14], [150, 70, 18]]),
         bangs: hs([[78, 62, 12], [94, 54, 12], [110, 54, 12], [124, 62, 12]]) });
+    } },
+    /* Cakey, by Tevy: the birthday unicorn who looks like a puppy, with floppy ears and a birthday cake on her head. Only comes on her birthday. */
+    cakey: { name: "Cakey", animal: "unicorn", season: "birthday", art: function () {
+      return tevyUni({ fur: "#f6dcb8", line: "#c99a66", maneL: "#c98a5e", maneR: "#c98a5e", mane: "", bangs: "",
+        ears: '<ellipse cx="32" cy="124" rx="20" ry="42" fill="#b9784a" stroke="#8a5326" stroke-width="2.5" transform="rotate(14 32 124)"/>' +
+          '<ellipse cx="168" cy="124" rx="20" ry="42" fill="#b9784a" stroke="#8a5326" stroke-width="2.5" transform="rotate(-14 168 124)"/>',
+        hat: '<g transform="translate(0 14)">' +   // down a bit so the candle flames fit in the picture
+          '<rect x="66" y="34" width="68" height="26" rx="6" fill="#ffb3d1" stroke="#c2185b" stroke-width="2.5"/>' +           // bottom layer
+          '<rect x="76" y="14" width="48" height="22" rx="6" fill="#fff4d6" stroke="#c99a66" stroke-width="2.5"/>' +              // top layer
+          '<path d="M66 42 q6 8 12 0 q6 8 12 0 q6 8 12 0 q6 8 12 0 q6 8 12 0 q6 8 10 0" fill="none" stroke="#fff" stroke-width="4"/>' +   // frosting
+          '<g fill="#5fd068"><circle cx="84" cy="50" r="2.5"/></g><g fill="#4fb3ff"><circle cx="106" cy="52" r="2.5"/></g><g fill="#ffd93d"><circle cx="122" cy="48" r="2.5"/></g>' +
+          '<g><rect x="88" y="0" width="5" height="16" fill="#4fb3ff"/><rect x="98" y="-2" width="5" height="18" fill="#ff5a7a"/><rect x="108" y="0" width="5" height="16" fill="#a66bff"/></g>' +   // candles
+          '<g fill="#ffb02e"><ellipse cx="90.5" cy="-4" rx="3" ry="5"><animate attributeName="ry" values="5;6;5" dur=".6s" repeatCount="indefinite"/></ellipse>' +
+          '<ellipse cx="100.5" cy="-6" rx="3" ry="5"><animate attributeName="ry" values="6;5;6" dur=".6s" repeatCount="indefinite"/></ellipse>' +
+          '<ellipse cx="110.5" cy="-4" rx="3" ry="5"><animate attributeName="ry" values="5;6;5" dur=".7s" repeatCount="indefinite"/></ellipse></g></g>',
+        extra: '<ellipse cx="100" cy="143" rx="7" ry="5" fill="#3b2418"/>' });   // puppy nose
     } },
     /* Shooting Star: drawn by Tevy, cleaned up. Flying unicorn with a gold striped horn, an extra-long blue/green/pink mane
        that comes out behind the horn and flows down one side (pink in front of the ear), little wings, round tummy.
