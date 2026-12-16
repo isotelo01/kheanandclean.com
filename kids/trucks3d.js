@@ -25,7 +25,9 @@ export const TRUCKS = [
   // Diablo: a low, wide pink sports car body on monster truck wheels (the monster-truck version of the pink sports car in Molly's Wonderland)
   { name: 'Diablo', body: '#ff6fb5', accent: '#1b1b1b', rim: '#1b1b1b', deco: 'pinkrocket', shape: 'sports', face: 'happy', real: 'diablo' },
   // T-Rex: a red and yellow pickup with a big T-rex riding through it: head and roaring jaws out over the hood, tail swinging off the back
-  { name: 'T-Rex', body: '#e8401c', accent: '#ffc21a', rim: '#ff2a12', deco: 'trex', face: 'none' }
+  { name: 'T-Rex', body: '#e8401c', accent: '#ffc21a', rim: '#ff2a12', deco: 'trex', face: 'none' },
+  // Rotorhead: a stealth helicopter monster truck - flat black faceted body, tinted cockpit, tail boom with a fan, spinning main rotor
+  { name: 'Rotorhead', body: '#3a4048', accent: '#5b636e', rim: '#6a717a', deco: 'heli', real: 'heli' }
 ];
 // Big Tow: a good-guy tow truck monster truck (boom, hook, light bar). Not pickable yet; he watches races from the infield
 export const BIG_TOW = { name: 'Big Tow', body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' };
@@ -547,6 +549,61 @@ function diabloBody(truck, t) {
   // smoke comes out of the two pipes in the middle of the diffuser
   return [-.1, .1].map(z => { const tip = new THREE.Object3D(); tip.position.set(-1.64, 2.13, z); truck.add(tip); return tip; });
 }
+// Rotorhead: a stealth helicopter on monster truck running gear. Flat black and dark gray, sharp angled (faceted) panels,
+// dark tinted cockpit, long angular tail boom with a fan in the tail, and a big main rotor that spins faster the faster he drives
+function heliBody(truck, t) {
+  const y0 = BODY_Y + .32;                                   // sits on the lift posts
+  const flat = (c, extra = {}) => std(c, { flatShading: true, metalness: .45, roughness: .55, ...extra });
+  const skin = flat(t.body), panel = flat(t.accent), black = flat('#15171a', { roughness: .7 });
+  const glass = std('#1a2433', { metalness: .9, roughness: .06, emissive: '#0a1a2e', emissiveIntensity: .35 });   // dark tint with a little blue shine
+  const extrude = (pts, depth, mat, bevel = .12) => {
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))), { depth, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 1 });
+    g.translate(0, 0, -depth / 2); const m = mesh(g, mat); m.position.y = y0; truck.add(m); return m; };
+  // fuselage: a sharp-nosed, faceted body that tapers into the tail boom
+  extrude([[-1.35, .05], [1.15, 0], [1.78, .32], [1.62, .6], [1.05, 1.15], [.2, 1.36], [-.6, 1.26], [-1.4, .85]], 1.4, skin, .16);
+  // dark tinted cockpit glass: windshield and side windows, split by a frame
+  extrude([[.3, .72], [1.52, .62], [1.06, 1.12], [.22, 1.3]], 1.62, glass, .06);
+  extrude([[.85, .66], [.95, .66], [.62, 1.22], [.52, 1.24]], 1.66, black, .04);   // window frame bar
+  // panel lines and an angled engine hump on the roof
+  extrude([[-.75, 1.2], [.35, 1.32], [.15, 1.55], [-.55, 1.48]], .8, panel, .08);
+  // stub wings with nav lights (red on the left, green on the right)
+  [1, -1].forEach(sd => {
+    const wing = mesh(new THREE.BoxGeometry(.7, .06, .75), panel); wing.position.set(-.15, y0 + .42, sd * 1.05); wing.rotation.x = sd * -.08; truck.add(wing);
+    const c = sd > 0 ? '#ff2a2a' : '#2aff6a', lamp = mesh(new THREE.SphereGeometry(.05, 10, 8), std(c, { emissive: c, emissiveIntensity: 2.2 }), false);
+    lamp.position.set(-.15, y0 + .44, sd * 1.43); truck.add(lamp); lampGlow(truck, -.15, y0 + .44, sd * 1.43, .35, c);
+  });
+  // tail boom: a long angular (six-sided) boom, thick at the body and thin at the tail
+  const boomLen = 2.5, boom = mesh(new THREE.CylinderGeometry(.13, .3, boomLen, 6), skin);
+  boom.rotation.z = Math.PI / 2 + .06; boom.position.set(-1.35 - boomLen / 2 + .2, y0 + .88, 0); truck.add(boom);
+  const tx = -1.35 - boomLen + .2, ty = y0 + .88 + .08;
+  // tail fin (canted, like a stealth tail) with a fan inside a round shroud
+  const fin = extrude([[0, -.35], [.45, -.2], [.25, .55], [-.35, .75], [-.3, -.3]], .16, skin, .05); fin.position.set(tx, ty, 0); fin.rotation.x = .12;
+  const fanG = new THREE.Group(); fanG.position.set(tx + .02, ty + .12, 0); truck.add(fanG);
+  [1, -1].forEach(sd => { const f2 = new THREE.Group(); f2.position.set(tx + .02, ty + .12, sd * .13); truck.add(f2); f2.add(mesh(new THREE.TorusGeometry(.24, .05, 8, 6), black)); });   // the fan's shroud shows on both sides of the fin
+  fanG.position.z = .14;   // blades just outside the fin so you can see them spin
+  const fan = new THREE.Group(); fanG.add(fan);
+  for (let i = 0; i < 8; i++) { const b = mesh(new THREE.BoxGeometry(.04, .22, .03), panel, false); b.position.y = .11; const arm = new THREE.Group(); arm.rotation.z = i * Math.PI / 4; arm.add(b); fan.add(arm); }
+  const stab = mesh(new THREE.BoxGeometry(.45, .05, 1.0), panel); stab.position.set(tx + .35, ty - .05, 0); truck.add(stab);   // little tail wings
+  const beacon = mesh(new THREE.SphereGeometry(.06, 10, 8), std('#ff2020', { emissive: '#ff0000', emissiveIntensity: 2 }), false); beacon.position.set(tx - .25, ty + .78, 0); truck.add(beacon);
+  // main rotor: mast, hub and five long flat blades
+  const rotor = new THREE.Group(); rotor.position.set(-.1, y0 + 1.72, 0); truck.add(rotor);
+  const mast = mesh(new THREE.CylinderGeometry(.07, .1, .35, 6), black); mast.position.set(-.1, y0 + 1.55, 0); truck.add(mast);
+  const hub = mesh(new THREE.CylinderGeometry(.2, .2, .12, 6), black); rotor.add(hub);
+  for (let i = 0; i < 5; i++) { const arm = new THREE.Group(); arm.rotation.y = i * Math.PI * 2 / 5; rotor.add(arm);
+    const blade = mesh(new THREE.BoxGeometry(2.1, .035, .22), panel); blade.position.x = 1.15; arm.add(blade);
+    const tip = mesh(new THREE.BoxGeometry(.12, .036, .22), std('#ffd60a'), false); tip.position.x = 2.2; arm.add(tip); }   // yellow tips so you can see it spin
+  // spin: always turning, faster with speed; the tail fan spins fast; the beacon blinks
+  const last = new THREE.Vector3(), wp = new THREE.Vector3(); let lt = 0, spd = 0, started = false;
+  hub.onBeforeRender = () => {
+    const now = performance.now() / 1000, dt = lt ? Math.min(.05, now - lt) : .016; lt = now;
+    truck.getWorldPosition(wp); if (started) spd += (Math.min(30, wp.distanceTo(last) / Math.max(dt, .001)) - spd) * Math.min(1, dt * 4); last.copy(wp); started = true;
+    rotor.rotation.y -= (5 + spd * 1.4) * dt; fan.rotation.z -= (18 + spd * 3) * dt;
+    beacon.visible = (now % 1) < .15;
+  };
+  // engine exhausts on top, behind the rotor (where the smoke comes out)
+  return [1, -1].map(z => { const p = mesh(new THREE.CylinderGeometry(.08, .1, .2, 6), black); p.rotation.z = Math.PI / 2; p.position.set(-.8, y0 + 1.4, z * .32); truck.add(p);
+    const tip = new THREE.Object3D(); tip.position.set(-.92, y0 + 1.42, z * .32); truck.add(tip); return tip; });
+}
 function fireBody(truck, t) {
   const k = 2.4 / 280;                                       // drawing axles are 280 apart, ours 2.4
   const X = x => (x - 275) * k, Y = y => 2.12 + (150 - y) * k;
@@ -724,6 +781,7 @@ const TAILGATE_STYLE = {
   fire:    { font: '700 120px Copperplate, Georgia, serif', fill: ['#f6d365', '#e0a020'], stroke: '#7a0000' },
   backhoe: { font: '900 130px "Arial Black", sans-serif', fill: ['#1a1a1a', '#1a1a1a'], stroke: '#f2a900', plate: '#f2a900' },
   tow:     { font: '700 130px "American Typewriter", "Courier New", monospace', fill: ['#111', '#111'], stroke: '#f2c94c', plate: '#f2c94c' },
+  heli:    { font: '900 130px "Arial Black", Impact, sans-serif', fill: ['#cfd6de', '#8a939e'], stroke: '#000' },
   trex:    { font: '900 150px "Arial Black", Impact, sans-serif', fill: ['#ffd60a', '#ff8c1a'], stroke: '#7a1000' }
 };
 function tailgateTex(t) {
@@ -757,6 +815,7 @@ export function buildTruck(t) {
   if (t.real === 'avalanche') stacks = avalancheBody(truck, t);
   else if (t.real === 'firetruck') stacks = fireBody(truck, t);
   else if (t.real === 'diablo') stacks = diabloBody(truck, t);
+  else if (t.real === 'heli') stacks = heliBody(truck, t);
   if (t.real) {
     // the realistic bodies sit up high: lift posts, X-braces and frame rails tie them down to the chassis so they don't float
     const top = t.real === 'firetruck' ? 2.12 : BODY_Y + .32, base = BODY_Y - .1, h = top - base;
@@ -1020,6 +1079,7 @@ export function buildTruck(t) {
   {
     const rear = t.real === 'avalanche' ? { x: -1.766 - .03, y: BODY_Y + .61, w: 1.1 }
       : t.real === 'firetruck' ? { x: (36 - 275) * (2.4 / 280) - .05, y: 2.12 + 25 * (2.4 / 280), w: 1.25 }
+      : t.real === 'heli' ? { x: -1.58, y: BODY_Y + .32 + .45, w: 1.1 }   // on the back of the cabin, under the tail boom
       : t.real === 'diablo' ? { x: -1.64, y: 2.27, w: .9 }   // on the pink strip between the tail lights and the diffuser
       : { x: P(30, 0).x - .06, y: BODY_Y + P(0, 76).y, w: W * .85 };
     const tg = new THREE.Mesh(new THREE.PlaneGeometry(rear.w, rear.w / 4), new THREE.MeshStandardMaterial({ map: tailgateTex(t), transparent: true, roughness: .45, depthWrite: false }));
