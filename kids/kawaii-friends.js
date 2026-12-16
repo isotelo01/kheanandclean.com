@@ -13,39 +13,69 @@
       '<ellipse cx="122" cy="254" rx="20" ry="12" fill="' + (o.limb || o.fur) + '" stroke="' + o.line + '" stroke-width="2.5"/>';
     s += o.body || '';
     // big round head with a soft shine
-    s += '<ellipse cx="100" cy="118" rx="80" ry="68" fill="' + o.fur + '" stroke="' + o.line + '" stroke-width="2.5"/>' +
+    s += '<ellipse cx="100" cy="118" rx="' + (o.hrx || 80) + '" ry="' + (o.hry || 68) + '" fill="' + o.fur + '" stroke="' + o.line + '" stroke-width="2.5"/>' +
       '<ellipse cx="72" cy="80" rx="26" ry="12" fill="#fff" opacity=".45"/>';
     s += o.earsFront || '';
     s += o.face || '';
-    // eyes + cheeks (shared)
-    s += '<ellipse cx="70" cy="128" rx="8" ry="10" fill="#2b1d22"/><ellipse cx="130" cy="128" rx="8" ry="10" fill="#2b1d22"/>' +
+    // eyes + cheeks (shared; Tevy's unicorns draw their own)
+    if (!o.noEyes) s += '<ellipse cx="70" cy="128" rx="8" ry="10" fill="#2b1d22"/><ellipse cx="130" cy="128" rx="8" ry="10" fill="#2b1d22"/>' +
       '<circle cx="72.5" cy="124" r="3" fill="#fff"/><circle cx="132.5" cy="124" r="3" fill="#fff"/>' +
       '<ellipse cx="52" cy="150" rx="13" ry="8" fill="#ff9ec4" opacity=".75"/><ellipse cx="148" cy="150" rx="13" ry="8" fill="#ff9ec4" opacity=".75"/>';
     s += o.top || '';
     return s + '</svg>';
   }
-  // Tevy's unicorns (Star, Sparkle and the holiday ones): white and fluffy, big round shiny eyes, a horn, little wings, a mane on each side
+  // Tevy's unicorns (Star, Sparkle and the holiday ones). Each one gets her own head shape, eyes, mouth, cheeks and wings,
+  // so they look like different characters, not copies.
   function tevyUni(o) {
     var fur = o.fur || "#ffffff", line = o.line || "#c9c9d6", L = o.maneL, R = o.maneR;
     var blobs = function (pts, c) { var s = ""; pts.forEach(function (q) { s += '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="' + q[2] + '" fill="' + c + '"/>'; }); return s; };
-    var wing = function (sd) { var x = 100 + sd * 52, s = '<g transform="translate(' + x + ' 196) scale(' + sd + ' 1)">';
-      return s + '<path d="M0 0 C10 -26 40 -34 52 -18 C64 -22 70 -6 60 2 C70 8 64 22 50 18 C46 30 26 30 18 20 C8 22 0 12 0 0 Z" fill="#fff" stroke="' + line + '" stroke-width="2.5"/></g>'; };
-    var eyes = o.starEyes
-      ? '<circle cx="70" cy="126" r="16" fill="#2b1d22"/><circle cx="130" cy="126" r="16" fill="#2b1d22"/>' +
-        '<path d="M70 115 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3z M130 115 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3z" fill="#fff"/>'
-      : '<circle cx="70" cy="126" r="16" fill="#2b1d22"/><circle cx="130" cy="126" r="16" fill="#2b1d22"/>' +
-        '<circle cx="75" cy="119" r="6" fill="#fff"/><circle cx="135" cy="119" r="6" fill="#fff"/><circle cx="65" cy="133" r="3" fill="#fff"/><circle cx="125" cy="133" r="3" fill="#fff"/>';
-    return base({ fur: fur, line: line, belly: "#ffffff",
-      earsBack: wing(-1) + wing(1) +
-        (o.mane || (blobs([[34, 96, 22], [26, 124, 22], [30, 152, 20], [42, 176, 16], [48, 74, 20]], L) +      // mane down the left side
-        blobs([[166, 96, 22], [174, 124, 22], [170, 152, 20], [158, 176, 16], [152, 74, 20]], R))),  // and the right side
+    var side = function (sd, d, fill, stroke) { return '<g transform="translate(' + (100 + sd * 50) + ' 198) scale(' + sd + ' 1)"><path d="' + d + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="2.5" stroke-linejoin="round"/></g>'; };
+    var WINGS = {
+      cloud: "M0 0 C10 -26 40 -34 52 -18 C64 -22 70 -6 60 2 C70 8 64 22 50 18 C46 30 26 30 18 20 C8 22 0 12 0 0 Z",
+      feather: "M0 0 L22 -40 C30 -46 40 -40 34 -30 L54 -44 C62 -48 70 -40 62 -32 L74 -28 C82 -24 78 -14 68 -14 L60 -2 C54 8 40 10 30 6 C18 14 4 10 0 0 Z",
+      bat: "M0 0 L20 -34 L30 -16 L48 -38 L54 -14 L76 -28 L70 4 C56 -4 48 10 40 2 C30 12 20 4 14 10 Z",
+      heart: "M4 4 C-6 -18 18 -36 34 -16 C50 -36 76 -18 62 6 C54 20 40 26 34 32 C28 26 12 18 4 4 Z",
+      icy: "M0 0 L16 -30 L26 -10 L40 -40 L48 -12 L66 -30 L62 0 L74 6 L56 14 L40 10 L28 22 L18 8 Z" };
+    var wcol = { cloud: ["#fff", line], feather: ["#fff", line], bat: ["#5b2a86", "#2e1248"], heart: ["#ff8fb8", "#c2185b"], icy: ["#ffffff", "#7fb8e0"] }[o.wings] || ["#fff", line];
+    var wings = o.wings && o.wings !== "none" ? side(-1, WINGS[o.wings], wcol[0], wcol[1]) + side(1, WINGS[o.wings], wcol[0], wcol[1]) : "";
+    var s = base({ fur: fur, line: line, belly: o.belly || "#ffffff", limb: o.limb, noEyes: true, hrx: o.hrx, hry: o.hry,
+      earsBack: wings +
+        (o.mane !== undefined ? o.mane : (blobs([[34, 96, 22], [26, 124, 22], [30, 152, 20], [42, 176, 16], [48, 74, 20]], L) +      // mane down the left side
+        blobs([[166, 96, 22], [174, 124, 22], [170, 152, 20], [158, 176, 16], [152, 74, 20]], R))),                                  // and the right side
       earsFront: o.ears || ('<path d="M56 74 L54 40 L80 60 Z M144 74 L146 40 L120 60 Z" fill="' + fur + '" stroke="' + line + '" stroke-width="2.5"/>'),
-      face: '<path d="M90 150 Q95 157 100 150 Q105 157 110 150" stroke="#2b1d22" stroke-width="3" fill="none" stroke-linecap="round"/>' + (o.extra || ""),
+      face: (o.cheeks !== undefined ? o.cheeks : '<ellipse cx="52" cy="150" rx="13" ry="8" fill="#ff9ec4" opacity=".75"/><ellipse cx="148" cy="150" rx="13" ry="8" fill="#ff9ec4" opacity=".75"/>') +
+        (o.mouth || '<path d="M90 150 Q95 157 100 150 Q105 157 110 150" stroke="#2b1d22" stroke-width="3" fill="none" stroke-linecap="round"/>') + (o.extra || ""),
       top: (o.bangs !== undefined ? o.bangs : blobs([[78, 60, 13], [92, 52, 13], [108, 52, 13], [122, 60, 13]], L)) +   // fluffy bangs
-        (o.hat || ('<path d="M90 56 L100 6 L110 56 Z" fill="' + (o.horn || "#fff6c9") + '" stroke="#d6b84a" stroke-width="2"/>' +
+        (o.hat || o.hornSvg || ('<path d="M90 56 L100 6 L110 56 Z" fill="' + (o.horn || "#fff6c9") + '" stroke="#d6b84a" stroke-width="2"/>' +
           '<g stroke="#e6c95a" stroke-width="2.5"><path d="M93 44 L107 39"/><path d="M95 32 L105 28"/><path d="M97 20 L103 17"/></g>')) +
-        eyes });
+        (o.eyes || '') + (o.prop || '') });
+    if (o.tiny) s = s.replace(/(<svg[^>]*>)/, '$1<g transform="translate(16 46) scale(.84)">').replace(/<\/svg>$/, '</g></svg>');   // Tiny Frost really is tiny
+    return s;
   }
+  // eye styles for Tevy's unicorns
+  var TE = {
+    // big round eyes with a pink sparkle ring and lashes
+    lashes: '<circle cx="68" cy="126" r="18" fill="#2b1d22"/><circle cx="132" cy="126" r="18" fill="#2b1d22"/><circle cx="68" cy="131" r="9" fill="#ff6fa8" opacity=".55"/><circle cx="132" cy="131" r="9" fill="#ff6fa8" opacity=".55"/>' +
+      '<circle cx="74" cy="118" r="7" fill="#fff"/><circle cx="138" cy="118" r="7" fill="#fff"/><circle cx="63" cy="134" r="3" fill="#fff"/><circle cx="127" cy="134" r="3" fill="#fff"/>' +
+      '<g stroke="#2b1d22" stroke-width="3.5" stroke-linecap="round"><path d="M52 116 L42 108"/><path d="M55 110 L48 99"/><path d="M148 116 L158 108"/><path d="M145 110 L152 99"/></g>',
+    // stars in her eyes
+    stars: '<ellipse cx="72" cy="124" rx="15" ry="18" fill="#2b1d22"/><ellipse cx="128" cy="124" rx="15" ry="18" fill="#2b1d22"/>' +
+      '<path d="M72 111 l3.5 9 9 3.5 -9 3.5 -3.5 9 -3.5 -9 -9 -3.5 9 -3.5z M128 111 l3.5 9 9 3.5 -9 3.5 -3.5 9 -3.5 -9 -9 -3.5 9 -3.5z" fill="#fff6a0"/>',
+    // happy closed eyes ^ ^
+    closed: '<g stroke="#2b1d22" stroke-width="5" fill="none" stroke-linecap="round"><path d="M56 130 Q70 112 84 130"/><path d="M116 130 Q130 112 144 130"/></g>',
+    // pumpkin eyes: friendly glowing triangles
+    pumpkin: '<path d="M56 136 L70 110 L84 136 Z M116 136 L130 110 L144 136 Z" fill="#3b1a05" stroke="#3b1a05" stroke-width="4" stroke-linejoin="round"/><circle cx="70" cy="126" r="4" fill="#ffd23f"/><circle cx="130" cy="126" r="4" fill="#ffd23f"/>',
+    // goofy turkey eyes: one big, one small
+    goofy: '<circle cx="68" cy="122" r="20" fill="#fff" stroke="#2b1d22" stroke-width="3"/><circle cx="134" cy="126" r="14" fill="#fff" stroke="#2b1d22" stroke-width="3"/>' +
+      '<circle cx="72" cy="126" r="9" fill="#2b1d22"/><circle cx="130" cy="129" r="7" fill="#2b1d22"/><circle cx="75" cy="122" r="3" fill="#fff"/><circle cx="132" cy="126" r="2.5" fill="#fff"/>',
+    // heart eyes
+    hearts: '<path d="M70 120 C64 108 50 112 52 124 C54 134 66 140 70 146 C74 140 86 134 88 124 C90 112 76 108 70 120Z M130 120 C124 108 110 112 112 124 C114 134 126 140 130 146 C134 140 146 134 148 124 C150 112 136 108 130 120Z" fill="#e91e63"/>' +
+      '<circle cx="62" cy="120" r="3.5" fill="#fff"/><circle cx="122" cy="120" r="3.5" fill="#fff"/>',
+    // puppy eyes: round, with a brown spot around one and little eyebrows
+    puppy: '<ellipse cx="132" cy="126" rx="26" ry="24" fill="#b9784a" opacity=".8"/>' +
+      '<circle cx="70" cy="128" r="13" fill="#2b1d22"/><circle cx="130" cy="128" r="13" fill="#2b1d22"/><circle cx="74" cy="123" r="4.5" fill="#fff"/><circle cx="134" cy="123" r="4.5" fill="#fff"/>' +
+      '<g stroke="#8a5326" stroke-width="4" stroke-linecap="round"><path d="M60 106 Q70 100 80 105"/><path d="M120 105 Q130 100 140 106"/></g>'
+  };
   var smile = '<path d="M90 150 Q95 157 100 150 Q105 157 110 150" stroke="#2b1d22" stroke-width="3" fill="none" stroke-linecap="round"/>';
 
   var CHARS = {
@@ -141,41 +171,72 @@
     } },
     /* Star and Sparkle, by Tevy: unicorn sisters from Tevy's drawing. White and fluffy with little wings and big shiny eyes.
        Star has green and blue hair; Sparkle has green hair and stars in her eyes. */
-    star: { name: "Star", animal: "unicorn", art: function () { return tevyUni({ maneL: "#5fd068", maneR: "#3fc1c9", starEyes: false }); } },
-    sparkle: { name: "Sparkle", animal: "unicorn", art: function () { return tevyUni({ maneL: "#7ddf6a", maneR: "#7ddf6a", starEyes: true }); } },
+    star: { name: "Star", animal: "unicorn", art: function () { return tevyUni({ maneL: "#5fd068", maneR: "#3fc1c9", hrx: 86, hry: 66, wings: "cloud", eyes: TE.lashes,
+      prop: '<path d="M146 222 L168 172" stroke="#d6b84a" stroke-width="5" stroke-linecap="round"/><path d="M170 150 l6 13 14 2 -10 10 3 14 -13 -7 -13 7 3 -14 -10 -10 14 -2z" fill="#ffd23f" stroke="#d69a00" stroke-width="2"/>' +
+        '<path d="M100 -2 l3 7 7 1 -5 5 1 7 -6 -3 -6 3 1 -7 -5 -5 7 -1z" fill="#ffd23f" stroke="#d69a00" stroke-width="1.5"/>',
+      mouth: '<path d="M86 150 Q100 172 114 150 Z" fill="#8a2342" stroke="#2b1d22" stroke-width="2.5" stroke-linejoin="round"/><ellipse cx="100" cy="161" rx="7" ry="4" fill="#ff7fa8"/>' }); } },
+    sparkle: { name: "Sparkle", animal: "unicorn", art: function () { return tevyUni({ maneL: "#7ddf6a", maneR: "#7ddf6a", hrx: 72, hry: 74, wings: "feather", eyes: TE.stars, horn: "#fff6a0",
+      prop: '<path d="M30 30 l3.0 7.0 7.0 3.0 -7.0 3.0 -3.0 7.0 -3.0 -7.0 -7.0 -3.0 7.0 -3.0z" fill="#ffd23f"><animate attributeName="opacity" values="0;1;0" dur="1.6s" begin="0s" repeatCount="indefinite"/></path><path d="M176 26 l2.4 5.6 5.6 2.4 -5.6 2.4 -2.4 5.6 -2.4 -5.6 -5.6 -2.4 5.6 -2.4z" fill="#9fe6ff"><animate attributeName="opacity" values="0;1;0" dur="1.6s" begin="0.5s" repeatCount="indefinite"/></path><path d="M188 141 l2.6999999999999997 6.3 6.3 2.6999999999999997 -6.3 2.6999999999999997 -2.6999999999999997 6.3 -2.6999999999999997 -6.3 -6.3 -2.6999999999999997 6.3 -2.6999999999999997z" fill="#ffd23f"><animate attributeName="opacity" values="0;1;0" dur="1.6s" begin="1s" repeatCount="indefinite"/></path><path d="M14 163 l2.1 4.8999999999999995 4.8999999999999995 2.1 -4.8999999999999995 2.1 -2.1 4.8999999999999995 -2.1 -4.8999999999999995 -4.8999999999999995 -2.1 4.8999999999999995 -2.1z" fill="#c6a6ff"><animate attributeName="opacity" values="0;1;0" dur="1.6s" begin="0.3s" repeatCount="indefinite"/></path><path d="M60 233 l2.1 4.8999999999999995 4.8999999999999995 2.1 -4.8999999999999995 2.1 -2.1 4.8999999999999995 -2.1 -4.8999999999999995 -4.8999999999999995 -2.1 4.8999999999999995 -2.1z" fill="#9fe6ff"><animate attributeName="opacity" values="0;1;0" dur="1.6s" begin="0.8s" repeatCount="indefinite"/></path><path d="M150 242 l2.4 5.6 5.6 2.4 -5.6 2.4 -2.4 5.6 -2.4 -5.6 -5.6 -2.4 5.6 -2.4z" fill="#ffd23f"><animate attributeName="opacity" values="0;1;0" dur="1.6s" begin="1.2s" repeatCount="indefinite"/></path>' +
+        '<g fill="#fff"><circle cx="97" cy="40" r="1.8"/><circle cx="103" cy="28" r="1.5"/><circle cx="99" cy="18" r="1.3"/></g>',
+      cheeks: '<g fill="#ffd23f"><path d="M50 150 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z"/><path d="M150 150 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z"/><circle cx="58" cy="160" r="2"/><circle cx="142" cy="160" r="2"/></g>',
+      mouth: '<ellipse cx="100" cy="154" rx="6" ry="7" fill="#8a2342" stroke="#2b1d22" stroke-width="2.5"/>' }); } },
     /* Tiny Frost, by Tevy: the Christmas unicorn. Only comes to Wonderland at Christmas time. Icy blue, snowy mane, Santa hat, snowflakes. */
     tinyfrost: { name: "Tiny Frost", animal: "unicorn", season: "christmas", art: function () {
-      return tevyUni({ fur: "#e3f4ff", line: "#9ccbe8", maneL: "#ffffff", maneR: "#bfe6ff", starEyes: false, horn: "#bfe6ff",
+      return tevyUni({ fur: "#e3f4ff", line: "#9ccbe8", maneL: "#ffffff", maneR: "#bfe6ff", horn: "#bfe6ff", tiny: true, hrx: 76, hry: 62, wings: "icy", eyes: TE.closed,
+        prop: '<path d="M146 236 L150 176 Q152 158 168 160 Q182 164 178 180" stroke="#fff" stroke-width="10" fill="none" stroke-linecap="round"/>' +
+          '<path d="M146 236 L150 176 Q152 158 168 160 Q182 164 178 180" stroke="#e53935" stroke-width="10" fill="none" stroke-linecap="round" stroke-dasharray="7 7"/>',
+        cheeks: '<ellipse cx="54" cy="148" rx="12" ry="7" fill="#9fd3ff"/><ellipse cx="146" cy="148" rx="12" ry="7" fill="#9fd3ff"/>',
+        mouth: '<path d="M93 150 Q100 160 107 150" stroke="#2b1d22" stroke-width="3" fill="none" stroke-linecap="round"/>' +
+          '<path d="M62 178 Q100 196 138 178 L136 192 Q100 208 64 192 Z" fill="#e53935"/><path d="M118 190 L126 222 L112 220 Z" fill="#e53935"/><g stroke="#fff" stroke-width="3"><path d="M78 186 v8"/><path d="M100 190 v8"/><path d="M122 186 v8"/></g>',
         hat: '<g transform="rotate(-16 100 50)"><path d="M58 66 Q100 -10 150 58 Z" fill="#e53935" stroke="#a11d1d" stroke-width="2.5"/><circle cx="104" cy="8" r="12" fill="#fff"/>' +
           '<rect x="52" y="56" width="104" height="18" rx="9" fill="#fff"/></g>',
         extra: '<g fill="#fff" stroke="#9ccbe8" stroke-width="1"><path d="M40 196 l4 10 l10 -4 l-4 10 l10 4 l-10 4 l4 10 l-10 -4 l-4 10 l-4 -10 l-10 4 l4 -10 l-10 -4 l10 -4 l-4 -10 l10 4 z"/><path d="M166 182 l3 7 l7 -3 l-3 7 l7 3 l-7 3 l3 7 l-7 -3 l-3 7 l-3 -7 l-7 3 l3 -7 l-7 -3 l7 -3 l-3 -7 l7 3 z"/></g>' });
     } },
     /* Pumpkin, by Tevy: the Halloween unicorn. Orange like a pumpkin, with pumpkin ridges, a green stem and leaf, and a jack-o'-lantern smile. Only comes at Halloween. */
     pumpkin: { name: "Pumpkin", animal: "unicorn", season: "halloween", art: function () {
-      return tevyUni({ fur: "#ff9a3c", line: "#d4661a", maneL: "#e8741f", maneR: "#e8741f",
+      return tevyUni({ fur: "#ff9a3c", line: "#d4661a", maneL: "#e8741f", maneR: "#e8741f", hrx: 90, hry: 60, wings: "bat", eyes: TE.pumpkin, mane: "", cheeks: "",
+        hornSvg: '<path d="M88 60 L112 60 L100 8 Z" fill="#fff"/><path d="M88 60 L112 60 L107.5 40 L92.5 40 Z" fill="#ffc21a"/><path d="M92.5 40 L107.5 40 L104 24 L96 24 Z" fill="#ff8a2a"/><path d="M88 60 L100 8 L112 60 Z" fill="none" stroke="#c97a10" stroke-width="2" stroke-linejoin="round"/>',
+        prop: '<path d="M140 206 Q160 176 180 206" stroke="#3b1a05" stroke-width="3" fill="none"/><ellipse cx="160" cy="222" rx="22" ry="18" fill="#ff8a2a" stroke="#c9550f" stroke-width="2.5"/>' +
+          '<path d="M150 216 l4 -6 4 6z M162 216 l4 -6 4 6z" fill="#3b1a05"/><path d="M150 226 Q160 234 170 226" stroke="#3b1a05" stroke-width="3" fill="none"/>' +
+          '<circle cx="150" cy="204" r="5" fill="#ff5a7a"/><circle cx="162" cy="202" r="5" fill="#5fd068"/><circle cx="172" cy="205" r="5" fill="#a66bff"/>',
+        mouth: '<path d="M70 150 L80 158 L90 150 L100 160 L110 150 L120 158 L130 150 Q100 184 70 150Z" fill="#3b1a05"/>',
         bangs: '<g fill="none" stroke="#e07a24" stroke-width="3"><path d="M70 66 Q60 118 72 176"/><path d="M130 66 Q140 118 128 176"/></g>' +
           '<path d="M96 54 Q94 40 104 32" stroke="#3f8f2e" stroke-width="7" fill="none" stroke-linecap="round"/><path d="M104 40 C116 28 132 34 128 44 C120 48 110 46 104 40Z" fill="#5fd068"/>',
-        extra: '<path d="M84 160 L92 166 L100 160 L108 166 L116 160 Q100 178 84 160Z" fill="#7a3d0a"/>' });
+        extra: '' });
     } },
     /* Gobbles, by Tevy: the Thanksgiving unicorn who looks like a turkey. Brown, with a big fan of red, orange and yellow tail feathers behind her. Only comes at Thanksgiving. */
     gobbles: { name: "Gobbles", animal: "unicorn", season: "thanksgiving", art: function () {
       var fan = "", cols = ["#e53935", "#ff8a2a", "#ffc21a", "#8d5a2b", "#e53935", "#ff8a2a", "#ffc21a", "#8d5a2b", "#e53935"];
       for (var i = 0; i < 9; i++) { var a = Math.PI * (1.05 + i * 0.1125), x = (100 + Math.cos(a) * 92).toFixed(1), y = (150 + Math.sin(a) * 92).toFixed(1);
         fan += '<ellipse cx="' + x + '" cy="' + y + '" rx="22" ry="44" fill="' + cols[i] + '" stroke="#6b3d14" stroke-width="2" transform="rotate(' + (a * 180 / Math.PI + 90).toFixed(1) + ' ' + x + ' ' + y + ')"/>'; }
-      return tevyUni({ fur: "#c08048", line: "#8a5326", maneL: "#8d5a2b", maneR: "#8d5a2b", mane: fan, bangs: "",
-        extra: '<path d="M96 146 L104 146 L100 154 Z" fill="#ffb02e"/><path d="M104 150 Q112 156 108 168 Q100 164 104 150Z" fill="#e53935"/>' });
+      return tevyUni({ fur: "#c08048", line: "#8a5326", maneL: "#8d5a2b", maneR: "#8d5a2b", mane: fan, bangs: "", hrx: 72, hry: 66, wings: "none", eyes: TE.goofy, limb: "#ffb02e", cheeks: "",
+        hat: '<g transform="rotate(-8 100 50)"><rect x="64" y="52" width="72" height="10" rx="4" fill="#2b2b2b"/><path d="M76 54 L80 10 L120 10 L124 54 Z" fill="#2b2b2b"/><rect x="78" y="38" width="44" height="9" fill="#8d5a2b"/>' +
+          '<rect x="92" y="35" width="16" height="15" fill="none" stroke="#ffd23f" stroke-width="3"/><path d="M100 10 L104 -6" stroke="#ffd23f" stroke-width="0"/></g>',
+        prop: '<ellipse cx="158" cy="226" rx="26" ry="10" fill="#f2d3a0" stroke="#b07a3a" stroke-width="2.5"/><path d="M134 224 Q158 206 182 224 Z" fill="#e07a24" stroke="#b07a3a" stroke-width="2.5"/><circle cx="158" cy="214" r="5" fill="#fff"/>' +
+          '<path d="M24 60 q8 -6 12 4 q-8 6 -12 -4z" fill="#e07a24"/><path d="M178 92 q8 -6 12 4 q-8 6 -12 -4z" fill="#ffc21a"/><path d="M20 210 q8 -6 12 4 q-8 6 -12 -4z" fill="#e53935"/>',
+        mouth: '<path d="M88 146 L112 146 L100 162 Z" fill="#ffb02e" stroke="#c97a10" stroke-width="2"/><path d="M108 156 Q120 164 114 182 Q102 176 106 158Z" fill="#e53935"/>',
+        extra: '' });
     } },
     /* Heartie, by Tevy: the Valentine's Day unicorn. Pink, and her hair is made of hearts. Only comes for Valentine's Day. */
     heartie: { name: "Heartie", animal: "unicorn", season: "valentine", art: function () {
       var heart = function (x, y, r, c) { return '<path transform="translate(' + x + ' ' + y + ') scale(' + (r / 10) + ')" d="M0 -3 C-3 -11 -13 -10 -12 -1 C-11 6 -3 10 0 14 C3 10 11 6 12 -1 C13 -10 3 -11 0 -3Z" fill="' + c + '" stroke="#c2185b" stroke-width="' + (15 / r) + '"/>'; };
       var hs = function (pts) { var s = ""; pts.forEach(function (q, i) { s += heart(q[0], q[1], q[2], ["#ff4f8b", "#ff8fb8", "#e91e63"][i % 3]); }); return s; };
-      return tevyUni({ fur: "#ffe1ee", line: "#f29bbf", maneL: "#ff4f8b", maneR: "#ff8fb8", horn: "#ffd1e3",
+      return tevyUni({ fur: "#ffe1ee", line: "#f29bbf", maneL: "#ff4f8b", maneR: "#ff8fb8", horn: "#ffd1e3", hrx: 78, hry: 70, wings: "heart", eyes: TE.hearts,
+        prop: '<path d="M150 214 Q160 150 176 110" stroke="#c2185b" stroke-width="2" fill="none"/>' +
+          '<path d="M176 108 C168 88 142 94 146 114 C150 132 170 140 176 150 C182 140 202 132 206 114 C210 94 184 88 176 108Z" fill="#ff2f6d" stroke="#c2185b" stroke-width="2.5"><animateTransform attributeName="transform" type="translate" values="0 0;0 -5;0 0" dur="2s" repeatCount="indefinite"/></path>' +
+          '<rect x="38" y="204" width="34" height="24" rx="3" fill="#fff" stroke="#f29bbf" stroke-width="2"/><path d="M38 204 L55 218 L72 204" stroke="#f29bbf" stroke-width="2" fill="none"/><path d="M55 214 c-2 -4 -7 -3 -6 1 c1 3 4 4 6 6 c2 -2 5 -3 6 -6 c1 -4 -4 -5 -6 -1z" fill="#e91e63"/>',
+        cheeks: heart(52, 152, 9, "#ff8fb8") + heart(148, 152, 9, "#ff8fb8"),
+        mouth: '<path d="M96 152 Q100 148 102 152 Q100 156 96 158" stroke="#2b1d22" stroke-width="3" fill="none" stroke-linecap="round"/>',
         mane: hs([[36, 92, 20], [28, 122, 20], [32, 152, 18], [44, 178, 14], [50, 70, 18], [164, 92, 20], [172, 122, 20], [168, 152, 18], [156, 178, 14], [150, 70, 18]]),
         bangs: hs([[78, 62, 12], [94, 54, 12], [110, 54, 12], [124, 62, 12]]) });
     } },
     /* Cakey, by Tevy: the birthday unicorn who looks like a puppy, with floppy ears and a birthday cake on her head. Only comes on her birthday. */
     cakey: { name: "Cakey", animal: "unicorn", season: "birthday", art: function () {
-      return tevyUni({ fur: "#f6dcb8", line: "#c99a66", maneL: "#c98a5e", maneR: "#c98a5e", mane: "", bangs: "",
+      return tevyUni({ fur: "#f6dcb8", line: "#c99a66", maneL: "#c98a5e", maneR: "#c98a5e", mane: "", bangs: "", hrx: 74, hry: 64, wings: "none", eyes: TE.puppy,
+        prop: '<path d="M150 214 Q158 160 172 120" stroke="#666" stroke-width="2" fill="none"/><ellipse cx="174" cy="100" rx="20" ry="24" fill="#4fb3ff" stroke="#2a7fc0" stroke-width="2.5"><animateTransform attributeName="transform" type="translate" values="0 0;0 -5;0 0" dur="2s" repeatCount="indefinite"/></ellipse>' +
+          '<path d="M170 124 l4 -4 4 4z" fill="#2a7fc0"/><ellipse cx="167" cy="90" rx="5" ry="8" fill="#fff" opacity=".5"/>' +
+          '<g><rect x="22" y="70" width="6" height="10" fill="#ff5a7a" transform="rotate(20 25 75)"/><rect x="36" y="210" width="6" height="10" fill="#ffd93d" transform="rotate(-30 39 215)"/><rect x="186" y="200" width="6" height="10" fill="#a66bff" transform="rotate(40 189 205)"/><circle cx="30" cy="150" r="4" fill="#5fd068"/><circle cx="186" cy="60" r="4" fill="#ff8a2a"/></g>',
+        mouth: '<path d="M88 150 Q94 158 100 150 Q106 158 112 150" stroke="#2b1d22" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M96 155 Q100 172 106 155Z" fill="#ff7f9a" stroke="#c2185b" stroke-width="1.5"/>',
         ears: '<ellipse cx="32" cy="124" rx="20" ry="42" fill="#b9784a" stroke="#8a5326" stroke-width="2.5" transform="rotate(14 32 124)"/>' +
           '<ellipse cx="168" cy="124" rx="20" ry="42" fill="#b9784a" stroke="#8a5326" stroke-width="2.5" transform="rotate(-14 168 124)"/>',
         hat: '<g transform="translate(0 14)">' +   // down a bit so the candle flames fit in the picture
