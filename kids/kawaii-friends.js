@@ -251,7 +251,7 @@
         extra: '<ellipse cx="100" cy="143" rx="7" ry="5" fill="#3b2418"/>' });   // puppy nose
     } },
     /* Sparkle Star, by Isabel: a purple unicorn (different from Lavender Sparkle). Deep purple, a starry night-sky mane with little stars in it,
-       a gold star on her forehead, a gold horn, sparkly purple eyes and glittery wings. */
+       a gold star on her forehead, a gold horn, sparkly gold eyes and glittery wings. */
     sparklestar: { name: "Sparkle Star", animal: "unicorn", art: function () {
       var st = function (x, y, r, c) { return '<path d="M' + x + ' ' + (y - r) + ' l' + (r * .3) + ' ' + (r * .7) + ' ' + (r * .7) + ' ' + (r * .3) + ' -' + (r * .7) + ' ' + (r * .3) + ' -' + (r * .3) + ' ' + (r * .7) + ' -' + (r * .3) + ' -' + (r * .7) + ' -' + (r * .7) + ' -' + (r * .3) + ' ' + (r * .7) + ' -' + (r * .3) + 'z" fill="' + c + '"/>'; };
       var night = function (pts) { var s = ""; pts.forEach(function (q) { s += '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="' + q[2] + '" fill="#3b2a8c"/>'; }); return s; };
@@ -260,7 +260,7 @@
       return tevyUni({ fur: "#a77bf0", line: "#7b4fc9", belly: "#d9c2f7", maneL: "#3b2a8c", maneR: "#3b2a8c", mane: mane, hrx: 80, hry: 70, wings: "feather",
         bangs: night([[80, 60, 13], [94, 52, 13], [108, 52, 13], [122, 60, 13]]) + st(88, 54, 3.5, "#fff") + st(114, 56, 3, "#ffe27a"),
         horn: "#ffd23f",
-        eyes: '<circle cx="70" cy="126" r="17" fill="#2b1d22"/><circle cx="130" cy="126" r="17" fill="#2b1d22"/><circle cx="70" cy="131" r="10" fill="#c38bff"/><circle cx="130" cy="131" r="10" fill="#c38bff"/>' +
+        eyes: '<circle cx="70" cy="126" r="17" fill="#2b1d22"/><circle cx="130" cy="126" r="17" fill="#2b1d22"/><circle cx="70" cy="131" r="10" fill="#ffc21a"/><circle cx="130" cy="131" r="10" fill="#ffc21a"/>' +
           '<circle cx="70" cy="131" r="5" fill="#2b1d22"/><circle cx="130" cy="131" r="5" fill="#2b1d22"/>' + st(76, 118, 6, "#fff") + st(136, 118, 6, "#fff") + '<circle cx="63" cy="136" r="2.5" fill="#fff"/><circle cx="123" cy="136" r="2.5" fill="#fff"/>',
         cheeks: '<ellipse cx="50" cy="150" rx="12" ry="7" fill="#ff8fd0" opacity=".7"/><ellipse cx="150" cy="150" rx="12" ry="7" fill="#ff8fd0" opacity=".7"/>',
         mouth: '<path d="M90 150 Q100 162 110 150" stroke="#2b1d22" stroke-width="3" fill="none" stroke-linecap="round"/>',
