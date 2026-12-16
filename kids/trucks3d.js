@@ -1254,13 +1254,18 @@ function trexRider(truck) {
   const head = new THREE.Group(); head.position.set(1.62, hoodY + 1.1, 0); head.rotation.z = -.06; truck.add(head);
   const skullPts = [[-.62, -.12], [-.66, .3], [-.55, .62], [-.25, .7], [.15, .6], [.6, .47], [1.0, .38], [1.17, .3], [1.22, .14], [1.18, .02], [.5, -.01], [-.25, 0]];
   head.add(mesh(slab(skullPts, .2), headSkin));
-  const jaw = new THREE.Group(); jaw.position.set(-.45, -.02, 0); jaw.rotation.z = -.4; head.add(jaw);   // wide open roar
+  const jaw = new THREE.Group(); jaw.position.set(-.45, -.06, 0); jaw.rotation.z = -.62; head.add(jaw);   // wide open roar
   const jawPts = [[-.12, .02], [-.08, -.4], [.4, -.36], [1.0, -.25], [1.5, -.15], [1.6, -.06], [1.58, .02], [.8, .02]];
   const jawGeo = slab(jawPts, -.15, -.45);
   jaw.add(mesh(jawGeo, yellow));
   // inside of the mouth (dark red) and the tongue
-  const inner = new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(-.5, .02), new THREE.Vector2(1.12, .02), new THREE.Vector2(1.05, -.55), new THREE.Vector2(-.45, -.08)]), { depth: .62, bevelEnabled: false });
-  inner.translate(0, 0, -.31); head.add(mesh(inner, mouthM));
+  // a dark red roof of the mouth, dark gums along the lower jaw, and a round throat at the back where the jaws meet (no flat block)
+  const lining = (x0, x1, y, wk) => { const g = new THREE.CapsuleGeometry(.05, 1, 6, 16); g.rotateZ(Math.PI / 2);
+    const pos = g.attributes.position; for (let n = 0; n < pos.count; n++) { const t = (pos.getX(n) + .55) / 1.1; pos.setX(n, x0 + t * (x1 - x0)); pos.setZ(n, pos.getZ(n) / .05 * wk(x0 + t * (x1 - x0))); pos.setY(n, pos.getY(n) + y); }
+    g.computeVertexNormals(); return mesh(g, mouthM); };
+  head.add(lining(-.35, 1.1, -.03, x => W_AT(x) * .9));
+  jaw.add(lining(.05, 1.52, .0, x => W_AT(x - .45) * .82));
+  const throat = mesh(new THREE.SphereGeometry(.3, 20, 16), mouthM); throat.scale.set(1.1, 1.05, 1.5); throat.position.set(-.3, -.12, 0); head.add(throat);
   const tongue = mesh(new THREE.SphereGeometry(.2, 16, 10), std('#ff6f8a', { roughness: .6 })); tongue.scale.set(2.4, .3, 1); tongue.position.set(.75, .06, 0); jaw.add(tongue);
   // teeth: a row of big pointed teeth along each side of both jaws, biggest in the middle
   for (let i = 0; i < 9; i++) [1, -1].forEach(sd => {
