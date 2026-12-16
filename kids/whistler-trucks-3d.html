@@ -96,6 +96,18 @@
   @keyframes rpPop { 0% { transform: scale(1); } 45% { transform: scale(1.22); } 100% { transform: scale(1.08); } }
   @media (max-height: 520px) { #rpList button canvas { aspect-ratio: 2 / 1; } #racePick h2 { font-size: 20px; margin: 0 0 6px; } #racePick p { display: none; } #racePick #rpLaps, #racePick #rpGo { display: inline-flex; vertical-align: middle; margin-top: 8px; } #racePick #rpGo { padding: 8px 26px; font-size: 20px; margin-left: 10px; } }
   #rpLaps { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
+  #rpStats { margin: 12px 0 0 10px; font: inherit; font-size: 18px; font-weight: 800; padding: 10px 16px; border: none; border-radius: 16px; background: #1565c0; color: #fff; box-shadow: 0 5px 0 #1a1a1a; cursor: pointer; vertical-align: top; }
+  #statsPanel { display: none; position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.45); align-items: center; justify-content: center; padding: 16px; }
+  #statsPanel.on { display: flex; }
+  #statsPanel .box { position: relative; background: #fff; border-radius: 20px; padding: 16px 18px; width: min(640px, 100%); max-height: 90vh; overflow: auto; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #1a1a1a; }
+  #statsPanel h2 { margin: 0 0 4px; font-size: 22px; }
+  #spX { position: absolute; top: 10px; right: 10px; border: none; background: #eee; border-radius: 50%; width: 36px; height: 36px; font-size: 18px; cursor: pointer; }
+  #spTotal, #spSync { font-size: 14px; color: #555; margin: 2px 0 10px; }
+  #spList table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  #spList th { text-align: right; font-size: 12px; color: #666; padding: 4px 6px; border-bottom: 2px solid #eee; }
+  #spList th:first-child, #spList td:first-child { text-align: left; }
+  #spList td { text-align: right; padding: 6px; border-bottom: 1px solid #f0f0f0; font-variant-numeric: tabular-nums; }
+  #spList .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
   #rpLaps button { font: inherit; font-size: 18px; font-weight: 800; padding: 8px 18px; border-radius: 14px; border: 4px solid transparent; background: #eee; color: #1a1a1a; cursor: pointer; }
   #rpLaps button.on { background: #ffd60a; border-color: #1a1a1a; }
   #rpGo { margin-top: 12px; font: inherit; font-size: 24px; font-weight: 900; padding: 12px 30px; border: none; border-radius: 16px; background: #2e9e44; color: #fff; box-shadow: 0 5px 0 #1a1a1a; cursor: pointer; }
@@ -187,6 +199,7 @@
 <button class="round" id="raceRedo" aria-label="Race again">🔁</button>
 <button class="round" id="raceFollow" aria-label="Watch a different truck">👀</button>
 <div id="followTag"></div>
+<div id="statsPanel"><div class="box"><button id="spX" aria-label="Close">✕</button><h2>📊 Truck stats</h2><div id="spTotal"></div><div id="spList"></div><div id="spSync"></div></div></div>
 <div id="racePick"><div class="box">
   <button id="rpX" aria-label="Close">✕</button>
   <h2>🏁 Pick your racers</h2><p>Tap 2 to 6 trucks</p>
@@ -195,6 +208,7 @@
   <div id="rpLaps"><button data-l="2" class="on">2 laps</button><button data-l="5">5 laps</button></div>
   <button id="rpDad" style="display:none">💵 Race Dad</button>
   <button id="rpGo">Go!</button>
+  <button id="rpStats">📊 Stats</button>
 </div></div>
 <div id="banner">BIG JUMP!</div>
 
@@ -298,14 +312,55 @@ function applyShared(snap) {
   {
     const d = snap.exists() ? snap.data() : {}, out = {};
     ALL.forEach(t => { const k = slugName(t.name); out[t.name] = { w: d[k + '_w'] || 0, bw: d[k + '_bw'] || 0, l: d[k + '_l'] || 0 }; });
-    sharedRec = out; showRec(); if (rp && rp.classList.contains('on')) document.querySelectorAll('#rpList .rpRec').forEach((e, i) => { e.textContent = recShort(ALL[i].name); });
+    try { localStorage.setItem('trucksSharedCache', JSON.stringify(out)); } catch (e) {}   // for when this device is offline
+    sharedRec = out; showRec(); drawStats(); if (rp && rp.classList.contains('on')) document.querySelectorAll('#rpList .rpRec').forEach((e, i) => { e.textContent = recShort(ALL[i].name); });
   }
 }
-function pushShared(upd) {
-  statsDb().then(({ F, ref }) => { const inc = {}; Object.entries(upd).forEach(([k, n]) => { inc[k] = F.increment(n); }); return F.setDoc(ref, inc, { merge: true }); })
-    .catch(e => console.warn('could not save shared truck stats', e));   // the live listener picks up the new totals
+// Offline-safe: every race result is first saved on this device as "waiting to upload". It's sent to the shared record
+// as soon as there's internet (now, when the page opens, when the connection comes back). Once the shared record has it,
+// it's cleared here. Results already sent but not confirmed are kept too, so closing the page never loses one.
+const PEND = 'trucksPending', FLY = 'trucksInflight';
+const getQ = k => { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { return {}; } };
+const setQ = (k, v) => { try { Object.keys(v).length ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k); } catch (e) {} };
+const addQ = (a, b) => { Object.entries(b).forEach(([k, n]) => { a[k] = (a[k] || 0) + n; }); return a; };
+let flushing = false;
+function pushShared(upd) { setQ(PEND, addQ(getQ(PEND), upd)); flushPending(); }
+function flushPending() {
+  if (flushing) return;
+  const send = addQ(getQ(FLY), getQ(PEND)); if (!Object.keys(send).length) return;   // anything left over from last time goes too
+  flushing = true; setQ(FLY, send); setQ(PEND, {}); syncNote();
+  statsDb().then(({ F, ref }) => { const inc = {}; Object.entries(send).forEach(([k, n]) => { inc[k] = F.increment(n); }); return F.setDoc(ref, inc, { merge: true }); })
+    .then(() => { setQ(FLY, {}); flushing = false; syncNote(); if (Object.keys(getQ(PEND)).length) flushPending(); })
+    .catch(e => { setQ(PEND, addQ(getQ(PEND), getQ(FLY))); setQ(FLY, {}); flushing = false; syncNote(); console.warn('truck stats will upload later', e); });
 }
-function loadRec() { return sharedRec || loadLocalRec(); }
+addEventListener('online', () => { flushPending(); pullShared(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { flushPending(); pullShared(); } });
+function waitingCount() { const q = addQ(getQ(PEND), getQ(FLY)); return Object.entries(q).filter(([k]) => !/_l$/.test(k)).reduce((a, [, n]) => a + n, 0); }   // one win per race
+function syncNote() { const e = document.getElementById('spSync'); if (!e) return; const n = waitingCount();
+  e.textContent = n ? '⏳ ' + n + ' race' + (n > 1 ? 's' : '') + ' saved on this device, uploading when online' : (sharedRec ? '✅ Up to date with every device' : '📴 Offline: showing the last numbers saved here'); }
+function loadRec() {
+  if (sharedRec) return sharedRec;   // live numbers (already include this device's results that are still uploading)
+  let base = null; try { base = JSON.parse(localStorage.getItem('trucksSharedCache') || 'null'); } catch (e) {}
+  if (!base) return loadLocalRec();
+  // (the truck's key is worked out here like slugName, which isn't set up yet when the page first draws)
+  const out = JSON.parse(JSON.stringify(base)), q = addQ(getQ(PEND), getQ(FLY));   // offline: last saved numbers plus the races not uploaded yet
+  ALL.forEach(t => { const k = t.name.toLowerCase().replace(/[^a-z]+/g, '_'), r = out[t.name] || (out[t.name] = { w: 0, bw: 0, l: 0 }); r.w += q[k + '_w'] || 0; r.bw += q[k + '_bw'] || 0; r.l += q[k + '_l'] || 0; });
+  return out;
+}
+// the stats board: how often each truck gets picked, and how often it wins and loses (same numbers on every device)
+function drawStats() {
+  const panel = document.getElementById('statsPanel'); if (!panel || !panel.classList.contains('on')) return;
+  const rec = loadRec(), rows = ALL.map(t => { const r = rec[t.name] || { w: 0, bw: 0, l: 0 }, w = (r.w || 0) + (r.bw || 0), l = r.l || 0; return { t, w, l, n: w + l }; });
+  const races = rows.reduce((a, r) => a + r.w, 0);   // every race has exactly one winner
+  const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '–';
+  rows.sort((a, b) => b.n - a.n || b.w - a.w);
+  document.getElementById('spTotal').textContent = races + ' race' + (races === 1 ? '' : 's') + ' played on all devices';
+  document.getElementById('spList').innerHTML = '<table><tr><th>Truck</th><th>Picked</th><th>Pick %</th><th>Wins</th><th>Win %</th><th>Losses</th><th>Loss %</th></tr>' +
+    rows.map(r => '<tr><td><span class="sw" style="background:' + (r.t.body) + '"></span>' + r.t.name + '</td><td>' + r.n + '</td><td>' + pct(r.n, races) + '</td><td>' + r.w + '</td><td>' + pct(r.w, r.n) + '</td><td>' + r.l + '</td><td>' + pct(r.l, r.n) + '</td></tr>').join('') + '</table>';
+  syncNote();
+}
+document.getElementById('rpStats').onclick = () => { document.getElementById('statsPanel').classList.add('on'); drawStats(); pullShared(); };
+document.getElementById('spX').onclick = () => document.getElementById('statsPanel').classList.remove('on');
 function recOf(name) { const r = loadRec()[name] || {}; return { w: r.w || 0, bw: r.bw || 0, l: r.l || 0 }; }
 // W = fair wins, W* = wins where someone tapped-boosted that truck, L = losses
 // win % = all wins (fair + boosted) out of every race that truck was in
@@ -1651,6 +1706,7 @@ function loop() {
 }
 loop();
 pullShared();   // load the shared win/loss record
+flushPending();   // upload any races that were played while offline
 
 let vw = innerWidth, vh = innerHeight;
 function fitView() { if (innerWidth === vw && innerHeight === vh) return; vw = innerWidth; vh = innerHeight; ren.setSize(vw, vh); cam.aspect = vw / vh; cam.updateProjectionMatrix(); if (!stunt) fitCam(); }
