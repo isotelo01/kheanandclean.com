@@ -23,7 +23,7 @@ export const TRUCKS = [
   { name: 'Lavender Sparkle', body: '#c9a8f0', accent: '#ff2f8f', rim: '#ff6fb1', deco: 'lavender', face: 'happy',
     btn: 'linear-gradient(90deg, #c9a8f0, #ff8fc8)' },
   // Diablo: a low, wide pink sports car body on monster truck wheels (the monster-truck version of the pink sports car in Molly's Wonderland)
-  { name: 'Diablo', body: '#ff6fb5', accent: '#1b1b1b', rim: '#1b1b1b', deco: 'pinkrocket', shape: 'sports', face: 'happy', real: 'diablo' },
+  { name: 'Diablo', body: '#ff6fb5', accent: '#1b1b1b', rim: '#1b1b1b', rimStyle: 'ystar', deco: 'pinkrocket', shape: 'sports', face: 'happy', real: 'diablo' },
   // T-Rex: a red and yellow pickup with a big T-rex riding through it: head and roaring jaws out over the hood, tail swinging off the back
   { name: 'T-Rex', body: '#e8401c', accent: '#ffc21a', rim: '#ff2a12', deco: 'trex', face: 'none' },
   // Rotorhead: a stealth helicopter monster truck - flat black faceted body, tinted cockpit, tail boom with a fan, spinning main rotor
@@ -298,7 +298,8 @@ export function tire(t) {
   rubber.rotation.x = Math.PI / 2; g.add(rubber);
   // white "WHISTLER" lettering around both sidewalls
   const SW_OUT = ROUT - .17, swGeo = new THREE.RingGeometry(.44, SW_OUT, 64), swMat = new THREE.MeshStandardMaterial({ map: sidewallTex(SW_OUT), roughness: .85 });
-  const SPLIT = t.rimStyle === 'split', RR = SPLIT ? SW_OUT : .42;   // Tyda Mad: no lettering, the rim fills that space (low-profile look)
+  const YS = t.rimStyle === 'ystar';   // Diablo: black Y-spoke wheels with pink brake calipers, like the Diablo in Molly's Wonderland
+  const SPLIT = t.rimStyle === 'split' || YS, RR = SPLIT ? SW_OUT : .42;   // Tyda Mad and Diablo: no lettering, the rim fills that space (low-profile look)
   if (!SPLIT) [1, -1].forEach(side => {
     const sw = new THREE.Mesh(swGeo, swMat);
     sw.position.z = side * (hw + .004); if (side < 0) sw.rotation.y = Math.PI;
@@ -309,7 +310,20 @@ export function tire(t) {
   const treadMat = std(t.tire ? '#e6e6e6' : '#141414', { roughness: .9 });
   g.add(mesh(treadGeo(ROUT, hw), treadMat));
   g.userData.mudMats = [rubberMat, treadMat].map(m => { m.userData.base = m.color.clone(); return m; });   // every truck's tires get muddy
-  const rimMat = t.rimStyle === 'split' ? std('#b9bfc5', { metalness: .55, roughness: .18 }) : std(t.rim, { metalness: .5, roughness: .3 });   // Tyda Mad: chrome wheels
+  const rimMat = YS ? std('#141414', { metalness: .4, roughness: .4 }) : t.rimStyle === 'split' ? std('#b9bfc5', { metalness: .55, roughness: .18 }) : std(t.rim, { metalness: .5, roughness: .3 });   // Tyda Mad: chrome wheels
+  if (YS) {   // Diablo: five dark gray Y spokes (each splits in two near the lip), a pink brake caliper peeking through, pink center cap
+    const spokeM = std('#4a4a4a', { metalness: .6, roughness: .3 }), pink = std('#ff6fb1', { metalness: .3, roughness: .35 });
+    const bar = (side, r0, a0, r1, a1, w, zf) => { const p0 = new THREE.Vector2(Math.cos(a0) * r0, Math.sin(a0) * r0), p1 = new THREE.Vector2(Math.cos(a1) * r1, Math.sin(a1) * r1);
+      const b = mesh(new THREE.BoxGeometry(p0.distanceTo(p1), w, .04), spokeM); b.position.set((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, zf); b.rotation.z = Math.atan2(p1.y - p0.y, p1.x - p0.x); b.userData.sidewall = side; g.add(b); };
+    [1, -1].forEach(side => {
+      const zf = side * (TIRE_W / 2 + .06), mid = RR * .55;
+      for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2 + Math.PI / 2;
+        bar(side, .14, a, mid, a, .09, zf); bar(side, mid, a, RR - .05, a - .2, .065, zf); bar(side, mid, a, RR - .05, a + .2, .065, zf); }
+      const lip = mesh(new THREE.TorusGeometry(RR - .03, .03, 8, 48), spokeM); lip.position.z = zf; lip.userData.sidewall = side; g.add(lip);
+      const cal = mesh(new THREE.TorusGeometry(RR * .62, .09, 8, 16, 1.0), pink); cal.position.z = side * (TIRE_W / 2 + .035); cal.rotation.z = 1.9; cal.userData.sidewall = side; g.add(cal);   // brake caliper behind the spokes
+      const cap = mesh(new THREE.CylinderGeometry(.1, .1, .05, 20), pink); cap.rotation.x = Math.PI / 2; cap.position.z = zf + side * .05; cap.userData.sidewall = side; g.add(cap);
+    });
+  }
   if (t.rimStyle === 'split') {   // Tyda Mad: dark gray wheel, 6 split spokes with a machined silver face and a silver outer lip
     const silver = std('#f6f8fa', { metalness: .3, roughness: .1 });   // bright chrome spokes and lip
     [1, -1].forEach(side => {
@@ -329,6 +343,7 @@ export function tire(t) {
     const hub = mesh(new THREE.CylinderGeometry(.13, .13, .14, 16), BLACK);
     hub.rotation.x = Math.PI / 2; hub.position.z = side * (TIRE_W / 2 + .03); hub.userData.sidewall = side; g.add(hub);   // hub + lug nuts: hidden on the inside of the tire
     const nLug = t.rimStyle === 'split' ? 6 : 5;
+    if (YS) return;   // Diablo's pink center cap covers the hub and lug nuts
     for (let b = 0; b < nLug; b++) {
       const a = b / nLug * Math.PI * 2, bolt = mesh(new THREE.CylinderGeometry(.04, .04, .12, 8), BLACK);
       bolt.rotation.x = Math.PI / 2; bolt.position.set(Math.cos(a) * .27, Math.sin(a) * .27, side * (TIRE_W / 2 + .03)); bolt.userData.sidewall = side; g.add(bolt);
