@@ -25,7 +25,7 @@ export const TRUCKS = [
   // Diablo: a low, wide pink sports car body on monster truck wheels (the monster-truck version of the pink sports car in Molly's Wonderland)
   { name: 'Diablo', body: '#ff6fb5', accent: '#1b1b1b', rim: '#1b1b1b', deco: 'pinkrocket', shape: 'sports', face: 'happy', real: 'diablo' },
   // T-Rex: a red and yellow pickup with a big T-rex riding through it: head and roaring jaws out over the hood, tail swinging off the back
-  { name: 'T-Rex', body: '#e8401c', accent: '#ffc21a', rim: '#ff2a12', deco: 'trex' }
+  { name: 'T-Rex', body: '#e8401c', accent: '#ffc21a', rim: '#ff2a12', deco: 'trex', face: 'none' }
 ];
 // Big Tow: a good-guy tow truck monster truck (boom, hook, light bar). Not pickable yet; he watches races from the infield
 export const BIG_TOW = { name: 'Big Tow', body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' };
@@ -864,7 +864,7 @@ export function buildTruck(t) {
   const chevy = shape.face === 'chevy';
   const fTop = P(222, shape.faceTop || 58), fBot = P(222, 100);
   const face = new THREE.Mesh(new THREE.PlaneGeometry(chevy ? W + .06 : W - .1, fTop.y - fBot.y), new THREE.MeshStandardMaterial({ map: svgTexture(chevy ? chevyFaceSVG() : t.face === 'happy' ? happyFaceSVG() : t.face === 'mouth' ? mouthSVG() : faceSVG(), 800, 416), transparent: true, roughness: .4 }));
-  face.position.set(fTop.x + .056, BODY_Y + (fTop.y + fBot.y) / 2, 0); face.rotation.y = Math.PI / 2; truck.add(face);
+  face.position.set(fTop.x + .056, BODY_Y + (fTop.y + fBot.y) / 2, 0); face.rotation.y = Math.PI / 2; if (t.face !== 'none') truck.add(face);   // T-Rex: no face on the grille, the dino is the face
   if (t.deco === 'skull' && !chevy) {   // Bone Crusher's eyes are glowing red lights
     const fw = W - .1, fh = fTop.y - fBot.y, ey = BODY_Y + (fTop.y + fBot.y) / 2 + (.5 - 38 / 104) * fh;
     const red = std('#ff1a1a', { emissive: '#ff0000', emissiveIntensity: 2.2, roughness: .3 });
@@ -1235,32 +1235,64 @@ function trexRider(truck) {
   const hoodY = BODY_Y + P(0, 56).y, bedY = BODY_Y + P(0, 52).y;
   const neck = rexTube([[.5, hoodY - .12, 0], [1.0, hoodY + .12, 0], [1.28, hoodY + .55, 0], [1.42, hoodY + .98, 0]], u => .74 - u * .3, skin(1));
   truck.add(neck);
-  // head: big skull and snout, roaring with the jaw wide open, out over the hood
-  const head = new THREE.Group(); head.position.set(1.72, hoodY + 1.28, 0); head.rotation.z = -.12; head.scale.setScalar(1.5); truck.add(head);
-  const skull = mesh(rexPaint(new THREE.SphereGeometry(.42, 32, 22), .7), headSkin); skull.scale.set(1.25, .95, .9); head.add(skull);
-  const snout = mesh(rexPaint(new THREE.SphereGeometry(.34, 32, 22), .9), headSkin); snout.scale.set(1.55, .62, .78); snout.position.set(.5, .02, 0); head.add(snout);
-  const nose = mesh(new THREE.SphereGeometry(.2, 20, 14), red); nose.scale.set(1, .8, 1.1); nose.position.set(.88, .12, 0); head.add(nose);
-  [1, -1].forEach(sd => { const n = mesh(new THREE.SphereGeometry(.035, 8, 6), dark); n.position.set(1.02, .16, sd * .08); head.add(n); });
-  const throat = mesh(new THREE.SphereGeometry(.3, 20, 14), mouthM); throat.scale.set(1.4, .5, .7); throat.position.set(.35, -.2, 0); head.add(throat);   // dark inside of the mouth
-  const jaw = new THREE.Group(); jaw.position.set(-.05, -.22, 0); jaw.rotation.z = -.42; head.add(jaw);   // wide open roar
-  const chin = mesh(new THREE.SphereGeometry(.3, 24, 16), yellow); chin.scale.set(1.75, .4, .72); chin.position.set(.48, -.02, 0); jaw.add(chin);
-  const tongue = mesh(new THREE.SphereGeometry(.18, 16, 10), std('#ff6f8a', { roughness: .6 })); tongue.scale.set(1.8, .35, .9); tongue.position.set(.42, .08, 0); jaw.add(tongue);
-  for (let i = 0; i < 6; i++) [1, -1].forEach(sd => {   // sharp white teeth along both jaws
-    const x = .2 + i * .13, up = mesh(new THREE.ConeGeometry(.035, .13, 6), white);
-    up.position.set(x, -.17 + i * .012, sd * (.2 - i * .015)); up.rotation.x = Math.PI; head.add(up);
-    const lo = mesh(new THREE.ConeGeometry(.032, .11, 6), white); lo.position.set(x + .06, .12, sd * (.19 - i * .015)); jaw.add(lo);
+  // head: shaped like a real T-rex skull, one solid piece: tallest at the back, sloping down to a long boxy snout,
+  // one long mouth line, a deep lower jaw hinged at the back, small eyes up high under bony brow bumps
+  const W_AT = x => .58 - Math.max(0, x + .3) * .19;   // half-width: broad cheeks at the back, narrower snout
+  const slab = (pts, yc, xo = 0) => {   // a side outline pushed out into 3D, then narrowed toward the snout and painted
+    const geo = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))), { depth: 1, bevelEnabled: true, bevelSize: .09, bevelThickness: .12, bevelSegments: 5, curveSegments: 12 });
+    geo.translate(0, 0, -.5);
+    const pos = geo.attributes.position, uv = geo.attributes.uv;
+    for (let n = 0; n < pos.count; n++) { const x = pos.getX(n), z = pos.getZ(n) * 2 * W_AT(x + xo) * (xo ? .92 : 1); pos.setZ(n, z);
+      uv.setXY(n, (x + 1) * .45, .5 + Math.atan2(z, pos.getY(n) - yc) / (2 * Math.PI)); }
+    geo.computeVertexNormals();
+    // smooth it: average the normals of corners that sit in the same spot, so it looks rounded instead of faceted
+    const nrm = geo.attributes.normal, key = n => pos.getX(n).toFixed(3) + ',' + pos.getY(n).toFixed(3) + ',' + pos.getZ(n).toFixed(3), sum = {};
+    for (let n = 0; n < pos.count; n++) { const k = key(n), a = sum[k] || (sum[k] = [0, 0, 0]); a[0] += nrm.getX(n); a[1] += nrm.getY(n); a[2] += nrm.getZ(n); }
+    for (let n = 0; n < pos.count; n++) { const a = sum[key(n)], l = Math.hypot(a[0], a[1], a[2]) || 1; nrm.setXYZ(n, a[0] / l, a[1] / l, a[2] / l); }
+    return geo;
+  };
+  const head = new THREE.Group(); head.position.set(1.62, hoodY + 1.1, 0); head.rotation.z = -.06; truck.add(head);
+  const skullPts = [[-.62, -.12], [-.66, .3], [-.55, .62], [-.25, .7], [.15, .6], [.6, .47], [1.0, .38], [1.17, .3], [1.22, .14], [1.18, .02], [.5, -.01], [-.25, 0]];
+  head.add(mesh(slab(skullPts, .2), headSkin));
+  const jaw = new THREE.Group(); jaw.position.set(-.45, -.02, 0); jaw.rotation.z = -.4; head.add(jaw);   // wide open roar
+  const jawPts = [[-.12, .02], [-.08, -.4], [.4, -.36], [1.0, -.25], [1.5, -.15], [1.6, -.06], [1.58, .02], [.8, .02]];
+  const jawGeo = slab(jawPts, -.15, -.45);
+  jaw.add(mesh(jawGeo, yellow));
+  // inside of the mouth (dark red) and the tongue
+  const inner = new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(-.5, .02), new THREE.Vector2(1.12, .02), new THREE.Vector2(1.05, -.55), new THREE.Vector2(-.45, -.08)]), { depth: .62, bevelEnabled: false });
+  inner.translate(0, 0, -.31); head.add(mesh(inner, mouthM));
+  const tongue = mesh(new THREE.SphereGeometry(.2, 16, 10), std('#ff6f8a', { roughness: .6 })); tongue.scale.set(2.4, .3, 1); tongue.position.set(.75, .06, 0); jaw.add(tongue);
+  // teeth: a row of big pointed teeth along each side of both jaws, biggest in the middle
+  for (let i = 0; i < 9; i++) [1, -1].forEach(sd => {
+    const x = -.15 + i * .155, big = .07 + .06 * Math.sin((i + 1) / 10 * Math.PI);
+    const up = mesh(new THREE.ConeGeometry(big * .38, big * 1.7, 7), white); up.position.set(x, -big * .8, sd * (W_AT(x) + .02)); up.rotation.x = Math.PI; head.add(up);
+    const jx = .25 + i * .15, lo = mesh(new THREE.ConeGeometry(big * .34, big * 1.5, 7), white); lo.position.set(jx, .02 + big * .7, sd * (W_AT(jx - .45) + .0)); jaw.add(lo);
   });
-  [1, -1].forEach(sd => {   // fierce eyes under heavy brows
-    const eye = mesh(new THREE.SphereGeometry(.1, 16, 12), white); eye.position.set(.18, .2, sd * .3); head.add(eye);
-    const pupil = mesh(new THREE.SphereGeometry(.055, 12, 10), dark); pupil.position.set(.24, .2, sd * .35); head.add(pupil);
-    const brow = mesh(new THREE.BoxGeometry(.32, .07, .12), red); brow.position.set(.18, .32, sd * .3); brow.rotation.z = -.35; head.add(brow);
+  [1, -1].forEach(sd => {
+    const ex = -.2, ez = sd * (W_AT(ex) + .1);
+    const eye = mesh(new THREE.SphereGeometry(.085, 16, 12), std('#ffcf3a', { roughness: .25, emissive: '#7a4a00', emissiveIntensity: .3 })); eye.position.set(ex, .44, ez); head.add(eye);   // small eyes up high
+    const slit = mesh(new THREE.BoxGeometry(.03, .13, .02), dark); slit.position.set(ex + .01, .44, ez + sd * .075); head.add(slit);
+    const brow = mesh(rexPaint(new THREE.SphereGeometry(.16, 16, 12), .5), headSkin); brow.scale.set(1.5, .75, .7); brow.position.set(-.2, .7, sd * (W_AT(-.2) - .08)); head.add(brow);   // bony brow bump over each eye
+    const nos = mesh(new THREE.SphereGeometry(.05, 10, 8), dark); nos.scale.set(1.6, .7, 1); nos.position.set(1.12, .3, sd * (W_AT(1.12) - .02)); head.add(nos);
   });
   // tail: thick where it comes out of the cab, along the top of the bed and way off the back; it swings side to side as he drives
   const tail = new THREE.Group(); tail.position.set(-.05, bedY + .22, 0); truck.add(tail);
   const tr = u => .56 * Math.pow(1 - u, 1.1) + .03;
   const tailTube = rexTube([[.15, -.2, 0], [-.6, -.02, 0], [-1.4, .2, 0], [-2.35, .6, 0], [-3.2, 1.2, 0]], tr, skin(1.4));
   tail.add(tailTube);
-  tailTube.children[0].onBeforeRender = () => { const s = performance.now() / 1000; tail.rotation.y = Math.sin(s * 2.4) * .12; tail.rotation.z = Math.sin(s * 1.7) * .04; };
+  // tail physics: a heavy springy tail. It whips out the other way in turns, flops down when he lands, floats up in the air,
+  // swings back when he speeds up, then settles with a slow sway
+  const Ht = { ay: 0, az: 0, vy: 0, vz: 0, last: null, lv: new THREE.Vector3(), t: 0 }, wpos = new THREE.Vector3(), vel = new THREE.Vector3(), acc = new THREE.Vector3(), q = new THREE.Quaternion();
+  tailTube.children[0].onBeforeRender = () => {
+    const now = performance.now() / 1000, dt = Ht.t ? Math.min(.05, Math.max(.001, now - Ht.t)) : .016; Ht.t = now;
+    tail.getWorldPosition(wpos);
+    if (Ht.last) { vel.copy(wpos).sub(Ht.last).divideScalar(dt); acc.copy(vel).sub(Ht.lv).divideScalar(dt); Ht.lv.copy(vel); } else { Ht.last = new THREE.Vector3(); acc.set(0, 0, 0); }
+    Ht.last.copy(wpos); truck.getWorldQuaternion(q); acc.applyQuaternion(q.invert()).clampLength(0, 80);
+    const fy = -acc.z * .5, fz = acc.y * .35 - acc.x * .15;           // sideways push swings it, up/down and speeding up bend it
+    Ht.vy += (fy - 26 * Ht.ay - 3.2 * Ht.vy) * dt; Ht.vz += (fz - 30 * Ht.az - 3.6 * Ht.vz) * dt;   // heavy, so it swings slow and overshoots a little
+    Ht.ay = Math.max(-.55, Math.min(.55, Ht.ay + Ht.vy * dt)); Ht.az = Math.max(-.4, Math.min(.35, Ht.az + Ht.vz * dt));
+    tail.rotation.y = Ht.ay + Math.sin(now * 1.8) * .05; tail.rotation.z = Ht.az + Math.sin(now * 1.3) * .02;
+  };
 }
 
 /* ---------- school bus ---------- */
