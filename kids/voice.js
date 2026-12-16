@@ -95,6 +95,7 @@
   var localBlobs = {}, ownRemote = {}, others = {}, gen = 0;   // for checking/fixing empty website copies
   var MIN_BYTES = 200;                                          // smaller than this = empty recording
   function loadClips() {
+    if (CFG.clips === false) return Promise.resolve(clips);   // a page that only does the login (the games page) doesn't need the recordings
     var p = active();
     owner = {}; localBlobs = {}; ownRemote = {}; others = {};
     var myGen = ++gen;
@@ -257,8 +258,23 @@
 
   // ---- kids saved on the website (so a name made on one iPad shows up on the others)
   var FS = "https://firestore.googleapis.com/v1/projects/" + FB.projectId + "/databases/(default)/documents/";
-  function siteKids() {
-    return fetch(FS + "kidVoices?pageSize=100").then(function (r) { return r.ok ? r.json() : {}; }).then(function (j) {
+  function siteKids() { return listKids().catch(function () { return []; }); }
+  // every profile on the website, however many there are (reads page after page). Fails if the list can't be loaded,
+  // so signing up never goes ahead blind and gives away a name that's already taken.
+  function listKids() {
+    var all = [];
+    function page(token) {
+      return fetch(FS + "kidVoices?pageSize=300" + (token ? "&pageToken=" + encodeURIComponent(token) : "")).then(function (r) {
+        if (!r.ok) throw new Error("Can't reach the games right now. Try again.");
+        return r.json();
+      }).then(function (j) {
+        all = all.concat(parseKids(j));
+        return j.nextPageToken && all.length < 6000 ? page(j.nextPageToken) : all;
+      });
+    }
+    return page("");
+  }
+  function parseKids(j) {
       return (j.documents || []).map(function (d) {
         var f = d.fields || {}, clipsF = (f.clips && f.clips.mapValue && f.clips.mapValue.fields) || {}, c = {};
         Object.keys(clipsF).forEach(function (k) { if (clipsF[k].stringValue) c[k] = clipsF[k].stringValue; });
@@ -267,9 +283,8 @@
         var fr = ((f.friends && f.friends.arrayValue && f.friends.arrayValue.values) || []).map(function (v) { return v.stringValue; });
         return { id: d.name.split("/").pop(), name: (f.name && f.name.stringValue) || d.name.split("/").pop(), clips: c, times: tm,
                  stars: +((f.stars && f.stars.integerValue) || 0), friends: fr,
-                 password: (f.password && f.password.stringValue) || "" };
+                 password: (f.password && f.password.stringValue) || "", pwHash: (f.pwHash && f.pwHash.stringValue) || "" };
       });
-    }).catch(function () { return []; });
   }
   function syncProfiles() {
     return siteKids().then(function (kids) {
@@ -302,12 +317,13 @@
   }
 
   // ---- kids' login: any username (changeable) + any password. Simple, not real security.
-  function patchKid(id, fields) {
+  function patchKid(id, fields, onlyNew) {   // onlyNew: make it only if nobody has that profile yet (never writes over one)
     var body = { fields: {} }, mask = [];
     Object.keys(fields).forEach(function (k) { body.fields[k] = { stringValue: String(fields[k]) }; mask.push("updateMask.fieldPaths=" + k); });
+    if (onlyNew) mask.push("currentDocument.exists=false");
     return fetch(FS + "kidVoices/" + encodeURIComponent(id) + "?" + mask.join("&"),
       { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
-      .then(function (r) { if (!r.ok) throw new Error("save failed"); });
+      .then(function (r) { if (!r.ok) { var e = new Error(onlyNew && r.status === 409 ? "That name is taken. Try another, or log in." : "Couldn't save. Try again."); e.status = r.status; throw e; } });
   }
   function findKid(kids, name) {
     var n = String(name).trim().toLowerCase();
@@ -319,21 +335,47 @@
     setProfiles(list);
     return useProfile(id);
   }
-  function signUp(name, pw) {
+  // ---- friends' profiles (made on the games page, kids/index.html): anybody can make one, no two can have the same username.
+  // The password they type IS saved, but it is NOT checked yet: the username alone gets them in. That way everybody already has
+  // a password on the day checking is switched on. To switch it on: change CHECK_FRIEND_PW to true.
+  // It is saved scrambled (a one-way hash), never as typed, because this list of profiles can be read by anyone on the web
+  // and people reuse their real passwords. Checking later works the same: scramble what they type and compare.
+  var CHECK_FRIEND_PW = false;
+  function b64(bytes) { var t = ""; for (var i = 0; i < bytes.length; i++) t += String.fromCharCode(bytes[i]); return btoa(t); }
+  function unb64(t) { var b = atob(t), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
+  function hashPw(pw, saltB64) {   // -> "pbkdf2$<rounds>$<salt>$<hash>", or "" where the browser can't do it
+    var C = global.crypto, sub = C && C.subtle;
+    if (!sub || !global.TextEncoder) return Promise.resolve("");
+    var salt = saltB64 ? unb64(saltB64) : C.getRandomValues(new Uint8Array(16)), rounds = 100000;
+    return sub.importKey("raw", new TextEncoder().encode(String(pw || "")), "PBKDF2", false, ["deriveBits"]).then(function (key) {
+      return sub.deriveBits({ name: "PBKDF2", salt: salt, iterations: rounds, hash: "SHA-256" }, key, 256);
+    }).then(function (bits) { return "pbkdf2$" + rounds + "$" + b64(salt) + "$" + b64(new Uint8Array(bits)); }).catch(function () { return ""; });
+  }
+  function isFriend(k) { return !!(k && k.pwHash && !k.password); }
+  function signUp(name, pw, opt) {
     name = String(name || "").trim();
     if (!name) return Promise.reject(new Error("Type a username"));
     if (!String(pw || "").trim()) return Promise.reject(new Error("Make a password too!"));
-    return siteKids().then(function (kids) {
+    return listKids().then(function (kids) {
       if (findKid(kids, name)) throw new Error("That name is taken. Try another, or log in.");
       var id = slug(name), base = id, n = 2;
       while (kids.some(function (k) { return k.id === id; })) id = base + "-" + n++;
+      if (opt && opt.friend) return hashPw(pw).then(function (h) {
+        return patchKid(id, { name: name, pwHash: h || "none" }, true)
+          .catch(function (e) { if (e.status !== 403) throw e; return patchKid(id, { name: name }, true); });   // (if the website won't take the password field, the profile is still made)
+      }).then(function () { return remember(id, name); });
       return patchKid(id, { name: name, password: pw || "" }).then(function () { return remember(id, name); });
     });
   }
   function logIn(name, pw) {
-    return siteKids().then(function (kids) {
+    if (!String(name || "").trim()) return Promise.reject(new Error("Type your username"));
+    return listKids().then(function (kids) {
       var k = findKid(kids, name);
       if (!k) throw new Error("No one has that username yet. Tap Sign up.");
+      if (isFriend(k)) {   // a friend's profile: the password box is only for show for now
+        if (!CHECK_FRIEND_PW || k.pwHash.indexOf("pbkdf2$") !== 0) return remember(k.id, k.name);
+        return hashPw(pw, k.pwHash.split("$")[2]).then(function (h) { if (h !== k.pwHash) throw new Error("Wrong password. Try again!"); return remember(k.id, k.name); });
+      }
       if (k.password && k.password !== String(pw || "")) throw new Error("Wrong password. Try again!");
       if (!k.password && !String(pw || "").trim()) throw new Error("You need a password! Type one in the password box and tap Log in.");
       var done = k.password ? Promise.resolve() : patchKid(k.id, { password: pw || "" });   // older profile: first login sets it
@@ -363,7 +405,11 @@
     pw = String(pw || "").trim();
     if (!p) return Promise.reject(new Error("Log in first"));
     if (!pw) return Promise.reject(new Error("Type a password"));
-    return patchKid(p.id, { password: pw });
+    return siteKids().then(function (kids) {
+      var k = kids.filter(function (x) { return x.id === p.id; })[0];
+      if (isFriend(k)) return hashPw(pw).then(function (h) { return patchKid(p.id, { pwHash: h || "none" }); });   // a friend's stays scrambled
+      return patchKid(p.id, { password: pw });
+    });
   }
 
   // admin: delete a whole kid profile (recordings, stars, friends) from the website
