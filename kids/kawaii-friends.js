@@ -24,6 +24,28 @@
     s += o.top || '';
     return s + '</svg>';
   }
+  // Tevy's unicorns (Star, Sparkle and the holiday ones): white and fluffy, big round shiny eyes, a horn, little wings, a mane on each side
+  function tevyUni(o) {
+    var fur = o.fur || "#ffffff", line = o.line || "#c9c9d6", L = o.maneL, R = o.maneR;
+    var blobs = function (pts, c) { var s = ""; pts.forEach(function (q) { s += '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="' + q[2] + '" fill="' + c + '"/>'; }); return s; };
+    var wing = function (sd) { var x = 100 + sd * 52, s = '<g transform="translate(' + x + ' 196) scale(' + sd + ' 1)">';
+      return s + '<path d="M0 0 C10 -26 40 -34 52 -18 C64 -22 70 -6 60 2 C70 8 64 22 50 18 C46 30 26 30 18 20 C8 22 0 12 0 0 Z" fill="#fff" stroke="' + line + '" stroke-width="2.5"/></g>'; };
+    var eyes = o.starEyes
+      ? '<circle cx="70" cy="126" r="16" fill="#2b1d22"/><circle cx="130" cy="126" r="16" fill="#2b1d22"/>' +
+        '<path d="M70 115 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3z M130 115 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3z" fill="#fff"/>'
+      : '<circle cx="70" cy="126" r="16" fill="#2b1d22"/><circle cx="130" cy="126" r="16" fill="#2b1d22"/>' +
+        '<circle cx="75" cy="119" r="6" fill="#fff"/><circle cx="135" cy="119" r="6" fill="#fff"/><circle cx="65" cy="133" r="3" fill="#fff"/><circle cx="125" cy="133" r="3" fill="#fff"/>';
+    return base({ fur: fur, line: line, belly: "#ffffff",
+      earsBack: wing(-1) + wing(1) +
+        blobs([[34, 96, 22], [26, 124, 22], [30, 152, 20], [42, 176, 16], [48, 74, 20]], L) +      // mane down the left side
+        blobs([[166, 96, 22], [174, 124, 22], [170, 152, 20], [158, 176, 16], [152, 74, 20]], R),  // and the right side
+      earsFront: '<path d="M56 74 L54 40 L80 60 Z M144 74 L146 40 L120 60 Z" fill="' + fur + '" stroke="' + line + '" stroke-width="2.5"/>',
+      face: '<path d="M90 150 Q95 157 100 150 Q105 157 110 150" stroke="#2b1d22" stroke-width="3" fill="none" stroke-linecap="round"/>' + (o.extra || ""),
+      top: blobs([[78, 60, 13], [92, 52, 13], [108, 52, 13], [122, 60, 13]], L) +   // fluffy bangs
+        (o.hat || ('<path d="M90 56 L100 6 L110 56 Z" fill="' + (o.horn || "#fff6c9") + '" stroke="#d6b84a" stroke-width="2"/>' +
+          '<g stroke="#e6c95a" stroke-width="2.5"><path d="M93 44 L107 39"/><path d="M95 32 L105 28"/><path d="M97 20 L103 17"/></g>')) +
+        eyes });
+  }
   var smile = '<path d="M90 150 Q95 157 100 150 Q105 157 110 150" stroke="#2b1d22" stroke-width="3" fill="none" stroke-linecap="round"/>';
 
   var CHARS = {
@@ -116,6 +138,17 @@
           '<path d="M114 200 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z" fill="#ffe27a"><animate attributeName="opacity" values="0;1;0" dur="1.2s" repeatCount="indefinite"/></path>' +
           '<circle cx="100" cy="212" r="9" fill="#fff" stroke="#ffd23f" stroke-width="2"/><path d="M93 214 Q100 202 107 214" stroke="#ff8fc8" stroke-width="2.5" fill="none"/><path d="M95 216 Q100 208 105 216" stroke="#7cc4ff" stroke-width="2" fill="none"/>' +
           brace });
+    } },
+    /* Star and Sparkle, by Tevy: unicorn sisters from Tevy's drawing. White and fluffy with little wings and big shiny eyes.
+       Star has green and blue hair; Sparkle has green hair and stars in her eyes. */
+    star: { name: "Star", animal: "unicorn", art: function () { return tevyUni({ maneL: "#5fd068", maneR: "#3fc1c9", starEyes: false }); } },
+    sparkle: { name: "Sparkle", animal: "unicorn", art: function () { return tevyUni({ maneL: "#7ddf6a", maneR: "#7ddf6a", starEyes: true }); } },
+    /* Tiny Frost, by Tevy: the Christmas unicorn. Only comes to Wonderland at Christmas time. Icy blue, snowy mane, Santa hat, snowflakes. */
+    tinyfrost: { name: "Tiny Frost", animal: "unicorn", season: "christmas", art: function () {
+      return tevyUni({ fur: "#e3f4ff", line: "#9ccbe8", maneL: "#ffffff", maneR: "#bfe6ff", starEyes: false, horn: "#bfe6ff",
+        hat: '<g transform="rotate(-16 100 50)"><path d="M58 66 Q100 -10 150 58 Z" fill="#e53935" stroke="#a11d1d" stroke-width="2.5"/><circle cx="104" cy="8" r="12" fill="#fff"/>' +
+          '<rect x="52" y="56" width="104" height="18" rx="9" fill="#fff"/></g>',
+        extra: '<g fill="#fff" stroke="#9ccbe8" stroke-width="1"><path d="M40 196 l4 10 l10 -4 l-4 10 l10 4 l-10 4 l4 10 l-10 -4 l-4 10 l-4 -10 l-10 4 l4 -10 l-10 -4 l10 -4 l-4 -10 l10 4 z"/><path d="M166 182 l3 7 l7 -3 l-3 7 l7 3 l-7 3 l3 7 l-7 -3 l-3 7 l-3 -7 l-7 3 l3 -7 l-7 -3 l7 -3 l-3 -7 l7 3 z"/></g>' });
     } },
     /* Shooting Star: drawn by Tevy, cleaned up. Flying unicorn with a gold striped horn, an extra-long blue/green/pink mane
        that comes out behind the horn and flows down one side (pink in front of the ear), little wings, round tummy.
