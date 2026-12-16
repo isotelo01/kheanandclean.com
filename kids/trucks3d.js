@@ -23,7 +23,9 @@ export const TRUCKS = [
   { name: 'Lavender Sparkle', body: '#c9a8f0', accent: '#ff2f8f', rim: '#ff6fb1', deco: 'lavender', face: 'happy',
     btn: 'linear-gradient(90deg, #c9a8f0, #ff8fc8)' },
   // Diablo: a low, wide pink sports car body on monster truck wheels (the monster-truck version of the pink sports car in Molly's Wonderland)
-  { name: 'Diablo', body: '#ff6fb5', accent: '#1b1b1b', rim: '#1b1b1b', deco: 'pinkrocket', shape: 'sports', face: 'happy', real: 'diablo' }
+  { name: 'Diablo', body: '#ff6fb5', accent: '#1b1b1b', rim: '#1b1b1b', deco: 'pinkrocket', shape: 'sports', face: 'happy', real: 'diablo' },
+  // T-Rex: a red and yellow pickup with a big T-rex riding through it: head and roaring jaws out over the hood, tail swinging off the back
+  { name: 'T-Rex', body: '#e8401c', accent: '#ffc21a', rim: '#ff2a12', deco: 'trex' }
 ];
 // Big Tow: a good-guy tow truck monster truck (boom, hook, light bar). Not pickable yet; he watches races from the infield
 export const BIG_TOW = { name: 'Big Tow', body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' };
@@ -81,6 +83,9 @@ export function decoSVG(t) {
   else if (t.deco === 'mad') d = madDeco(t);
   else if (t.deco === 'rainbow') d = rainbowDeco();
   else if (t.deco === 'lavender') d = lavenderDeco();
+  else if (t.deco === 'trex') d = `
+    <path d="M30 98 L30 76 C38 70 42 84 50 74 C56 66 60 82 68 72 C74 62 80 80 88 70 C94 62 100 78 108 70 C114 62 120 80 128 70 C134 62 140 78 148 70 C154 62 160 80 168 72 C174 64 180 78 190 72 L190 98 Z" fill="${t.accent}" stroke="#7a1000" stroke-width="2"/>
+    <text x="110" y="92" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="14" fill="#e8401c" stroke="#fff" stroke-width="2.5" paint-order="stroke" letter-spacing="1">T-REX</text>`;
   else if (t.deco === 'backhoe') d = `<rect x="34" y="66" width="156" height="7" fill="#1a1a1a"/><text x="110" y="92" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="14" fill="#1a1a1a" stroke="#f2a900" stroke-width="2" paint-order="stroke" letter-spacing="1">STINGER</text>`;
   else if (t.deco === 'tow') {   // black and white checker stripe and the name
     let ch = ''; for (let i = 0; i < 39; i++) for (let r = 0; r < 2; r++) ch += `<rect x="${34 + i * 4}" y="${66 + r * 4}" width="4" height="4" fill="${(i + r) % 2 ? '#fff' : '#111'}"/>`;
@@ -718,7 +723,8 @@ const TAILGATE_STYLE = {
   lavender: { font: '900 120px "Arial Rounded MT Bold", "Chalkboard SE", sans-serif', rainbow: true, stroke: '#7a3fb5' },
   fire:    { font: '700 120px Copperplate, Georgia, serif', fill: ['#f6d365', '#e0a020'], stroke: '#7a0000' },
   backhoe: { font: '900 130px "Arial Black", sans-serif', fill: ['#1a1a1a', '#1a1a1a'], stroke: '#f2a900', plate: '#f2a900' },
-  tow:     { font: '700 130px "American Typewriter", "Courier New", monospace', fill: ['#111', '#111'], stroke: '#f2c94c', plate: '#f2c94c' }
+  tow:     { font: '700 130px "American Typewriter", "Courier New", monospace', fill: ['#111', '#111'], stroke: '#f2c94c', plate: '#f2c94c' },
+  trex:    { font: '900 150px "Arial Black", Impact, sans-serif', fill: ['#ffd60a', '#ff8c1a'], stroke: '#7a1000' }
 };
 function tailgateTex(t) {
   const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256; const c = cv.getContext('2d');
@@ -840,7 +846,7 @@ export function buildTruck(t) {
     // double-sided so the far side shows a mirror image with the paint still facing forward
     const m = new THREE.Mesh(decoGeo, new THREE.MeshStandardMaterial({ map: decoTex, transparent: true, roughness: .4, side: THREE.DoubleSide }));
     m.position.set((dTL.x + dBR.x) / 2, BODY_Y + (dTL.y + dBR.y) / 2, side * (W / 2 + .056));
-    if ((t.deco === 'rainbow' || t.deco === 'lavender' || t.deco === 'tow' || t.deco === 'backhoe' || t.deco === 'pinkrocket') && side < 0) m.rotation.y = Math.PI;   // names read the right way on both sides
+    if ((t.deco === 'rainbow' || t.deco === 'lavender' || t.deco === 'tow' || t.deco === 'backhoe' || t.deco === 'pinkrocket' || t.deco === 'trex') && side < 0) m.rotation.y = Math.PI;   // names read the right way on both sides
     truck.add(m);
   });
 
@@ -1138,6 +1144,8 @@ export function buildTruck(t) {
     const shaft = rod(pinionEnd, transEnd, .055, steel); shafts.push({ m: shaft, a: pinionEnd, b: transEnd, len: pinionEnd.distanceTo(transEnd) });
   });
 
+  if (t.deco === 'trex') trexRider(truck);
+
   // suspension: the body (everything but the axles, wheels and drivetrain under them) rides on the springs
   const body = new THREE.Group(), special = new Set([...coils, ...shocks, ...shafts.map(f => f.m)]);
   [...truck.children].forEach(o => { if (!unsprung.has(o) && !special.has(o)) body.add(o); });
@@ -1174,6 +1182,83 @@ export function buildTruck(t) {
   if (t.deco === 'rainbow' || t.deco === 'lavender') truck.userData.sparkle = true;
   if (t.deco === 'lavender') { truck.userData.sparkColors = ['#c9a8f0', '#a66bff', '#ff8fc8', '#e6d6ff', '#ffffff']; truck.userData.trail = '#a66bff'; }   // purple sparkles and a purple trail behind her   // Rainbow's exhaust is rainbow sparkles, not smoke
   return truck;
+}
+
+/* ---------- T-Rex: the dinosaur riding through the pickup ---------- */
+// red-orange skin with yellow tiger-flame stripes (the stripes wrap around the body and tail)
+let _rexSkin = null;
+function rexSkinTex() {
+  if (_rexSkin) return _rexSkin;
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256; const c = cv.getContext('2d');
+  c.fillStyle = '#e8401c'; c.fillRect(0, 0, 256, 256);
+  c.fillStyle = '#ffc21a'; c.strokeStyle = '#b52a0c'; c.lineWidth = 3;
+  [[30, 70], [150, 50]].forEach(([x, w]) => {   // jagged flame stripes
+    c.beginPath(); c.moveTo(x, 0); c.lineTo(x + w, 0);
+    for (let y = 0; y <= 256; y += 32) c.lineTo(x + w * .55 + (y % 64 ? 14 : -10), y);
+    c.lineTo(x + w * .45, 256);
+    for (let y = 256; y >= 0; y -= 32) c.lineTo(x + w * .25 + (y % 64 ? -12 : 10), y);
+    c.closePath(); c.fill(); c.stroke();
+  });
+  _rexSkin = new THREE.CanvasTexture(cv); _rexSkin.colorSpace = THREE.SRGBColorSpace;
+  _rexSkin.wrapS = _rexSkin.wrapT = THREE.RepeatWrapping; return _rexSkin;
+}
+// a smooth tube along points whose thickness follows r(u), u = 0 at the first point, 1 at the last
+function rexTube(pts, r, mat, rings = 18) {
+  const c = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), seg = 60;
+  const geo = new THREE.TubeGeometry(c, seg, 1, rings, false), pos = geo.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i <= seg; i++) { const u = i / seg, p = c.getPointAt(u), k = r(u);
+    for (let j = 0; j <= rings; j++) { const n = i * (rings + 1) + j; v.fromBufferAttribute(pos, n).sub(p).multiplyScalar(k).add(p); pos.setXYZ(n, v.x, v.y, v.z); } }
+  geo.computeVertexNormals();
+  const m = mesh(geo, mat), g = new THREE.Group(); g.add(m);
+  [[0, r(0)], [1, r(1)]].forEach(([u, k]) => { if (k < .02) return; const cap = mesh(new THREE.SphereGeometry(k, 18, 12), mat); cap.position.copy(c.getPointAt(u)); g.add(cap); });
+  g.userData.curve = c; return g;
+}
+function trexRider(truck) {
+  const skinTex = rexSkinTex();
+  const skin = (rep) => { const tx = skinTex.clone(); tx.needsUpdate = true; tx.repeat.set(rep, 1); return std('#ffffff', { map: tx, roughness: .45, metalness: .15 }); };
+  const red = std('#e8401c', { roughness: .45, metalness: .15 }), yellow = std('#ffc21a', { roughness: .45, metalness: .15 });
+  const white = std('#fffbea', { roughness: .3 }), dark = std('#1b0a08', { roughness: .6 }), mouthM = std('#7a1020', { roughness: .7 });
+  const roofY = BODY_Y + P(0, 22).y;   // top of the cab
+  // body: hips just behind the cab, belly riding along the roof, chest and neck rising in front of the windshield
+  const torso = rexTube([[-.15, roofY + .22, 0], [.35, roofY + .32, 0], [.95, roofY + .3, 0], [1.4, roofY + .55, 0], [1.62, roofY + .95, 0]],
+    u => u < .5 ? .48 + Math.sin(u / .5 * Math.PI) * .06 : .48 - (u - .5) * .42, skin(3));
+  truck.add(torso);
+  // spikes down the back
+  const spikeAt = (curve, parent, from, to, n, rr) => { for (let i = 0; i < n; i++) {
+    const u = from + (to - from) * i / (n - 1), p = curve.getPointAt(u), s = mesh(new THREE.ConeGeometry(.07 * rr(u) / .45 + .02, .22 * rr(u) / .45 + .06, 8), yellow);
+    s.position.set(p.x, p.y + rr(u) * .92, p.z); parent.add(s); } };
+  spikeAt(torso.userData.curve, truck, .05, .95, 8, u => u < .5 ? .5 : .48 - (u - .5) * .42);
+  // little arms reaching forward from the chest, with yellow claws
+  [1, -1].forEach(sd => {
+    const arm = rexTube([[1.3, roofY + .45, sd * .36], [1.55, roofY + .3, sd * .42], [1.72, roofY + .38, sd * .4]], u => .1 - u * .04, red, 10); truck.add(arm);
+    [-.05, .05].forEach(dz => { const cl = mesh(new THREE.ConeGeometry(.03, .12, 6), yellow); cl.position.set(1.8, roofY + .36, sd * .4 + dz); cl.rotation.z = -Math.PI / 2 - .4; truck.add(cl); });
+  });
+  // head: big skull and snout, roaring with the jaw wide open, out over the hood
+  const head = new THREE.Group(); head.position.set(1.95, roofY + 1.2, 0); head.rotation.z = -.18; head.scale.setScalar(1.3); truck.add(head);
+  const skull = mesh(new THREE.SphereGeometry(.42, 28, 20), red); skull.scale.set(1.25, .95, .9); head.add(skull);
+  const snout = mesh(new THREE.SphereGeometry(.34, 28, 20), red); snout.scale.set(1.55, .62, .78); snout.position.set(.5, .02, 0); head.add(snout);
+  const nose = mesh(new THREE.SphereGeometry(.2, 20, 14), red); nose.scale.set(1, .8, 1.1); nose.position.set(.88, .12, 0); head.add(nose);
+  [1, -1].forEach(sd => { const n = mesh(new THREE.SphereGeometry(.035, 8, 6), dark); n.position.set(1.02, .16, sd * .08); head.add(n); });
+  const throat = mesh(new THREE.SphereGeometry(.3, 20, 14), mouthM); throat.scale.set(1.4, .5, .7); throat.position.set(.35, -.2, 0); head.add(throat);   // dark inside of the mouth
+  const jaw = new THREE.Group(); jaw.position.set(-.05, -.22, 0); jaw.rotation.z = -.42; head.add(jaw);   // wide open roar
+  const chin = mesh(new THREE.SphereGeometry(.3, 24, 16), yellow); chin.scale.set(1.75, .4, .72); chin.position.set(.48, -.02, 0); jaw.add(chin);
+  const tongue = mesh(new THREE.SphereGeometry(.18, 16, 10), std('#ff6f8a', { roughness: .6 })); tongue.scale.set(1.8, .35, .9); tongue.position.set(.42, .08, 0); jaw.add(tongue);
+  for (let i = 0; i < 6; i++) [1, -1].forEach(sd => {   // sharp white teeth along both jaws
+    const x = .2 + i * .13, up = mesh(new THREE.ConeGeometry(.035, .13, 6), white);
+    up.position.set(x, -.17 + i * .012, sd * (.2 - i * .015)); up.rotation.x = Math.PI; head.add(up);
+    const lo = mesh(new THREE.ConeGeometry(.032, .11, 6), white); lo.position.set(x + .06, .12, sd * (.19 - i * .015)); jaw.add(lo);
+  });
+  [1, -1].forEach(sd => {   // fierce eyes under heavy yellow brows
+    const eye = mesh(new THREE.SphereGeometry(.1, 16, 12), white); eye.position.set(.18, .2, sd * .3); head.add(eye);
+    const pupil = mesh(new THREE.SphereGeometry(.055, 12, 10), dark); pupil.position.set(.24, .2, sd * .35); head.add(pupil);
+    const brow = mesh(new THREE.BoxGeometry(.32, .07, .12), yellow); brow.position.set(.18, .32, sd * .3); brow.rotation.z = -.35; head.add(brow);
+  });
+  // tail: from the hips back over the bed and way off the back of the truck; it swings side to side as he drives
+  const tail = new THREE.Group(); tail.position.set(-.15, roofY + .22, 0); truck.add(tail);
+  const tr = u => .46 * Math.pow(1 - u, 1.1) + .03;
+  const tailTube = rexTube([[0, 0, 0], [-.8, .05, 0], [-1.7, .12, 0], [-2.6, .3, 0], [-3.3, .6, 0]], tr, skin(4));
+  tail.add(tailTube); spikeAt(tailTube.userData.curve, tail, .02, .85, 9, tr);
+  tailTube.children[0].onBeforeRender = () => { const s = performance.now() / 1000; tail.rotation.y = Math.sin(s * 2.4) * .14; tail.rotation.z = Math.sin(s * 1.7) * .04; };
 }
 
 /* ---------- school bus ---------- */

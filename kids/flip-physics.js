@@ -37,7 +37,8 @@ export const BUILDS = {
   'Five Alarm':   { m: 6.5, cx: -.2,  cy: 2.1,  k2: 2.3, pow: 1.2, air: 1.4, boost: 1.1 },   // he hits the nitro on the run-up   // heavy and tall, ladder weight at the back, huge tires twist it hard in the air
   'Stinger':      { m: 5.8, cx: .14,  cy: 1.85, k2: 2.2, pow: 1.15, air: 1.2 },   // loader bucket up front makes him nose-heavy
   'Big Tow':      { m: 6.0, cx: -.15, cy: 1.85, k2: 2.1, pow: 1.1 },
-  'Diablo':       { m: 4.2, cx: -.02, cy: 1.75, k2: 1.85, pow: 1.15 }   // light and low, sports car body
+  'Diablo':       { m: 4.2, cx: -.02, cy: 1.75, k2: 1.85, pow: 1.15 },   // light and low, sports car body
+  'T-Rex':        { m: 5.2, cx: -.05, cy: 2.0,  k2: 2.1, pow: 1.05 }    // the dino rides up high and his long tail hangs off the back
 };
 
 // box = the truck body's outline in model space (origin on the ground between the wheels): {x0, x1, y0, y1}
