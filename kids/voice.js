@@ -399,7 +399,20 @@
       return ctx;
     } catch (e) { return null; }
   }
-  try { ["touchend", "click"].forEach(function (ev) { document.addEventListener(ev, function () { audioCtx(); }, { passive: true }); }); } catch (e) {}
+  // iPhone/iPad: a brand-new sound player is blocked unless it starts right on a tap, so lines said after a pause
+  // ("Great job!" after a smash) fell back to the device voice. Use ONE player and unlock it on the first tap.
+  var player = null, unlocked = false, silentUrl = null;
+  function getPlayer() { if (!player) { player = new Audio(); player.preload = "auto"; } return player; }
+  function unlockPlayer() {
+    if (unlocked || current) return;
+    unlocked = true;
+    try {
+      if (!silentUrl) silentUrl = URL.createObjectURL(wavBlob(new Int16Array(200), 22050));
+      var a = getPlayer(); a.src = silentUrl;
+      var pr = a.play(); if (pr && pr.catch) pr.catch(function () { unlocked = false; });
+    } catch (e) { unlocked = false; }
+  }
+  try { ["touchend", "click"].forEach(function (ev) { document.addEventListener(ev, function () { audioCtx(); unlockPlayer(); }, { passive: true }); }); } catch (e) {}
   function quietEdges(buf) {   // [start, end] seconds of the part with sound in it
     var d = buf.getChannelData(0), n = d.length, peak = 0, i;
     for (i = 0; i < n; i++) { var v = Math.abs(d[i]); if (v > peak) peak = v; }
@@ -460,7 +473,9 @@
     // smooth version (quiet start/end cut, words back to back) when those clips are already prepared;
     // otherwise play them normally right away (iPhone only allows sound right on the tap) and prepare them for next time
     var ready = keys.map(function (k) { return bufReady[clips[k]]; });
-    if (ready.every(Boolean) && audioCtx()) return playBuffers(ready);
+    // only when the sound is awake — a sleeping one (after a lock or app switch) would play nothing and never finish
+    var c = audioCtx();
+    if (ready.every(Boolean) && c && c.state === "running") return playBuffers(ready);
     keys.forEach(function (k) { prepare(clips[k]); });
     return playPlain(keys);
   }
@@ -474,10 +489,11 @@
       function bad() { failed = true; nextClip(); }
       function nextClip() {
         if (idx >= keys.length) { current = null; return res(!failed); }
-        var a = new Audio(clips[keys[idx++]]);
+        var a = getPlayer();
         current = a;
         a.onended = nextClip;
         a.onerror = bad;
+        a.src = clips[keys[idx++]];
         var pr = a.play();
         if (pr && pr.catch) pr.catch(bad);
       }
