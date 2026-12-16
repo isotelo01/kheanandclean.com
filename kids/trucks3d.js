@@ -1218,23 +1218,13 @@ function trexRider(truck) {
   const skin = (rep) => { const tx = skinTex.clone(); tx.needsUpdate = true; tx.repeat.set(rep, 1); return std('#ffffff', { map: tx, roughness: .45, metalness: .15 }); };
   const red = std('#e8401c', { roughness: .45, metalness: .15 }), yellow = std('#ffc21a', { roughness: .45, metalness: .15 });
   const white = std('#fffbea', { roughness: .3 }), dark = std('#1b0a08', { roughness: .6 }), mouthM = std('#7a1020', { roughness: .7 });
-  const roofY = BODY_Y + P(0, 22).y;   // top of the cab
-  // body: hips just behind the cab, belly riding along the roof, chest and neck rising in front of the windshield
-  const torso = rexTube([[-.15, roofY + .22, 0], [.35, roofY + .32, 0], [.95, roofY + .3, 0], [1.4, roofY + .55, 0], [1.62, roofY + .95, 0]],
-    u => u < .5 ? .48 + Math.sin(u / .5 * Math.PI) * .06 : .48 - (u - .5) * .42, skin(3));
-  truck.add(torso);
-  // spikes down the back
-  const spikeAt = (curve, parent, from, to, n, rr) => { for (let i = 0; i < n; i++) {
-    const u = from + (to - from) * i / (n - 1), p = curve.getPointAt(u), s = mesh(new THREE.ConeGeometry(.07 * rr(u) / .45 + .02, .22 * rr(u) / .45 + .06, 8), yellow);
-    s.position.set(p.x, p.y + rr(u) * .92, p.z); parent.add(s); } };
-  spikeAt(torso.userData.curve, truck, .05, .95, 8, u => u < .5 ? .5 : .48 - (u - .5) * .42);
-  // little arms reaching forward from the chest, with yellow claws
-  [1, -1].forEach(sd => {
-    const arm = rexTube([[1.3, roofY + .45, sd * .36], [1.55, roofY + .3, sd * .42], [1.72, roofY + .38, sd * .4]], u => .1 - u * .04, red, 10); truck.add(arm);
-    [-.05, .05].forEach(dz => { const cl = mesh(new THREE.ConeGeometry(.03, .12, 6), yellow); cl.position.set(1.8, roofY + .36, sd * .4 + dz); cl.rotation.z = -Math.PI / 2 - .4; truck.add(cl); });
-  });
+  // the dino rides INSIDE the truck: his body is hidden in the cab, his neck comes up out of the hood in front of the windshield,
+  // and his tail comes out the back of the cab, lies along the bed and sweeps up off the back
+  const hoodY = BODY_Y + P(0, 56).y;
+  const neck = rexTube([[.75, hoodY - .05, 0], [1.15, hoodY + .1, 0], [1.42, hoodY + .45, 0], [1.6, hoodY + .9, 0]], u => .58 - u * .24, skin(2.5));
+  truck.add(neck);
   // head: big skull and snout, roaring with the jaw wide open, out over the hood
-  const head = new THREE.Group(); head.position.set(1.95, roofY + 1.2, 0); head.rotation.z = -.18; head.scale.setScalar(1.3); truck.add(head);
+  const head = new THREE.Group(); head.position.set(1.85, hoodY + 1.2, 0); head.rotation.z = -.12; head.scale.setScalar(1.35); truck.add(head);
   const skull = mesh(new THREE.SphereGeometry(.42, 28, 20), red); skull.scale.set(1.25, .95, .9); head.add(skull);
   const snout = mesh(new THREE.SphereGeometry(.34, 28, 20), red); snout.scale.set(1.55, .62, .78); snout.position.set(.5, .02, 0); head.add(snout);
   const nose = mesh(new THREE.SphereGeometry(.2, 20, 14), red); nose.scale.set(1, .8, 1.1); nose.position.set(.88, .12, 0); head.add(nose);
@@ -1253,11 +1243,12 @@ function trexRider(truck) {
     const pupil = mesh(new THREE.SphereGeometry(.055, 12, 10), dark); pupil.position.set(.24, .2, sd * .35); head.add(pupil);
     const brow = mesh(new THREE.BoxGeometry(.32, .07, .12), yellow); brow.position.set(.18, .32, sd * .3); brow.rotation.z = -.35; head.add(brow);
   });
-  // tail: from the hips back over the bed and way off the back of the truck; it swings side to side as he drives
-  const tail = new THREE.Group(); tail.position.set(-.15, roofY + .22, 0); truck.add(tail);
-  const tr = u => .46 * Math.pow(1 - u, 1.1) + .03;
-  const tailTube = rexTube([[0, 0, 0], [-.8, .05, 0], [-1.7, .12, 0], [-2.6, .3, 0], [-3.3, .6, 0]], tr, skin(4));
-  tail.add(tailTube); spikeAt(tailTube.userData.curve, tail, .02, .85, 9, tr);
+  // tail: out of the back of the cab, along the top of the bed and way off the back; it swings side to side as he drives
+  const bedY = BODY_Y + P(0, 52).y;
+  const tail = new THREE.Group(); tail.position.set(-.05, bedY + .2, 0); truck.add(tail);
+  const tr = u => .5 * Math.pow(1 - u, 1.1) + .03;
+  const tailTube = rexTube([[.4, -.05, 0], [-.5, .02, 0], [-1.4, .18, 0], [-2.4, .55, 0], [-3.3, 1.1, 0]], tr, skin(4));
+  tail.add(tailTube);
   tailTube.children[0].onBeforeRender = () => { const s = performance.now() / 1000; tail.rotation.y = Math.sin(s * 2.4) * .14; tail.rotation.z = Math.sin(s * 1.7) * .04; };
 }
 
