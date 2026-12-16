@@ -37,7 +37,18 @@
       heart: "M4 4 C-6 -18 18 -36 34 -16 C50 -36 76 -18 62 6 C54 20 40 26 34 32 C28 26 12 18 4 4 Z",
       icy: "M0 0 L16 -30 L26 -10 L40 -40 L48 -12 L66 -30 L62 0 L74 6 L56 14 L40 10 L28 22 L18 8 Z" };
     var wcol = { cloud: ["#fff", line], feather: ["#fff", line], bat: ["#5b2a86", "#2e1248"], heart: ["#ff8fb8", "#c2185b"], icy: ["#ffffff", "#7fb8e0"] }[o.wings] || ["#fff", line];
-    var wings = o.wings && o.wings !== "none" ? side(-1, WINGS[o.wings], wcol[0], wcol[1]) + side(1, WINGS[o.wings], wcol[0], wcol[1]) : "";
+    if (o.wingFill) wcol = [o.wingFill, o.wingLine || wcol[1]];
+    // texture inside each wing: feather rows, scallops, bones or ice cracks, so the wings don't look flat
+    var DET = {
+      cloud: '<path d="M14 6 C20 -10 36 -16 46 -8 M20 14 C30 4 44 2 54 8" fill="none" stroke-width="2"/>',
+      feather: '<path d="M8 0 C20 -6 30 -14 34 -26 M16 6 C30 0 44 -10 52 -34 M26 8 C40 4 56 -6 66 -18 M36 8 C48 8 60 2 68 -6" fill="none" stroke-width="2"/>' +
+        '<path d="M6 4 C14 14 28 14 34 8 C42 14 56 12 62 0" fill="none" stroke-width="1.5" opacity=".7"/>',
+      bat: '<path d="M4 2 L20 -34 M10 6 L48 -38 M16 8 L76 -28" fill="none" stroke-width="2.5"/>',
+      heart: '<path d="M20 2 C14 -10 26 -20 34 -10 C42 -20 56 -10 48 2 C44 8 38 12 34 16 C30 12 24 8 20 2 Z" fill-opacity=".35" stroke-width="1.5"/>',
+      icy: '<path d="M10 0 L24 -14 L30 -6 L42 -24 M30 -6 L46 4 M50 -8 L60 -18" fill="none" stroke-width="1.8"/>' };
+    var detCol = o.wingDetail || wcol[1];
+    var sideD = function (sd) { return '<g transform="translate(' + (100 + sd * 50) + ' 198) scale(' + sd + ' 1)" stroke="' + detCol + '" fill="' + detCol + '" stroke-linecap="round">' + (DET[o.wings] || '') + (o.wingExtra || '') + '</g>'; };
+    var wings = o.wings && o.wings !== "none" ? side(-1, WINGS[o.wings], wcol[0], wcol[1]) + sideD(-1) + side(1, WINGS[o.wings], wcol[0], wcol[1]) + sideD(1) : "";
     var s = base({ fur: fur, line: line, belly: o.belly || "#ffffff", limb: o.limb, noEyes: true, hrx: o.hrx, hry: o.hry,
       earsBack: wings +
         (o.mane !== undefined ? o.mane : (blobs([[34, 96, 22], [26, 124, 22], [30, 152, 20], [42, 176, 16], [48, 74, 20]], L) +      // mane down the left side
@@ -258,6 +269,8 @@
       var mane = night([[34, 96, 23], [26, 124, 23], [30, 152, 21], [42, 178, 17], [48, 72, 21], [166, 96, 23], [174, 124, 23], [170, 152, 21], [158, 178, 17], [152, 72, 21]]) +
         st(30, 110, 6, "#ffe27a") + st(40, 160, 4, "#fff") + st(170, 100, 5, "#fff") + st(166, 150, 6, "#ffe27a") + st(50, 80, 3.5, "#fff") + st(154, 176, 3.5, "#fff");
       return tevyUni({ fur: "#a77bf0", line: "#7b4fc9", belly: "#d9c2f7", maneL: "#3b2a8c", maneR: "#3b2a8c", mane: mane, hrx: 80, hry: 70, wings: "feather",
+        wingFill: "#f6f0ff", wingLine: "#7b4fc9", wingDetail: "#b58ff0",   // glittery wings: lilac feather rows with gold sparkles
+        wingExtra: '<g fill="#ffd23f" stroke="none"><circle cx="30" cy="-12" r="2.2"/><circle cx="48" cy="-22" r="1.8"/><circle cx="58" cy="-4" r="2"/><circle cx="20" cy="2" r="1.6"/><circle cx="40" cy="0" r="1.4"/></g>',
         bangs: night([[80, 60, 13], [94, 52, 13], [108, 52, 13], [122, 60, 13]]) + st(88, 54, 3.5, "#fff") + st(114, 56, 3, "#ffe27a"),
         horn: "#ffd23f",
         eyes: '<circle cx="70" cy="126" r="17" fill="#2b1d22"/><circle cx="130" cy="126" r="17" fill="#2b1d22"/><circle cx="70" cy="131" r="10" fill="#ffc21a"/><circle cx="130" cy="131" r="10" fill="#ffc21a"/>' +
