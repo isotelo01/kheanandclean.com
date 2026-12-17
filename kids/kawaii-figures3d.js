@@ -1,5 +1,6 @@
 // 3D figures for the playable characters (Peaches, Biscuit, Bamboo, Puddles, Cloudy) — big heads, tiny bodies.
 import * as THREE from "three";
+import { zayZayFigure } from "./zay-zay3d.js?v=1";
 
 const mat = (c, x = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .55, ...x });
 function ball(g, r, c, pos, sc = [1, 1, 1], rot) {
@@ -37,6 +38,9 @@ function chibi(o) {
 }
 
 const BUILD = {
+  zayzay() {   // Zay Zay, the little boy in the dinosaur shirt: built in zay-zay3d.js (the same Zay Zay as at the Monster Trucks race). He blinks, cheers and karate chops.
+    return zayZayFigure();
+  },
   kitty() {
     const g = chibi({ fur: '#ffd7b5', belly: '#fff1e4' });
     [-1, 1].forEach(sd => {

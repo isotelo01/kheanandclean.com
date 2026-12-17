@@ -10,7 +10,8 @@ const ball = (r, mat, x, y, z, sx = 1, sy = 1, sz = 1) => { const m = mesh(new T
 
 /* The dinosaur, about 4 units tall (a monster truck is about 3). Faces +z. Parts that move are kept in d.userData. */
 export function buildDino() {
-  const ORANGE = std('#ec5a24'), DARK = std('#c8401a'), BELLY = std('#ffd7a3'), WHITE = std('#ffffff', { roughness: .3 }),
+  // colors match the dinosaur printed on Zay Zay's shirt (body, belly and the blue-green spikes)
+  const ORANGE = std('#f4561d'), SPIKE = std('#22b5a8', { flatShading: true }), BELLY = std('#ffb469'), WHITE = std('#ffffff', { roughness: .3 }),
         BLACK = std('#161616', { roughness: .3 }), MOUTH = std('#7a1d16'), TOOTH = std('#fffaf0', { roughness: .3 });
   const d = new THREE.Group(), body = new THREE.Group(); d.add(body);
   // chunky round body leaning forward a little, cream belly
@@ -18,12 +19,17 @@ export function buildDino() {
   body.add(ball(1, BELLY, 0, 1.95, .78, .98, 1.08, .9));
   // tail: a row of balls getting smaller, curving down and back (a group so it can sway)
   const tail = new THREE.Group(); tail.position.set(0, 1.95, -1.2); body.add(tail);
-  [[.82, 0, -.2], [.66, -.28, -.85], [.5, -.55, -1.45], [.36, -.78, -1.95], [.24, -.95, -2.3]].forEach(([r, y, z]) => tail.add(ball(r, ORANGE, 0, y, z)));
-  // spikes down the back and tail (darker orange)
-  const spike = new THREE.ConeGeometry(.22, .45, 4);
-  [[3.3, .1, -.15], [3.25, -.35, .3], [3.05, -.8, .45], [2.7, -1.25, .65], [2.3, -1.75, .9], [1.75, -2.25, 1.15], [1.35, -2.7, 1.35]].forEach(([y, z, tilt], k) => {
-    const s = mesh(spike, DARK); s.position.set(0, y, z); s.rotation.x = -tilt; s.scale.setScalar(1 - k * .07); body.add(s);
-  });
+  const TAIL = [[.82, 0, -.2], [.66, -.28, -.85], [.5, -.55, -1.45], [.36, -.78, -1.95], [.24, -.95, -2.3]];
+  TAIL.forEach(([r, y, z]) => tail.add(ball(r, ORANGE, 0, y, z)));
+  // blue-green spikes down the back and tail. Each one sits on the skin and points straight out of it (they used to be sunk inside him,
+  // so you could hardly see them); the tail's spikes belong to the tail, so they sway with it.
+  const SPIKE_R = .34, SPIKE_H = .72, spike = new THREE.ConeGeometry(SPIKE_R, SPIKE_H, 4);
+  const addSpike = (to, y, z, ny, nz, size) => {   // (y, z): a spot on the skin; (ny, nz): which way is "out" there
+    const s = mesh(spike, SPIKE), n = Math.hypot(ny, nz), lift = (SPIKE_H / 2 - .1) * size;
+    s.position.set(0, y + ny / n * lift, z + nz / n * lift); s.rotation.x = Math.atan2(nz, ny); s.scale.set(.5 * size, size, size); to.add(s);
+  };
+  [.15, .5, .85].forEach(a => addSpike(body, 2.05 + 1.35 * Math.cos(a), -1.55 * Math.sin(a), Math.cos(a) / 1.35, -Math.sin(a) / 1.55, 1));
+  TAIL.forEach(([r, y, z], k) => addSpike(tail, y + .918 * r, z - .396 * r, .918, -.396, .86 - k * .14));
   // legs: thick thighs, stubby feet with three toes
   const legs = [];
   [1, -1].forEach(sd => {
