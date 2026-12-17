@@ -1,0 +1,57 @@
+// Floor Alerts (Player Tracker): things the floor should look at today.
+//  - Hours disputes: a player taps "Dispute" under their hours (player page).
+//  - Large buy-ins: a player's buy-ins this game day reach the casino's log line (Cage settings, $3,000 by default).
+//  - Big rewards: a player's rewards given this game day add up to REWARD_MIN or more (Promotions).
+// The floor clears an alert with Done; that's saved as ack_<key> on the same document, so it stays cleared everywhere.
+// Used by floor-alerts.html (the list) and waitlist.html (Floor Control's notification bubble).
+import { cashSettings, gameDay, cashDocName, cashTotals, usd } from "./pt-cash.js";
+
+export const ALERTS_DOC = "floorAlerts";   // { <id>: { k: "dispute", c, n, hrs, at }, ack_<key>: <ms> }
+export const REWARD_MIN = 50;              // rewards today at or over this show up
+export const KEEP_MS = 8 * 3600000;        // for the simulation: every alert drops off after 8 hours
+
+/* Build the open alerts (newest first). */
+export function buildAlerts({ alerts = {}, tx = {}, given = {}, S, day, nameOf = c => c }) {
+  const out = [], acked = k => !!alerts["ack_" + k];
+  for (const [id, a] of Object.entries(alerts)) {
+    if (!a || a.k !== "dispute" || acked(id)) continue;
+    out.push({ key: id, kind: "dispute", c: a.c, n: a.n || nameOf(a.c), at: a.at || 0,
+      text: "Disputes their hours" + (a.hrs ? " (showing " + a.hrs + ")" : "") });
+  }
+  for (const p of Object.values(cashTotals(tx))) {
+    const key = "b_" + day + "_" + p.c;
+    if (p.in >= S.mtl && !acked(key)) out.push({ key, kind: "buyin", c: p.c, n: p.n || nameOf(p.c), at: p.last || 0,
+      text: "Buy-ins today: " + usd(p.in) + (p.bigIn ? " (biggest " + usd(p.bigIn) + ")" : "") });
+  }
+  const rw = {};
+  for (const g of Object.values(given)) {
+    if (!g || !g.card || !(+g.amount > 0)) continue;
+    if ((g.day || gameDay(g.at || 0, S.dayStart)) !== day) continue;
+    const r = rw[g.card] = rw[g.card] || { amt: 0, at: 0, n: g.name };
+    r.amt += +g.amount; r.at = Math.max(r.at, g.at || 0);
+  }
+  for (const [c, r] of Object.entries(rw)) {
+    const key = "r_" + day + "_" + c;
+    if (r.amt >= REWARD_MIN && !acked(key)) out.push({ key, kind: "reward", c, n: r.n || nameOf(c), at: r.at, text: "Rewards today: " + usd(r.amt) });
+  }
+  const cut = Date.now() - KEEP_MS;
+  return out.filter(a => a.at >= cut).sort((a, b) => b.at - a.at);
+}
+
+/* Keep the alerts live. doc = the page's casino-aware doc(); cb(list) runs on every change. Returns a stop function. */
+export function watchAlerts({ db, doc, onSnapshot, nameOf, cb }) {
+  let alerts = {}, tx = {}, given = {}, S = cashSettings({}), day = gameDay(Date.now(), S.dayStart), stopTx = null;
+  const run = () => cb(buildAlerts({ alerts, tx, given, S, day, nameOf }));
+  const watchDay = () => {
+    if (stopTx) stopTx();
+    stopTx = onSnapshot(doc(db, "playerTracker", cashDocName(day)), s => { tx = (s.exists() && s.data().tx) || {}; run(); }, () => {});
+  };
+  const stops = [
+    onSnapshot(doc(db, "playerTracker", ALERTS_DOC), s => { alerts = s.exists() ? s.data() : {}; run(); }, () => {}),
+    onSnapshot(doc(db, "playerTracker", "promoGiven"), s => { given = s.exists() ? s.data() : {}; run(); }, () => {}),
+    onSnapshot(doc(db, "playerTracker", "cash"), s => { S = cashSettings(s.exists() ? s.data() : {}); const d = gameDay(Date.now(), S.dayStart); if (d !== day) { day = d; watchDay(); } run(); }, () => {})
+  ];
+  watchDay();
+  const tick = setInterval(() => { const d = gameDay(Date.now(), S.dayStart); if (d !== day) { day = d; watchDay(); } run(); }, 60000);   // new game day, and drop alerts past 8 hours
+  return () => { stops.forEach(f => f()); if (stopTx) stopTx(); clearInterval(tick); };
+}

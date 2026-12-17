@@ -191,8 +191,7 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
   <div id="player" hidden>
     <div class="box me" id="reqBox" style="margin-bottom:12px;border-color:var(--ok)" hidden></div>
     <div class="box me" id="meBox"></div>
-    <div class="box me" id="qrMe" style="margin-top:12px" hidden><div class="note" style="margin:0 0 8px">Show this to the dealer</div><div id="myQr" style="display:inline-block;background:#fff;padding:10px;border-radius:8px"></div>
-      <p class="note"><a href="#" id="notMe" style="color:var(--gold)">Not you?</a></p></div>
+    <div class="box me" id="qrMe" style="margin-top:12px" hidden><div class="note" style="margin:0 0 8px">Show this to the dealer</div><div id="myQr" style="display:inline-block;background:#fff;padding:10px;border-radius:8px"></div></div>
   </div>
   <div id="signin" hidden>
     <div class="box me" id="siBox"></div>
@@ -741,6 +740,27 @@ function renderDealer() {
 
 let pubLists = {}, joinOpen = false;   // lists posted by the Waitlist page (playerTracker/layout "lists")
 let meOpen = false;   // player tapped their name: card number and alias showing
+let hrsOpen = false;  // player tapped "Hours today": their hours showing
+let rwOpen = false, rwOn = false, rwPromos = {}, rwAvail = {}, rwGiven = {};   // Rewards view on the player's page (Promotions data, loaded on first open)
+let disputeSent = false;   // player sent an hours dispute (kept so the page redraw doesn't lose it)
+/* Rewards (player's page): what they have waiting to use, and what they've earned. Same data as the Promotions page. */
+function rwWatch() {
+  if (rwOn) return; rwOn = true;
+  const w = (n, set) => onSnapshot(doc(db, "playerTracker", n), sn => { set(sn.exists() ? sn.data() : {}); render(); }, () => {});
+  w("promos", v => rwPromos = v); w("promoAvail", v => rwAvail = v); w("promoGiven", v => rwGiven = v);
+}
+function rewardsView() {
+  const av = Object.values(rwAvail).filter(a => a && a.card === myCard).sort((a, b) => b.at - a.at);
+  const gv = Object.values(rwGiven).filter(g => g && g.card === myCard).sort((a, b) => b.at - a.at).slice(0, 20);
+  const when = t => new Date(t).toLocaleDateString([], { month: "short", day: "numeric" });
+  const row = (l, r) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.12)"><span>${l}</span><b>${r}</b></div>`;
+  return `<div class="who" style="font-size:22px">Rewards</div>
+    <div class="note" style="margin-top:10px">Ready to use</div>
+    ${av.length ? av.map(a => { const v = rwPromos[a.promo] || {}; return row(esc(v.name || "Reward"), v.amount ? usd(v.amount) : ""); }).join("") : `<p class="note">Nothing waiting right now.</p>`}
+    <div class="note" style="margin-top:14px">Earned</div>
+    ${gv.length ? gv.map(g => row(esc(g.promoName || "Reward") + ` <span class="note">${when(g.at)}</span>`, g.amount ? usd(g.amount) : "")).join("") : `<p class="note">No rewards yet.</p>`}
+    <div class="grid"><button class="btn ghost" data-a="rewards" data-c="${myCard}">Back</button></div>`;
+}
 function renderPlayer() {
   if (DEALERS[myCard]) return renderDealer();
   if (!isPlayer(myCard)) { $("meBox").innerHTML = `<div class="who">Card not found</div><p class="note">Ask the floor for your link.</p>`; return; }
@@ -757,11 +777,13 @@ function renderPlayer() {
   const run = L.filter(g => g.open), intr = L.filter(g => !g.open);
   const pick = !joinOpen ? "" : `<div class="jbox">${run.length ? `<div class="jh">Games running now</div>${run.map(gRow).join("")}` : ""}${intr.length ? `<div class="jh">Interest lists</div>${intr.map(gRow).join("")}` : ""}${L.length ? "" : `<p class="note">No games or lists right now. Ask the floor.</p>`}</div>`;
   const myAlias = (roster[myCard] && roster[myCard].alias) || TEST_ALIAS[myCard] || "";
+  if (rwOpen) { $("meBox").innerHTML = rewardsView(); return; }
   $("meBox").innerHTML = `<div class="who" id="meName" style="cursor:pointer">${esc(nameOf(myCard))} <span style="font-size:.6em;-webkit-text-fill-color:var(--gold)">${meOpen ? "&#9652;" : "&#9662;"}</span></div><div class="card"${meOpen ? "" : " hidden"}>Card #${myCard} &middot; ${myAlias ? "Alias: " + esc(myAlias) + " " : ""}<a href="#" id="aliasEd" style="color:var(--gold)">${myAlias ? "change" : "add an alias"}</a></div>
     <div class="status">${st}</div>
-    <div class="note">Hours today</div><div class="hrs">${fmtHrs(liveMs(p))}</div>
+    <div class="note" id="hrsTap" style="cursor:pointer">Hours today <span style="color:var(--gold)">${hrsOpen ? "&#9652;" : "&#9662;"}</span></div><div class="hrsWrap"${hrsOpen ? "" : " hidden"}><div class="hrs">${fmtHrs(liveMs(p))}</div><button class="btn ghost sm" id="hrsDispute" type="button"${disputeSent ? " disabled" : ""}>Dispute my hours</button> <span class="note" id="hrsMsg">${disputeSent ? "Sent. The floor will check your hours." : ""}</span></div>
     <div class="grid">
       <button class="btn" data-a="joinOpen" data-c="${myCard}">${joinOpen ? "Close" : mine.length ? "Lists" : "Join the list"}</button>${pick}
+      <button class="btn ok" data-a="rewards" data-c="${myCard}">Rewards</button>
       <button class="btn ghost" data-a="out" data-c="${myCard}" ${p.status === "out" ? "disabled" : ""}>Log out</button>
     </div>`;
 }
@@ -942,6 +964,7 @@ document.addEventListener("click", e => {
   }
   if (a === "askSeat") { askSeat(c); return; }
   if (a === "joinOpen") { joinOpen = !joinOpen; render(); return; }
+  if (a === "rewards") { rwOpen = !rwOpen; rwWatch(); render(); return; }
   if (a === "joinList" || a === "leaveList") {   // the Waitlist page puts them on / takes them off
     const k = a === "joinList" ? "join" : "leave", p = get(myCard);
     state[myCard] = { ...p, [k]: [...new Set([...(p[k] || []), c])] }; render();
@@ -1445,6 +1468,22 @@ document.addEventListener("click", e => {
   meOpen = !meOpen; const c = nm.nextElementSibling; if (c && c.classList.contains("card")) c.hidden = !meOpen;
   const ar = nm.querySelector("span"); if (ar) ar.innerHTML = meOpen ? "&#9652;" : "&#9662;";
 });
+/* "Hours today": tap it to show or hide the player's logged hours. */
+document.addEventListener("click", e => {
+  const h = e.target.closest && e.target.closest("#hrsTap"); if (!h) return;
+  hrsOpen = !hrsOpen; const v = h.nextElementSibling; if (v && v.classList.contains("hrsWrap")) v.hidden = !hrsOpen;
+  const ar = h.querySelector("span"); if (ar) ar.innerHTML = hrsOpen ? "&#9652;" : "&#9662;";
+});
+/* Dispute my hours: sends a flag to the floor (Floor Alerts page, and the bubble on Floor Control). */
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest("#hrsDispute"); if (!b || !myCard) return;
+  if (!confirm("Tell the floor your hours look wrong?")) return;
+  const hv = document.querySelector("#meBox .hrs"), id = "d" + Date.now();
+  b.disabled = true;
+  setDoc(doc(db, "playerTracker", "floorAlerts"), { [id]: { k: "dispute", c: myCard, n: nameOf(myCard), hrs: hv ? hv.textContent : "", at: Date.now() } }, { merge: true })
+    .then(() => { disputeSent = true; const m = $("hrsMsg"); if (m) m.textContent = "Sent. The floor will check your hours."; logEvent(myCard, "Disputed hours"); },
+          () => { b.disabled = false; alert("Couldn't send. Check the connection."); });
+});
 /* Alias: the player sets or changes it on their own page (blank = no alias). It shows on the wait list screens. */
 document.addEventListener("click", e => {
   if (!e.target.closest || !e.target.closest("#aliasEd") || !myCard) return; e.preventDefault();
@@ -1457,7 +1496,7 @@ document.addEventListener("click", e => {
   if (!alias) delete roster[myCard].alias;
   logEvent(myCard, alias ? "Alias set to " + alias : "Alias removed"); render();
 });
-$("notMe").onclick = e => { e.preventDefault(); try { localStorage.removeItem("playerTracker.card"); } catch (x) {} location.href = withCasino(location.pathname + "?join"); };
+if ($("notMe")) $("notMe").onclick = e => { e.preventDefault(); try { localStorage.removeItem("playerTracker.card"); } catch (x) {} location.href = withCasino(location.pathname + "?join"); };
 
 if (myCard) { $("player").hidden = false; start(); showMyQr(); maybeRequestSeat(); keepPortrait(); }
 else if (params.has("join") || params.has("me")) { signInStart(); keepPortrait(); }   // sign-in screen stays upright too
