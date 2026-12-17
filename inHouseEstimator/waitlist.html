@@ -210,14 +210,17 @@ const ago = t => { const m = Math.max(0, Math.floor((Date.now() - t) / 60000)); 
 const fail = () => { $("warn").style.display = "block"; };
 let state = {}, roster = {}, profiles = {}, wait = {}, games = {}, tables = {}, tlist = {};
 /* Seats at each table: same starter tables as the Floor page, plus tables added or edited there (tablelist). */
+let guests = {};   // people seated without logging in (they take seats too)
 const BASE_SEATS = CASINO !== "edh" ? {} : { 1: 7, 2: 7, 3: 9, 4: 7, 5: 7 };
 const BASE_GAME = CASINO !== "edh" ? {} : { 1: "Blackjack", 2: "Baccarat", 3: "Poker", 4: "Three Card Poker", 5: "Ultimate Texas Hold'em" };
 /* Open poker tables running a game, with how many seats are open at each: [{ n, open }]. */
 const tablesFor = name => Object.entries(tlist || {})
   .filter(([n, t]) => t && t.variant && !t.deleted && tables[n] && tables[n].open && (t.stakes ? t.stakes + " " : "") + t.variant === name)
   .map(([n, t]) => { const seats = Array.isArray(t.seats) ? t.seats.length : BASE_SEATS[n] || 0;
-    const sat = Object.entries(state).filter(([c, p]) => isPlayer(c) && p && p.status === "seated" && String(p.table || 1) === String(n)).length;   // players only, not the dealer
-    return { n, open: Math.max(0, seats - sat) }; })
+    const list = Array.isArray(t.seats) ? t.seats.map(Number) : Array.from({ length: seats }, (_, i) => i + 1), taken = new Set();   // seats a player or a guest is actually in
+    for (const [c, p] of Object.entries(state)) if (isPlayer(c) && p && p.status === "seated" && String(p.table || 1) === String(n) && p.seat) taken.add(+p.seat);
+    for (const g of Object.values(guests)) if (g && !g.end && String(g.t) === String(n)) taken.add(+g.s);
+    return { n, open: list.filter(s => !taken.has(s)).length }; })
   .sort((a, b) => a.n - b.n);
 const nameOf = c => (profiles[c] && profiles[c].name) || (roster[c] && roster[c].name) || ROSTER[c] || c;
 const isPlayer = c => !!(ROSTER[c] || roster[c]);
@@ -723,7 +726,7 @@ onAuthStateChanged(getAuth(app), u => {
   });
   draw();
   const on = (ref, set) => onSnapshot(ref, snap => { $("warn").style.display = "none"; set(snap.exists() ? snap.data() : {}); draw(); }, fail);
-  on(REF, v => state = v); on(ROTREF, v => rot = Array.isArray(v.order) ? v.order.filter(d => DEALERS[d]) : []); on(GIVEREF, v => given = v); on(WAITREF, v => wait = v); on(GAMESREF, v => games = v); on(TBLREF, v => tables = v); on(LISTREF, v => tlist = v); on(PGREF, setPg);
+  on(REF, v => state = v); on(doc(db, "playerTracker", "guests"), v => guests = v); on(ROTREF, v => rot = Array.isArray(v.order) ? v.order.filter(d => DEALERS[d]) : []); on(GIVEREF, v => given = v); on(WAITREF, v => wait = v); on(GAMESREF, v => games = v); on(TBLREF, v => tables = v); on(LISTREF, v => tlist = v); on(PGREF, setPg);
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(LAYREF, snap => { layouts = snap.exists() ? snap.data() : {}; applyLayout(); }, () => {});   // the casino's saved layouts

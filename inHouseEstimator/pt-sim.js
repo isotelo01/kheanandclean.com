@@ -360,7 +360,8 @@ export function startSim(dbIn, onStatus) {
         const live = openG.filter(([, g]) => !g.end && !(g.sim && now >= (g.simEnd || 0))).length;
         const seatedNow = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && !DEALERS[c] && !p.tourney).length;
         if (live < Math.round(seatedNow / 3) && Math.random() < .5) {   // guests ÷ (guests + players) ≈ 25%
-          const spots = []; for (const [n, t] of Object.entries(T)) if (dealt(n) && !t.tourney) freeSeats(n, t).forEach(s => spots.push([+n, s, t]));
+          const spots = []; const listWaiting = nm => { const g = Object.keys(games).find(k => games[k] && games[k].name === nm); return !!g && listOf(g).some(([, v]) => !v.call); };
+          for (const [n, t] of Object.entries(T)) if (dealt(n) && !t.tourney && !(t.poker && listWaiting(t.gname))) freeSeats(n, t).forEach(s => spots.push([+n, s, t]));   // never take a poker seat the list is waiting for
           if (spots.length) {
             const [n, s, t] = spots[Math.floor(Math.random() * spots.length)], id = "g" + now + "s" + n + "_" + s;
             guests[id] = { t: n, s, chair: n === 1 ? s : n * 100 + s, start: now, end: null, to: null, sim: true, simEnd: now + rnd(30, 150) * MIN };
@@ -456,7 +457,17 @@ export function startSim(dbIn, onStatus) {
           setDoc(R("mmalerts"), { [aid]: { name: ROSTER[c] || c, card: c, from: +feeder, fromSeat: p.seat, to: +n, toSeat: s, at: Date.now(), sim: true } }, { merge: true }).catch(fail);
         }
         if (isOpen(n) && t.mustMove && !isOpen(t.mmInto)) { const v = { mustMove: false, mmInto: "" }; tablelist[n] = { ...(tablelist[n] || {}), ...v }; setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail); t.mustMove = false; t.mmInto = 0; }   // main game broke: this one is the main game now
-        if (dealt(n) && !feeder) for (const s of freeSeats(n, t)) { const nx = listOf(gid).find(([, v]) => v.sim && !v.call && v.card && home(v.card)); if (!nx) break; delWait([nx[0]]); sit(nx[1].card, n, s, t); }
+        /* Anyone on the list gets seated, top first: a player with a card sits as themselves; a name with no card
+           (not a known customer yet) sits as a guest under that name. */
+        if (dealt(n) && !feeder) for (const s of freeSeats(n, t)) {
+          const nx = listOf(gid).find(([, v]) => !v.call && (v.card ? home(v.card) : !!v.name)); if (!nx) break;
+          delWait([nx[0]]);
+          if (nx[1].card) { sit(nx[1].card, n, s, t); continue; }
+          const id = "g" + now + "s" + n + "_" + s;
+          guests[id] = { t: +n, s, chair: +n === 1 ? s : n * 100 + s, start: now, end: null, to: null, n: nx[1].name, sim: true, simEnd: now + rnd(60, 180) * MIN };
+          setDoc(R("guests"), { [id]: guests[id] }, { merge: true }).catch(fail);
+          log("guest", nx[1].name + " (guest, from the list) sat down at table " + n + ", seat " + s, { tb: +n, sn: s });
+        }
       }
       /* Callers: show up (Arrived: off the drop-off timer) or no-show (left to fall off after an hour). */
       for (const [id, v] of Object.entries(wait)) if (v && v.sim && v.call && !v.simNoShow && now >= v.simArrive) { const nv = { ...v }; delete nv.call; delete nv.simArrive; wait[id] = nv; setDoc(R("waitlist"), { [id]: { call: deleteField(), simArrive: deleteField() } }, { merge: true }).catch(fail); }

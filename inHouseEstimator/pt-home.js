@@ -1,7 +1,8 @@
 // Player Tracker: floating Hub button that goes back to the Player Tracker hub.
-// Skipped on the player sign-in pages (player-tracker.html?join / ?me).
+// Skipped on the player sign-in pages (player-tracker.html?join / ?me) and inside another page's box.
 (function () {
   if (/[?&](join|me)\b/.test(location.search)) return;
+  if (window.self !== window.top) return;   // inside another page (like Floor Control's boxes): that page has its own
   function add() {
     if (document.getElementById('ptHomeBtn')) return;
     var a = document.createElement('a');
