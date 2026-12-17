@@ -575,8 +575,13 @@ const blockRule = (kind, t, end) => {
   const am = t < "13:00", pm = (end || nextHour(t)) > "13:00";
   return am && pm ? "Blocks the whole day" : am ? "Blocks AM" : "Blocks PM";
 };
-const ruleOf = b => blockRule(b.kind, b.time, endOf(b));
-const carries = b => b.kind === "edh" && b.time >= "19:00";   // late shift also takes the next morning
+/* Cordova shift: 10:45 PM to 7:45 AM the next morning. Saved with time "22:45", end "31:45" (past midnight), so only
+   those hours are blocked. Older Work shifts saved as all-day ("01:00"-"24:00") still show as All day. */
+const CORD = { time: "22:45", end: "31:45", days: [5, 6, 0, 1, 2] };   // Fri, Sat, Sun, Mon, Tue nights
+const nightShift = b => b.shift === "cordova" && endOf(b) > "24:00";
+const CORD_TXT = "10:45 PM \u2013 7:45 AM";
+const ruleOf = b => nightShift(b) ? "Blocks " + CORD_TXT : blockRule(b.kind, b.time, endOf(b));
+const carries = b => (b.kind === "edh" && b.time >= "19:00") || nightShift(b);   // late shift also takes the next morning
 /* No double booking: the rows a span runs through, the rows already taken on a day by his own
    entries (the same rows the day view shades, plus a late EDH shift from the night before), and
    whether a new span would land on any of them, including a late EDH spilling into the next morning. */
@@ -686,9 +691,11 @@ function chip(j, full){
 /* Misc / Job / EDH on the calendar. A late EDH shift also shows on the next morning (dashed). */
 const isShift = b => b.shift === "cordova";   // Work shift (Cordova graveyard): an all-day Misc underneath
 const blkChip = (b, full) => '<button type="button" class="job blk b-' + (isShift(b) ? "cordova" : b.kind) + '" data-blk="' + esc(b.id) + '">' +
-  (isShift(b) ? '<span class="tm">All day</span>Cordova' : '<span class="tm">' + spanText(b) + '</span>' + (b.kind === "edh" ? "EDH" : esc(b.note || (b.kind === "job" ? "Job" : "Misc")))) +
+  (isShift(b) ? '<span class="tm">' + (nightShift(b) ? "10:45 PM" : "All day") + '</span>Cordova' : '<span class="tm">' + spanText(b) + '</span>' + (b.kind === "edh" ? "EDH" : esc(b.note || (b.kind === "job" ? "Job" : "Misc")))) +
   (full ? '<span class="sub">' + esc(ruleOf(b)) + '</span>' : '') + '</button>';
-const carryChip = (b, full) => '<button type="button" class="job blk b-edh carry" data-blk="' + esc(b.id) + '">' +
+const carryChip = (b, full) => nightShift(b)
+  ? '<button type="button" class="job blk b-cordova carry" data-blk="' + esc(b.id) + '"><span class="tm">Till 7:45 AM</span>Cordova' + (full ? '<span class="sub">Shift from last night</span>' : '') + '</button>'
+  : '<button type="button" class="job blk b-edh carry" data-blk="' + esc(b.id) + '">' +
   '<span class="tm">AM</span>Blocked' + (full ? '<span class="sub">EDH ' + time12(b.time) + ' shift the night before</span>' : '') + '</button>';
 /* Everything on one day in time order: the carried-over morning first, then entries and jobs by start time. */
 /* Google Calendar events: grey, marked G (EDH shifts gold). All-day ones sort first. */
@@ -872,13 +879,15 @@ const refLine = b => {
 const addrRow = b => b.addr ? '<a href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(b.addr) +
   '" target="_blank" rel="noopener">' + esc(b.addr) + '</a>' : "";
 const blkCard = b => '<article class="dcard blk b-' + (isShift(b) ? "cordova" : b.kind) + '">' +
-  '<div class="dctime">' + (isShift(b) ? "All day" : spanText(b)) + '</div>' +
+  '<div class="dctime">' + (nightShift(b) ? CORD_TXT : isShift(b) ? "All day" : spanText(b)) + '</div>' +
   '<div><button type="button" class="dcname" data-blk="' + esc(b.id) + '">' + (isShift(b) ? "Work shift" : KINDS[b.kind]) + '</button>' +
     (b.note ? '<div class="dcrow">' + esc(b.note) + '</div>' : '') + (b.addr ? '<div class="dcrow">' + addrRow(b) + '</div>' : '') + refLine(b) +
     '<div class="dcsvc">' + esc(ruleOf(b)) + '</div>' +
     '<div class="blkacts"><button type="button" class="ghost" data-editblk="' + esc(b.id) + '">Edit</button>' +
       '<button type="button" class="ghost danger" data-delblkask="' + esc(b.id) + '">Delete</button></div></div></article>';
-const carryCard = b => '<article class="dcard blk b-edh carry">' +
+const carryCard = b => nightShift(b) ? '<article class="dcard blk b-cordova carry"><div class="dctime">Till 7:45 AM</div>' +
+    '<div><button type="button" class="dcname" data-blk="' + esc(b.id) + '">Work shift</button><div class="dcsvc">Cordova shift from ' + esc(shortDay(fromKey(b.date))) + ' night</div></div></article>' :
+  '<article class="dcard blk b-edh carry">' +
   '<div class="dctime">AM slot</div>' +
   '<div><button type="button" class="dcname" data-blk="' + esc(b.id) + '">Blocked</button>' +
     '<div class="dcsvc">EDH ' + time12(b.time) + ' shift on ' + esc(shortDay(fromKey(b.date))) + '</div></div></article>';
@@ -907,7 +916,7 @@ function renderDay(){
     ...list.filter(j => !hourOf(j.scheduledTime)).map(dayCard)
   ].join("");
   const lastNight = (blocksByDay.get(keyOf(addDays(fromKey(dayKey), -1))) || [])
-    .filter(b => b.kind === "edh" && endOf(b) > "24:00");   // late EDH shifts still running after midnight
+    .filter(b => (b.kind === "edh" || nightShift(b)) && endOf(b) > "24:00");   // late EDH / Cordova shifts still running after midnight
   const rows = HOURS.map(h => {
     const here = [
       ...gl.filter(g => !g.allDay && hourOf(g.time) === h).map(g => [g.time, gCard(g)]),
@@ -916,7 +925,7 @@ function renderDay(){
     ].sort((a, b) => a[0].localeCompare(b[0])).map(x => x[1]).join("");
     const over = own.find(b => hourOf(b.time) <= h && endOf(b) > h) ||
       lastNight.find(b => pad(Number(h.slice(0, 2)) + 24) + ":00" < endOf(b));
-    return '<div class="hrow' + (over ? ' over b-' + over.kind : '') + '" data-hour="' + h + '">' +
+    return '<div class="hrow' + (over ? ' over b-' + (isShift(over) ? "cordova" : over.kind) : '') + '" data-hour="' + h + '">' +
       '<button type="button" class="hlab" data-hour="' + h + '" aria-label="Add something at ' + time12(h) + '">' + time12(h) + '</button>' +
       '<div class="hbody">' + here +
         (over && !here ? '<button type="button" class="hcont" data-blk="' + esc(over.id) + '">' +
@@ -1264,12 +1273,14 @@ async function saveBlock(kind){
   else { const d = fromKey(date); month = new Date(d.getFullYear(), d.getMonth(), 1); renderMonth(); }
 }
 
-/* ---- Work shift: Cordova graveyard, set for now. Tap the days he works (next 5 weeks) and it blocks each whole day.
-   Saved as { kind: "misc", time "01:00", end "24:00", note "Cordova graveyard", shift: "cordova" } so the booking
-   rules (Misc across AM and PM = whole day) keep customers off those days. ---- */
+/* ---- Work shift: Cordova, 10:45 PM - 7:45 AM. His nights are Fri, Sat, Sun, Mon and Tue (Wed and Thu off), so those
+   come already picked for the next 5 weeks; tap a day to change it. Each one blocks only the shift hours:
+   { kind: "misc", time "22:45", end "31:45", note "Cordova", shift: "cordova" } (end past midnight = next morning). ---- */
 function showShiftForm(){
   const start = fromKey(todayKey()); start.setDate(start.getDate() - start.getDay());   // from this week's Sunday
-  const picked = new Set(), has = k => (blocksByDay.get(k) || []).some(isShift);
+  const has = k => (blocksByDay.get(k) || []).some(isShift);
+  const picked = new Set(Array.from({ length: 35 }, (_, i) => addDays(start, i))
+    .filter(d => CORD.days.includes(d.getDay()) && keyOf(d) >= todayKey() && !has(keyOf(d))).map(keyOf));
   const draw = () => {
     let h = ["S","M","T","W","T","F","S"].map(d => '<div class="wd">' + d + '</div>').join("");
     for (let i = 0; i < 35; i++) { const d = addDays(start, i), k = keyOf(d), past = k < todayKey();
@@ -1279,7 +1290,7 @@ function showShiftForm(){
     document.getElementById("wsSave").textContent = picked.size ? "Add " + picked.size + (picked.size > 1 ? " shifts" : " shift") : "Tap the days you work";
     document.getElementById("wsSave").disabled = !picked.size;
   };
-  openDlg('<h3>Work shift</h3><p class="state">Cordova &middot; graveyard &middot; blocks the whole day. Tap the days you work. Faded = already on.</p>' +
+  openDlg('<h3>Work shift</h3><p class="state">Cordova &middot; 10:45 PM &ndash; 7:45 AM &middot; blocks just those hours. Fri&ndash;Tue nights are picked; tap a day to change it. Faded = already on.</p>' +
     '<div class="wsdays" id="wsGrid"></div><p class="err" id="sErr" role="alert"></p>' +
     '<div class="acts"><button type="button" class="new" id="wsSave">Tap the days you work</button><button type="button" class="ghost" data-close>Cancel</button></div>');
   document.getElementById("wsGrid").onclick = e => { const x = e.target.closest("[data-wsd]"); if (!x || x.disabled) return; const k = x.dataset.wsd; picked.has(k) ? picked.delete(k) : picked.add(k); draw(); };
@@ -1287,7 +1298,7 @@ function showShiftForm(){
     const btn = document.getElementById("wsSave"); btn.disabled = true;
     try {
       for (const date of [...picked].sort()) {
-        const b = { kind: "misc", date, time: "01:00", end: "24:00", note: "Cordova graveyard", shift: "cordova" };
+        const b = { kind: "misc", date, time: CORD.time, end: CORD.end, note: "Cordova", shift: "cordova" };
         const ref = await addDoc(collection(db, "calendarBlocks"), { ...b, createdAt: serverTimestamp() });
         blocks.push({ ...b, id: ref.id });
       }
@@ -1302,7 +1313,7 @@ document.getElementById("shiftBtn").addEventListener("click", showShiftForm);
 function showBlock(b){
   const next = carries(b) ? " (" + shortDay(addDays(fromKey(b.date), 1)) + ")" : "";
   openDlg('<h3>' + (isShift(b) ? "Work shift" : KINDS[b.kind]) + '</h3>' +
-    '<p class="when">' + esc(longDay(b.date)) + (isShift(b) ? ', all day' : b.kind === "edh" ? ' at ' + time12(b.time) : ', ' + spanText(b)) + '</p>' +
+    '<p class="when">' + esc(longDay(b.date)) + (nightShift(b) ? ', ' + CORD_TXT : isShift(b) ? ', all day' : b.kind === "edh" ? ' at ' + time12(b.time) : ', ' + spanText(b)) + '</p>' +
     '<p class="state">' + esc(ruleOf(b) + next) + '</p>' +
     rrow("Note", b.note ? esc(b.note) : "") + rrow("Address", addrRow(b)) + refLine(b) +
     '<p class="err" id="sErr" role="alert"></p>' +
