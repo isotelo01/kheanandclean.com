@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="robots" content="noindex, nofollow">
+<title>Servers</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Servers (Player Tracker), made for a server's iPhone: food and drink requests from players (Request food service on
+   their page) and dealers (Call > Drinks / Service). On my way marks it taken; Done clears it (also from the floor plan).
+   Data: playerTracker/calls { id: { t, kind: "service" | "drinks", at, seat?, card?, n?, why?, taken?, takenAt? } } */
+body{padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 90px)}
+.wrap{max-width:560px}
+.top{margin:4px 0 12px}
+.cnt{font-size:15px;color:var(--muted)}
+.rq{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+.rq.food{border-color:#8b5cf6}
+.rq.taken{opacity:.75}
+.rq .row{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.rq .tb{font-size:28px;font-weight:800}
+.rq .age{font-size:15px;color:var(--muted);white-space:nowrap}
+.rq .age.old{color:var(--bad);font-weight:700}
+.rq .what{font-size:17px;margin:4px 0 12px}
+.rq .what b{color:#c4b5fd}
+.rq .btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rq .btn{height:54px;font-size:17px}
+.empty{color:var(--muted);text-align:center;padding:40px 0;font-size:18px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" data-p="player-tracker-hub.html" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a>
+  <div class="top"><h1>Servers</h1><div class="cnt" id="cnt"></div></div>
+  <button class="btn ghost" id="snd" style="width:100%;margin-bottom:12px">Tap here to turn on the sound for new requests</button>
+  <div id="list"><div class="empty">Loading…</div></div>
+</div>
+<script type="module">
+import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { casinoDoc, ROSTER } from "./pt-people.js";
+import { db, setDoc, onSnapshot, deleteField, esc, $ } from "./tourney.js";
+const doc = casinoDoc(fsDoc), CALLS = doc(db, "playerTracker", "calls");
+const KEEP = 30 * 60000;   // like the floor plan: a call counts for 30 minutes
+let calls = {};
+const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? "just now" : m + " min ago"; };
+function draw() {
+  const L = Object.entries(calls).filter(([, c]) => c && (c.kind === "service" || c.kind === "drinks") && Date.now() - (c.at || 0) < KEEP)
+    .sort((a, b) => (a[1].at || 0) - (b[1].at || 0));   // oldest first
+  $("cnt").textContent = L.length ? L.length + (L.length > 1 ? " requests" : " request") : "";
+  document.title = (L.length ? "(" + L.length + ") " : "") + "Servers";
+  $("list").innerHTML = L.length ? L.map(([id, c]) => {
+    const food = c.why === "Food service", who = c.n || (c.card && ROSTER[c.card]) || "";
+    const what = food ? `<b>Food service</b>${who ? " for " + esc(who) : ""}` : c.kind === "drinks" ? "Drinks (dealer call)" : "Service (dealer call)";
+    return `<div class="rq${food ? " food" : ""}${c.taken ? " taken" : ""}">
+      <div class="row"><span class="tb">Table ${esc(c.t)}${c.seat ? ", seat " + esc(c.seat) : ""}</span><span class="age${Date.now() - c.at > 10 * 60000 ? " old" : ""}">${ago(c.at)}</span></div>
+      <div class="what">${what}${c.taken ? ` &middot; ${esc(c.taken)} is on the way` : ""}</div>
+      <div class="btns"><button class="btn ghost" data-take="${esc(id)}"${c.taken ? " disabled" : ""}>On my way</button><button class="btn ok" data-done="${esc(id)}">Done</button></div></div>`;
+  }).join("") : `<div class="empty">No requests right now.</div>`;
+}
+/* Page the server: a new request beeps and buzzes the phone. iPhones only allow sound after a tap, so the first tap turns it on. */
+let seen = null, ac = null;
+const page = () => {
+  try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch (e) {}
+  if (!ac) return;
+  [0, .35].forEach(d => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; o.connect(g); g.connect(ac.destination);
+    g.gain.setValueAtTime(.0001, ac.currentTime + d); g.gain.exponentialRampToValueAtTime(.4, ac.currentTime + d + .02); g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + d + .25);
+    o.start(ac.currentTime + d); o.stop(ac.currentTime + d + .3); });
+};
+document.addEventListener("pointerdown", () => { if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); $("snd").hidden = true; } catch (e) {} } }, { once: false });
+onSnapshot(CALLS, sn => { calls = sn.exists() ? sn.data() : {};
+  const ids = Object.entries(calls).filter(([, c]) => c && (c.kind === "service" || c.kind === "drinks") && Date.now() - (c.at || 0) < KEEP).map(([id]) => id);
+  if (seen && ids.some(id => !seen.has(id))) page();
+  seen = new Set(ids); draw(); }, () => { $("list").innerHTML = `<div class="empty">Not connected. Check the signal.</div>`; });
+setInterval(draw, 30000);   // keep the "min ago" fresh
+let me = ""; try { me = localStorage.getItem("playerTracker.serverName") || ""; } catch (e) {}
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-take]"), d = e.target.closest("[data-done]");
+  if (t) {
+    if (!me) { me = (prompt("Your name (so the floor knows who's on it):") || "").trim(); if (!me) return; try { localStorage.setItem("playerTracker.serverName", me); } catch (x) {} }
+    setDoc(CALLS, { [t.dataset.take]: { taken: me, takenAt: Date.now() } }, { merge: true }).catch(() => alert("Couldn't save. Check the signal."));
+  }
+  if (d) setDoc(CALLS, { [d.dataset.done]: deleteField() }, { merge: true }).catch(() => alert("Couldn't save. Check the signal."));
+});
+</script>
+<script src="pt-logo.js"></script>
+<script src="./pt-home.js"></script>
+</body>
+</html>

@@ -82,6 +82,11 @@ html.pv #meBox .btn.qrBtn,.btn.qrBtn{position:relative;overflow:hidden;display:f
   font:700 17px/1 "Silkscreen",ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase}
 html.pv #meBox .btn.qrBtn svg,.btn.qrBtn svg{background:#fff;border-radius:5px;padding:3px;width:28px;height:28px;flex:none}
 html.pv #meBox .btn.qrBtn:active,.btn.qrBtn:active{transform:translateY(1px)}
+/* Request food service: twice the height of the other buttons. */
+html.pv #meBox .btn.foodBtn,.btn.foodBtn{padding:26px 18px;font-size:20px;color:#fff;font-weight:800;letter-spacing:.03em;text-shadow:0 1px 2px rgba(0,0,0,.45);
+  background:linear-gradient(180deg,#9b5de5 0%,#6a2bb8 50%,#4a1a86 100%);border:1px solid rgba(227,182,74,.75);
+  box-shadow:0 4px 16px rgba(139,92,246,.35),inset 0 1px 0 rgba(255,255,255,.25),inset 0 -2px 0 rgba(0,0,0,.25)}
+html.pv #meBox .btn.foodBtn:active,.btn.foodBtn:active{transform:translateY(1px)}
 /* Rewards button: emerald (the table felt green), a soft gold edge, and a light sheen that sweeps across every few seconds. */
 html.pv #meBox .btn.rwBtn,.btn.rwBtn{position:relative;overflow:hidden;isolation:isolate;color:#fff;font-weight:800;letter-spacing:.04em;text-shadow:0 1px 2px rgba(0,0,0,.45);
   background:linear-gradient(180deg,#1fa866 0%,#0f7a46 48%,#0a5a33 100%);border:1px solid rgba(227,182,74,.75);
@@ -763,6 +768,7 @@ let meOpen = false;   // player tapped their name: card number and alias showing
 let hrsOpen = false;  // player tapped "Hours today": their hours showing
 let rwOpen = false, rwOn = false, rwPromos = {}, rwAvail = {}, rwGiven = {};   // Rewards view on the player's page (Promotions data, loaded on first open)
 let disputeSent = false;   // player sent an hours dispute (kept so the page redraw doesn't lose it)
+let foodAt = 0;   // when this player last asked for food service (button rests 5 minutes)
 let alOpen = false;   // alias screen open on the player's page
 const capName = n => String(n || "").replace(/(^|[\s\-'])([a-z])/g, (m, a, b) => a + b.toUpperCase());   // "israel sotelo" -> "Israel Sotelo" (only fills in capitals, never lowers)
 /* Rewards (player's page): what they have waiting to use, and what they've earned. Same data as the Promotions page. */
@@ -815,6 +821,7 @@ function renderPlayer() {
       <button class="btn" data-a="joinOpen" data-c="${myCard}">${joinOpen ? "Close" : mine.length ? "Lists" : "Join the list"}</button>${pick}
       <button class="btn qrBtn" id="qrLink"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#000" d="M2 2h8v8H2zm2 2v4h4V4zm10-2h8v8h-8zm2 2v4h4V4zM2 14h8v8H2zm2 2v4h4v-4zM5 5h2v2H5zm12 0h2v2h-2zM5 17h2v2H5zm9-3h2v2h-2zm2 2h2v2h-2zm2-2h2v2h-2zm2 2h2v2h-2zm-6 4h2v2h-2zm4 0h4v2h-4zm2-2h2v2h-2z"/></svg>QR code</button>
       <button class="btn rwBtn" data-a="rewards" data-c="${myCard}">Rewards</button>
+      <button class="btn foodBtn" id="foodReq"${p.status !== "seated" || (foodAt && Date.now() - foodAt < 5 * 60000) ? " disabled" : ""}>${foodAt && Date.now() - foodAt < 5 * 60000 ? "Food service is on the way" : "Request food service"}</button>
       <button class="btn ghost" data-a="out" data-c="${myCard}" ${p.status === "out" ? "disabled" : ""}>Log out</button>
     </div>`;
 }
@@ -1482,6 +1489,15 @@ function keepPortrait() {
   fit(); addEventListener("resize", fit); addEventListener("orientationchange", () => setTimeout(fit, 200));
   if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener("change", fit);
 }
+/* Request food service: a Service call to the floor for the player's table and seat (shows with the dealer's calls). */
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest("#foodReq"); if (!b || !myCard) return;
+  const p = get(myCard);
+  if (p.status !== "seated") return;   // grayed out unless they're seated
+  b.disabled = true;
+  setDoc(doc(db, "playerTracker", "calls"), { ["c" + Date.now()]: { t: p.table || 1, kind: "service", at: Date.now(), seat: p.seat, card: myCard, n: capName(nameOf(myCard)), why: "Food service" } }, { merge: true })
+    .then(() => { foodAt = Date.now(); logEvent(myCard, "Requested food service (seat " + p.seat + ")"); render(); }, () => { b.disabled = false; alert("Couldn't send. Check the connection."); });
+});
 /* Tap the QR: it opens full screen, as big as the phone allows, so the dealer can scan it easily. Tap again to close. */
 document.addEventListener("click", e => {
   if (!e.target.closest) return;
