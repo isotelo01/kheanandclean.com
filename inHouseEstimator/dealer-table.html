@@ -554,12 +554,14 @@ $("tbl").addEventListener("click", e => { if (Date.now() - dragEndAt < 500) retu
   const nf = e.target.closest("[data-nfc]"); if (nf) { openNfc(+nf.dataset.nfc); return; }
   const g = e.target.closest("[data-seat]"); if (g) openSeat(+g.dataset.seat); });
 /* NFC dot (testing): the seat's sign-in link as a QR code, and the link itself to tap. This is what the seat's NFC chip will hold. */
+let nfcOpen = 0;   // seat whose NFC QR is showing
 function openNfc(n) {
   const url = location.origin + location.pathname.replace(/dealer-table(\.html)?$/, "player-tracker.html") + "?join&t=" + T + "&s=" + n + "&casino=" + CASINO;
   showModal(`<div class="mt">NFC chip &middot; Table ${T}, seat ${n}</div><div style="text-align:center"><div id="nfcQr" style="display:inline-block;background:#fff;padding:10px;border-radius:8px;margin:8px 0"></div>
     <p style="margin:6px 0 0;word-break:break-all"><a href="${esc(url)}" target="_blank" style="color:var(--gold)">${esc(url)}</a></p></div>`);
   if (window.QRCode) new QRCode($("nfcQr"), { text: url, width: 220, height: 220, colorDark: "#000000", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
   else $("nfcQr").textContent = url;
+  nfcOpen = n;
 }
 
 /* Players show as first name + last initial on Dealer Control ("John S."); logs keep the full name. Hoisted so draw() can use it. */
@@ -572,7 +574,7 @@ function showModal(html) { $("mbody").innerHTML = html; $("mclose").parentElemen
 function closeModal() {
   if (scanStream) { scanStream.getTracks().forEach(t => t.stop()); scanStream = null; }
   cancelAnimationFrame(scanRaf); menuSeat = 0; scanGen++;
-  $("modal").hidden = true; $("mbody").innerHTML = "";
+  $("modal").hidden = true; $("mbody").innerHTML = ""; nfcOpen = 0;
 }
 $("mclose").onclick = closeModal;
 $("modal").addEventListener("click", e => { if (e.target === $("modal")) closeModal(); });   // tap outside the box closes it
@@ -969,7 +971,9 @@ onAuthStateChanged(getAuth(app), async u => {
   onSnapshot(GUESTREF, snap => { guests = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(doc(db, "playerTracker", "cash"), snap => { cashSet = cashSettings(snap.exists() ? snap.data() : {}); watchCash(); }, () => {});   // game day hour, log line
   watchCash(); setInterval(watchCash, 60000);
-  onSnapshot(REQREF, snap => { requests = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+  onSnapshot(REQREF, snap => { requests = snap.exists() ? snap.data() : {};
+    if (nfcOpen && Object.values(requests).some(q => q && q.t === T && +q.s === nfcOpen)) closeModal();   // they scanned it: QR goes away, their request shows at the seat
+    draw(); }, () => {});
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
 });
