@@ -189,8 +189,10 @@ function draw() {
   /* Promotions list */
   const P = Object.entries(promos).filter(([, v]) => v && v.name).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
   drawReady();
-  $("pList").innerHTML = P.length ? P.map(([id, v]) => `<div class="row"><div class="nm"><b>${esc(v.name)}</b>
-      <span>${v.type === "hourly" ? money(+v.amount || 0) + " an hour" + (v.games && v.games.length ? " &middot; " + v.games.map(esc).join(", ") : " &middot; pick games") : v.amount ? money(+v.amount) : ""}</span>${v.desc ? `<span style="color:rgba(255,255,255,.55)">${esc(v.desc)}</span>` : ""}</div>
+  /* Hourly promos get a $ per hour box right on the row; don't redraw the list while it's being typed in. */
+  if (!$("pList").contains(document.activeElement)) $("pList").innerHTML = P.length ? P.map(([id, v]) => `<div class="row"><div class="nm"><b>${esc(v.name)}</b>
+      <span>${v.type === "hourly" ? (v.games && v.games.length ? v.games.map(esc).join(", ") : "pick games") : v.amount ? money(+v.amount) : ""}</span>${v.desc ? `<span style="color:rgba(255,255,255,.55)">${esc(v.desc)}</span>` : ""}</div>
+      ${v.type === "hourly" ? `<label class="amt" style="display:flex;align-items:center;gap:4px">$<input data-rate="${esc(id)}" inputmode="decimal" value="${+v.amount || 0}" style="width:64px;padding:6px 8px" title="Dollars per hour">/hr</label>` : ""}
       <span class="tag ${esc(v.type)}">${TYPE[v.type] || "Other"}</span><button class="x" data-pdel="${esc(id)}" title="Delete">&times;</button></div>`).join("")
     : `<div class="empty">No promotions yet. Add one below.</div>`;
   /* Give: promotion picker */
@@ -321,6 +323,15 @@ document.addEventListener("click", e => {
   const hg = e.target.closest("[data-hgive]");
   if (hg) { give(hg.dataset.hgive, nameOf(hg.dataset.hgive), hg.dataset.p, +hg.dataset.amt, "Hourly"); return; }
 });
+/* Change an hourly promo's $ per hour (saves when you leave the box or press Enter). */
+document.addEventListener("change", e => {
+  const r = e.target.closest("[data-rate]"); if (!r) return;
+  const id = r.dataset.rate, amt = parseFloat(r.value.replace(/[$,]/g, ""));
+  r.blur();
+  if (!promos[id] || !(amt >= 0)) { draw(); return; }
+  promos[id].amount = amt; setDoc(PROMREF, { [id]: { amount: amt } }, { merge: true }).catch(fail); draw();
+});
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.closest("[data-rate]")) e.target.blur(); });
 /* Give */
 function give(card, name, pid, amount, note) {
   const v = promos[pid]; if (!v) return;
