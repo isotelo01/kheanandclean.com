@@ -109,6 +109,7 @@ input,select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);bo
       <div class="lbl" style="margin-top:6px">New jackpot</div>
       <div class="r"><select id="jpGame"></select><input id="jpAmt" inputmode="decimal" placeholder="Jackpot $"></div>
       <div class="r"><input id="jpPer" inputmode="decimal" placeholder="Into the jackpot per hand $ (optional)"></div>
+      <div class="r" style="align-items:center"><span class="lbl">Grows</span><input id="jpGrow" inputmode="decimal" placeholder="$ (optional)" style="max-width:120px"><select id="jpEvery"><option value="day">every day</option><option value="hour">every hour</option><option value="week">every week</option><option value="month">every month</option></select></div>
       <button class="btn" id="jpAdd">+ Add jackpot</button>
       <div class="hint" id="jpMsg"></div></div>
     <!-- Recently given -->
@@ -394,31 +395,45 @@ $("bbSave").onclick = () => {
 /* ---- Jackpots: playerTracker/jackpots { id: { game, amount, per, at } } — one per game ---- */
 const JPREF = doc(db, "playerTracker", "jackpots");
 let jackpots = {};
+/* Growth: grow $ every hour/day/week/month, counted from "since" (when the amount was last set). */
+const JP_EVERY = { hour: 3600000, day: 864e5, week: 7 * 864e5, month: 30 * 864e5 };
+const jpNow = v => (+v.amount || 0) + (+v.grow > 0 && JP_EVERY[v.every] ? +v.grow * Math.floor(Math.max(0, Date.now() - (v.since || v.at || Date.now())) / JP_EVERY[v.every]) : 0);
+const everyOpts = cur => Object.keys(JP_EVERY).map(k => `<option value="${k}"${k === (cur || "day") ? " selected" : ""}>every ${k}</option>`).join("");
 const JP_GAMES = ["Whole poker room", "Texas Hold'em", "Omaha", "Omaha Hi-Lo", ...Object.values(TABLE_GAMES)];
 $("jpGame").innerHTML = `<option value="">Pick a game</option>` + JP_GAMES.map(g => `<option>${esc(g)}</option>`).join("");
 function drawJp() {
   if ($("jpList").contains(document.activeElement)) return;   // don't redraw while an amount is being typed
   const J = Object.entries(jackpots).filter(([, v]) => v && v.game).sort((a, b) => JP_GAMES.indexOf(a[1].game) - JP_GAMES.indexOf(b[1].game));
   $("jpList").innerHTML = J.length ? J.map(([id, v]) => `<div class="row"><div class="nm"><b>${esc(v.game)} Jackpot</b>${+v.per ? `<span>${money(+v.per)} per hand into it</span>` : ""}</div>
-      <label class="amt" style="display:flex;align-items:center;gap:4px">$<input data-jp="${esc(id)}" inputmode="decimal" value="${+v.amount || 0}" style="width:96px;padding:6px 8px" title="Jackpot amount"></label>
+      <span class="hint" style="display:flex;align-items:center;gap:4px;white-space:nowrap">grows $<input data-jpg="${esc(id)}" inputmode="decimal" value="${+v.grow || 0}" style="width:64px;padding:6px 8px" title="Grows by"><select data-jpe="${esc(id)}" style="padding:6px 8px">${everyOpts(v.every)}</select></span>
+      <label class="amt" style="display:flex;align-items:center;gap:4px">$<input data-jp="${esc(id)}" inputmode="decimal" value="${jpNow(v)}" style="width:96px;padding:6px 8px" title="Jackpot amount"></label>
       <button class="x" data-jpdel="${esc(id)}" title="Delete">&times;</button></div>`).join("")
     : `<div class="empty">No jackpots yet. Add one below.</div>`;
 }
 $("jpAdd").onclick = () => {
   const game = $("jpGame").value, amount = parseFloat($("jpAmt").value.replace(/[$,]/g, "")) || 0, per = parseFloat($("jpPer").value.replace(/[$,]/g, "")) || 0;
+  const grow = parseFloat($("jpGrow").value.replace(/[$,]/g, "")) || 0, every = $("jpEvery").value;
   if (!game) { $("jpMsg").textContent = "Pick a game."; return; }
   if (Object.values(jackpots).some(v => v && v.game === game)) { $("jpMsg").textContent = game + " already has a jackpot. Change its amount in the list."; return; }
-  const id = "j" + Date.now(); jackpots[id] = { game, amount, per, at: Date.now() };
+  const id = "j" + Date.now(); jackpots[id] = { game, amount, per, grow, every, since: Date.now(), at: Date.now() };
   setDoc(JPREF, { [id]: jackpots[id] }, { merge: true }).catch(fail);
-  $("jpGame").value = $("jpAmt").value = $("jpPer").value = ""; $("jpMsg").textContent = ""; drawJp();
+  $("jpGame").value = $("jpAmt").value = $("jpPer").value = $("jpGrow").value = ""; $("jpEvery").value = "day"; $("jpMsg").textContent = ""; drawJp();
 };
 document.addEventListener("change", e => {   // change a jackpot's amount (saves when you leave the box or press Enter)
   const r = e.target.closest("[data-jp]"); if (!r) return;
   const id = r.dataset.jp, amt = parseFloat(r.value.replace(/[$,]/g, "")); r.blur();
   if (!jackpots[id] || !(amt >= 0)) { drawJp(); return; }
-  jackpots[id].amount = amt; setDoc(JPREF, { [id]: { amount: amt } }, { merge: true }).catch(fail); drawJp();
+  const since = Date.now(); Object.assign(jackpots[id], { amount: amt, since }); setDoc(JPREF, { [id]: { amount: amt, since } }, { merge: true }).catch(fail); drawJp();
 });
-document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.closest("[data-jp]")) e.target.blur(); });
+document.addEventListener("change", e => {   // change how it grows: the amount so far is kept, growth counts from now
+  const g = e.target.closest("[data-jpg]"), ev = e.target.closest("[data-jpe]"); if (!g && !ev) return;
+  const id = (g || ev).dataset[g ? "jpg" : "jpe"], v = jackpots[id]; if (!v) return;
+  const patch = { amount: jpNow(v), since: Date.now() };
+  if (g) { const n = parseFloat(g.value.replace(/[$,]/g, "")); if (!(n >= 0)) { g.blur(); drawJp(); return; } patch.grow = n; } else patch.every = ev.value;
+  (g || ev).blur(); Object.assign(v, patch); setDoc(JPREF, { [id]: patch }, { merge: true }).catch(fail); drawJp();
+});
+setInterval(drawJp, 60000);   // keep growing amounts current
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.closest("[data-jp],[data-jpg]")) e.target.blur(); });
 document.addEventListener("click", e => {
   const d = e.target.closest("[data-jpdel]"); if (!d) return; const v = jackpots[d.dataset.jpdel];
   if (!confirm("Delete the " + (v && v.game) + " Jackpot?")) return;
