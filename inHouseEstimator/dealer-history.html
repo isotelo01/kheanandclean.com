@@ -30,6 +30,12 @@ h1{margin:0;font-size:26px;color:var(--gold)}
 .empty{color:rgba(255,255,255,.6);font-size:14px;padding:12px 0}
 .day{font-weight:700;color:var(--gold);padding:12px 0 2px;border-bottom:1px solid rgba(255,255,255,.1)}
 .tm{width:78px;flex:none;color:rgba(255,255,255,.65);font-size:14px}
+/* Each dealer's day: start time, then every table and break in order */
+.shift{background:#0b1220;border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:10px 14px;margin-top:10px}
+.shift h3{margin:0 0 6px;font-size:17px}.shift h3 span{font-weight:400;font-size:14px;color:rgba(255,255,255,.7);margin-left:8px}
+.steps{display:flex;flex-wrap:wrap;gap:6px}
+.step{border:1px solid rgba(255,255,255,.25);border-radius:10px;padding:3px 9px;font-size:14px;white-space:nowrap}.step i{font-style:normal;color:rgba(255,255,255,.6);margin-right:5px}
+.step.brk{border-color:#3b82f6;color:#93c5fd}.step.off{border-color:rgba(248,113,113,.6);color:#fca5a5}
 select{background:#0b1220;color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:8px 12px;font:15px system-ui,sans-serif}
 </style>
 </head>
@@ -38,6 +44,9 @@ select{background:#0b1220;color:#fff;border:1px solid rgba(255,255,255,.25);bord
   <div class="top"><a class="btn ghost sm" href="./waitlist.html">&lsaquo; Floor Control</a><h1>Dealer rotation history</h1></div>
   <div style="margin-top:12px"><select id="who"><option value="">All dealers</option></select></div>
   <div class="warn" id="warn">Not syncing with the server.</div>
+  <div style="margin-top:10px;font-size:15px">Next push in <b id="pushIn"></b></div>
+  <div id="shifts"></div>
+  <div class="day" style="margin-top:18px;border:0">All moves</div>
   <div class="box" id="list"></div>
 </div>
 <script type="module">
@@ -65,8 +74,31 @@ let events = [];
 $("who").innerHTML += Object.entries(DEALERS).sort((a, b) => a[1].localeCompare(b[1])).map(([c, n]) => `<option value="${esc(c)}">${esc(n)}</option>`).join("");
 $("who").onchange = draw;
 
+/* Shifts: for each day and dealer, when they started, then each table and break in order (from the same log). */
+setInterval(() => { const el = $("pushIn"); if (!el) return;   // next dealer push (every 40 min from 1 AM)
+  const d = new Date(Date.now() - 60 * 60000), m = d.getHours() * 60 + d.getMinutes(), ms = ((40 - m % 40) * 60 - d.getSeconds()) * 1000;
+  el.textContent = Math.floor(ms / 60000) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0"); el.style.color = ms < 120000 ? "#f87171" : ""; }, 1000);
+function drawShifts(w) {
+  const E = events.filter(e => e && DEALERS[e.c] && (!w || e.c === w)).sort((a, b) => a.t - b.t), days = {};
+  for (const e of E) { const dk = new Date(e.t).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
+    ((days[dk] = days[dk] || { t: e.t, d: {} }).d[e.c] = days[dk].d[e.c] || []).push(e); days[dk].t = Math.max(days[dk].t, e.t); }
+  const tm = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const kind = a => /break/i.test(a) && !/back from break|break over|end(ed)? break/i.test(a) ? ["brk", "Break"] : /^EO\b/.test(a) ? ["off", "EO"] : /log(ged)? ?out|went home|sent home|off the table|^off\b|off$/i.test(a) ? ["off", "Off"]
+    : (m => m ? ["", "Table " + m[1]] : null)(String(a).match(/table (\d+)/i));
+  let out = "";
+  for (const [dk, D] of Object.entries(days).sort((a, b) => b[1].t - a[1].t).slice(0, 7)) {
+    out += `<div class="day">${esc(dk)}</div>`;
+    for (const [c, L] of Object.entries(D.d).sort((a, b) => a[1][0].t - b[1][0].t)) {
+      const steps = []; for (const e of L) { const k = kind(e.a); if (!k) continue; if (steps.length && steps[steps.length - 1][1] === k[1]) continue; steps.push([k[0], k[1], e.t]); }
+      if (!steps.length) continue;
+      out += `<div class="shift"><h3>${esc(DEALERS[c])}<span>Started ${tm(L[0].t)}</span></h3><div class="steps">${steps.map(([k, l, t]) => `<span class="step ${k}"><i>${tm(t)}</i>${esc(l)}</span>`).join("")}</div></div>`;
+    }
+  }
+  $("shifts").innerHTML = out;
+}
 function draw() {
   const w = $("who").value;
+  drawShifts(w);
   const E = events.filter(e => e && DEALERS[e.c] && (!w || e.c === w)).sort((a, b) => b.t - a.t).slice(0, 500);
   let day = "", out = "";
   for (const e of E) {

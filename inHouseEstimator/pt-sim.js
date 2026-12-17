@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121702;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121703;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -193,7 +193,8 @@ export function startSim(dbIn, onStatus) {
           const sh = (sched.shifts || {})[row && row[wd]]; if (!sh || (sh.role || "dealer") !== "dealer" || !DEALERS[num]) continue;
           const [h1, m1] = sh.start.split(":").map(Number), [h2, m2] = sh.end.split(":").map(Number);
           const st = new Date(d); st.setHours(h1, m1, 0, 0); const en = new Date(d); en.setHours(h2, m2, 0, 0); if (en <= st) en.setDate(en.getDate() + 1);
-          if (now >= st && now < en) out.add(num);
+          if (now >= st && now < en) { out.add(num); (out.times = out.times || {})[num] = { st: +st, en: +en }; }
+          else if (now >= en && now - en < 3 * 60 * MIN) (out.ended = out.ended || {})[num] = { st: +st, en: +en };   // shift just ended
         }
       }
       return out;
@@ -560,7 +561,8 @@ export function startSim(dbIn, onStatus) {
       }
 
       /* 5. Dealers: one on each open table, on shift now if the schedule has anyone; sim dealers leave closed tables. */
-      const shift = onShift(), dealerAt = n => Object.keys(DEALERS).find(dn => state[dn] && state[dn].status === "seated" && (state[dn].table || 1) === +n);
+      const shift = onShift(); { const td = isoOf(new Date()); for (const dn of [...shift]) if ((state[dn] || {}).eoDay === td || ((rot.order || []).length && !(rot.order || []).includes(dn) && (state[dn] || {}).status === "out" && (state[dn] || {}).offDay === td)) shift.delete(dn); }   // EO'd or sent home today: not coming back
+      const dealerAt = n => Object.keys(DEALERS).find(dn => state[dn] && state[dn].status === "seated" && (state[dn].table || 1) === +n);
       for (const [n] of Object.entries(T)) {
         const dn = dealerAt(n);
         if (!isOpen(n)) { if (dn && state[dn].sim) save(dn, { ...state[dn], status: "out", seat: null, since: null }); continue; }
@@ -571,8 +573,25 @@ export function startSim(dbIn, onStatus) {
         if (dn) save(dn, { ...state[dn], status: "out", seat: null, since: null });
         save(pickD, { ...(state[pickD] || {}), status: "seated", seat: 0, table: +n, since: now, sim: true });
       }
-      /* Off-shift sim dealers go home. */
-      if (shift.size) for (const dn of Object.keys(DEALERS)) if (state[dn] && state[dn].sim && state[dn].status === "seated" && !shift.has(dn)) save(dn, { ...state[dn], status: "out", seat: null, since: null });
+      /* Dealers come and go like a real floor runs them (the rotation on Floor Control):
+         - Coming in: when a dealer's shift starts on the Dealer Schedule, they're added to the rotation.
+         - Going off: only the floor takes a dealer off. At the end of a shift the floor sends them home on time to keep
+           off overtime; if it's busy (not enough dealers for the open tables) they're held up to 30 minutes.
+         - EO (early out): when it's slow and there are extra dealers, the floor sends one home early, the one who's
+           worked longest (closest to overtime) first. At most one every 20 minutes. */
+      { const order = [...(rot.order || [])], today = isoOf(new Date()), times = shift.times || {}, ended = shift.ended || {};
+        const openN = Object.keys(T).filter(n => isOpen(n)).length, need = openN + Math.max(1, Math.ceil(openN / 3));
+        const offD = (dn, why) => { const p = state[dn] || {}; save(dn, { ...p, status: "out", seat: null, since: null, breakAt: null, offDay: today, ...(why === "EO" ? { eoDay: today } : {}) });
+          const i = order.indexOf(dn); if (i >= 0) order.splice(i, 1); log(dn, why === "EO" ? "EO (early out: slow, sent home by the floor)" : "Off (shift over, sent home by the floor)"); };
+        for (const dn of shift) if (!order.includes(dn) && (state[dn] || {}).inDay !== today) {   // once a day: if the floor takes them off the rotation by hand, they stay off
+          order.push(dn); save(dn, { ...(state[dn] || {}), inDay: today }); log(dn, "Came in (Dealer Schedule): on the rotation"); }
+        for (const [dn, t] of Object.entries(ended)) if (order.includes(dn) && !shift.has(dn)) {
+          const short = order.length - 1 < openN; if (short && now - t.en < 30 * MIN) continue;   // busy: held over, up to 30 minutes
+          offD(dn, "off"); }
+        if (order.length > need + 1 && now - (rot.lastEO || 0) > 20 * MIN && !Object.keys(T).some(n => T[n].tourney)) {
+          const pick = order.filter(dn => times[dn] && !(state[dn] && state[dn].status === "seated" && players(state[dn].table || 1).length && Math.random() < .5)).sort((a, b) => times[a].st - times[b].st)[0];
+          if (pick) { offD(pick, "EO"); rot.lastEO = now; setDoc(R("rotation"), { lastEO: now }, { merge: true }).catch(fail); } }
+        if (order.join() !== (rot.order || []).join()) { rot = { ...rot, order }; setDoc(R("rotation"), { order }, { merge: true }).catch(fail); } }
 
       /* Rotation (Waitlist page Dealers box): the dealers on the tables in table order, then on-shift dealers on break.
          Only filled in while it's empty or the sim set it, so a rotation built by hand is left alone. */
