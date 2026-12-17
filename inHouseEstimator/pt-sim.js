@@ -119,9 +119,12 @@ export function startSim(dbIn, onStatus) {
     /* the dealer working table n right now (their name logs the buy-in) */
     const dealerName = n => { const d = Object.keys(state).find(x => DEALERS[x] && state[x] && state[x].status === "seated" && (state[x].table || 1) === +n); return d ? DEALERS[d] : ""; };
     const dealt = n => isOpen(n) && !!dealerName(n);   // players only sit down and buy in where a dealer is working
+    /* Buy-ins go in on the dealer's tablet like a real dealer would: $500 steps, $5,000 at most per entry (.5 to 5). */
     const cash = (c, k, a, w) => { if (!(a >= 500)) return;
-      const who = k === "in" && w && w.tb ? dealerName(w.tb) : "";
-      setDoc(cashRef(), { tx: { [newId()]: { c, n: ROSTER[c] || c, k, a: Math.round(a), at: Date.now(), by: k === "in" ? "dealer" : "cage", sim: true, ...(who ? { who } : {}), ...(w || {}) } } }, { merge: true }).catch(fail); };
+      const who = k === "in" && w && w.tb ? dealerName(w.tb) : "", put = amt => setDoc(cashRef(), { tx: { [newId()]: { c, n: ROSTER[c] || c, k, a: amt, at: Date.now(), by: k === "in" ? "dealer" : "cage", sim: true, ...(who ? { who } : {}), ...(w || {}) } } }, { merge: true }).catch(fail);
+      if (k !== "in") { put(Math.round(a)); return; }
+      let left = Math.max(500, Math.round(a / 500) * 500);
+      while (left > 0) { const step = Math.min(5000, left); put(step); left -= step; } };
     const sarNote = (c, amt, note) => setDoc(cashRef(), { sar: { [newId()]: { c, n: ROSTER[c] || c, amt: Math.round(amt), note, who: "Floor (test)", at: Date.now(), sim: true } } }, { merge: true }).catch(fail);
     const liveMs = p => (p.totalMs || 0) + (p.status === "seated" && p.since && !p.tourney ? Date.now() - p.since : 0);   // tournament play: no hours
     const gidFor = name => { let g = Object.entries(games).find(([, v]) => v && v.name === name); if (g) return g[0];
@@ -496,6 +499,9 @@ export function startSim(dbIn, onStatus) {
           .forEach(([id, v]) => { const k = v.card + "|" + v.game; if (seen[k]) dup.push(id); else seen[k] = 1; }); delWait(dup); }
       /* Walk-ins who've waited too long give up and go home. */
       delWait(Object.entries(wait).filter(([, v]) => v && v.sim && !v.call && v.simGiveUp && now >= v.simGiveUp).map(([id]) => id));
+      /* Keep the lists honest (test casino): names left over from another day (8+ hours on the list) go, and anyone
+         already sitting in a game comes off the other lists, so the list never looks like people are being skipped. */
+      delWait(Object.entries(wait).filter(([, v]) => v && !v.page && (now - (v.at || now) > 8 * 60 * MIN || (v.card && state[v.card] && state[v.card].status === "seated" && !v.call))).map(([id]) => id));
       /* 4. New arrivals until the room hits the target (a few per tick when it's way under). */
       const inRoom = simSeated.length + Object.values(wait).filter(v => v && v.sim).length;
       let arrivals = inRoom < target ? Math.min(2, Math.ceil((target - inRoom) / 3)) : (Math.random() < .04 ? 1 : 0);
