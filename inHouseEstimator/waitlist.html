@@ -41,6 +41,8 @@ select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-r
 .hdr .wdg[data-w="floor"]{height:auto;min-height:560px;contain:size}
 .hdr .wdg[data-w="promos"]{min-height:560px;contain:size}   /* Promotions and the floor plan never set the row's height: they stretch to match the
    tallest box (Rotation / Add a name), at least 560 tall, so all four boxes line up at the bottom; Promotions scrolls inside */
+/* Tablet (touch screen) only: floor plan third with the wide space, Promotions last and narrow. PC stays as is. */
+@media (pointer:coarse){.hdr{grid-template-columns:minmax(260px,3fr) minmax(230px,3fr) minmax(520px,5fr) minmax(220px,2fr)}.hdr .wdg[data-w="floor"]{order:1}.hdr .wdg[data-w="promos"]{order:2}}
 /* Lists: one row, five across the page; more than five keep going to the right with a scroll bar. */
 .board{display:flex;align-items:stretch;gap:12px;margin-top:14px;overflow-x:auto;padding-bottom:8px}
 /* Scroll bar on top of the lists: flip the row upside down (bar goes to the top), then flip each list back. */
@@ -547,8 +549,12 @@ function drawPromos() {
     (by[k] = by[k] || { name: shortNm(v.card ? nameOf(v.card) : v.name), card: v.card, items: [], last: 0 }).items.push(v);
     by[k].last = Math.max(by[k].last, v.at);
   });
-  const P = Object.values(by).sort((a, b) => b.last - a.last);
-  $("prList").innerHTML = P.length ? P.map(p => `<div class="drow" style="align-items:flex-start"><b>${p.card ? `<a href="./player-tracker.html?profile=${encodeURIComponent(p.card)}" style="color:inherit">${esc(p.name)}</a>` : esc(p.name)}</b>
+  /* Milestones: hourly money today within $5 of $50 or $100 gets a gold "$x to $50" tag and moves to the top. */
+  const MILES = [50, 100], NEAR = 5;
+  Object.values(by).forEach(p => { const h = p.items.filter(v => v.auto).reduce((t, v) => t + (+v.amount || 0), 0), m = MILES.find(x => x > h);
+    p.near = m && m - h <= NEAR ? { m, left: m - h } : null; });
+  const P = Object.values(by).sort((a, b) => !!b.near - !!a.near || (a.near && b.near ? a.near.left - b.near.left : 0) || b.last - a.last);
+  $("prList").innerHTML = P.length ? P.map(p => `<div class="drow" style="align-items:flex-start"><b>${p.card ? `<a href="./player-tracker.html?profile=${encodeURIComponent(p.card)}" style="color:inherit">${esc(p.name)}</a>` : esc(p.name)}${p.near ? `<br><span style="display:inline-block;margin-top:2px;font-size:12px;font-weight:700;border-radius:999px;padding:1px 8px;background:var(--gold);color:#000">${money(p.near.left)} to $${p.near.m}</span>` : ""}</b>
       <span style="text-align:right">${p.items.sort((a, b) => a.at - b.at).map(v => esc(v.promoName) + (v.amount ? " " + money(+v.amount) : "")).join("<br>")}</span></div>`).join("")
     : `<div class="empty">No promotions given today.</div>`;
 }
