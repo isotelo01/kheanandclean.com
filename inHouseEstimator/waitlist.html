@@ -124,6 +124,17 @@ a.bub{text-decoration:none;display:inline-block}
 *{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
 *::-webkit-scrollbar{width:8px;height:8px}*::-webkit-scrollbar-track{background:transparent}
 *::-webkit-scrollbar-thumb{background:rgba(255,255,255,.22);border-radius:4px}*::-webkit-scrollbar-button{display:none}
+/* Small buttons (rotation B / Seat / x / Est. $): on hover they grow and say what they do, so they're easier to hit */
+.drow .mini{position:relative;transition:transform .12s}
+.drow .mini:hover{transform:scale(1.45);z-index:6;box-shadow:0 2px 10px rgba(0,0,0,.6)}
+.drow .mini:not(.on):not([style*="ef4444"]):hover{background:#0b1220}
+.drow .mini[data-tip]:hover::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%) scale(.69);transform-origin:50% 100%;
+  white-space:nowrap;background:#E3B64A;color:#000;font:700 14px system-ui,sans-serif;padding:4px 10px;border-radius:8px;pointer-events:none}
+#npBox{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:12px}
+#npBox[hidden]{display:none!important}
+#npBox .npIn{background:var(--navy,#172239);border:1px solid var(--gold);border-radius:14px;padding:16px;width:100%;max-width:420px;display:flex;flex-direction:column;gap:8px}
+#npBox input{width:100%;box-sizing:border-box}
+#npVid{width:100%;max-height:240px;object-fit:cover;border-radius:10px;background:#000}
 </style>
 </head>
 <body style="visibility:hidden">
@@ -161,6 +172,17 @@ a.bub{text-decoration:none;display:inline-block}
   <!-- Promotions: players given a promotion today (from the Promotions page), newest first. -->
   <div class="wdg" data-w="promos" style="display:flex;flex-direction:column;gap:6px">
     <div style="display:flex;align-items:center"><div class="wlbl" style="flex:1">Active players</div><a class="btn ghost sm" href="./player-tracker.html?guests" target="_blank" title="Give guest time to a player" style="margin-right:6px">Fix player time</a><a class="btn ghost sm" href="./promotions.html" target="_blank">Promotions &rsaquo;</a></div>
+    <button class="btn sm" id="npOpen" style="align-self:flex-start">+ New player</button>
+    <div id="npBox" hidden><div class="npIn">
+      <div class="wlbl" style="font-size:14px">New player</div>
+      <button class="btn ghost sm" id="npScan">Scan ID</button>
+      <div id="npCam" hidden><video id="npVid" playsinline muted></video><div id="npCamMsg" style="font-size:13px;margin-top:4px">Hold the barcode on the back of the ID up to the camera.</div></div>
+      <input id="npName" placeholder="Name (first and last)" autocapitalize="words" autocomplete="off">
+      <input id="npPhone" type="tel" inputmode="numeric" placeholder="Phone (optional) - their password" autocomplete="off">
+      <input id="npEmail" type="email" placeholder="Email (optional)" autocomplete="off">
+      <div id="npMsg" style="font-size:13px;min-height:1em"></div>
+      <div style="display:flex;justify-content:space-between;gap:6px"><button class="btn ghost sm" id="npClose">Close</button><button class="btn sm ok" id="npSave">Create player</button></div>
+    </div></div>
     <input id="prSearch" type="search" placeholder="Search players" autocomplete="off" style="padding:6px 10px;font-size:14px">
     <div id="prList"></div>
   </div>
@@ -173,7 +195,7 @@ a.bub{text-decoration:none;display:inline-block}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
-import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot, deleteField, arrayUnion, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, deleteField, arrayUnion, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { ROSTER, TEST_ALIAS, DEALERS, CASINO, casinoDoc, withCasino, liveLists, openGameNames, expired, CALL_MS, clockStart } from "./pt-people.js";   // 200 test players, 10 test dealers
 import { startSim } from "./pt-sim.js";
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";   // Floor Alerts: the red count on the Alerts button
@@ -458,6 +480,8 @@ const saveRot = () => setDoc(ROTREF, { order: rot }, { merge: true }).catch(fail
    One tap clears it back to $0 (cash picked up / fill). Red at $2,000 or more. */
 let dCash = {};
 const cashBtn = d => { const v = dCash[DEALERS[d]] || { amt: 0 }; return dTable(d) || v.amt ? `<button class="mini" data-dcash="${esc(DEALERS[d])}" title="Est. cash in their tray. Tap to clear after a pickup" style="${v.amt >= 2000 ? "background:#ef4444;color:#fff;" : ""}width:auto;padding:0 6px">Est. $${Math.round(v.amt).toLocaleString()}</button>` : ""; };
+/* Hover labels: a small button's title shows as a label above it (and not the slow browser tooltip too). */
+document.addEventListener("mouseover", e => { const b = e.target.closest && e.target.closest(".drow .mini[title]"); if (b) { b.dataset.tip = b.title; b.removeAttribute("title"); } });
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-dcash]"); if (!b) return;
   delete dCash[b.dataset.dcash]; drawDealers();   // one tap: back to $0 right away
@@ -599,6 +623,72 @@ $("prSearch").addEventListener("input", drawPromos);
 /* ---- Seat: a player from a wait list (their game's open tables, tap a seat) or a dealer from the rotation (tap a table).
    Seating writes to playerTracker/poc like the Player Tracker does; the player comes off that list. ---- */
 const LOGREF = doc(db, "playerTracker", "log");
+/* + New player (Active players): same as the Player Tracker floor's New player. A phone number is their Customer App
+   password and must be new; the player gets a card number and shows up everywhere right away. */
+const npCap = n => n.replace(/(^|[\s'-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+$("npOpen").onclick = () => { $("npBox").hidden = false; $("npMsg").textContent = ""; $("npName").focus(); };
+$("npClose").onclick = () => { npStop(); $("npBox").hidden = true; $("npMsg").textContent = ""; };
+$("npBox").addEventListener("click", e => { if (e.target === $("npBox")) $("npClose").onclick(); });   // tap outside closes it
+/* Scan ID: reads the barcode on the back of a driver's license or state ID (PDF417, the AAMVA standard) and fills in
+   the name. Nothing else from the ID is kept. Uses the browser's own barcode reader when it has one (Android Chrome),
+   otherwise loads ZXing. */
+let npStream = null, npLoop = 0;
+function npStop() { cancelAnimationFrame(npLoop); clearInterval(npLoop); if (npStream) npStream.getTracks().forEach(t => t.stop()); npStream = null; $("npCam").hidden = true; }
+function npFromAamva(txt) {
+  const f = k => { const m = txt.match(new RegExp("(?:^|\\n|\\r|DL)" + k + "([^\\n\\r]*)")); return m ? m[1].trim() : ""; };
+  let first = f("DAC") || f("DCT").split(/[ ,]/)[0], last = f("DCS");
+  if (!first && !last) { const full = f("DAA"); if (full) { const p = full.split(/[,$]/); last = p[0]; first = p[1] || ""; } }
+  return npCap((first + " " + last).toLowerCase().trim());
+}
+$("npScan").onclick = async () => {
+  if (npStream) { npStop(); return; }
+  try { npStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); }
+  catch (e) { $("npMsg").textContent = "Couldn't open the camera."; return; }
+  $("npCam").hidden = false; const v = $("npVid"); v.srcObject = npStream; await v.play().catch(() => {});
+  const got = txt => { const nm = npFromAamva(txt || ""); if (!nm) return false; $("npName").value = nm; npStop(); $("npMsg").textContent = "Name filled in from the ID."; $("npPhone").focus(); return true; };
+  if ("BarcodeDetector" in window && (await BarcodeDetector.getSupportedFormats().catch(() => [])).includes("pdf417")) {
+    const bd = new BarcodeDetector({ formats: ["pdf417"] });
+    const tick = async () => { if (!npStream) return; try { const r = await bd.detect(v); if (r[0] && got(r[0].rawValue)) return; } catch (e) {} npLoop = requestAnimationFrame(tick); };
+    tick(); return;
+  }
+  $("npCamMsg").textContent = "Loading the ID reader…";
+  try {
+    if (!window.ZXing) await new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"; sc.onload = ok; sc.onerror = no; document.head.appendChild(sc); });
+    const hints = new Map([[ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.PDF_417]], [ZXing.DecodeHintType.TRY_HARDER, true]]);
+    const rd = new ZXing.MultiFormatReader(); rd.setHints(hints);
+    const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+    $("npCamMsg").textContent = "Hold the barcode on the back of the ID up to the camera.";
+    npLoop = setInterval(() => {
+      if (!npStream || !v.videoWidth) return;
+      cv.width = v.videoWidth; cv.height = v.videoHeight; cx.drawImage(v, 0, 0);
+      const px = cx.getImageData(0, 0, cv.width, cv.height).data, g = new Uint8ClampedArray(cv.width * cv.height);
+      for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (px[j] * 77 + px[j + 1] * 150 + px[j + 2] * 29) >> 8;   // gray
+      try { const lum = new ZXing.RGBLuminanceSource(g, cv.width, cv.height), bmp = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(lum)); got(rd.decode(bmp).getText()); } catch (e) {}
+    }, 350);
+  } catch (e) { $("npCamMsg").textContent = "Couldn't load the ID reader. Type the name instead."; }
+};
+$("npName").oninput = e => { const i = e.target, a = i.selectionStart; i.value = npCap(i.value); try { i.setSelectionRange(a, a); } catch (x) {} };
+$("npPhone").oninput = e => { const d = e.target.value.replace(/\D/g, "").replace(/^1/, "").slice(0, 10);
+  e.target.value = d.length > 6 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : d.length > 3 ? `(${d.slice(0, 3)}) ${d.slice(3)}` : d; };
+$("npSave").onclick = async () => {
+  const say = t => { $("npMsg").textContent = t; };
+  const name = npCap($("npName").value.trim()).slice(0, 60), email = $("npEmail").value.trim().slice(0, 120), d = $("npPhone").value.replace(/\D/g, "");
+  if (!name) { say("Enter a name."); return; }
+  if (d && d.length !== 10) { say("Phone needs all 10 digits (or leave it blank)."); return; }
+  const id = "P" + Date.now().toString(36).toUpperCase(), prof = { name }; if (d) prof.phone = d; if (email) prof.email = email;
+  const IDX = doc(db, "playerTracker", "phoneIndex");
+  try {
+    let h = "";
+    if (d) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(d)); h = [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+      const idx = await getDoc(IDX); if (idx.exists() && idx.data()["h_" + h]) { say("That phone already belongs to " + nameOf(idx.data()["h_" + h]) + "."); return; } }
+    const w = [setDoc(ROSTREF, { [id]: { name } }, { merge: true }), setDoc(PROFREF, { [id]: prof }, { merge: true })];
+    if (d) w.push(setDoc(IDX, { ["h_" + h]: id, ["l4_" + d.slice(-4)]: arrayUnion(id) }, { merge: true }));
+    await Promise.all(w);
+  } catch (e) { say("Couldn't save. Try again."); return; }
+  logEvent(id, "Player created by staff (Floor Control)");
+  $("npName").value = $("npPhone").value = $("npEmail").value = "";
+  $("npMsg").innerHTML = `Created <a href="./player-tracker.html?profile=${id}" target="_blank" style="color:var(--gold)">${esc(name)}</a>, card #${id}.`;
+};
 const logEvent = (c, a) => setDoc(LOGREF, { events: arrayUnion({ c, a, t: Date.now() }) }, { merge: true }).catch(() => {});
 const BASE_SEATLIST = CASINO !== "edh" ? {} : { 1: [1, 2, 3, 4, 5, 6, 7], 2: [1, 2, 3, 5, 6, 7, 8], 3: [1, 2, 3, 4, 5, 6, 7, 8, 9], 4: [1, 2, 3, 4, 5, 6, 7], 5: [1, 2, 3, 4, 5, 6, 7] };
 const tblName = n => { const t = tlist[n] || {}; return t.variant ? (t.stakes ? t.stakes + " " : "") + t.variant : t.game || BASE_GAME[n] || ""; };
