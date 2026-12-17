@@ -65,15 +65,16 @@ const breakGap = c => { const P = personaOf(c); let lo = 20, hi = 70;   // minut
    Poker: their skill (Professional wins over time, drinkers and degenerates lose) minus the rake, plus luck, so a good
    player can still have a bad night. They go home when they bust (loss chasers sometimes rebuy), hit their goal, or time's up. */
 const gauss = () => Math.sqrt(-2 * Math.log(Math.random() || .5)) * Math.cos(2 * Math.PI * Math.random());
-const EDGE = { "Blackjack": [.012, 1.15, 70], "Baccarat": [.011, .95, 72], "Three Card Poker": [.034, 1.6, 55], "Ultimate Texas Hold'em": [.022, 2.4, 45] };   // [house edge, spread per hand, hands an hour]
+/* Real-world numbers: Three Card Poker ~3.4% of the ante (Ante/Play), UTH ~2.2%, Blackjack ~0.5-1.5% (players make mistakes), Baccarat ~1.1%. */
+const EDGE = { "Blackjack": [.012, 1.15, 70], "Baccarat": [.011, .95, 72], "Three Card Poker": [.034, 1.35, 55], "Ultimate Texas Hold'em": [.022, 2.4, 45] };   // [house edge, spread per hand, hands an hour]
 const POKER_WR = { Professional: 7, "Semi-pro": 2.5, Recreational: -7, Drinker: -11, Degenerate: -13, "Comp hunter": -6 };   // big blinds won per 100 hands (after rake)
 const bbOf = stakes => { const n = String(stakes || "1/3").split("/").map(Number); return n[1] || n[0] || 3; };
 function moneyIn(c, T, t) {   // what they bring and bet this visit
   const P = personaOf(c);
   if (t.poker) { const bb = bbOf(t.stakes || T.stakes[0]); const buy = Math.round(bb * 100 * rnd(.6, 1.6) / 20) * 20; return { simBank: buy, simBuy: buy, simBet: bb }; }
   const lo = T.bet[0] || 10, hi = T.bet[1] || 25, bet = Math.max(5, Math.round(rnd(lo, hi) / 5) * 5);
-  const buy = Math.round(bet * rnd(12, 30) / 20) * 20;
-  return { simBank: buy, simBuy: buy, simBet: bet, simRebuys: P.kind === "Degenerate" || has(c, /chases losses/i) ? 2 : 0 };
+  const buy = Math.round(bet * rnd(15, 40) / 20) * 20;   // most bring 15 to 40 bets
+  return { simBank: buy, simBuy: buy, simBet: bet, simRebuys: P.kind === "Degenerate" || has(c, /chases losses/i) ? 2 : Math.random() < .5 ? 1 : 0 };   // about half will reach in once more if they bust
 }
 /* minutes of play -> win/loss for this stretch */
 function playOut(c, p, t, mins) {
