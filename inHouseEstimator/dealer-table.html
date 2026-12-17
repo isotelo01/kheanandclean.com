@@ -107,6 +107,11 @@ input{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-ra
 .drag{cursor:grab;touch-action:none}
 .padv{font:700 clamp(28px,5vmin,40px) system-ui,sans-serif;text-align:center;margin:4px 0 8px}
 .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+/* Seat menu buy-in row: Close | .5 1 2 3 4 5 | Enter */
+.qbuy{display:grid;grid-template-columns:1.6fr repeat(6,1fr) 1.6fr;gap:6px}
+.qbuy button{height:clamp(40px,7vmin,56px);border-radius:12px;border:1px solid rgba(255,255,255,.3);background:#0b1220;color:#fff;font:700 clamp(16px,3vmin,22px) system-ui,sans-serif;cursor:pointer;padding:0}
+.qbuy button.on{background:var(--gold);border-color:var(--gold);color:#000}
+.qbuy .ent{background:var(--gold);border-color:var(--gold);color:#000}
 .pad button{height:clamp(40px,7vmin,56px);border-radius:12px;border:1px solid rgba(255,255,255,.3);background:#0b1220;color:#fff;font:700 24px system-ui,sans-serif;cursor:pointer}
 </style>
 </head>
@@ -577,12 +582,26 @@ function openSeat(n) {
   /* Moving/swapping seats: drag the player's name on the table (see dragName below). */
   showModal(`<div class="mt">Seat ${n}: ${esc(shortName(c))}</div>
     <div class="ln"><span>Seated for</span><b>${fmtHrs(seatedMs(p))}</b></div>
-    <div class="ln"><span>Cash in, this game day</span><b style="color:${LEVEL_COLOR[cashLevel(cashIn(c), cashSet)]}">${usd(cashIn(c))}${cashLevel(cashIn(c), cashSet) ? " &middot; " + LEVEL_TEXT[cashLevel(cashIn(c), cashSet)] : ""}</b></div>
     ${p.breakAt ? `<div class="ln"><span>On break for</span><b style="color:${seatColor(p)}">${fmtHrs(Date.now() - p.breakAt)}</b></div>` : ""}
     ${TB.shape === "oval" ? "" : `<button class="wager" id="wgOpen"><span>Wager</span><b>${p.wager ? "$" + esc(p.wager) : "Tap"}</b></button>`}   <!-- poker tables: no wager -->
-    <button class="wager" id="buyOpen"><span>Buy-in</span><b>Tap</b></button>
     <div class="grid" style="margin-top:14px">${p.breakAt ? `<button class="btn ok huge" id="brkBtn">Back from break</button>` : `<button class="btn huge" id="brkBtn">Break</button>`}
-      <button class="btn ghost" id="outBtn">Log out</button></div>`);
+      <button class="btn ghost" id="outBtn">Log out</button></div>
+    <div class="padv" id="qbV" style="margin-top:12px"></div>
+    <div class="qbuy"><button id="qbClose">Close</button>${[".5", 1, 2, 3, 4, 5].map(k => `<button data-qb="${k}">${k}</button>`).join("")}<button id="qbEnter" class="ent">Enter</button></div>
+    <p class="note" id="qbMsg" style="min-height:1.5em;margin:6px 0 0;text-align:center"></p>`);
+  /* Buy-in, thousands: tap a number (1 to 5); .5 adds $500 and sticks with it (.5 + 2 = $2,500). .5 alone doesn't count. Enter saves it. */
+  { let th = 0, half = false;
+    const amt = () => th ? th * 1000 + (half ? 500 : 0) : 0;
+    const show = () => { $("qbV").textContent = amt() ? usd(amt()) : half ? "+ $500" : "";
+      $("mbody").querySelectorAll("[data-qb]").forEach(b => b.classList.toggle("on", b.dataset.qb === ".5" ? half : +b.dataset.qb === th)); };
+    $("mbody").querySelectorAll("[data-qb]").forEach(b => b.onclick = () => { if (b.dataset.qb === ".5") half = !half; else th = th === +b.dataset.qb ? 0 : +b.dataset.qb; $("qbMsg").textContent = ""; show(); });
+    $("qbClose").onclick = closeModal;
+    $("qbEnter").onclick = () => {
+      const a = amt(); if (!a) { $("qbMsg").textContent = "Tap 1 to 5 first."; return; }
+      /* Dealers can enter up to $5,500 here (5 + .5): no floor limit on this row. */
+      saveBuy(c, n, a); closeModal();
+    };
+    show(); }
   $("brkBtn").onclick = () => {
     const q = get(c);
     if (q.breakAt) save(c, { ...q, breakAt: null, since: clockStart(tables, T) }, "Back from break after " + fmtHrs(Date.now() - q.breakAt) + " (seat " + n + ")");
@@ -590,7 +609,7 @@ function openSeat(n) {
     closeModal();
   };
   if ($("wgOpen")) $("wgOpen").onclick = () => openPad(c, n);   // poker tables have no Wager button
-  $("buyOpen").onclick = () => openBuy(c, n);
+  /* Cash in and the Buy-in button are off the seat menu for now (openBuy is kept). Break / Back from break stays: the dealer's manual fix when the seat sensor gets it wrong. */
   $("outBtn").onclick = () => {
     const q = get(c);
     save(c, { status: "out", totalMs: liveMs(q), seat: null, since: null, waitAt: null, wager: null, breakAt: null, sessionMs: 0 },
@@ -672,6 +691,13 @@ addEventListener("pointercancel", endNameDrag);
 
 /* Buy-in at the table (cash for chips), for Title 31. No typing: tap the thousands (1 to 5), and .5 for $500 more.
    Over $5,000 the dealer calls the floor. Goes on the game day's cash record (Cage page) and in the player's log. */
+function saveBuy(c, n, a) {   // one buy-in on the game day's cash record and in the player's log
+  watchCash();
+  const d = dealerOn(), id = newId(), t = { c, n: nameOf(c), k: "in", a, at: Date.now(), by: "dealer", tb: T, sn: n }; if (d) t.who = DEALERS[d];
+  cashTx[id] = t;
+  setDoc(doc(db, "playerTracker", cashDocName(cashDay)), { tx: { [id]: t } }, { merge: true }).catch(fail);
+  logEvent(c, "Bought in " + usd(a) + " (seat " + n + ")", { tb: T, sn: n });
+}
 function openBuy(c, n) {
   let th = 0, half = false;
   const over = () => th * 1000 + (half ? 500 : 0) > DEALER_MAX, amount = () => Math.min(DEALER_MAX, th * 1000 + (half ? 500 : 0));
@@ -698,11 +724,7 @@ function openBuy(c, n) {
   $("buySave").onclick = () => {
     const a = amount(); if (!a) { $("buyMsg").textContent = "Tap an amount first."; return; }
     if (over()) { $("buyMsg").textContent = "Over $5,000: call the floor."; return; }
-    watchCash();
-    const d = dealerOn(), id = newId(), t = { c, n: nameOf(c), k: "in", a, at: Date.now(), by: "dealer", tb: T, sn: n }; if (d) t.who = DEALERS[d];
-    cashTx[id] = t;
-    setDoc(doc(db, "playerTracker", cashDocName(cashDay)), { tx: { [id]: t } }, { merge: true }).catch(fail);
-    logEvent(c, "Bought in " + usd(a) + " (seat " + n + ")", { tb: T, sn: n });
+    saveBuy(c, n, a);
     openSeat(n);
   };
 }
