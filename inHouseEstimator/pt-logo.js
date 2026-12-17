@@ -5,7 +5,7 @@
 (function () {
   var me = document.currentScript;
   var spot = (me && me.getAttribute('data-spot')) || 'bottom-left';
-  var src = (me && me.src ? me.src.replace(/pt-logo\.js.*$/, '') : '') + 'img/player-tracker-icon.svg';
+  var src = (me && me.src ? me.src.replace(/pt-logo\.js.*$/, '') : '') + 'img/dino-chip.svg';
   function add() {
     if (document.getElementById('pt-logo-badge')) return;
     var b = document.createElement('div');
