@@ -40,6 +40,7 @@ body{padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset
 </div>
 <script type="module">
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { casinoDoc, ROSTER } from "./pt-people.js";
 import { db, setDoc, onSnapshot, deleteField, esc, $ } from "./tourney.js";
 const doc = casinoDoc(fsDoc), CALLS = doc(db, "playerTracker", "calls");
@@ -70,10 +71,15 @@ const page = () => {
     o.start(ac.currentTime + d); o.stop(ac.currentTime + d + .3); });
 };
 document.addEventListener("pointerdown", () => { if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); $("snd").hidden = true; } catch (e) {} } }, { once: false });
+/* Listen once the sign-in has loaded (like Dealer Control), and start over if the connection drops. */
+let started = false;
+function listen() {
 onSnapshot(CALLS, sn => { calls = sn.exists() ? sn.data() : {};
   const ids = Object.entries(calls).filter(([, c]) => c && (c.kind === "service" || c.kind === "drinks") && Date.now() - (c.at || 0) < KEEP).map(([id]) => id);
   if (seen && ids.some(id => !seen.has(id))) page();
-  seen = new Set(ids); draw(); }, () => { $("list").innerHTML = `<div class="empty">Not connected. Check the signal.</div>`; });
+  seen = new Set(ids); draw(); }, err => { $("list").innerHTML = `<div class="empty">Not connected (${esc(err && err.code || "error")}). Trying again…</div>`; setTimeout(listen, 4000); });
+}
+onAuthStateChanged(getAuth(), () => { if (!started) { started = true; listen(); } });
 setInterval(draw, 30000);   // keep the "min ago" fresh
 let me = ""; try { me = localStorage.getItem("playerTracker.serverName") || ""; } catch (e) {}
 document.addEventListener("click", e => {
