@@ -35,6 +35,14 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidd
 /* Floor mode (opened from the Floor page, ?floor=1): a Back-to-Floor button for the floor man; dealers never see it. */
 #floorBar{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 10px);left:10px;z-index:30;display:flex;gap:8px;align-items:center}
 #floorBar[hidden]{display:none}
+/* Call buttons, bottom right: hold 2 s to call (stays lit), hold 2 s again to cancel. */
+#callBar{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 10px);right:10px;z-index:30;display:flex;gap:8px}
+#callBar button{height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--gold);background:rgba(11,18,32,.85);color:var(--gold);font:700 17px system-ui,sans-serif;cursor:pointer}
+#callBar button{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background-image:linear-gradient(var(--gold),var(--gold));background-repeat:no-repeat;background-size:0% 100%}
+#callBar button.hold{background-size:100% 100%;transition:background-size 2s linear;color:#000}   /* fills up while held */
+#callBar button[data-qcall="floor"].on{background:#ef4444;border-color:#ef4444;color:#fff}
+#callBar button[data-qcall="chips"].on{background:#a855f7;border-color:#a855f7;color:#fff}
+#callBar button[data-qcall="service"].on{background:var(--gold);color:#000}
 #floorBar a{height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--gold);background:rgba(11,18,32,.85);color:var(--gold);font:700 17px/42px system-ui,sans-serif;text-decoration:none}
 #tnum{position:fixed;top:calc(env(safe-area-inset-top) + 8px);right:64px;z-index:30;height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--gold);background:rgba(11,18,32,.85);color:var(--gold);font:800 22px/42px system-ui,sans-serif;letter-spacing:.04em}
 .mbox .tabs{margin:0;justify-content:flex-start}
@@ -107,6 +115,7 @@ input{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-ra
 <button id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 <button id="refresh" aria-label="Refresh" title="Refresh" onclick="location.reload()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>
 <div id="tnum"></div>
+<div id="callBar"><button data-qcall="chips">Chips</button><button data-qcall="floor">Floor</button><button data-qcall="service">Service</button></div>
 <div id="floorBar" hidden><a id="floorBack" href="./floor.html">&lsaquo; Floor Plan</a></div>
 <div id="dropPill" hidden></div>
 <div class="warn" id="warn">Not syncing with the server.</div>
@@ -505,6 +514,23 @@ $("gear").onclick = () => showModal(`<div class="mt">Settings</div>
   <div class="note">${esc($("ttl").textContent)}</div>
   <div class="note" style="margin-top:14px">Change table</div><div class="tabs">${$("tabs").innerHTML}</div>
   <p style="margin:18px 0 0"><a class="btn ghost big" href="${FLOOR ? withCasino("./floor.html") : "./player-tracker-hub.html"}">&lsaquo; Back</a></p>`);
+/* Bottom-right call buttons: hold 2 seconds to call (button lights up and stays lit), hold 2 seconds again to cancel.
+   Lit = this table has an open call of that kind (the floor can also clear it from the floor plan). */
+let myCalls = {};
+const openCalls = k => Object.entries(myCalls).filter(([, c]) => c && c.kind === k && +c.t === +T && Date.now() - (c.at || 0) < 30 * 60000).map(([id]) => id);
+const drawCallBar = () => document.querySelectorAll("[data-qcall]").forEach(b => b.classList.toggle("on", openCalls(b.dataset.qcall).length > 0));
+onSnapshot(CALLREF, snap => { myCalls = snap.exists() ? snap.data() : {}; drawCallBar(); }, () => {});
+document.querySelectorAll("[data-qcall]").forEach(b => {
+  let tm = null;
+  const stop = () => { clearTimeout(tm); tm = null; b.classList.remove("hold"); };
+  b.addEventListener("pointerdown", e => { e.preventDefault(); b.classList.add("hold");
+    tm = setTimeout(() => { stop(); const k = b.dataset.qcall, ids = openCalls(k);
+      if (ids.length) { const upd = {}; ids.forEach(id => { upd[id] = deleteField(); }); setDoc(CALLREF, upd, { merge: true }).catch(fail); }
+      else setDoc(CALLREF, { ["c" + Date.now()]: { t: T, kind: k, at: Date.now() } }, { merge: true }).catch(fail);
+    }, 2000); });
+  ["pointerup", "pointerleave", "pointercancel"].forEach(ev => b.addEventListener(ev, stop));
+  b.addEventListener("contextmenu", e => e.preventDefault());
+});
 $("callBtn").onclick = () => {
   showModal(`<div class="mt">Call &middot; Table ${T}</div><div class="grid">
     ${[["drinks", "Drinks"], ["service", "Service"], ["chips", "Chips"], ["floor", "Floor"]].map(([k, l]) => `<button class="btn" data-call="${k}">${l}</button>`).join("")}</div>

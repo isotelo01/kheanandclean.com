@@ -93,6 +93,12 @@ html:not(.embed) #plan{flex:1;min-height:160px;height:auto}
 /* Always landscape: when the screen is upright, the whole page is turned sideways. */
 html.turned body{position:fixed;top:0;left:0;transform-origin:0 0;transform:rotate(90deg) translateY(-100%)}
 .ptbl{cursor:pointer}
+/* Calls from Dealer Control flash the table on the floor plan until the floor taps Done (or 30 min):
+   Floor = red/blue like police lights, Chips = purple/white. Floor wins if both are open. */
+@keyframes floorFl{0%,100%{filter:drop-shadow(0 0 12px #ef4444) drop-shadow(0 0 4px #ef4444)}50%{filter:drop-shadow(0 0 12px #3b82f6) drop-shadow(0 0 4px #3b82f6)}}
+@keyframes chipFl{0%,100%{filter:drop-shadow(0 0 12px #a855f7) drop-shadow(0 0 4px #a855f7)}50%{filter:drop-shadow(0 0 12px #fff) drop-shadow(0 0 4px #fff)}}
+.ptbl.chips{animation:chipFl .8s steps(1) infinite}
+.ptbl.floorc{animation:floorFl .8s steps(1) infinite}
 body.moving .ptbl{cursor:grab}
 body.moving #plan{outline:2px dashed var(--gold);outline-offset:-2px}
 .ptbl.sel > rect:first-child{stroke:#E3B64A;stroke-width:2;stroke-dasharray:6 5}
@@ -231,6 +237,7 @@ function buildTables() {   // tables 1-5, changed by the floor's edits, plus add
 /* One table on the floor plan, drawn from the top in a 200 x 182 box: green felt when open, grey when
    closed, a chair at each seat facing the table (gold = seated, purple = guest, blue = on break, red = break over 30 min,
    dark = empty), then its name, dealer and seats under it. Drag to move it; tap to open/close it. */
+const callsAt = (n, kind) => Object.entries(calls).filter(([, c]) => c && c.kind === kind && +c.t === +n && Date.now() - (c.at || 0) < 30 * 60000).map(([id]) => id);   // open calls of one kind at table n
 const tblXf = p => `translate(${p.x} ${p.y}) translate(100 91) rotate(${p.rot || 0}) scale(${p.scale || 1}) translate(-100 -91)`;
 const PLAN_DEFAULT = new Proxy({ 1: { x: 40, y: 30 }, 2: { x: 350, y: 30 }, 3: { x: 660, y: 30 }, 4: { x: 40, y: 300 }, 5: { x: 350, y: 300 } },
   { get: (o, n) => o[n] || { x: 40 + ((+n - 1) % 3) * 310, y: 30 + Math.floor((+n - 1) / 3) * 270 } });   // new tables: next spot in the grid
@@ -282,7 +289,7 @@ function planTable(n, tb, open, bySeat, dealer, nSeated, nBreak, pos) {
   s += `<text x="100" y="146" fill="#fff" font-size="14" font-weight="700" text-anchor="middle">${esc(tblLabel(tb))}${tb.mustMove ? " &#183; MM" : ""}</text>`
      + `<text x="100" y="162" fill="rgba(255,255,255,.7)" font-size="11" text-anchor="middle">${dealer ? esc(nameOf(dealer)) : open ? "Needs a dealer" : "No dealer"} &#183; ${nSeated}/${tb.seats.length} seated${nBreak ? " &#183; " + nBreak + " on break" : ""}</text>`
      + `<a href="./dealer-table.html?t=${n}&floor=1"><text x="100" y="178" fill="#E3B64A" font-size="11" font-weight="700" text-anchor="middle">Dealer Control &#8250;</text></a>`;
-  return `<g class="ptbl${selT === n ? " sel" : ""}" data-tbl="${n}" transform="${tblXf(pos)}">${s}</g>`;
+  return `<g class="ptbl${selT === n ? " sel" : ""}${callsAt(n, "floor").length ? " floorc" : callsAt(n, "chips").length ? " chips" : ""}" data-tbl="${n}" transform="${tblXf(pos)}">${s}</g>`;
 }
 const CALLS = { drinks: "Drinks", service: "Service", chips: "Chips", floor: "Floor" };
 const $ = id => document.getElementById(id);
@@ -403,6 +410,8 @@ function draw() {
         <span class="tag" style="${open ? "background:var(--ok);color:#000" : "background:#5a1d1d"}">${open ? "Open" : "Closed"}</span>
         <button class="x" data-ta="x" aria-label="Close" title="Close">&times;</button></div>
       <div class="sec btns"><button class="btn ${open ? "" : "ok"}" data-ta="open">${open ? "Close table" : "Open table"}</button>
+        ${callsAt(n, "floor").length ? `<button class="btn ok" data-calldone="${n}" data-kind="floor">Floor done</button>` : ""}
+        ${callsAt(n, "chips").length ? `<button class="btn ok" data-calldone="${n}" data-kind="chips">Chips delivered</button>` : ""}
         <a class="btn ghost" href="./dealer-table.html?t=${n}&floor=1">Dealer Control &rsaquo;</a>
         <a class="btn ghost" href="./table-profile.html?t=${n}">Table profile &rsaquo;</a>
         <button class="btn ghost" data-ta="edit">&#9998; Edit table</button></div>
@@ -446,6 +455,8 @@ function draw() {
 document.addEventListener("click", e => {
   const d = e.target.closest("[data-done]");
   if (d) { setDoc(CALLREF, { [d.dataset.done]: deleteField() }, { merge: true }).catch(fail); return; }
+  const cd = e.target.closest("[data-calldone]");   // Floor done / Chips delivered: clears that table's calls of that kind (stops the flash)
+  if (cd) { const upd = {}; callsAt(cd.dataset.calldone, cd.dataset.kind).forEach(id => { upd[id] = deleteField(); }); if (Object.keys(upd).length) setDoc(CALLREF, upd, { merge: true }).catch(fail); return; }
   const sw = e.target.closest("[data-sw]");
   if (sw) { toggleOpen(+sw.dataset.sw); return; }
   const rm = e.target.closest("[data-rm]");
