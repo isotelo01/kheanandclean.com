@@ -57,6 +57,8 @@ h1{margin:0;font-size:26px;color:var(--gold)}
 <body style="visibility:hidden">
 <div class="wrap">
   <div class="top"><a class="btn ghost sm" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a><h1>Dealers</h1></div>
+  <!-- Coming in / going home in the next hour, from the Dealer Schedule -->
+  <div id="inOut" hidden style="background:rgba(227,182,74,.12);border:1px solid rgba(227,182,74,.6);border-radius:14px;padding:12px 14px;margin:0 0 14px;font-size:15px;line-height:1.5"></div>
   <div class="warn" id="warn">Not syncing with the server.</div>
   <button class="btn big" id="login">Dealer log in</button>
   <div class="box" id="list"></div>
@@ -192,5 +194,38 @@ onAuthStateChanged(getAuth(app), u => {
 </script>
 <script src="pt-logo.js"></script>
 <script src="./pt-home.js"></script>
+<script type="module">
+/* Dealers coming in (shift starts) and going home (shift ends) in the next hour, from the Dealer Schedule (playerTracker/dealerSched). */
+import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { DEALERS, casinoDoc } from "./pt-people.js";
+import { db, sub, esc } from "./tourney.js";
+const iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const mondayOf = d => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+const t12 = hm => { const [h, m] = hm.split(":").map(Number); return ((h + 11) % 12 + 1) + ":" + String(m).padStart(2, "0") + (h < 12 ? " AM" : " PM"); };
+let sched = {};
+function draw() {
+  const now = new Date(), box = document.getElementById("inOut"), sh = sched.shifts || {}, coming = [], going = [];
+  const mins = d => d.getHours() * 60 + d.getMinutes();
+  for (const back of [0, 1]) {   // today's shifts, and yesterday's that run past midnight
+    const day = new Date(now); day.setDate(day.getDate() - back);
+    const wk = (sched.weeks || {})[iso(mondayOf(day))] || {}, di = (day.getDay() + 6) % 7;
+    for (const [num, row] of Object.entries(wk)) {
+      const id = row && row[di], s = id && sh[id]; if (!s || !DEALERS[num] || (s.role || "dealer") !== "dealer" || !s.start || !s.end) continue;
+      const [sh1, sm1] = s.start.split(":").map(Number), [eh, em] = s.end.split(":").map(Number);
+      const start = new Date(day); start.setHours(sh1, sm1, 0, 0);
+      const end = new Date(day); end.setHours(eh, em, 0, 0); if (end <= start) end.setDate(end.getDate() + 1);
+      const toStart = (start - now) / 60000, toEnd = (end - now) / 60000;
+      if (back === 0 && toStart >= 0 && toStart <= 60) coming.push([start, `${esc(DEALERS[num])} <span style="opacity:.7">${esc(s.name)}, ${t12(s.start)}</span>`]);
+      if (toEnd >= 0 && toEnd <= 60) going.push([end, `${esc(DEALERS[num])} <span style="opacity:.7">${esc(s.name)}, off at ${t12(s.end)}</span>`]);
+    }
+  }
+  const list = a => a.sort((x, y) => x[0] - y[0]).map(x => x[1]).join(" &middot; ");
+  box.innerHTML = (coming.length ? `<div><b style="color:var(--gold)">Coming in the next hour (${coming.length}):</b> ${list(coming)}</div>` : "")
+    + (going.length ? `<div><b style="color:#7dd3fc">Going home in the next hour (${going.length}):</b> ${list(going)}</div>` : "");
+  box.hidden = !coming.length && !going.length;
+}
+sub(casinoDoc(fsDoc)(db, "playerTracker", "dealerSched"), v => { sched = v || {}; draw(); }, () => {});
+setInterval(draw, 60000);
+</script>
 </body>
 </html>

@@ -56,7 +56,7 @@ tr.cnt td.ok b{color:var(--ok)}
       <input id="rot" inputmode="numeric" style="width:90px;height:42px;text-align:center"><span class="hint">minutes per table</span><span class="hint" id="rotMarks"></span></div>
   </div>
   <div class="wk"><button class="btn ghost sm" id="prev">&lsaquo; Week</button><b id="wkLbl"></b><button class="btn ghost sm" id="next">Week &rsaquo;</button>
-    <span style="flex:1"></span><button class="btn ghost sm" id="copy">Copy last week</button><button class="btn ghost sm" id="clear">Clear week</button></div>
+    <span style="flex:1"></span><button class="btn ghost sm" id="fillW">Fill empty weeks</button><button class="btn ghost sm" id="copy">Copy last week</button><button class="btn ghost sm" id="clear">Clear week</button></div>
   <div id="shortMsg" style="margin-bottom:8px"></div>
   <div class="gridwrap"><table id="grid"></table></div>
 </div>
@@ -224,16 +224,53 @@ function seedFloor() {
   const weeks = floorPlan(data.weeks = data.weeks || {}, data.shifts);
   data.floorV = 1; save({ shifts: sp, weeks, floorV: 1 }); draw();
 }
+/* Keep schedules filled: any week from this one through 3 weeks out that has nobody on it gets filled for dealers,
+   chip runners and floor managers (same rules as the test schedule, using the shifts as they're set now). Weeks that
+   already have anyone on them are left alone. Runs when the page opens, and from the "Fill empty weeks" button. */
+function fillEmptyWeeks() {
+  ensureShifts(); const sh = data.shifts, weeks = data.weeks = data.weeks || {}, patch = {};
+  for (let w = 0; w < 4; w++) {
+    const m = new Date(mondayOf(new Date())); m.setDate(m.getDate() + 7 * w); const k = iso(m);
+    if (weeks[k] && Object.keys(weeks[k]).length) continue;
+    const wk = {};
+    [["dealer", DEALERS], ["runner", RUNNERS], ["floor", FLOOR]].forEach(([r, P]) => {
+      const D = Object.keys(P).filter(n => !(r === "dealer" && DUAL.includes(n))).sort((a, b) => P[a].localeCompare(P[b]));   // dual rates: set by the floor plan below
+      const S = Object.entries(sh).filter(([id, v]) => v && v.name && (v.role || "dealer") === r && !(r === "floor" && FLOOR_PLAN.some(f => f[0] === id)));
+      if (!S.length || !D.length) return;
+      const crew = S.map(([, v]) => Math.max(...[0,1,2,3,4,5,6].map(i => needOn(v, i)), Math.ceil([0,1,2,3,4,5,6].reduce((x, i) => x + needOn(v, i), 0) / 5)));
+      let left = D.length - crew.reduce((x, y) => x + y, 0);
+      for (let j = 0; left > 0; j++, left--) crew[j % crew.length]++;
+      let at = 0; S.forEach(([id, v], gi) => {
+        const list = D.slice(at, at + crew[gi]); at += crew[gi];
+        const worked = {}; list.forEach(num => { worked[num] = 0; wk[num] = wk[num] || {}; });
+        [0,1,2,3,4,5,6].sort((a, b) => needOn(v, b) - needOn(v, a) || a - b).forEach(i => {
+          list.filter(num => worked[num] < 5).sort((a, b) => worked[a] - worked[b] || ((list.indexOf(a) + w + i) % list.length) - ((list.indexOf(b) + w + i) % list.length))
+            .slice(0, needOn(v, i)).forEach(num => { wk[num][i] = id; worked[num]++; });
+        });
+      });
+    });
+    FLOOR_PLAN.forEach(([fs, boss, off, dual, ds, dd]) => {   // floor managers and dual rates, like the floor plan
+      if (!sh[fs] || !FLOOR[boss]) return;
+      wk[boss] = {}; for (let i = 0; i < 7; i++) if (!off.includes(i)) wk[boss][i] = fs;
+      if (!dual || !DEALERS[dual]) return;
+      wk[dual] = {}; off.forEach(i => { wk[dual][i] = fs; }); if (sh[ds]) dd.forEach(i => { wk[dual][i] = ds; });
+    });
+    weeks[k] = patch[k] = wk;
+  }
+  if (Object.keys(patch).length) { save({ weeks: patch }); draw(); }
+  return Object.keys(patch).length;
+}
 /* Rotation length (minutes); start times line up on it. */
 function drawRot() {
   const r = +data.rotation || 40; if (document.activeElement !== $("rot")) $("rot").value = r;
   const marks = []; for (let t = 8 * 60; t <= 10 * 60 + 1; t += r) marks.push(t12(String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0")));
   $("rotMarks").textContent = "· from 8 AM: " + marks.join(", ");
 }
+$("fillW").onclick = () => { const n = fillEmptyWeeks(); if (!n) alert("This week and the next 3 already have people on them. Use Clear week first to refill one."); };
 $("rot").addEventListener("input", () => { const v = parseInt($("rot").value); if (v >= 5 && v <= 240) { data.rotation = v; save({ rotation: v }); drawRot(); } });
 draw();
 let first = true;
-sub(SREF, v => { data = v; draw(); drawRot(); if (first) { first = false; if ((data.seedV || 0) < 9) seedSchedule(); else if ((data.floorV || 0) < 1) seedFloor(); } }, fail);   // test schedule v2 (staggered shifts) replaces the first test one
+sub(SREF, v => { data = v; draw(); drawRot(); if (first) { first = false; if ((data.seedV || 0) < 9) seedSchedule(); else if ((data.floorV || 0) < 1) seedFloor(); fillEmptyWeeks(); } }, fail);   // test schedule v2 (staggered shifts) replaces the first test one
 </script>
 <script src="pt-logo.js"></script>
 <script src="./pt-home.js"></script>
