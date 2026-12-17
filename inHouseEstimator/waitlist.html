@@ -112,10 +112,22 @@ a.bub{text-decoration:none;display:inline-block}
 .mmA .t{flex:1;min-width:0}.mmA .t b{display:block;color:var(--gold);font-size:20px;letter-spacing:.04em}.mmA .t span{font-size:16px}
 .mmA button{background:none;border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:10px;font-size:26px;line-height:1;width:44px;height:44px;cursor:pointer;flex:none}
 .mmMore{text-align:center;font-size:13px;color:rgba(255,255,255,.75)}
+/* Layouts: pick which widgets this screen shows ("Everything", "Floor A", "Greg's floor"...) */
+#lyBar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+#lyBar select{padding:5px 8px;font-size:14px}
+#lyModal{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px}
+#lyModal[hidden]{display:none}
+#lyModal .in{background:#0b1220;border:1px solid var(--gold);border-radius:14px;padding:16px;width:min(420px,94vw);display:grid;gap:10px}
+#lyModal input[type=text]{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:10px;padding:8px 10px;font:inherit}
+.lyChk{display:flex;align-items:center;gap:10px;font-size:16px;cursor:pointer}.lyChk input{width:20px;height:20px}
 </style>
 </head>
 <body style="visibility:hidden">
 <div class="wrap">
+  <!-- Layout: which widgets this screen shows. Each floor person can make their own and name it. -->
+  <div id="lyBar"><span class="wlbl" style="margin:0">Layout</span><select id="lySel" aria-label="Layout"></select>
+    <button class="btn ghost sm" id="lyEdit" type="button">Edit</button><button class="btn ghost sm" id="lyNew" type="button">+ New layout</button></div>
+  <div id="lyModal" hidden><div class="in"><b id="lyTitle" style="color:var(--gold);font-size:18px"></b><div id="lyBody" style="display:grid;gap:10px"></div></div></div>
   <!-- Header area: title, favorites and the add-a-name form on the left; the floor plan in the top-right corner of the page. -->
   <div class="hdr"><div class="hl">
   <div class="favs" id="favs" hidden></div>   <!-- favorites row: hidden for a clean page -->
@@ -634,17 +646,71 @@ document.addEventListener("click", e => {
   }
 });
 
+/* ---- Layouts: named Floor Control pages ("Floor A", "Greg's floor"...). A layout is just the widgets it shows.
+   Saved for the whole casino in playerTracker/floorLayouts { id: { name, w: ["floor", "dealers", ...] } }, so any screen can
+   pull up any layout; which one this screen is showing is remembered on this device. "Everything" is always there. ---- */
+const LAYREF = doc(db, "playerTracker", "floorLayouts");
+const WIDGETS = [["floor", "Floor plan"], ["dealers", "Dealer rotation"], ["promos", "Active players / promotions"], ["board", "Wait lists"], ["form", "Wait list entry"]];
+const COLS = { form: "minmax(260px,3fr)", dealers: "minmax(230px,3fr)", promos: "minmax(230px,3fr)", floor: "minmax(460px,4fr)" };
+let layouts = {}, layId = (() => { try { return localStorage.getItem("ptLayout") || "all"; } catch (e) { return "all"; } })();
+const layOf = id => id !== "all" && layouts[id] ? layouts[id] : { name: "Everything", w: WIDGETS.map(x => x[0]) };
+function applyLayout(){
+  $("lySel").innerHTML = '<option value="all">Everything</option>' + Object.entries(layouts).filter(([, l]) => l && l.name)
+    .sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([id, l]) => `<option value="${esc(id)}">${esc(l.name)}</option>`).join("");
+  if (layId !== "all" && !layouts[layId]) layId = "all";
+  $("lySel").value = layId; $("lyEdit").hidden = layId === "all";
+  const w = new Set(layOf(layId).w || []), hdr = document.querySelector(".hdr");
+  document.querySelectorAll(".hdr .wdg[data-w]").forEach(el => el.style.display = w.has(el.dataset.w) ? "" : "none");
+  document.querySelector(".hdr .hl").style.display = w.has("form") ? "" : "none";   // the wait list entry is the whole left column
+  $("board").style.display = w.has("board") ? "" : "none";
+  const order = matchMedia("(pointer:coarse)").matches ? ["form", "dealers", "floor", "promos"] : ["form", "dealers", "promos", "floor"];
+  const shown = order.filter(k => w.has(k));
+  hdr.style.display = shown.length ? "" : "none";
+  hdr.style.gridTemplateColumns = shown.length === 4 ? "" : shown.map(k => COLS[k]).join(" ");   // the widgets left spread out to fill the row
+}
+function pickLayout(id){ layId = id; try { localStorage.setItem("ptLayout", id); } catch (e) {} applyLayout(); }
+function editLayout(id){
+  const l = id ? layOf(id) : { name: "", w: WIDGETS.map(x => x[0]) };
+  $("lyTitle").textContent = id ? "Edit layout" : "New layout";
+  $("lyBody").innerHTML = `<input type="text" id="lyName" maxlength="40" placeholder="Name it: Floor A, Greg's floor..." value="${esc(l.name)}" autocomplete="off">` +
+    WIDGETS.map(([k, n]) => `<label class="lyChk"><input type="checkbox" value="${k}"${(l.w || []).includes(k) ? " checked" : ""}> ${n}</label>`).join("") +
+    `<div class="hint" id="lyErr" style="color:var(--bad)"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="lySave" type="button">Save</button>` +
+    (id ? '<button class="btn ghost sm" id="lyDel" type="button">Delete</button>' : '') + '<button class="btn ghost sm" id="lyCancel" type="button">Cancel</button></div>';
+  $("lyModal").hidden = false;
+  $("lySave").onclick = () => {
+    const name = $("lyName").value.trim(), w = [...$("lyBody").querySelectorAll("input[type=checkbox]:checked")].map(x => x.value);
+    if (!name) { $("lyErr").textContent = "Give it a name."; return; }
+    if (!w.length) { $("lyErr").textContent = "Pick at least one widget."; return; }
+    const key = id || "L" + Date.now().toString(36);
+    layouts[key] = { name, w }; pickLayout(key); $("lyModal").hidden = true;
+    setDoc(LAYREF, { [key]: { name, w } }, { merge: true }).catch(fail);
+  };
+  if (id) $("lyDel").onclick = () => { delete layouts[id]; pickLayout("all"); $("lyModal").hidden = true; setDoc(LAYREF, { [id]: deleteField() }, { merge: true }).catch(fail); };
+  $("lyCancel").onclick = () => { $("lyModal").hidden = true; };
+}
+$("lySel").onchange = e => pickLayout(e.target.value);
+$("lyEdit").onclick = () => editLayout(layId);
+$("lyNew").onclick = () => editLayout(null);
+applyLayout();
+
 /* ---- start (staff only) ---- */
 onAuthStateChanged(getAuth(app), u => {
   /* No login for now (Player Tracker is open to anyone with the link while testing). */
   startSim(db);   // the always-running test casino (pt-sim.js)
   document.body.style.visibility = "visible";
-  $("floorFrame").src = withCasino("./floor.html?embed=1");   // the floor plan, live, inside its box
+  const FLOOR_SRC = withCasino("./floor.html?embed=1");
+  $("floorFrame").src = FLOOR_SRC;   // the floor plan, live, inside its box
+  // locked in: if anything inside the box goes to another page, it comes right back to the floor plan (no reloading to get it back)
+  $("floorFrame").addEventListener("load", () => {
+    let ok = false; try { ok = /\/floor(\.html)?$/.test($("floorFrame").contentWindow.location.pathname); } catch (e) {}
+    if (!ok) $("floorFrame").src = FLOOR_SRC;
+  });
   draw();
   const on = (ref, set) => onSnapshot(ref, snap => { $("warn").style.display = "none"; set(snap.exists() ? snap.data() : {}); draw(); }, fail);
   on(REF, v => state = v); on(ROTREF, v => rot = Array.isArray(v.order) ? v.order.filter(d => DEALERS[d]) : []); on(GIVEREF, v => given = v); on(WAITREF, v => wait = v); on(GAMESREF, v => games = v); on(TBLREF, v => tables = v); on(LISTREF, v => tlist = v); on(PGREF, setPg);
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+  onSnapshot(LAYREF, snap => { layouts = snap.exists() ? snap.data() : {}; applyLayout(); }, () => {});   // the casino's saved layouts
   setInterval(draw, 30000);   // keep the wait times ticking
   /* Must move pop-ups: newest on top, three at a time; the X clears it. */
   onSnapshot(MMREF, snap => {
