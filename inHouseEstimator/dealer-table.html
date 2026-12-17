@@ -100,6 +100,7 @@ input{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-ra
 .wager{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:clamp(8px,1.6vmin,14px);background:none;border:2px solid var(--gold);
   border-radius:14px;padding:clamp(8px,1.6vmin,14px) 18px;color:#fff;cursor:pointer;font:700 clamp(22px,4vmin,30px) system-ui,sans-serif}
 .wager b{color:var(--gold);font-size:clamp(20px,3.5vmin,26px)}
+.btn.bad{background:#ef4444;border-color:#ef4444;color:#fff}   /* Bust (tournament tables) */
 .btn.huge{font-size:clamp(18px,3.2vmin,24px);padding:clamp(10px,2vmin,16px) clamp(18px,3vmin,30px);flex:1}
 /* Dragging a player's name to another seat. */
 #ghost{position:fixed;z-index:70;pointer-events:none;transform:translate(-50%,-130%);background:var(--gold);color:#000;
@@ -434,14 +435,14 @@ function tableDeco(d) {
     + `<text x="200" y="${y + 17}" fill="var(--gold)" font-size="11" font-weight="700" text-anchor="middle">${esc(d ? nameOf(d) : "NO DEALER")}</text>`;
   if (TB.shape === "oval") {
     /* Poker: the game and its stakes posted on the felt, e.g. NO-LIMIT HOLD'EM, then $1/$2 under it. */
-    const gm = (TB.tourney ? "Tournament" : TB.variant || TB.game).toUpperCase(), lg = gm.length > 14;
+    const gm = (TB.tourney ? tourneyName() : TB.variant || TB.game).toUpperCase(), lg = gm.length > 14;
     const stakes = TB.stakes && !TB.tourney ? TB.stakes.split("/").map(x => "$" + x).join("/") : "";
     const dy = 2 * FY - (OY - OH - 15) + 6;   // just past the thin dealer rail
     const dlr = `<rect x="150" y="${dy}" width="100" height="22" rx="6" fill="#222" stroke="var(--gold)"/>`
       + `<text x="200" y="${dy + 15}" fill="var(--gold)" font-size="${d && nameOf(d).length > 14 ? 9 : 11}" font-weight="700" text-anchor="middle">${esc(d ? nameOf(d) : "NO DEALER")}</text>`;
     return dlr
       + `<image href="../images/edh-casino-logo.png" x="172" y="${2 * FY - OY - 28}" width="56" height="44" opacity=".9"/>`
-      + `<text x="200" y="${2 * FY - OY + 30}" fill="rgba(255,255,255,.8)" font-size="${lg ? 10 : 12}" font-weight="700" letter-spacing="${lg ? 1.5 : 3}" text-anchor="middle">${esc(gm)}</text>`
+      + `<text x="200" y="${2 * FY - OY + 30}" fill="rgba(255,255,255,.8)" font-size="${gm.length > 26 ? 8 : lg ? 10 : 12}" font-weight="700" letter-spacing="${gm.length > 26 ? 1 : lg ? 1.5 : 3}" text-anchor="middle">${esc(gm)}</text>`
       + (stakes ? `<text x="200" y="${2 * FY - OY + 54}" fill="var(--gold)" font-size="24" font-weight="800" text-anchor="middle" filter="url(#numSh)">${esc(stakes)}</text>` : "")
       + (() => { const gi = gameInfo(); let y = 2 * FY - OY + (stakes ? 70 : 46); let t = "";   // buy-ins, then the drop, small and centered under the stakes
           for (const line of [gi.buy, gi.tiers ? "" : gi.drop]) if (line) { t += `<text x="200" y="${y}" fill="rgba(255,255,255,.85)" font-size="${line.length > 30 ? 8 : 10}" font-weight="700" text-anchor="middle">${esc(line)}</text>`; y += 11; }
@@ -453,6 +454,12 @@ function tableDeco(d) {
   return dealerBox(2 * FY - (cy - 24))
     + `<image href="../images/edh-casino-logo.png" x="${cx - 30}" y="${2 * FY - cy - 84}" width="60" height="47" opacity=".9"/>`
     + cornerLabel();
+}
+/* Tournament tables: the running tournament's name (from a player seated here, whose tourney key is "id|date"). */
+let tours = {};
+function tourneyName() {
+  for (const p of Object.values(state)) if (p && p.tourney && p.status === "seated" && +(p.table || 1) === +T) { const t = tours[String(p.tourney).split("|")[0]]; if (t && t.name) return t.name; }
+  return (TB && TB.tName) || "Tournament";
 }
 /* Table name (the game until tables get their own names) in the bottom-left corner of the felt, embroidered into it:
    gold thread with a stitched edge and a soft shadow, and a stitched gold line under it. Long names shrink to fit. */
@@ -587,6 +594,22 @@ $("callBtn").onclick = () => {
 function openSeat(n) {
   closeModal(); menuSeat = n;
   const c = whoIn(n), gu = guestIn(n);
+  if (c && TB.tourney && get(c).tourney) {   // tournament table: the dealer's only job here is busting the player
+    const p = get(c), key = String(p.tourney), [id, date] = key.split("|"), t = tours[id] || {};
+    const rep = !!(t.repeat && t.repeat.type && t.repeat.type !== "once");
+    const P = (rep ? (((t.runs || {})[date] || {}).players) : t.players) || {}, place = Object.values(P).filter(x => x && !x.out).length || 1;
+    const ord = k => k + (["th", "st", "nd", "rd"][(k % 100 - 20) % 10] || ["th", "st", "nd", "rd"][k % 100] || "th");
+    showModal(`<div class="mt">Seat ${n}: ${esc(shortName(c))}</div><p class="note" style="margin:4px 0 14px">${esc(t.name || "Tournament")}</p>
+      <button class="btn bad huge" id="tBust" style="width:100%">Bust &middot; finishes ${ord(place)}</button><p class="note" id="tMsg"></p>`);
+    $("tBust").onclick = () => {
+      if (!confirm("Bust " + shortName(c) + "? They finish " + ord(place) + ".")) return;
+      const v = { out: Date.now(), place };
+      setDoc(doc(db, "playerTracker", "tournaments"), rep ? { [id]: { runs: { [date]: { players: { [c]: v } } } } } : { [id]: { players: { [c]: v } } }, { merge: true }).catch(fail);
+      save(c, { ...p, status: "out", seat: null, since: null, breakAt: null, tourney: null, sim: null }, "Busted from " + (t.name || "the tournament") + " in " + ord(place) + " (table " + T + ", seat " + n + ")");
+      closeModal();
+    };
+    return;
+  }
   if (!c && gu) {   // a guest is sitting here
     const g = guests[gu];
     showModal(`<div class="mt">Seat ${n}: Guest</div>
@@ -907,6 +930,7 @@ onAuthStateChanged(getAuth(app), async u => {
   }, 10000);
   onSnapshot(doc(db, "playerTracker", "tables"), snap => { tables = snap.exists() ? snap.data() : {}; }, () => {});
   onSnapshot(doc(db, "playerTracker", "layout"), snap => { layout = snap.exists() ? snap.data() : {}; }, () => {});   // where table 1's chairs are
+  onSnapshot(doc(db, "playerTracker", "tournaments"), snap => { tours = snap.exists() ? snap.data() : {}; draw(); }, () => {});   // tournament names for tournament tables
   onSnapshot(GUESTREF, snap => { guests = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(doc(db, "playerTracker", "cash"), snap => { cashSet = cashSettings(snap.exists() ? snap.data() : {}); watchCash(); }, () => {});   // game day hour, log line
   watchCash(); setInterval(watchCash, 60000);
