@@ -12,7 +12,7 @@
 <style>
 /* Servers (Player Tracker), made for a server's iPhone: food and drink requests from players (Request food service on
    their page) and dealers (Call > Drinks / Service). On my way marks it taken; Done clears it (also from the floor plan).
-   Data: playerTracker/calls { id: { t, kind: "service" | "drinks", at, seat?, card?, n?, why?, taken?, takenAt? } } */
+   Data: playerTracker/calls { id: { t, kind: "service" | "drinks" | "ready", at, seat?, card?, n?, why?, taken?, takenAt? } } */
 body{padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 90px)}
 .wrap{max-width:560px}
 .top{margin:4px 0 12px}
@@ -48,13 +48,13 @@ const KEEP = 30 * 60000;   // like the floor plan: a call counts for 30 minutes
 let calls = {};
 const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? "just now" : m + " min ago"; };
 function draw() {
-  const L = Object.entries(calls).filter(([, c]) => c && (c.kind === "service" || c.kind === "drinks") && Date.now() - (c.at || 0) < KEEP)
+  const L = Object.entries(calls).filter(([, c]) => c && (c.kind === "service" || c.kind === "drinks" || c.kind === "ready") && Date.now() - (c.at || 0) < KEEP)
     .sort((a, b) => (a[1].at || 0) - (b[1].at || 0));   // oldest first
   $("cnt").textContent = L.length ? L.length + (L.length > 1 ? " requests" : " request") : "";
   document.title = (L.length ? "(" + L.length + ") " : "") + "Servers";
   $("list").innerHTML = L.length ? L.map(([id, c]) => {
     const food = c.why === "Food service", who = c.n || (c.card && ROSTER[c.card]) || "";
-    const what = food ? `<b>Food service</b>${who ? " for " + esc(who) : ""}` : c.kind === "drinks" ? "Drinks (dealer call)" : "Service (dealer call)";
+    const what = c.kind === "ready" ? `<b style="color:#4ade80">Food ready</b> &middot; pick up at the kitchen${who ? " for " + esc(who) : ""}` : food ? `<b>Food service</b>${who ? " for " + esc(who) : ""}` : c.kind === "drinks" ? "Drinks (dealer call)" : "Service (dealer call)";
     return `<div class="rq${food ? " food" : ""}${c.taken ? " taken" : ""}">
       <div class="row"><span class="tb">Table ${esc(c.t)}${c.seat ? ", seat " + esc(c.seat) : ""}</span><span class="age${Date.now() - c.at > 10 * 60000 ? " old" : ""}">${ago(c.at)}</span></div>
       <div class="what">${what}${c.taken ? ` &middot; ${esc(c.taken)} is on the way` : ""}</div>
@@ -75,7 +75,7 @@ document.addEventListener("pointerdown", () => { if (!ac) { try { ac = new (wind
 let started = false;
 function listen() {
 onSnapshot(CALLS, sn => { calls = sn.exists() ? sn.data() : {};
-  const ids = Object.entries(calls).filter(([, c]) => c && (c.kind === "service" || c.kind === "drinks") && Date.now() - (c.at || 0) < KEEP).map(([id]) => id);
+  const ids = Object.entries(calls).filter(([, c]) => c && (c.kind === "service" || c.kind === "drinks" || c.kind === "ready") && Date.now() - (c.at || 0) < KEEP).map(([id]) => id);
   if (seen && ids.some(id => !seen.has(id))) page();
   seen = new Set(ids); draw(); }, err => { $("list").innerHTML = `<div class="empty">Not connected (${esc(err && err.code || "error")}). Trying again…</div>`; setTimeout(listen, 4000); });
 }

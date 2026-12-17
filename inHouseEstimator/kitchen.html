@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Kitchen</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Kitchen (Player Tracker): the cook sees food orders from players, calls a server when the food is ready
+   (shows on the Servers page), and makes receipts.
+   Data: playerTracker/calls { id: { t, kind: "ready", at, seat?, n?, why: "Food ready" } }
+         playerTracker/receipts { id: { t, seat?, n?, items: [{ d, p }], total, at } } */
+body{padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 90px)}
+.wrap{max-width:620px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:14px}
+.box h2{margin:0 0 10px;font-size:19px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+input{width:100%;box-sizing:border-box;height:46px;font-size:17px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:#0e1626;color:inherit}
+label{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
+.it{display:grid;grid-template-columns:1fr 110px 40px;gap:8px;margin-bottom:8px}
+.it button{height:46px;padding:0}
+.tot{font-size:20px;font-weight:800;text-align:right;margin:8px 0 12px}
+.btn{height:54px;font-size:17px;width:100%}
+.btn.ready{background:#16a34a;color:#fff;border:0}
+.or{font-size:16px;padding:10px 0;border-top:1px solid var(--line)}
+.or:first-child{border-top:0}
+.or .r{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.or .btn{height:40px;width:auto;padding:0 14px;font-size:15px}
+.muted{color:var(--muted)}
+#print{display:none}
+@media print{body>*:not(#print){display:none!important}#print{display:block;color:#000;background:#fff;font:14px/1.4 monospace;width:280px}
+  #print h3{text-align:center;margin:0 0 6px}#print .l{display:flex;justify-content:space-between}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" data-p="player-tracker-hub.html" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a>
+  <h1>Kitchen</h1>
+  <div class="box"><h2>Food orders</h2><div id="orders"><div class="muted">Loading…</div></div></div>
+  <div class="box"><h2>Order</h2>
+    <div class="g2"><div><label>Table</label><input id="t" inputmode="numeric"></div><div><label>Seat</label><input id="s" inputmode="numeric"></div></div>
+    <div style="margin-bottom:10px"><label>Name (optional)</label><input id="n"></div>
+    <label>Items</label><div id="items"></div>
+    <button class="btn ghost" id="add" style="height:44px">+ Add item</button>
+    <div class="tot" id="tot">Total $0.00</div>
+    <button class="btn ready" id="ready">Food ready · call a server</button>
+    <button class="btn ghost" id="rc" style="margin-top:10px">Make receipt</button>
+  </div>
+  <div class="box"><h2>Today's receipts</h2><div id="rcpts"><div class="muted">None yet.</div></div></div>
+</div>
+<div id="print"></div>
+<script type="module">
+import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
+import { casinoDoc, ROSTER } from "./pt-people.js";
+import { db, setDoc, onSnapshot, esc, $ } from "./tourney.js";
+const doc = casinoDoc(fsDoc), CALLS = doc(db, "playerTracker", "calls"), RCPTS = doc(db, "playerTracker", "receipts");
+const KEEP = 30 * 60000, usd = v => "$" + (+v || 0).toFixed(2);
+let calls = {}, rcpts = {};
+const bad = () => alert("Couldn't save. Check the signal.");
+
+/* Items */
+function addItem(d = "", p = "") {
+  const r = document.createElement("div"); r.className = "it";
+  r.innerHTML = `<input placeholder="Item" value="${esc(d)}"><input placeholder="Price" inputmode="decimal" value="${esc(p)}"><button class="btn ghost">✕</button>`;
+  r.querySelector("button").onclick = () => { r.remove(); total(); };
+  r.querySelectorAll("input").forEach(i => i.oninput = total);
+  $("items").append(r); total();
+}
+const items = () => [...$("items").children].map(r => { const [a, b] = r.querySelectorAll("input"); return { d: a.value.trim(), p: Math.round((parseFloat(b.value) || 0) * 100) / 100 }; }).filter(x => x.d || x.p);
+const total = () => { const s = items().reduce((a, x) => a + x.p, 0); $("tot").textContent = "Total " + usd(s); return Math.round(s * 100) / 100; };
+$("add").onclick = () => addItem();
+addItem();
+const reset = () => { ["t", "s", "n"].forEach(k => $(k).value = ""); $("items").innerHTML = ""; addItem(); };
+const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+
+/* Food orders from players (Request food service) */
+function drawOrders() {
+  const L = Object.entries(calls).filter(([, c]) => c && c.why === "Food service" && Date.now() - (c.at || 0) < KEEP).sort((a, b) => a[1].at - b[1].at);
+  $("orders").innerHTML = L.length ? L.map(([k, c]) => { const who = c.n || (c.card && ROSTER[c.card]) || "";
+    return `<div class="or"><div class="r"><span><b>Table ${esc(c.t)}${c.seat ? ", seat " + esc(c.seat) : ""}</b>${who ? " · " + esc(who) : ""}</span>
+      <button class="btn ghost" data-use="${esc(k)}">Use</button></div></div>`; }).join("") : `<div class="muted">No food orders right now.</div>`;
+}
+document.addEventListener("click", e => { const u = e.target.closest("[data-use]"); if (!u) return; const c = calls[u.dataset.use]; if (!c) return;
+  $("t").value = c.t || ""; $("s").value = c.seat || ""; $("n").value = c.n || (c.card && ROSTER[c.card]) || ""; });
+
+/* Food ready: shows on the Servers page */
+$("ready").onclick = () => {
+  const t = $("t").value.trim(); if (!t) return alert("Enter the table.");
+  setDoc(CALLS, { [id()]: { t, kind: "ready", at: Date.now(), seat: $("s").value.trim() || null, n: $("n").value.trim() || null, why: "Food ready" } }, { merge: true })
+    .then(() => { $("ready").textContent = "Server called ✓"; setTimeout(() => $("ready").textContent = "Food ready · call a server", 2500); }).catch(bad);
+};
+
+/* Receipts */
+function printR(r) {
+  $("print").innerHTML = `<h3>Kitchen receipt</h3><div>${new Date(r.at).toLocaleString()}</div><div>Table ${esc(r.t)}${r.seat ? ", seat " + esc(r.seat) : ""}${r.n ? " · " + esc(r.n) : ""}</div><hr>`
+    + r.items.map(x => `<div class="l"><span>${esc(x.d)}</span><span>${usd(x.p)}</span></div>`).join("") + `<hr><div class="l"><b>Total</b><b>${usd(r.total)}</b></div>`;
+  window.print();
+}
+$("rc").onclick = () => {
+  const t = $("t").value.trim(), it = items(); if (!t) return alert("Enter the table."); if (!it.length) return alert("Add at least one item.");
+  const r = { t, seat: $("s").value.trim() || null, n: $("n").value.trim() || null, items: it, total: total(), at: Date.now() };
+  setDoc(RCPTS, { [id()]: r }, { merge: true }).then(() => { printR(r); reset(); }).catch(bad);
+};
+function drawRcpts() {
+  const day = new Date(); day.setHours(0, 0, 0, 0);
+  const L = Object.entries(rcpts).filter(([, r]) => r && r.at >= day.getTime()).sort((a, b) => b[1].at - a[1].at);
+  $("rcpts").innerHTML = L.length ? L.map(([k, r]) => `<div class="or"><div class="r"><span><b>Table ${esc(r.t)}${r.seat ? ", seat " + esc(r.seat) : ""}</b> · ${usd(r.total)}
+    <span class="muted">${new Date(r.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span></span><button class="btn ghost" data-pr="${esc(k)}">Print</button></div></div>`).join("")
+    : `<div class="muted">None yet.</div>`;
+}
+document.addEventListener("click", e => { const p = e.target.closest("[data-pr]"); if (p && rcpts[p.dataset.pr]) printR(rcpts[p.dataset.pr]); });
+
+/* Listen once the sign-in has loaded, and start over if the connection drops. */
+let started = false;
+function listen(ref, set) {
+  onSnapshot(ref, sn => set(sn.exists() ? sn.data() : {}), err => { $("orders").innerHTML = `<div class="muted">Not connected (${esc(err && err.code || "error")}). Trying again…</div>`; setTimeout(() => listen(ref, set), 4000); });
+}
+onAuthStateChanged(getAuth(), () => { if (started) return; started = true;
+  listen(CALLS, d => { calls = d; drawOrders(); }); listen(RCPTS, d => { rcpts = d; drawRcpts(); }); });
+setInterval(drawOrders, 30000);
+</script>
+<script src="pt-logo.js"></script>
+<script src="./pt-home.js"></script>
+</body>
+</html>

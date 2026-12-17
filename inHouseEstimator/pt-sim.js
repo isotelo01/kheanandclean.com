@@ -352,6 +352,9 @@ export function startSim(dbIn, onStatus) {
       /* Guests (people who sit without logging in): about 1 in 4 of the people seated. Each stays 30 minutes to 2.5 hours.
          Now and then (4 in 10) the dealer enters a guest's buy-in, so the dealer's cash and the cage see it. */
       { const openG = Object.entries(guests).filter(([, g]) => g && !g.end);
+        /* Guests seated by hand: the simulation takes them over like hand-seated players (1 to 3 more hours); ones left over from an old day go now. */
+        for (const [id, g] of openG) if (!g.sim) { g.sim = true; g.simEnd = now - (g.start || 0) > 12 * 60 * MIN ? now : now + rnd(60, 180) * MIN;
+          setDoc(R("guests"), { [id]: { sim: true, simEnd: g.simEnd } }, { merge: true }).catch(fail); }
         for (const [id, g] of openG) if (g.sim && now >= (g.simEnd || 0)) { guests[id] = { ...g, end: now }; setDoc(R("guests"), { [id]: guests[id] }, { merge: true }).catch(fail);
           log("guest", "Guest left table " + g.t + ", seat " + g.s + " after " + Math.round((now - g.start) / MIN) + " min", { tb: g.t, sn: g.s }); }
         const live = openG.filter(([, g]) => !g.end && !(g.sim && now >= (g.simEnd || 0))).length;
