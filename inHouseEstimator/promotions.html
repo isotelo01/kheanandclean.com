@@ -103,6 +103,14 @@ input,select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);bo
       <input id="bbQ" placeholder="Qualifying hand, e.g. Aces full of tens or better beaten">
       <div class="r" style="align-items:center"><button class="btn" id="bbSave">Save</button><a class="btn ghost" href="./floor-display.html" target="_blank">Open Promotions Display</a></div>
       <div class="hint" id="bbMsg">Loser / winner / table split, out of 100%.</div></div>
+    <!-- Jackpots: one per game (each table game, each poker game, or the whole poker room). Not hooked to the tables yet. -->
+    <div class="box f"><h2>Jackpots</h2>
+      <div id="jpList"></div>
+      <div class="lbl" style="margin-top:6px">New jackpot</div>
+      <div class="r"><select id="jpGame"></select><input id="jpAmt" inputmode="decimal" placeholder="Jackpot $"></div>
+      <div class="r"><input id="jpPer" inputmode="decimal" placeholder="Into the jackpot per hand $ (optional)"></div>
+      <button class="btn" id="jpAdd">+ Add jackpot</button>
+      <div class="hint" id="jpMsg"></div></div>
     <!-- Recently given -->
     <div class="box"><h2>Given</h2><div id="givenList"></div></div>
   </div>
@@ -383,6 +391,40 @@ $("bbSave").onclick = () => {
   setDoc(BBREF, v).then(() => $("bbMsg").textContent = "Saved. The Promotions Display updates right away.").catch(fail);
 };
 
+/* ---- Jackpots: playerTracker/jackpots { id: { game, amount, per, at } } — one per game ---- */
+const JPREF = doc(db, "playerTracker", "jackpots");
+let jackpots = {};
+const JP_GAMES = ["Whole poker room", "Texas Hold'em", "Omaha", "Omaha Hi-Lo", ...Object.values(TABLE_GAMES)];
+$("jpGame").innerHTML = `<option value="">Pick a game</option>` + JP_GAMES.map(g => `<option>${esc(g)}</option>`).join("");
+function drawJp() {
+  if ($("jpList").contains(document.activeElement)) return;   // don't redraw while an amount is being typed
+  const J = Object.entries(jackpots).filter(([, v]) => v && v.game).sort((a, b) => JP_GAMES.indexOf(a[1].game) - JP_GAMES.indexOf(b[1].game));
+  $("jpList").innerHTML = J.length ? J.map(([id, v]) => `<div class="row"><div class="nm"><b>${esc(v.game)} Jackpot</b>${+v.per ? `<span>${money(+v.per)} per hand into it</span>` : ""}</div>
+      <label class="amt" style="display:flex;align-items:center;gap:4px">$<input data-jp="${esc(id)}" inputmode="decimal" value="${+v.amount || 0}" style="width:96px;padding:6px 8px" title="Jackpot amount"></label>
+      <button class="x" data-jpdel="${esc(id)}" title="Delete">&times;</button></div>`).join("")
+    : `<div class="empty">No jackpots yet. Add one below.</div>`;
+}
+$("jpAdd").onclick = () => {
+  const game = $("jpGame").value, amount = parseFloat($("jpAmt").value.replace(/[$,]/g, "")) || 0, per = parseFloat($("jpPer").value.replace(/[$,]/g, "")) || 0;
+  if (!game) { $("jpMsg").textContent = "Pick a game."; return; }
+  if (Object.values(jackpots).some(v => v && v.game === game)) { $("jpMsg").textContent = game + " already has a jackpot. Change its amount in the list."; return; }
+  const id = "j" + Date.now(); jackpots[id] = { game, amount, per, at: Date.now() };
+  setDoc(JPREF, { [id]: jackpots[id] }, { merge: true }).catch(fail);
+  $("jpGame").value = $("jpAmt").value = $("jpPer").value = ""; $("jpMsg").textContent = ""; drawJp();
+};
+document.addEventListener("change", e => {   // change a jackpot's amount (saves when you leave the box or press Enter)
+  const r = e.target.closest("[data-jp]"); if (!r) return;
+  const id = r.dataset.jp, amt = parseFloat(r.value.replace(/[$,]/g, "")); r.blur();
+  if (!jackpots[id] || !(amt >= 0)) { drawJp(); return; }
+  jackpots[id].amount = amt; setDoc(JPREF, { [id]: { amount: amt } }, { merge: true }).catch(fail); drawJp();
+});
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.closest("[data-jp]")) e.target.blur(); });
+document.addEventListener("click", e => {
+  const d = e.target.closest("[data-jpdel]"); if (!d) return; const v = jackpots[d.dataset.jpdel];
+  if (!confirm("Delete the " + (v && v.game) + " Jackpot?")) return;
+  delete jackpots[d.dataset.jpdel]; setDoc(JPREF, { [d.dataset.jpdel]: deleteField() }, { merge: true }).catch(fail); drawJp();
+});
+
 /* ---- start (staff only) ---- */
 onAuthStateChanged(getAuth(app), u => {
   /* No login for now (Player Tracker is open to anyone with the link while testing). */
@@ -390,6 +432,7 @@ onAuthStateChanged(getAuth(app), u => {
   draw(); showGames();
   const on = (ref, set) => onSnapshot(ref, snap => { $("warn").style.display = "none"; set(snap.exists() ? snap.data() : {}); draw(); }, fail);
   on(REF, v => state = v); on(LISTREF, v => tlist = v); on(PROMREF, v => promos = v); on(GIVEREF, v => given = v); on(AVAILREF, v => avail = v); onSnapshot(BBREF, snap => bbFill(snap.exists() ? snap.data() : {}), () => {});
+  onSnapshot(JPREF, snap => { jackpots = snap.exists() ? snap.data() : {}; drawJp(); }, () => {}); drawJp();
   /* First time: once players, promos and the waiting list have loaded, put random promos on the players. */
   let seedTried = false;
   onSnapshot(AVAILREF, snap => { if (seedTried) return; seedTried = true; if (!(snap.exists() && snap.data()._seeded)) setTimeout(seedPromos, 1500); }, () => {}); on(SUREF, v => signup = v);
