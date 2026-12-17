@@ -115,8 +115,11 @@ export function startSim(dbIn, onStatus) {
        cashes out; the floor writes that up as a suspicious activity note. */
     let cashSet = {};
     const cashRef = () => R(cashDocName(gameDay(Date.now(), cashSettings(cashSet).dayStart)));
+    /* the dealer working table n right now (their name logs the buy-in) */
+    const dealerAt = n => { const d = Object.keys(state).find(x => DEALERS[x] && state[x] && state[x].status === "seated" && (state[x].table || 1) === +n); return d ? DEALERS[d] : ""; };
     const cash = (c, k, a, w) => { if (!(a >= 500)) return;
-      setDoc(cashRef(), { tx: { [newId()]: { c, n: ROSTER[c] || c, k, a: Math.round(a), at: Date.now(), by: k === "in" ? "dealer" : "cage", sim: true, ...(w || {}) } } }, { merge: true }).catch(fail); };
+      const who = k === "in" && w && w.tb ? dealerAt(w.tb) : "";
+      setDoc(cashRef(), { tx: { [newId()]: { c, n: ROSTER[c] || c, k, a: Math.round(a), at: Date.now(), by: k === "in" ? "dealer" : "cage", sim: true, ...(who ? { who } : {}), ...(w || {}) } } }, { merge: true }).catch(fail); };
     const sarNote = (c, amt, note) => setDoc(cashRef(), { sar: { [newId()]: { c, n: ROSTER[c] || c, amt: Math.round(amt), note, who: "Floor (test)", at: Date.now(), sim: true } } }, { merge: true }).catch(fail);
     const liveMs = p => (p.totalMs || 0) + (p.status === "seated" && p.since ? Date.now() - p.since : 0);
     const gidFor = name => { let g = Object.entries(games).find(([, v]) => v && v.name === name); if (g) return g[0];
