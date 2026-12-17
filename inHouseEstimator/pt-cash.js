@@ -10,7 +10,7 @@
 
    A game day is 24 hours starting at the hour set in the settings (4 AM to start with): 2 AM Saturday still belongs to
    Friday's game day. Cash in and cash out are added up separately, per player, per game day. */
-export const CASH_DEFAULTS = { dayStart: 4, mtl: 3000, warn: 8000, guestDesc: 3000 };   // guestDesc: a guest (no player's card) at or over this needs a written description
+export const CASH_DEFAULTS = { dayStart: 4, mtl: 3000, warn: 8000, guestDesc: 3000, trayRed: 2000, trayMax: 5000 };   // trayRed: a dealer's tray turns red / alerts the floor; trayMax: most a tray should ever hold   // guestDesc: a guest (no player's card) at or over this needs a written description
 export const CTR = 10000;       // federal line: more than $10,000 cash in, or cash out, by one person in one game day
 export const SAR_MIN = 5000;    // suspicious activity reports start at $5,000
 export const DEALER_MAX = 5000; // the most a dealer can enter at the table; over that the floor is called
@@ -20,7 +20,7 @@ const dollars = (v, d) => (+v > 0 ? Math.round(+v) : d);
 /* A typed amount ("$2,500", "2500.50") as a number, or 0 when it isn't one. */
 export const parseAmount = v => { const n = Math.round(parseFloat(String(v == null ? "" : v).replace(/[$,\s]/g, "")) * 100) / 100; return n > 0 && n < 1e7 ? n : 0; };
 /* The saved settings with anything missing filled in. */
-export const cashSettings = v => ({ dayStart: hourOf((v || {}).dayStart ?? CASH_DEFAULTS.dayStart), mtl: dollars((v || {}).mtl, CASH_DEFAULTS.mtl), warn: dollars((v || {}).warn, CASH_DEFAULTS.warn), guestDesc: dollars((v || {}).guestDesc, CASH_DEFAULTS.guestDesc) });
+export const cashSettings = v => ({ dayStart: hourOf((v || {}).dayStart ?? CASH_DEFAULTS.dayStart), mtl: dollars((v || {}).mtl, CASH_DEFAULTS.mtl), warn: dollars((v || {}).warn, CASH_DEFAULTS.warn), guestDesc: dollars((v || {}).guestDesc, CASH_DEFAULTS.guestDesc), trayRed: dollars((v || {}).trayRed, CASH_DEFAULTS.trayRed), trayMax: dollars((v || {}).trayMax, CASH_DEFAULTS.trayMax) });
 
 const iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 /* Which game day a moment belongs to (YYYY-MM-DD of the day it started on). */

@@ -128,12 +128,15 @@ a.bub{text-decoration:none;display:inline-block}
 *{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
 *::-webkit-scrollbar{width:8px;height:8px}*::-webkit-scrollbar-track{background:transparent}
 *::-webkit-scrollbar-thumb{background:rgba(255,255,255,.22);border-radius:4px}*::-webkit-scrollbar-button{display:none}
-/* Small buttons (rotation B / Seat / x / Est. $): on hover they grow and say what they do, so they're easier to hit */
-.drow .mini{position:relative;transition:transform .12s}
-.drow .mini:hover{transform:scale(1.45);z-index:6;box-shadow:0 2px 10px rgba(0,0,0,.6)}
+/* Small buttons (rotation B / Seat / x / Est. $): on hover they grow a bit and say what they do, so they're easier to hit.
+   Steady: they grow gently and wait a moment before shrinking back, so they don't bounce as the mouse moves around. */
+.drow .mini{position:relative;transition:transform .15s ease .35s,box-shadow .15s ease .35s}
+.drow .mini:hover{transform:scale(1.25);z-index:6;box-shadow:0 2px 10px rgba(0,0,0,.6);transition-delay:0s}
 .drow .mini:not(.on):not([style*="ef4444"]):hover{background:#0b1220}
-.drow .mini[data-tip]:hover::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%) scale(.69);transform-origin:50% 100%;
-  white-space:nowrap;background:#E3B64A;color:#000;font:700 14px system-ui,sans-serif;padding:4px 10px;border-radius:8px;pointer-events:none}
+.drow .mini[data-tip]::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%) scale(.8);transform-origin:50% 100%;
+  white-space:nowrap;background:#E3B64A;color:#000;font:700 14px system-ui,sans-serif;padding:4px 10px;border-radius:8px;pointer-events:none;
+  opacity:0;visibility:hidden;transition:opacity .15s ease .5s,visibility 0s linear .65s}
+.drow .mini[data-tip]:hover::after{opacity:1;visibility:visible;transition-delay:.1s,0s}
 #npBox{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:12px}
 #npBox[hidden]{display:none!important}
 #npBox .npIn{background:var(--navy,#172239);border:1px solid var(--gold);border-radius:14px;padding:16px;width:100%;max-width:420px;display:flex;flex-direction:column;gap:8px}
@@ -170,7 +173,7 @@ a.bub{text-decoration:none;display:inline-block}
   </div>
   <!-- Dealers: who's dealing now (and at which table), and the dealer rotation (next up on top). -->
   <div class="wdg" data-w="dealers" style="display:flex;flex-direction:column;gap:8px">
-    <div class="wlbl">Rotation <span id="dCount" style="font-weight:400"></span> <a href="./dealer-history.html" style="color:var(--gold);font-weight:400;margin-left:6px">History &rsaquo;</a></div><div id="dRot"></div>
+    <div class="wlbl">Rotation <span id="dCount" style="font-weight:400"></span> <a href="./dealer-history.html" style="color:var(--gold);font-weight:400;margin-left:6px">History &rsaquo;</a><button class="mini" id="trayBtn" title="Tap to change the tray total" style="float:right;background:none;border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:8px;padding:2px 8px;cursor:pointer;font:600 12px system-ui,sans-serif;text-transform:none;letter-spacing:0">Tray total $5,000</button></div><div id="dRot"></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap"><select id="dPick" style="flex:1;min-width:0"></select><button class="btn sm" id="dAdd">Add</button><button class="btn ghost sm" id="dNext" title="Each dealer moves to the next table or break; the last one comes back to the top spot">Rotate</button></div>
   </div>
   <!-- Promotions: players given a promotion today (from the Promotions page), newest first. -->
@@ -482,8 +485,16 @@ const dTable = d => { const p = state[d]; return p && p.status === "seated" ? (p
 const saveRot = () => setDoc(ROTREF, { order: rot }, { merge: true }).catch(fail);
 /* Est. cash: buy-ins each dealer has taken on all their downs since the floor last picked up their cash (pt-alerts.js).
    One tap clears it back to $0 (cash picked up / fill). Red at $2,000 or more. */
-let dCash = {};
-const cashBtn = d => { const v = dCash[DEALERS[d]] || { amt: 0 }; return dTable(d) || v.amt ? `<button class="mini" data-dcash="${esc(DEALERS[d])}" title="Est. cash in their tray. Tap to clear after a pickup" style="${v.amt >= 2000 ? "background:#ef4444;color:#fff;" : ""}width:auto;padding:0 6px">Est. $${Math.round(v.amt).toLocaleString()}</button>` : ""; };
+let dCash = {}, trayRed = 2000, trayMax = 5000;   // dealer trays: red at (alerts the floor) and the most a tray should hold
+/* Tray amounts (top right of the Rotation box): tap to change them. Saved with the cage's cash settings. */
+document.addEventListener("click", e => {
+  if (!e.target.closest("#trayBtn")) return;
+  const num = v => +String(v || "").replace(/[^\d]/g, "");
+  const m = prompt("Tray total: the most cash a dealer's tray should hold (the floor picks up before it goes over)", "$" + trayMax.toLocaleString()); if (m === null) return;
+  const M = num(m); if (!M) { alert("Enter a dollar amount."); return; }
+  setDoc(doc(db, "playerTracker", "cash"), { trayMax: M }, { merge: true }).catch(fail);
+});
+const cashBtn = d => { const v = dCash[DEALERS[d]] || { amt: 0 }; return dTable(d) || v.amt ? `<button class="mini" data-dcash="${esc(DEALERS[d])}" data-tip="Tap after a pickup: back to $0" style="${v.amt >= trayRed ? "background:#ef4444;color:#fff;" : ""}width:auto;padding:0 6px">Est. $${Math.round(v.amt).toLocaleString()}</button>` : ""; };
 /* Hover labels: a small button's title shows as a label above it (and not the slow browser tooltip too). */
 document.addEventListener("mouseover", e => { const b = e.target.closest && e.target.closest(".drow .mini[title]"); if (b) { b.dataset.tip = b.title; b.removeAttribute("title"); } });
 document.addEventListener("click", e => {
@@ -495,12 +506,13 @@ function drawDealers() {
   const act = Object.keys(DEALERS).filter(dTable).sort((a, b) => dTable(a) - dTable(b));
   /* B = break: off the table, on break (blue, with how long). Tap B again to end the break. */
   const brk = d => state[d] && state[d].status === "break" ? state[d].breakAt || Date.now() : 0;
-  const bBtn = d => `<button class="mini brk${brk(d) ? " on" : ""}" data-dbrk="${esc(d)}" title="${brk(d) ? "End break" : "Break"}">B</button>`;
+  const bBtn = d => `<button class="mini brk${brk(d) ? " on" : ""}" data-dbrk="${esc(d)}" data-tip="${brk(d) ? "End break" : "Break"}">B</button>`;
   const where = d => dTable(d) ? "Table " + dTable(d) : brk(d) ? `<span class="onbrk">Break ${ago(brk(d))}</span>` : "Off";
   $("dCount").textContent = rot.length ? "· " + rot.length + (rot.length > 1 ? " dealers" : " dealer") : "";
-  $("dRot").innerHTML = rot.length ? rot.map((d, i) => `<div class="drow" data-id="${esc(d)}"><span class="grip" title="Drag to move">&#10303;</span><b>${fn(dName(d))}</b><span class="dw">${where(d)}</span><span class="dc">${cashBtn(d)}</span>
-      ${bBtn(d)}<button class="mini" data-dseat="${esc(d)}" title="Put on a table">Seat</button><button class="mini" data-drm="${i}" title="Take off the rotation">&times;</button></div>`).join("")
+  const rotH = rot.length ? rot.map((d, i) => `<div class="drow" data-id="${esc(d)}"><span class="grip" title="Drag to move">&#10303;</span><b>${fn(dName(d))}</b><span class="dw">${where(d)}</span><span class="dc">${cashBtn(d)}</span>
+      ${bBtn(d)}<button class="mini" data-dseat="${esc(d)}" data-tip="Put on a table">Seat</button><button class="mini" data-drm="${i}" data-tip="Take off the rotation">&times;</button></div>`).join("")
     : `<div class="empty">Add dealers below to build the rotation.</div>`;
+  if ($("dRot")._h !== rotH) { $("dRot")._h = rotH; $("dRot").innerHTML = rotH; }   // only redraw when something changed (a redraw under the mouse made the buttons jump)
   fitNames();
   const pick = Object.keys(DEALERS).filter(d => !rot.includes(d)).sort((a, b) => dName(a).localeCompare(dName(b)));
   const cur = $("dPick").value;
@@ -809,7 +821,7 @@ applyLayout();
 onAuthStateChanged(getAuth(app), u => {
   /* No login for now (Player Tracker is open to anyone with the link while testing). */
   startSim(db);   // the always-running test casino (pt-sim.js)
-  if (!window._alWatch) window._alWatch = watchAlerts({ db, doc, onSnapshot, nameOf, cb: (list, d) => { const n = $("alCount"); n.textContent = list.length; n.hidden = !list.length; dCash = dealerCash(d.tx, d.alerts); drawDealers(); } });
+  if (!window._alWatch) window._alWatch = watchAlerts({ db, doc, onSnapshot, nameOf, cb: (list, d) => { const n = $("alCount"); n.textContent = list.length; n.hidden = !list.length; dCash = dealerCash(d.tx, d.alerts); trayRed = (d.S && d.S.trayRed) || 2000; trayMax = (d.S && d.S.trayMax) || 5000; $("trayBtn").textContent = "Tray total $" + trayMax.toLocaleString(); drawDealers(); } });
   document.body.style.visibility = "visible";
   const FLOOR_SRC = withCasino("./floor.html?embed=1");
   $("floorFrame").src = FLOOR_SRC;   // the floor plan, live, inside its box

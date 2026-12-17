@@ -16,7 +16,8 @@ import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc } fro
 import { POKER_GAMES } from "./pg-menu.js";
 import { SIM_PERSONA, ROSTER, DEALERS, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
-import { cashSettings, gameDay, cashDocName, newId, SAR_MIN } from "./pt-cash.js";   // cash record for Title 31 (Cage page)
+import { cashSettings, gameDay, cashDocName, newId, SAR_MIN } from "./pt-cash.js";
+import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";   // dealers' trays (est. cash since the last pickup)   // cash record for Title 31 (Cage page)
 
 const BASE = CASINO !== "edh" ? {} : {
   1: { game: "Blackjack", seats: [1, 2, 3, 4, 5, 6, 7] }, 2: { game: "Baccarat", seats: [1, 2, 3, 5, 6, 7, 8] },
@@ -31,6 +32,8 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
+const SIM_VER = 2026121701;   // bump with every simulation change: the newest open page takes over driving
+let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
 /* How a test player gambles: their personality (pt-people.js SIM_PERSONA) with any edits from the Player personalities page. */
@@ -124,7 +127,13 @@ export function startSim(dbIn, onStatus) {
       const who = k === "in" && w && w.tb ? dealerName(w.tb) : "", put = amt => setDoc(cashRef(), { tx: { [newId()]: { c, n: ROSTER[c] || c, k, a: amt, at: Date.now(), by: k === "in" ? "dealer" : "cage", sim: true, ...(who ? { who } : {}), ...(w || {}) } } }, { merge: true }).catch(fail);
       if (k !== "in") { put(Math.round(a)); return; }
       let left = Math.max(500, Math.round(a / 500) * 500);
-      while (left > 0) { const step = Math.min(5000, left); put(step); left -= step; } };
+      /* A tray never goes over the Dealers page's max ($5,000 to start): before it would, the floor picks up the cash. */
+      const max = cashSettings(cashSet).trayMax; let held = who ? ((dealerCash(trayTx, trayAl)[who] || {}).amt || 0) : 0;
+      while (left > 0) { const step = Math.min(5000, left);
+        if (who && held + step > max) { const t = Date.now() - 1; trayAl = { ...trayAl, ["dclr_" + who]: t }; setDoc(R(ALERTS_DOC), { ["dclr_" + who]: t }, { merge: true }).catch(fail);
+          log("dealer", "Floor picked up " + who + "'s cash (tray at the $" + max.toLocaleString() + " max)", { tb: w && w.tb }); held = 0; }
+        put(step); held += step; trayTx = { ...trayTx, ["l" + Date.now() + left]: { k: "in", a: step, at: Date.now(), by: "dealer", who } }; left -= step; } };
+    let trayTx = {}, trayAl = {};   // kept current by watchAlerts (below)
     const sarNote = (c, amt, note) => setDoc(cashRef(), { sar: { [newId()]: { c, n: ROSTER[c] || c, amt: Math.round(amt), note, who: "Floor (test)", at: Date.now(), sim: true } } }, { merge: true }).catch(fail);
     const liveMs = p => (p.totalMs || 0) + (p.status === "seated" && p.since && !p.tourney ? Date.now() - p.since : 0);   // tournament play: no hours
     const gidFor = name => { let g = Object.entries(games).find(([, v]) => v && v.name === name); if (g) return g[0];
@@ -323,8 +332,11 @@ export function startSim(dbIn, onStatus) {
 
     function tick() {
       if (lock.off) { onStatus && onStatus({ off: true }); return; }
-      if (lock.owner !== me && Date.now() - (lock.at || 0) < LOCK_MS) { onStatus && onStatus({ driving: false }); return; }
-      lock = { ...lock, owner: me, at: Date.now() }; setDoc(R("simlock"), { owner: me, at: lock.at }, { merge: true }).catch(fail);
+      /* Newest code drives: a page with a newer simulation version takes over right away; an older page that sees a
+         newer one running stops and reloads itself (so a fix goes live without hunting down the tab that was driving). */
+      if ((lock.ver || 0) > SIM_VER) { onStatus && onStatus({ driving: false }); if (lock.owner !== me && !reloading) { reloading = true; setTimeout(() => location.reload(), 3000 + Math.random() * 5000); } return; }
+      if (lock.owner !== me && Date.now() - (lock.at || 0) < LOCK_MS && (lock.ver || 0) >= SIM_VER) { onStatus && onStatus({ driving: false }); return; }
+      lock = { ...lock, owner: me, at: Date.now(), ver: SIM_VER }; setDoc(R("simlock"), { owner: me, at: lock.at, ver: SIM_VER }, { merge: true }).catch(fail);
       const now = Date.now(), d = new Date(), T = TABLES(), events = [];
       /* Fills: now and then a working table runs low on chips and the dealer calls for a fill (about once every 4 hours a table).
          It shows on the floor plan and Floor Alerts like a real Chips call. */
@@ -572,7 +584,7 @@ export function startSim(dbIn, onStatus) {
     }
 
     on("poc", v => state = v); on("tables", v => open = v); on("tablelist", v => tablelist = v); on("waitgames", v => games = v);
-    on("waitlist", v => wait = v); on("dealerSched", v => sched = v); on("cash", v => cashSet = v); on("simlock", v => lock = v); on("guests", v => guests = v); on("rotation", v => rot = v);
+    on("waitlist", v => wait = v); on("dealerSched", v => sched = v); on("cash", v => cashSet = v); on("simlock", v => lock = v); watchAlerts({ db: D, doc, onSnapshot, nameOf: c => ROSTER[c] || c, cb: (l, d2) => { trayTx = d2.tx || {}; trayAl = d2.alerts || {}; } }); on("guests", v => guests = v); on("rotation", v => rot = v);
     on("tournaments", v => tours = v); on("tclock", v => clocks = v);
     on("simPersonas", v => personaEdits = v); on("gameProfiles", v => profiles = v); on("pokerHands", v => hands = v);
     setTimeout(() => { tick(); timer = setInterval(tick, TICK); }, 4000);   // give the listeners a moment to load

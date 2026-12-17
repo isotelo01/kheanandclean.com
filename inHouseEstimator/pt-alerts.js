@@ -53,7 +53,7 @@ export function buildAlerts({ alerts = {}, tx = {}, given = {}, calls = {}, fill
   }
   for (const [who, d] of Object.entries(dealerCash(tx, alerts))) {
     const key = "dc_" + day + "_" + who.replace(/[^\w]/g, "") + "_" + (alerts["dclr_" + who] || 0);
-    if (d.amt >= DEALER_CASH && !acked(key)) out.push({ key, kind: "dcash", who, c: "", n: who, at: d.at, text: "Dealer holding about " + usd(d.amt) + " in cash" });
+    if (d.amt >= (S.trayRed || DEALER_CASH) && !acked(key)) out.push({ key, kind: "dcash", who, c: "", n: who, at: d.at, text: "Dealer holding about " + usd(d.amt) + " in cash" });
   }
   for (const [id, c] of Object.entries(calls)) {
     if (!c || c.kind !== "chips" || acked(id) || Date.now() - (c.at || 0) > FILL_MS) continue;
@@ -70,7 +70,7 @@ export function buildAlerts({ alerts = {}, tx = {}, given = {}, calls = {}, fill
 /* Keep the alerts live. doc = the page's casino-aware doc(); cb(list) runs on every change. Returns a stop function. */
 export function watchAlerts({ db, doc, onSnapshot, nameOf, cb }) {
   let alerts = {}, tx = {}, given = {}, calls = {}, fills = {}, S = cashSettings({}), day = gameDay(Date.now(), S.dayStart), stopTx = null;
-  const run = () => cb(buildAlerts({ alerts, tx, given, calls, fills, S, day, nameOf }), { tx, alerts });
+  const run = () => cb(buildAlerts({ alerts, tx, given, calls, fills, S, day, nameOf }), { tx, alerts, S });
   const watchDay = () => {
     if (stopTx) stopTx();
     stopTx = onSnapshot(doc(db, "playerTracker", cashDocName(day)), s => { tx = (s.exists() && s.data().tx) || {}; run(); }, () => {});
