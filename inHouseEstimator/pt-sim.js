@@ -116,9 +116,10 @@ export function startSim(dbIn, onStatus) {
     let cashSet = {};
     const cashRef = () => R(cashDocName(gameDay(Date.now(), cashSettings(cashSet).dayStart)));
     /* the dealer working table n right now (their name logs the buy-in) */
-    const dealerAt = n => { const d = Object.keys(state).find(x => DEALERS[x] && state[x] && state[x].status === "seated" && (state[x].table || 1) === +n); return d ? DEALERS[d] : ""; };
+    const dealerName = n => { const d = Object.keys(state).find(x => DEALERS[x] && state[x] && state[x].status === "seated" && (state[x].table || 1) === +n); return d ? DEALERS[d] : ""; };
+    const dealt = n => isOpen(n) && !!dealerName(n);   // players only sit down and buy in where a dealer is working
     const cash = (c, k, a, w) => { if (!(a >= 500)) return;
-      const who = k === "in" && w && w.tb ? dealerAt(w.tb) : "";
+      const who = k === "in" && w && w.tb ? dealerName(w.tb) : "";
       setDoc(cashRef(), { tx: { [newId()]: { c, n: ROSTER[c] || c, k, a: Math.round(a), at: Date.now(), by: k === "in" ? "dealer" : "cage", sim: true, ...(who ? { who } : {}), ...(w || {}) } } }, { merge: true }).catch(fail); };
     const sarNote = (c, amt, note) => setDoc(cashRef(), { sar: { [newId()]: { c, n: ROSTER[c] || c, amt: Math.round(amt), note, who: "Floor (test)", at: Date.now(), sim: true } } }, { merge: true }).catch(fail);
     const liveMs = p => (p.totalMs || 0) + (p.status === "seated" && p.since ? Date.now() - p.since : 0);
@@ -352,7 +353,7 @@ export function startSim(dbIn, onStatus) {
             let bank = (p.simBank || 0) + playOut(c, p, tb, mins), extra = { simPlayed: now };
             const up = bank - p.simBuy - (p.simRebought || 0);
             if (bank <= 0) {
-              if ((p.simRebuys || 0) > 0 && Math.random() < .6) { extra = { ...extra, simBank: p.simBuy, simRebuys: p.simRebuys - 1, simRebought: (p.simRebought || 0) + p.simBuy };
+              if ((p.simRebuys || 0) > 0 && Math.random() < .6 && dealerName(p.table || 1)) { extra = { ...extra, simBank: p.simBuy, simRebuys: p.simRebuys - 1, simRebought: (p.simRebought || 0) + p.simBuy };
                 save(c, { ...p, ...extra }); log(c, "Busted, rebought $" + p.simBuy + " (chasing it)"); cash(c, "in", p.simBuy, { tb: p.table, sn: p.seat }); continue; }
               save(c, { ...p, simBank: 0 }); leave(c, "busted"); continue;
             }
@@ -416,7 +417,7 @@ export function startSim(dbIn, onStatus) {
           setDoc(R("mmalerts"), { [aid]: { name: ROSTER[c] || c, card: c, from: +feeder, fromSeat: p.seat, to: +n, toSeat: s, at: Date.now(), sim: true } }, { merge: true }).catch(fail);
         }
         if (isOpen(n) && t.mustMove && !isOpen(t.mmInto)) { const v = { mustMove: false, mmInto: "" }; tablelist[n] = { ...(tablelist[n] || {}), ...v }; setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail); t.mustMove = false; t.mmInto = 0; }   // main game broke: this one is the main game now
-        if (isOpen(n) && !feeder) for (const s of freeSeats(n, t)) { const nx = listOf(gid).find(([, v]) => v.sim && !v.call && v.card && home(v.card)); if (!nx) break; delWait([nx[0]]); sit(nx[1].card, n, s, t); }
+        if (dealt(n) && !feeder) for (const s of freeSeats(n, t)) { const nx = listOf(gid).find(([, v]) => v.sim && !v.call && v.card && home(v.card)); if (!nx) break; delWait([nx[0]]); sit(nx[1].card, n, s, t); }
       }
       /* Callers: show up (Arrived: off the drop-off timer) or no-show (left to fall off after an hour). */
       for (const [id, v] of Object.entries(wait)) if (v && v.sim && v.call && !v.simNoShow && now >= v.simArrive) { const nv = { ...v }; delete nv.call; delete nv.simArrive; wait[id] = nv; setDoc(R("waitlist"), { [id]: { call: deleteField(), simArrive: deleteField() } }, { merge: true }).catch(fail); }
@@ -438,13 +439,13 @@ export function startSim(dbIn, onStatus) {
         if (wantsPoker) {
           const want = pickPoker(), pk = Object.entries(T).find(([, t]) => t.poker && t.gname === want.gname);   // a table running the game they want (if any)
           if (!pk) { addWait(c, gidFor(want.gname), Math.random() < .5); continue; }   // not running: on its list (starts an interest list)
-          const [n, t] = pk, gid = gidFor(t.gname), fs = isOpen(n) ? freeSeats(n, t) : [];
+          const [n, t] = pk, gid = gidFor(t.gname), fs = dealt(n) ? freeSeats(n, t) : [];
           if (Math.random() < .5) addWait(c, gid, true);             // calls ahead
           else if (fs.length && !listOf(gid).length) sit(c, n, fs[0], t);
           else addWait(c, gid, false);                              // walk-in, game full or not running: on the list
           continue;
         }
-        const opts = Object.entries(T).filter(([n, t]) => !t.poker && isOpen(n) && freeSeats(n, t).length);
+        const opts = Object.entries(T).filter(([n, t]) => !t.poker && dealt(n) && freeSeats(n, t).length);
         const pref = opts.filter(([, t]) => Ty.games.includes(t.game)), pick = (pref.length ? pref : opts)[Math.floor(Math.random() * (pref.length ? pref : opts).length)];
         if (pick) { const fs = freeSeats(pick[0], pick[1]); sit(c, pick[0], fs[Math.floor(Math.random() * fs.length)], pick[1]); }
       }
@@ -460,7 +461,7 @@ export function startSim(dbIn, onStatus) {
         const wts = pk.map(c => typeOf(c).perWk * (typeOf(c).poker || .35) * jobFree(c, d));
         let r2 = Math.random() * wts.reduce((a, b) => a + b, 0), j = 0; while ((r2 -= wts[j]) > 0 && j < pk.length - 1) j++;
         const c = pk[j]; pool.splice(pool.indexOf(c), 1);
-        if (fs.length && !L.length) sit(c, n, fs[0], t); else addWait(c, gid, Math.random() < .3);   // some call ahead
+        if (fs.length && !L.length && dealt(n)) sit(c, n, fs[0], t); else addWait(c, gid, Math.random() < .3);   // some call ahead; no dealer yet: on the list
       }
 
       /* 5. Dealers: one on each open table, on shift now if the schedule has anyone; sim dealers leave closed tables. */
