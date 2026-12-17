@@ -278,6 +278,7 @@ export function startSim(dbIn, onStatus) {
         for (const [card] of live) if (left > 1 && Math.random() < rate) {
           tPatch(id, iso, card, { out: now, place: left }); log(card, "Busted out of " + t.name + " in " + left + (left === 2 ? "nd" : left === 3 ? "rd" : "th") + " place");
           if (state[card] && state[card].tourney) save(card, { status: "out", totalMs: liveMs(state[card]), seat: null, since: null, breakAt: null, tourney: null });
+          if (Math.random() < .55) { const g = pickPoker(); addWait(card, gidFor(g.gname), false); log(card, "Stayed for cash: on the list for " + g.gname); }   // about half stay and play cash
           left--;
           const a = Object.entries(tPlayers(id, iso)).filter(([, p]) => p.alt && !p.out).sort((x, y) => x[1].at - y[1].at)[0];
           if (a && now < lateEnd) { tPatch(id, iso, a[0], { alt: deleteField() }); delete tPlayers(id, iso)[a[0]].alt; log(a[0], "Alternate got a seat in " + t.name); left++; }
@@ -333,7 +334,10 @@ export function startSim(dbIn, onStatus) {
          toward a quarter of the daytime crowd; plus its own busy/slow day on a bell curve, so no two days look the same. */
       const hf = d.getHours() + d.getMinutes() / 60, hx = hf < 6 ? hf + 24 : hf, taperAt = 17 + rr(7) * 3;
       const pBell = Math.sqrt(-2 * Math.log(rr(8) || .5)) * Math.cos(2 * Math.PI * rr(9)), pokerDay = Math.min(1.5, Math.max(.6, 1 + .2 * pBell));
-      const pokerEve = pokerDay * (hx < taperAt ? 1 : .25 + .75 * Math.exp(-(hx - taperAt) / 2));   // slow room: about 2 to 10 players (was 14x)
+      /* Graveyard: poker dies down after midnight and the poker room closes completely from 3 AM until the daily tournament
+         (registration opens at 11 AM). While the tournament runs, cash games build back up (busted players stay, others come in). */
+      const pokerShut = hf >= 3 && hf < 11, tRunning = Object.values(T).some(t => t.tourney);
+      const pokerEve = pokerShut ? 0 : pokerDay * (hx < taperAt ? 1 : .25 + .75 * Math.exp(-(hx - taperAt) / 2)) * (hx >= 24 ? Math.max(0, (27 - hx) / 3) : 1) * (tRunning ? 1.6 : 1);   // slow room: about 2 to 10 players; fades to nothing by 3 AM
       /* Seated by hand (a dealer, the floor or the player, not the simulation): the simulation takes them over but leaves them
          in the seat for at least an hour (1 to 3 hours), then they get up and go home like everyone else. No cash in or out for them. */
       for (const [c, p] of Object.entries(state)) {
@@ -484,7 +488,11 @@ export function startSim(dbIn, onStatus) {
 
       /* 4b. Busy hours: poker games stay full with a list. Extra poker players come in for each poker game until it has
          every seat filled and about 3 on the list; a game that isn't running gets people on its list so it opens. */
-      const busy = HOUR_W[hr] * DAY_W[d.getDay()] >= .95 || marathon && (hr >= 22 || hr < 4);
+      const busy = !pokerShut && (HOUR_W[hr] * DAY_W[d.getDay()] >= .95 || marathon && (hr >= 22 || hr < 4) || tRunning);   // the tournament fills the cash games too
+      if (pokerShut) for (const [n, t] of Object.entries(T)) if (t.poker && !t.tourney) {   // poker room closed for the night: everyone goes home, lists clear
+        players(n).forEach(([c, p]) => { if (p.sim) leave(c, "poker room closed for the night"); });
+        delWait(listOf(gidFor(t.gname)).filter(([, v]) => v.sim).map(([id]) => id));
+      }
       if (busy) for (const [n, t] of Object.entries(T).filter(([, t]) => t.poker && !t.tourney)) {
         const gid = gidFor(t.gname), L = listOf(gid), fs = isOpen(n) ? freeSeats(n, t) : [];
         if (isOpen(n) && !fs.length && L.length >= 3) continue;
