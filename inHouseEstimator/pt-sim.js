@@ -318,6 +318,10 @@ export function startSim(dbIn, onStatus) {
       if (lock.owner !== me && Date.now() - (lock.at || 0) < LOCK_MS) { onStatus && onStatus({ driving: false }); return; }
       lock = { ...lock, owner: me, at: Date.now() }; setDoc(R("simlock"), { owner: me, at: lock.at }, { merge: true }).catch(fail);
       const now = Date.now(), d = new Date(), T = TABLES(), events = [];
+      /* Fills: now and then a working table runs low on chips and the dealer calls for a fill (about once every 4 hours a table).
+         It shows on the floor plan and Floor Alerts like a real Chips call. */
+      for (const n of Object.keys(T)) if (dealt(n) && Math.random() < TICK / (4 * 3600000))
+        setDoc(R("calls"), { ["c" + now + n]: { t: +n, kind: "chips", at: now, sim: true } }, { merge: true }).catch(fail);
       /* Some days are busier than others, at random but on a bell curve: most days near normal (about 1 in 3 more than
          15% off), a few big outliers (about 1 in 30 days a rush or a dead day). Fixed for the day (picked from the date), plus a small drift through the day. */
       const ds = +isoOf(d).replace(/-/g, ""), rr = k => { const x = Math.sin(ds * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };

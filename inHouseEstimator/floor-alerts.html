@@ -9,12 +9,16 @@
 <title>Floor Alerts</title>
 <link rel="stylesheet" href="./tourney.css">
 <style>
-/* Floor Alerts (Player Tracker): hours disputes, large buy-ins and big rewards today. Done clears one. Data and rules: pt-alerts.js. */
+/* Floor Alerts (Player Tracker): MTLs (need a description), fills, dealer cash, hours disputes, big rewards. Data and rules: pt-alerts.js.
+   ?runner = the Chip Runner page: same list. Floor buy-ins go in on the Cage page (Log a buy-in). */
 .al{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
 .al:last-child{border-bottom:0}
 .al .tag{flex:none;font-size:12px;font-weight:700;padding:3px 8px;border-radius:8px;color:#000}
 .al .tag.dispute{background:var(--bad)}
-.al .tag.buyin{background:#facc15}
+.al .tag.mtl{background:var(--bad)}
+.al .tag.fill,.al .tag.cage{background:#60a5fa}
+.al .tag.dcash{background:#facc15}
+.al.mtl{border-left:4px solid var(--bad);padding-left:10px}
 .al .tag.reward{background:var(--ok)}
 .al .mid{flex:1;min-width:0}
 .al .nm{font-weight:700}
@@ -25,27 +29,47 @@
 <body>
 <div class="wrap">
   <a class="back" data-p="player-tracker-hub.html" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a>
-  <div class="top"><h1>Floor Alerts</h1></div>
+  <div class="top"><h1 id="ttl">Floor Alerts</h1><a class="btn sm" data-p="cage.html" href="./cage.html">Log a buy-in</a></div>
   <div class="box" id="list"><div class="empty">Loading…</div></div>
 </div>
 <script type="module">
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { casinoDoc, ROSTER } from "./pt-people.js";
-import { db, setDoc, onSnapshot, esc, $ } from "./tourney.js";
+import { db, setDoc, onSnapshot, deleteField, esc, $ } from "./tourney.js";
 import { ALERTS_DOC, watchAlerts } from "./pt-alerts.js";
 import { timeLabel } from "./pt-cash.js";
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
-const TAG = { dispute: "Hours dispute", buyin: "Large buy-in", reward: "Big rewards" };
+const RUNNER = new URLSearchParams(location.search).has("runner"), ME = RUNNER ? "Chip runner" : "Floor";
+if (RUNNER) { $("ttl").textContent = "Chip Runner"; document.title = "Chip Runner"; }
+const TAG = { mtl: "MTL", fill: "Fill", cage: "Fill at cage", dcash: "Dealer cash", dispute: "Hours dispute", reward: "Big rewards" };
+const BTN = { mtl: "Write description", fill: "Send to cage", cage: "Delivered", dcash: "Cash picked up" };
+const A = doc(db, "playerTracker", ALERTS_DOC), FILLS = doc(db, "playerTracker", "fills"), CALLS = doc(db, "playerTracker", "calls");
+let cur = [], calls = {};
+onSnapshot(CALLS, sn => { calls = sn.exists() ? sn.data() : {}; }, () => {});
 watchAlerts({ db, doc, onSnapshot, nameOf: c => ROSTER[c] || c, cb: list => {
-  document.title = list.length ? "(" + list.length + ") Floor Alerts" : "Floor Alerts";
-  $("list").innerHTML = list.length ? list.map(a => `<div class="al"><span class="tag ${a.kind}">${TAG[a.kind]}</span>
-    <div class="mid"><div class="nm">${esc(a.n)} <span class="tx">#${esc(a.c)}</span></div><div class="tx">${esc(a.text)}${a.at ? " &middot; " + timeLabel(a.at) : ""}</div></div>
-    <button class="btn ghost sm" data-done="${esc(a.key)}">Done</button></div>`).join("") : `<div class="empty">No alerts right now.</div>`;
+  cur = list; document.title = (list.length ? "(" + list.length + ") " : "") + (RUNNER ? "Chip Runner" : "Floor Alerts");
+  $("list").innerHTML = list.length ? list.map(a => `<div class="al ${a.kind}"><span class="tag ${a.kind}">${TAG[a.kind]}</span>
+    <div class="mid"><div class="nm">${esc(a.n)}${a.c ? ` <span class="tx">#${esc(a.c)}</span>` : ""}</div><div class="tx">${esc(a.text)}${a.at ? " &middot; " + timeLabel(a.at) : ""}</div></div>
+    <button class="btn ${BTN[a.kind] ? "" : "ghost "}sm" data-done="${esc(a.key)}">${BTN[a.kind] || "Done"}</button></div>`).join("") : `<div class="empty">No alerts right now.</div>`;
 } });
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-done]"); if (!b) return;
-  b.disabled = true;
-  setDoc(doc(db, "playerTracker", ALERTS_DOC), { ["ack_" + b.dataset.done]: Date.now() }, { merge: true }).catch(() => { b.disabled = false; alert("Couldn't save. Check the connection."); });
+  const key = b.dataset.done, a = cur.find(x => x.key === key); if (!a) return;
+  const bad = () => { b.disabled = false; alert("Couldn't save. Check the connection."); }, now = Date.now();
+  let jobs;
+  if (a.kind === "mtl") {   // MTL: a description of the player is required
+    const d = (prompt("Describe " + a.n + " (looks, clothes, anything that helps identify them):") || "").trim();
+    if (!d) return;
+    jobs = [setDoc(A, { ["desc_" + key]: { d, by: ME, at: now, c: a.c, n: a.n }, ["ack_" + key]: now }, { merge: true })];
+  } else if (a.kind === "fill") {   // floor sends the dealer's fill on to the cage
+    jobs = [setDoc(FILLS, { ["f" + now]: { t: a.t, at: now, by: ME } }, { merge: true }), setDoc(A, { ["ack_" + key]: now }, { merge: true })];
+  } else if (a.kind === "cage") {   // delivered: done, and the table's Chips call is cleared (stops the flash on the floor plan)
+    const clr = {}; Object.entries(calls).forEach(([id, c]) => { if (c && c.kind === "chips" && +c.t === +a.t) clr[id] = deleteField(); });
+    jobs = [setDoc(FILLS, { [key]: { done: now, doneBy: ME } }, { merge: true })]; if (Object.keys(clr).length) jobs.push(setDoc(CALLS, clr, { merge: true }));
+  } else if (a.kind === "dcash") {   // floor picked up the dealer's cash: their Est. cash starts over
+    jobs = [setDoc(A, { ["dclr_" + a.who]: now }, { merge: true })];
+  } else jobs = [setDoc(A, { ["ack_" + key]: now }, { merge: true })];
+  b.disabled = true; Promise.all(jobs).catch(bad);
 });
 </script>
 <script src="pt-logo.js"></script>

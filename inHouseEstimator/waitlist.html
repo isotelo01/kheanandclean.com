@@ -172,7 +172,7 @@ import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot, deleteField, arrayUnion, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { ROSTER, TEST_ALIAS, DEALERS, CASINO, casinoDoc, withCasino, liveLists, openGameNames, expired, CALL_MS, clockStart } from "./pt-people.js";   // 200 test players, 10 test dealers
 import { startSim } from "./pt-sim.js";
-import { watchAlerts } from "./pt-alerts.js";   // Floor Alerts: the red count on the Alerts button
+import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";   // Floor Alerts: the red count on the Alerts button
 import { pg, setPg, pgName, pgAll, stakesFor, TABLE_GAMES, mountPgMenu } from "./pg-menu.js";   // the Games menu (poker and table games)
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 const BASE_W = 1600;   // big-screen layout width: a smaller screen shrinks the whole page, same proportions
@@ -447,6 +447,15 @@ let rot = [];
 const dName = d => DEALERS[d] || nameOf(d);
 const dTable = d => { const p = state[d]; return p && p.status === "seated" ? (p.table || 1) : 0; };
 const saveRot = () => setDoc(ROTREF, { order: rot }, { merge: true }).catch(fail);
+/* Est. cash: buy-ins each dealer has taken on all their downs since the floor last picked up their cash (pt-alerts.js).
+   Tap it to clear (cash picked up / fill). Red at $2,000 or more. */
+let dCash = {};
+const cashBtn = d => { const v = dCash[DEALERS[d]]; return v && v.amt ? `<button class="mini" data-dcash="${esc(DEALERS[d])}" title="Est. cash in their tray. Tap to clear after a pickup" style="${v.amt >= 2000 ? "background:#ef4444;color:#fff;" : ""}width:auto;padding:0 6px">Est. $${Math.round(v.amt).toLocaleString()}</button>` : ""; };
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-dcash]"); if (!b) return;
+  if (!confirm("Clear " + b.dataset.dcash + "'s estimated cash (" + b.textContent.replace("Est. ", "") + ")?")) return;
+  setDoc(doc(db, "playerTracker", ALERTS_DOC), { ["dclr_" + b.dataset.dcash]: Date.now() }, { merge: true }).catch(fail);
+});
 function drawDealers() {
   const act = Object.keys(DEALERS).filter(dTable).sort((a, b) => dTable(a) - dTable(b));
   /* B = break: off the table, on break (blue, with how long). Tap B again to end the break. */
@@ -454,7 +463,7 @@ function drawDealers() {
   const bBtn = d => `<button class="mini brk${brk(d) ? " on" : ""}" data-dbrk="${esc(d)}" title="${brk(d) ? "End break" : "Break"}">B</button>`;
   const where = d => dTable(d) ? "Table " + dTable(d) : brk(d) ? `<span class="onbrk">Break ${ago(brk(d))}</span>` : "Off";
   $("dCount").textContent = rot.length ? "· " + rot.length + (rot.length > 1 ? " dealers" : " dealer") : "";
-  $("dRot").innerHTML = rot.length ? rot.map((d, i) => `<div class="drow" data-id="${esc(d)}"><span class="grip" title="Drag to move">&#10303;</span><b>${fn(dName(d))}</b><span>${where(d)}</span>
+  $("dRot").innerHTML = rot.length ? rot.map((d, i) => `<div class="drow" data-id="${esc(d)}"><span class="grip" title="Drag to move">&#10303;</span><b>${fn(dName(d))}</b><span>${where(d)}</span>${cashBtn(d)}
       ${bBtn(d)}<button class="mini" data-dseat="${esc(d)}" title="Put on a table">Seat</button><button class="mini" data-drm="${i}" title="Take off the rotation">&times;</button></div>`).join("")
     : `<div class="empty">Add dealers below to build the rotation.</div>`;
   fitNames();
@@ -699,7 +708,7 @@ applyLayout();
 onAuthStateChanged(getAuth(app), u => {
   /* No login for now (Player Tracker is open to anyone with the link while testing). */
   startSim(db);   // the always-running test casino (pt-sim.js)
-  if (!window._alWatch) window._alWatch = watchAlerts({ db, doc, onSnapshot, nameOf, cb: list => { const n = $("alCount"); n.textContent = list.length; n.hidden = !list.length; } });
+  if (!window._alWatch) window._alWatch = watchAlerts({ db, doc, onSnapshot, nameOf, cb: (list, d) => { const n = $("alCount"); n.textContent = list.length; n.hidden = !list.length; dCash = dealerCash(d.tx, d.alerts); drawDealers(); } });
   document.body.style.visibility = "visible";
   const FLOOR_SRC = withCasino("./floor.html?embed=1");
   $("floorFrame").src = FLOOR_SRC;   // the floor plan, live, inside its box
