@@ -143,7 +143,8 @@ a.bub{text-decoration:none;display:inline-block}
   </div>
   <!-- Promotions: players given a promotion today (from the Promotions page), newest first. -->
   <div class="wdg" data-w="promos" style="display:flex;flex-direction:column;gap:6px">
-    <div style="display:flex;align-items:center"><div class="wlbl" style="flex:1">Promotions today</div><a class="btn ghost sm" href="./player-tracker.html?guests" target="_blank" title="Give guest time to a player" style="margin-right:6px">Fix player time</a><a class="btn ghost sm" href="./promotions.html" target="_blank">Promotions &rsaquo;</a></div>
+    <div style="display:flex;align-items:center"><div class="wlbl" style="flex:1">Active players</div><a class="btn ghost sm" href="./player-tracker.html?guests" target="_blank" title="Give guest time to a player" style="margin-right:6px">Fix player time</a><a class="btn ghost sm" href="./promotions.html" target="_blank">Promotions &rsaquo;</a></div>
+    <input id="prSearch" type="search" placeholder="Search players" autocomplete="off" style="padding:6px 10px;font-size:14px">
     <div id="prList"></div>
   </div>
   <div class="wdg" data-w="floor"><div class="fopen"><a class="btn ghost sm" href="./floor.html" target="_blank">Open &rsaquo;</a></div><iframe id="floorFrame" title="Floor plan"></iframe></div>
@@ -553,11 +554,17 @@ function drawPromos() {
   const MILES = [50, 100], NEAR = 5;
   Object.values(by).forEach(p => { const h = p.items.filter(v => v.auto).reduce((t, v) => t + (+v.amount || 0), 0), m = MILES.find(x => x > h);
     p.near = m && m - h <= NEAR ? { m, left: m - h } : null; });
-  const P = Object.values(by).sort((a, b) => !!b.near - !!a.near || (a.near && b.near ? a.near.left - b.near.left : 0) || b.last - a.last);
+  /* Active players (seated or on break) only: near a milestone first, then anyone with a promotion today, then the rest A to Z. Search box filters by name. */
+  const act = Object.keys(state).filter(c => isPlayer(c) && state[c] && state[c].status === "seated");
+  const q = String(($("prSearch") || {}).value || "").trim().toLowerCase();
+  const P = act.map(c => by[c] || { name: shortNm(nameOf(c)), card: c, items: [], last: 0 })
+    .filter(p => !q || nameOf(p.card).toLowerCase().includes(q) || p.name.toLowerCase().includes(q))
+    .sort((a, b) => !!b.near - !!a.near || (a.near && b.near ? a.near.left - b.near.left : 0) || !!b.items.length - !!a.items.length || b.last - a.last || a.name.localeCompare(b.name));
   $("prList").innerHTML = P.length ? P.map(p => `<div class="drow" style="align-items:flex-start"><b>${p.card ? `<a href="./player-tracker.html?profile=${encodeURIComponent(p.card)}" style="color:inherit">${esc(p.name)}</a>` : esc(p.name)}${p.near ? `<br><span style="display:inline-block;margin-top:2px;font-size:12px;font-weight:700;border-radius:999px;padding:1px 8px;background:var(--gold);color:#000">${money(p.near.left)} to $${p.near.m}</span>` : ""}</b>
       <span style="text-align:right">${p.items.sort((a, b) => a.at - b.at).map(v => esc(v.promoName) + (v.amount ? " " + money(+v.amount) : "")).join("<br>")}</span></div>`).join("")
-    : `<div class="empty">No promotions given today.</div>`;
+    : `<div class="empty">${q ? "No active player by that name." : "No active players."}</div>`;
 }
+$("prSearch").addEventListener("input", drawPromos);
 
 /* ---- Seat: a player from a wait list (their game's open tables, tap a seat) or a dealer from the rotation (tap a table).
    Seating writes to playerTracker/poc like the Player Tracker does; the player comes off that list. ---- */
