@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121705;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121706;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -584,7 +584,7 @@ export function startSim(dbIn, onStatus) {
         const offD = (dn, why) => { const p = state[dn] || {}; save(dn, { ...p, status: "out", seat: null, since: null, breakAt: null, offDay: today, ...(why === "EO" ? { eoDay: today } : {}) });
           const i = order.indexOf(dn); if (i >= 0) order.splice(i, 1); log(dn, why === "EO" ? "EO (early out: slow, sent home by the floor)" : "Off (shift over, sent home by the floor)"); };
         for (const dn of shift) if (!order.includes(dn) && (state[dn] || {}).inDay !== today) {   // once a day: if the floor takes them off the rotation by hand, they stay off
-          order.push(dn); save(dn, { ...(state[dn] || {}), inDay: today }); log(dn, "Came in (Dealer Schedule): on the rotation"); }
+          order.push(dn); save(dn, { ...(state[dn] || {}), inDay: today, inAt: Date.now() }); log(dn, "Came in (Dealer Schedule): on the rotation"); }
         for (const [dn, t] of Object.entries(ended)) if (order.includes(dn) && !shift.has(dn)) {
           const short = order.length - 1 < openN; if (short && now - t.en < 30 * MIN) continue;   // busy: held over, up to 30 minutes
           offD(dn, "off"); }
