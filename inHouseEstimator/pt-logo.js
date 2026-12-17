@@ -3,7 +3,6 @@
 // <script src="pt-logo.js" data-spot="bottom-right"></script>
 // (top-left, top-right, bottom-left, bottom-right).
 (function () {
-  if (/player-tracker\.html/.test(location.pathname) && /[?&](join|me)\b/.test(location.search)) return;   // not on the player's own pages
   var me = document.currentScript;
   var spot = (me && me.getAttribute('data-spot')) || 'bottom-left';
   var src = (me && me.src ? me.src.replace(/pt-logo\.js.*$/, '') : '') + 'img/dino-chip.svg';

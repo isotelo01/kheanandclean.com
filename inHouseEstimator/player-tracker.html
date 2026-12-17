@@ -73,21 +73,24 @@ html.pv body{background:radial-gradient(ellipse at 50% 20%,#4a0c1a 0%,#1a050b 55
 #pvLogo:not([hidden]){display:block;margin:0 auto 18px;width:min(120px,30vmin);height:auto;filter:drop-shadow(0 6px 18px rgba(227,182,74,.35));flex:none}
 /* Signed in: no logo on top; it's a faint watermark behind the page instead. */
 html.pv body:has(#player:not([hidden])) #pvLogo{display:none}
-html.pv #pt-logo-badge{display:none!important}   /* no Player Tracker badge on the player's own pages (it covered the QR code) */
+html.pv #ptHomeBtn{display:none}   /* no Hub button on the player's own pages */
 #qrBig:not([hidden]){display:flex}   /* the big QR (tap the QR) */
 /* QR code button: black and white, with a blocky pixel font (Silkscreen) like the squares in a QR code. */
-html.pv .btn.qrBtn,.btn.qrBtn{background:#fff;color:#000;border:2px solid #000;outline:2px solid #fff;outline-offset:-5px;box-shadow:0 4px 14px rgba(0,0,0,.45);
-  font:700 17px/1 "Silkscreen",ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase;gap:10px}
-html.pv .btn.qrBtn:active,.btn.qrBtn:active{transform:translateY(1px)}
+html.pv #meBox .btn.qrBtn,.btn.qrBtn{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;gap:12px;color:#fff;
+  background:radial-gradient(circle at 1px 1px,rgba(255,255,255,.07) 1px,transparent 1.5px) 0 0/8px 8px,linear-gradient(180deg,#1c1c1c,#050505);
+  border:1.5px solid rgba(255,255,255,.9);box-shadow:0 4px 16px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.18);
+  font:700 17px/1 "Silkscreen",ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase}
+html.pv #meBox .btn.qrBtn svg,.btn.qrBtn svg{background:#fff;border-radius:5px;padding:3px;width:28px;height:28px;flex:none}
+html.pv #meBox .btn.qrBtn:active,.btn.qrBtn:active{transform:translateY(1px)}
 /* Rewards button: emerald (the table felt green), a soft gold edge, and a light sheen that sweeps across every few seconds. */
-html.pv .btn.rwBtn,.btn.rwBtn{position:relative;overflow:hidden;isolation:isolate;color:#fff;font-weight:800;letter-spacing:.04em;text-shadow:0 1px 2px rgba(0,0,0,.45);
+html.pv #meBox .btn.rwBtn,.btn.rwBtn{position:relative;overflow:hidden;isolation:isolate;color:#fff;font-weight:800;letter-spacing:.04em;text-shadow:0 1px 2px rgba(0,0,0,.45);
   background:linear-gradient(180deg,#1fa866 0%,#0f7a46 48%,#0a5a33 100%);border:1px solid rgba(227,182,74,.75);
   box-shadow:0 4px 16px rgba(16,185,129,.35),inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(0,0,0,.25)}
 .btn.rwBtn::after{content:"";position:absolute;inset:-20% auto -20% -60%;width:45%;z-index:-1;pointer-events:none;
   background:linear-gradient(105deg,transparent 0%,rgba(255,255,255,.08) 30%,rgba(255,255,255,.55) 50%,rgba(255,255,255,.08) 70%,transparent 100%);
   transform:skewX(-18deg);animation:rwShine 3.6s ease-in-out infinite}
 @keyframes rwShine{0%,55%{left:-60%}85%,100%{left:120%}}
-html.pv .btn.rwBtn:active,.btn.rwBtn:active{transform:translateY(1px);box-shadow:0 2px 8px rgba(16,185,129,.3),inset 0 1px 0 rgba(255,255,255,.2)}
+html.pv #meBox .btn.rwBtn:active,.btn.rwBtn:active{transform:translateY(1px);box-shadow:0 2px 8px rgba(16,185,129,.3),inset 0 1px 0 rgba(255,255,255,.2)}
 @media (prefers-reduced-motion:reduce){.btn.rwBtn::after{animation:none}}
 html.pv body:has(#player:not([hidden]))::before{content:"";position:fixed;inset:0;background:url(../images/edh-casino-logo.png) center/min(80vw,420px) no-repeat;opacity:.08;pointer-events:none;z-index:0}
 html.pv body:has(#player:not([hidden])) .wrap{z-index:1}
@@ -285,7 +288,7 @@ async function loadTables() {   // tables added or changed on the Floor page
       if (!t) continue;
       if (t.deleted) { delete TABLES[n]; continue; }
       const b = BASE_TABLES[n] || {}, seats = Array.isArray(t.seats) ? t.seats : b.seats;
-      if ((t.game || b.game) && seats) TABLES[n] = { game: t.game || b.game, seats, shape: t.shape || b.shape || "half" };
+      if ((t.game || b.game) && seats) TABLES[n] = { game: t.game || b.game, seats, shape: t.shape || b.shape || "half", ...(t.variant ? { gname: (t.stakes ? t.stakes + " " : "") + t.variant } : {}) };
     }
   } catch (e) {}
 }
@@ -761,8 +764,7 @@ let hrsOpen = false;  // player tapped "Hours today": their hours showing
 let rwOpen = false, rwOn = false, rwPromos = {}, rwAvail = {}, rwGiven = {};   // Rewards view on the player's page (Promotions data, loaded on first open)
 let disputeSent = false;   // player sent an hours dispute (kept so the page redraw doesn't lose it)
 let alOpen = false;   // alias screen open on the player's page
-/* Player Tracker mark at the bottom of the player's first box (the corner badge is hidden on player pages: it covered the QR code). */
-const PT_MARK = `<div style="display:flex;align-items:center;justify-content:center;gap:6px;margin-top:12px;opacity:.75;font:700 13px Arial,Helvetica,sans-serif;color:#fff"><img src="./img/dino-chip.svg" alt="" style="width:20px;height:20px">Player <span style="color:#0EA5A4">Tracker</span></div>`;
+const capName = n => String(n || "").replace(/(^|[\s\-'])([a-z])/g, (m, a, b) => a + b.toUpperCase());   // "israel sotelo" -> "Israel Sotelo" (only fills in capitals, never lowers)
 /* Rewards (player's page): what they have waiting to use, and what they've earned. Same data as the Promotions page. */
 function rwWatch() {
   if (rwOn) return; rwOn = true;
@@ -786,8 +788,9 @@ function renderPlayer() {
   if (!isPlayer(myCard)) { $("meBox").innerHTML = `<div class="who">Card not found</div><p class="note">Ask the floor for your link.</p>`; return; }
   const p = get(myCard), L = pubLists.items || [];
   const mine = L.map(g => ({ g, pos: g.cards.indexOf(myCard) + 1 })).filter(x => x.pos);
-  const st = p.status === "seated" ? `You're seated at seat ${p.seat}` : mine.length ? "You're on the list" : p.status === "wait" ? `You're on the list (#${
-    Object.values(state).filter(q => q.status === "wait" && q.waitAt <= p.waitAt).length})` : "You're logged out";
+  const tb = p.table || 1, tg = TABLES[tb] ? TABLES[tb].gname || TABLES[tb].game : "";
+  const st = p.status === "seated" ? `You're currently logged into ${tg ? esc(tg) + ", " : ""}table ${tb}, seat ${p.seat}` : mine.length ? "You're on the list" : p.status === "wait" ? `You're on the list (#${
+    Object.values(state).filter(q => q.status === "wait" && q.waitAt <= p.waitAt).length})` : "";   // logged out: nothing shown
   /* Join the list: games running now and interest lists, with how many are on each. Tap one to join or leave. */
   const pend = new Set([...(p.join || []), ...(p.leave || [])]);
   const gRow = g => { const pos = g.cards.indexOf(myCard) + 1;
@@ -805,15 +808,15 @@ function renderPlayer() {
     return;
   }
   if (rwOpen) { $("meBox").innerHTML = rewardsView(); return; }
-  $("meBox").innerHTML = `<div class="who" id="meName" style="cursor:pointer">${esc(nameOf(myCard))} <span style="font-size:.6em;-webkit-text-fill-color:var(--gold)">${meOpen ? "&#9652;" : "&#9662;"}</span></div><div class="card"${meOpen ? "" : " hidden"}>Card #${myCard} &middot; ${myAlias ? "Alias: " + esc(myAlias) + " " : ""}<a href="#" id="aliasEd" style="color:var(--gold)">${myAlias ? "change" : "add an alias"}</a></div>
-    <div class="status">${st}</div>
-    <div class="note" id="hrsTap" style="cursor:pointer">Hours today <span style="color:var(--gold)">${hrsOpen ? "&#9652;" : "&#9662;"}</span></div><div class="hrsWrap"${hrsOpen ? "" : " hidden"}><div class="hrs">${fmtHrs(liveMs(p))}</div><button class="btn ghost sm" id="hrsDispute" type="button"${disputeSent ? " disabled" : ""}>Dispute my hours</button> <span class="note" id="hrsMsg">${disputeSent ? "Sent. The floor will check your hours." : ""}</span></div>
+  $("meBox").innerHTML = `<div class="who" id="meName" style="cursor:pointer">${esc(capName(nameOf(myCard)))} <span style="font-size:.6em;-webkit-text-fill-color:var(--gold)">${meOpen ? "&#9652;" : "&#9662;"}</span></div><div class="card"${meOpen ? "" : " hidden"}>Card #${myCard} &middot; ${myAlias ? "Alias: " + esc(myAlias) + " " : ""}<a href="#" id="aliasEd" style="color:var(--gold)">${myAlias ? "change" : "add an alias"}</a></div>
+    ${st ? `<div class="status">${st}</div>` : ""}${p.status === "seated" && p.breakAt ? `<div class="note" style="margin:-10px 0 12px;color:#facc15;font-weight:700">Lobbying &middot; away from the table ${Math.max(1, Math.round((Date.now() - p.breakAt) / 60000))} min</div>` : ""}
+    <div class="note" id="hrsTap" style="cursor:pointer">Logged hours <span style="color:var(--gold)">${hrsOpen ? "&#9652;" : "&#9662;"}</span></div><div class="hrsWrap"${hrsOpen ? "" : " hidden"}><div class="hrs">${fmtHrs(liveMs(p))}</div><button class="btn ghost sm" id="hrsDispute" type="button"${disputeSent ? " disabled" : ""}>Dispute my hours</button> <span class="note" id="hrsMsg">${disputeSent ? "Sent. The floor will check your hours." : ""}</span></div>
     <div class="grid">
       <button class="btn" data-a="joinOpen" data-c="${myCard}">${joinOpen ? "Close" : mine.length ? "Lists" : "Join the list"}</button>${pick}
       <button class="btn qrBtn" id="qrLink"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#000" d="M2 2h8v8H2zm2 2v4h4V4zm10-2h8v8h-8zm2 2v4h4V4zM2 14h8v8H2zm2 2v4h4v-4zM5 5h2v2H5zm12 0h2v2h-2zM5 17h2v2H5zm9-3h2v2h-2zm2 2h2v2h-2zm2-2h2v2h-2zm2 2h2v2h-2zm-6 4h2v2h-2zm4 0h4v2h-4zm2-2h2v2h-2z"/></svg>QR code</button>
       <button class="btn rwBtn" data-a="rewards" data-c="${myCard}">Rewards</button>
       <button class="btn ghost" data-a="out" data-c="${myCard}" ${p.status === "out" ? "disabled" : ""}>Log out</button>
-    </div>${PT_MARK}`;
+    </div>`;
 }
 
 const profId = params.get("profile");
@@ -1418,6 +1421,7 @@ async function signInStart() {
     }
     siStep("Welcome!", "First time here. What's your name?", "Your name", "Get my code", async name => {
       if (!name) { $("siMsg").textContent = "Enter your name."; return; }
+      name = capName(name);   // saved with capitals: "israel sotelo" -> "Israel Sotelo"
       /* Then an alias (optional): what shows on the wait list screens instead of their name. */
       siStep("Pick an alias", "Optional. Shows on the wait list screens instead of your name. Leave it blank to skip.", "Alias (like Ace or Big Mike)", "Get my code", async al => {
         const alias = String(al || "").trim().slice(0, 20);
@@ -1443,7 +1447,7 @@ async function signInStart() {
       <input id="siUser" type="text" autocomplete="username" placeholder="Username (first and last name)" style="margin:10px 0 6px">
       <input id="siPass" type="tel" inputmode="numeric" autocomplete="current-password" placeholder="Password (your phone number)" style="margin:0 0 10px">
       <button class="btn" id="siGo" style="width:100%">Log in</button>
-      <button class="btn ghost" id="siNew" style="width:100%;margin-top:8px">New player? Sign up</button><p class="note" id="siMsg" style="color:#fca5a5"></p>${PT_MARK}`;
+      <button class="btn ghost" id="siNew" style="width:100%;margin-top:8px">New player? Sign up</button><p class="note" id="siMsg" style="color:#fca5a5"></p>`;
     const go = async () => {
       const u = norm($("siUser").value); let d = digitsOf($("siPass").value); if (d.length === 11 && d[0] === "1") d = d.slice(1);
       if (!u || d.length !== 10) { $("siMsg").textContent = "Enter your name and your 10-digit phone number."; return; }
@@ -1541,7 +1545,7 @@ document.addEventListener("click", e => {
 });
 if ($("notMe")) $("notMe").onclick = e => { e.preventDefault(); try { localStorage.removeItem("playerTracker.card"); } catch (x) {} location.href = withCasino(location.pathname + "?join"); };
 
-if (myCard) { $("player").hidden = false; start(); showMyQr(); maybeRequestSeat(); keepPortrait(); }
+if (myCard) { $("player").hidden = false; start(); showMyQr(); maybeRequestSeat(); keepPortrait(); loadTables().then(render); }   // tables: for the game name in "You're currently logged into …"
 else if (params.has("join") || params.has("me")) { signInStart(); keepPortrait(); }   // sign-in screen stays upright too
 else {
   /* Floor view: staff only. */
