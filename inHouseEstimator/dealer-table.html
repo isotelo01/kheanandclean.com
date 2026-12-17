@@ -36,11 +36,11 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidd
 #floorBar{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 10px);left:10px;z-index:30;display:flex;gap:8px;align-items:center}
 #floorBar[hidden]{display:none}
 /* Call buttons, bottom right: hold 2 s to call (stays lit), hold 2 s again to cancel. */
-#callBar{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 10px);right:10px;z-index:30;display:flex;gap:8px}
+#callBar{position:fixed;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translateX(-50%);z-index:30;display:flex;gap:8px}   /* top center of the screen */
 #callBar button{height:64px;padding:0 22px;border-radius:32px;border:1.5px solid var(--gold);background:rgba(11,18,32,.85);color:var(--gold);font:700 21px system-ui,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:8px}   /* bigger, with icons */
 #callBar svg{flex:none;pointer-events:none}
 #callBar button{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background-image:linear-gradient(var(--gold),var(--gold));background-repeat:no-repeat;background-size:0% 100%}
-#callBar button.hold{background-size:100% 100%;transition:background-size 2s linear;color:#000}   /* fills up while held */
+#callBar button.hold{background-size:100% 100%;transition:background-size 1.5s linear;color:#000}   /* fills up while held */
 #callBar button[data-qcall="floor"].on{background:#ef4444;border-color:#ef4444;color:#fff}
 #callBar button[data-qcall="chips"].on{background:#a855f7;border-color:#a855f7;color:#fff}
 #callBar button[data-qcall="service"].on{background:var(--gold);color:#000}
@@ -557,7 +557,7 @@ $("gear").onclick = () => showModal(`<div class="mt">Settings</div>
   <div class="note">${esc($("ttl").textContent)}</div>
   <div class="note" style="margin-top:14px">Change table</div><div class="tabs">${$("tabs").innerHTML}</div>
   <p style="margin:18px 0 0"><a class="btn ghost big" href="${FLOOR ? withCasino("./floor.html") : "./player-tracker-hub.html"}">&lsaquo; Back</a></p>`);
-/* Bottom-right call buttons: hold 2 seconds to call (button lights up and stays lit), hold 2 seconds again to cancel.
+/* Bottom-right call buttons: hold 1.5 seconds to call (button lights up and stays lit), tap it again to cancel.
    Lit = this table has an open call of that kind (the floor can also clear it from the floor plan). */
 let myCalls = {};
 const openCalls = k => Object.entries(myCalls).filter(([, c]) => c && c.kind === k && +c.t === +T && Date.now() - (c.at || 0) < 30 * 60000).map(([id]) => id);
@@ -566,11 +566,10 @@ onSnapshot(CALLREF, snap => { myCalls = snap.exists() ? snap.data() : {}; drawCa
 document.querySelectorAll("[data-qcall]").forEach(b => {
   let tm = null;
   const stop = () => { clearTimeout(tm); tm = null; b.classList.remove("hold"); };
-  b.addEventListener("pointerdown", e => { e.preventDefault(); b.classList.add("hold");
-    tm = setTimeout(() => { stop(); const k = b.dataset.qcall, ids = openCalls(k);
-      if (ids.length) { const upd = {}; ids.forEach(id => { upd[id] = deleteField(); }); setDoc(CALLREF, upd, { merge: true }).catch(fail); }
-      else setDoc(CALLREF, { ["c" + Date.now()]: { t: T, kind: k, at: Date.now() } }, { merge: true }).catch(fail);
-    }, 2000); });
+  b.addEventListener("pointerdown", e => { e.preventDefault(); const k = b.dataset.qcall, ids = openCalls(k);
+    if (ids.length) { const upd = {}; ids.forEach(id => { upd[id] = deleteField(); }); setDoc(CALLREF, upd, { merge: true }).catch(fail); return; }   // lit: one tap turns it off
+    b.classList.add("hold");
+    tm = setTimeout(() => { stop(); setDoc(CALLREF, { ["c" + Date.now()]: { t: T, kind: k, at: Date.now() } }, { merge: true }).catch(fail); }, 1500); });   // hold 1.5 seconds to call
   ["pointerup", "pointerleave", "pointercancel"].forEach(ev => b.addEventListener(ev, stop));
   b.addEventListener("contextmenu", e => e.preventDefault());
 });
