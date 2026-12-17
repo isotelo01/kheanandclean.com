@@ -453,7 +453,7 @@ export function startSim(dbIn, onStatus) {
           /* The main game never goes below 8: at 7 the must move sends one over, always.
              Once the list is gone, the games balance too: the main game also takes one whenever the must move has more players. */
           const listGone = !listOf(gid).some(([, v]) => !v.call), mainN = players(n).length;
-          if (!(mainN < 8 || (listGone && mainN < players(feeder).length))) break;
+          if (!(mainN < t.seats.length || (listGone && mainN < players(feeder).length))) break;   // the main game fills every seat from the must move
           const mm = players(feeder).filter(([, p]) => p.sim).sort((a, b) => (a[1].simPlayed || 0) - (b[1].simPlayed || 0))[0]; if (!mm) break;
           const [c, p] = mm; heatSet(feeder, p.seat, false); save(c, { ...p, table: +n, seat: s, simPlayed: Date.now() }); heatSet(n, s, true);
           log(c, "Moved from must move (Table " + feeder + ") to the main game, Table " + n + " seat " + s, { tb: +n, sn: s });
@@ -463,14 +463,29 @@ export function startSim(dbIn, onStatus) {
         if (isOpen(n) && t.mustMove && !isOpen(t.mmInto)) { const v = { mustMove: false, mmInto: "" }; tablelist[n] = { ...(tablelist[n] || {}), ...v }; setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail); t.mustMove = false; t.mmInto = 0; }   // main game broke: this one is the main game now
         /* Anyone on the list gets seated, top first: a player with a card sits as themselves; a name with no card
            (not a known customer yet) sits as a guest under that name. */
-        if (dealt(n) && !feeder) for (const s of freeSeats(n, t)) {
-          const nx = listOf(gid).find(([, v]) => !v.call && (v.card ? home(v.card) : !!v.name)); if (!nx) break;
-          delWait([nx[0]]);
-          if (nx[1].card) { sit(nx[1].card, n, s, t); continue; }
-          const id = "g" + now + "s" + n + "_" + s;
-          guests[id] = { t: +n, s, chair: +n === 1 ? s : n * 100 + s, start: now, end: null, to: null, n: nx[1].name, sim: true, simEnd: now + rnd(60, 180) * MIN };
-          setDoc(R("guests"), { [id]: guests[id] }, { merge: true }).catch(fail);
-          log("guest", nx[1].name + " (guest, from the list) sat down at table " + n + ", seat " + s, { tb: +n, sn: s });
+        /* No open seat while anyone's on the list. The floor pages them first (the Page light on the list), they walk
+           over in 1 to 4 minutes and sit. Walk-ins are paged first; if only callers are left, the next caller is paged
+           and shows up. Each open seat is held for one paged person. */
+        if (dealt(n)) {
+          const free = freeSeats(n, t), ok = v => v.card ? home(v.card) : !!v.name;
+          let k = 0;
+          for (const [id, v] of listOf(gid).filter(([, v]) => v.page && ok(v))) {   // paged (by the floor or here): sit when they get there
+            if (k >= free.length) break; const s = free[k++]; if (now < (v.simComeAt || (+v.page || now) + 2 * MIN)) continue;   // still walking over: seat held
+            delWait([id]);
+            if (v.card) { sit(v.card, n, s, t); continue; }
+            const gidN = "g" + now + "s" + n + "_" + s;
+            guests[gidN] = { t: +n, s, chair: +n === 1 ? s : n * 100 + s, start: now, end: null, to: null, n: v.name, sim: true, simEnd: now + rnd(60, 180) * MIN };
+            setDoc(R("guests"), { [gidN]: guests[gidN] }, { merge: true }).catch(fail);
+            log("guest", v.name + " (guest, from the list) sat down at table " + n + ", seat " + s, { tb: +n, sn: s });
+          }
+          while (k < free.length) {   // page the next ones for the seats still open
+            let nx = listOf(gid).find(([, v]) => !v.page && !v.call && ok(v)) || listOf(gid).find(([, v]) => !v.page && v.call && !v.simNoShow && ok(v));
+            if (!nx) break; k++;
+            const [id, v] = nx, upd = { page: now, simComeAt: now + rnd(1, 4) * MIN, ...(v.call ? { call: deleteField(), simArrive: deleteField() } : {}) };
+            wait[id] = { ...v, page: now, simComeAt: upd.simComeAt }; delete wait[id].call; delete wait[id].simArrive;
+            setDoc(R("waitlist"), { [id]: upd }, { merge: true }).catch(fail);
+            log(v.card || "guest", "Paged for table " + n + (v.name ? " (" + v.name + ")" : ""), { tb: +n });
+          }
         }
       }
       /* Callers: show up (Arrived: off the drop-off timer) or no-show (left to fall off after an hour). */
