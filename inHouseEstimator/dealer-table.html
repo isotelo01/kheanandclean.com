@@ -603,12 +603,31 @@ function openSeat(n) {
       <button class="btn bad huge" id="tBust" style="width:100%">Bust &middot; finishes ${ord(place)}</button><p class="note" id="tMsg"></p>`);
     $("tBust").onclick = () => {
       if (!confirm("Bust " + shortName(c) + "? They finish " + ord(place) + ".")) return;
-      const v = { out: Date.now(), place };
+      const v = { out: Date.now(), place, bt: T, bs: n };   // bt/bs: the table and seat they busted from (for Unbust)
       setDoc(doc(db, "playerTracker", "tournaments"), rep ? { [id]: { runs: { [date]: { players: { [c]: v } } } } } : { [id]: { players: { [c]: v } } }, { merge: true }).catch(fail);
       save(c, { ...p, status: "out", seat: null, since: null, breakAt: null, tourney: null, sim: null }, "Busted from " + (t.name || "the tournament") + " in " + ord(place) + " (table " + T + ", seat " + n + ")");
       closeModal();
     };
     return;
+  }
+  if (!c && !gu && TB.tourney) {   // empty seat at a tournament table: the last player busted from it, with Unbust
+    let last = null;
+    for (const [id, t] of Object.entries(tours)) {
+      const runs = t && t.repeat && t.repeat.type && t.repeat.type !== "once" ? Object.entries(t.runs || {}).map(([d, r]) => [d, (r && r.players) || {}]) : [["", (t && t.players) || {}]];
+      for (const [d, P] of runs) for (const [card, x] of Object.entries(P)) if (x && x.out && +x.bt === +T && +x.bs === +n && (!last || x.out > last.x.out)) last = { id, d, card, x, t, rep: !!d };
+    }
+    if (last) {
+      const nm = shortName(last.card);
+      showModal(`<div class="mt">Seat ${n}</div><p class="note" style="margin:4px 0 14px">Last player here: <b>${esc(nm)}</b>, busted ${last.x.place ? "in " + last.x.place + (["th", "st", "nd", "rd"][(last.x.place % 100 - 20) % 10] || ["th", "st", "nd", "rd"][last.x.place % 100] || "th") : ""} (${esc(last.t.name || "Tournament")})</p>
+        <button class="btn ok huge" id="tUnbust" style="width:100%">Unbust ${esc(nm)}</button>`);
+      $("tUnbust").onclick = () => {
+        const clr = { out: deleteField(), place: deleteField(), bt: deleteField(), bs: deleteField() };
+        setDoc(doc(db, "playerTracker", "tournaments"), last.rep ? { [last.id]: { runs: { [last.d]: { players: { [last.card]: clr } } } } } : { [last.id]: { players: { [last.card]: clr } } }, { merge: true }).catch(fail);
+        save(last.card, { ...get(last.card), status: "seated", table: T, seat: n, since: null, breakAt: null, waitAt: null, sim: null, tourney: last.id + "|" + (last.d || last.t.date || "") }, "Unbusted: back in " + (last.t.name || "the tournament") + " (table " + T + ", seat " + n + ")");
+        closeModal();
+      };
+      return;
+    }
   }
   if (!c && gu) {   // a guest is sitting here
     const g = guests[gu];
