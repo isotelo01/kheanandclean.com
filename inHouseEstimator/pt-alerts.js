@@ -36,7 +36,8 @@ export function buildAlerts({ alerts = {}, tx = {}, given = {}, calls = {}, fill
   }
   for (const p of Object.values(cashTotals(tx))) {
     const key = "b_" + day + "_" + p.c;
-    if (p.in >= S.mtl && !acked(key)) out.push({ key, kind: "mtl", c: p.c, n: p.n || nameOf(p.c), at: p.last || 0,
+    const guest = /^guest_/.test(p.c || ""), line = guest ? Math.min(S.mtl, S.guestDesc) : S.mtl;   // guests: description needed at the floor's guest line
+    if (p.in >= line && !acked(key)) out.push({ key, kind: "mtl", c: p.c, n: p.n || nameOf(p.c), at: p.last || 0, guest, needDesc: guest && p.in >= S.guestDesc,
       text: "Buy-ins today: " + usd(p.in) + (p.bigIn ? " (biggest " + usd(p.bigIn) + ")" : "") });
   }
   const rw = {};

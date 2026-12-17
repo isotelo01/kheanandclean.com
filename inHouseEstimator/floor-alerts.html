@@ -31,6 +31,8 @@
   <a class="back" data-p="player-tracker-hub.html" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a>
   <div class="top"><h1 id="ttl">Floor Alerts</h1><a class="btn sm" data-p="cage.html" href="./cage.html">Log a buy-in</a></div>
   <div class="box" id="list"><div class="empty">Loading…</div></div>
+  <div class="box" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px">Guests (no player's card) need a written description at
+    <input id="gdIn" type="text" inputmode="numeric" style="width:100px" placeholder="$3,000"> or more <button class="btn sm" id="gdSave">Save</button><span id="gdMsg" class="tx"></span></div>
 </div>
 <script type="module">
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
@@ -43,6 +45,9 @@ const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 const RUNNER = new URLSearchParams(location.search).has("runner"), ME = RUNNER ? "Chip runner" : "Floor";
 if (RUNNER) { $("ttl").textContent = "Chip Runner"; document.title = "Chip Runner"; }
 const TAG = { mtl: "MTL", fill: "Fill", cage: "Fill at cage", dcash: "Dealer cash", dispute: "Hours dispute", reward: "Big rewards" };
+/* A known player (they have a player's card: ID, name and number on file) vs a guest (card number "guest_..."). */
+const knownPlayer = a => !!a.c && !/^guest_/.test(a.c);
+const btnOf = a => a.kind === "mtl" && !a.needDesc ? "Done" : BTN[a.kind] || "Done";   // MTL: a description is only required for guests over the line
 const BTN = { mtl: "Write description", fill: "Send to cage", cage: "Delivered", dcash: "Cash picked up" };
 const A = doc(db, "playerTracker", ALERTS_DOC), FILLS = doc(db, "playerTracker", "fills"), CALLS = doc(db, "playerTracker", "calls");
 let cur = [], calls = {};
@@ -55,15 +60,29 @@ watchAlerts({ db, doc, onSnapshot, nameOf: c => ROSTER[c] || c, cb: list => {
   cur = list; document.title = (list.length ? "(" + list.length + ") " : "") + (RUNNER ? "Chip Runner" : "Floor Alerts");
   $("list").innerHTML = list.length ? list.map(a => `<div class="al ${a.kind}"><span class="tag ${a.kind}">${TAG[a.kind]}</span>
     <div class="mid"><div class="nm">${esc(a.n)}${a.c ? ` <span class="tx">#${esc(a.c)}</span>` : ""}</div><div class="tx">${esc(a.text)}${a.at ? " &middot; " + timeLabel(a.at) : ""}</div></div>
-    <button class="btn ${BTN[a.kind] ? "" : "ghost "}sm" data-done="${esc(a.key)}">${BTN[a.kind] || "Done"}</button></div>`).join("") : `<div class="empty">No alerts right now.</div>`;
+    ${a.kind === "mtl" && !a.needDesc ? `<button class="btn ghost sm" data-desc="${esc(a.key)}">Write description</button> ` : ""}<button class="btn ${btnOf(a) !== "Done" ? "" : "ghost "}sm" data-done="${esc(a.key)}">${btnOf(a)}</button></div>`).join("") : `<div class="empty">No alerts right now.</div>`;
 } });
 });
+/* Optional description (carded players, guests under the line): saved with the alert, doesn't clear it. */
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-desc]"); if (!b) return;
+  const a = cur.find(x => x.key === b.dataset.desc); if (!a) return;
+  const d = (prompt("Describe " + a.n + " (looks, clothes, anything that helps identify them):") || "").trim(); if (!d) return;
+  setDoc(A, { ["desc_" + a.key]: { d, by: ME, at: Date.now(), c: a.c, n: a.n } }, { merge: true }).then(() => { b.textContent = "Description saved"; b.disabled = true; }, () => alert("Couldn't save. Check the connection."));
+});
+/* The guest description line: the floor can change it (saved with the cage's cash settings). */
+const CASHREF = doc(db, "playerTracker", "cash");
+onAuthStateChanged(getAuth(), u => { if (u) onSnapshot(CASHREF, sn => { const v = sn.exists() ? sn.data() : {}; if (document.activeElement !== $("gdIn")) $("gdIn").value = "$" + Number(v.guestDesc ?? 3000).toLocaleString(); }, () => {}); });
+$("gdSave").onclick = () => { const v = +String($("gdIn").value).replace(/[^\d]/g, ""); if (!v) { $("gdMsg").textContent = "Enter a dollar amount."; return; }
+  setDoc(CASHREF, { guestDesc: v }, { merge: true }).then(() => { $("gdMsg").textContent = "Saved."; }, () => { $("gdMsg").textContent = "Couldn't save."; }); };
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-done]"); if (!b) return;
   const key = b.dataset.done, a = cur.find(x => x.key === key); if (!a) return;
   const bad = () => { b.disabled = false; alert("Couldn't save. Check the connection."); }, now = Date.now();
   let jobs;
-  if (a.kind === "mtl") {   // MTL: a description of the player is required
+  if (a.kind === "mtl" && !a.needDesc) {   // MTL: carded players (ID on file) and guests under the line clear with Done; a description is optional
+    jobs = [setDoc(A, { ["ack_" + key]: now }, { merge: true })];
+  } else if (a.kind === "mtl") {   // MTL for a guest over the line: a description is required
     const d = (prompt("Describe " + a.n + " (looks, clothes, anything that helps identify them):") || "").trim();
     if (!d) return;
     jobs = [setDoc(A, { ["desc_" + key]: { d, by: ME, at: now, c: a.c, n: a.n }, ["ack_" + key]: now }, { merge: true })];
