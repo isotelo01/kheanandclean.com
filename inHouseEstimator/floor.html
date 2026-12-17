@@ -118,6 +118,16 @@ body.moving #plan{outline:2px dashed var(--gold);outline-offset:-2px}
 #tbar .lbl{font-size:11px;color:var(--gold);text-transform:uppercase;letter-spacing:.08em;margin:0}
 #tbar .btns{display:flex;flex-wrap:wrap;gap:6px}
 #tbar .btn{padding:6px 11px;font-size:13px}
+/* Hover the words on a table (its name like BACCARAT, number, seats): they get bigger so they're easy to read */
+body:not(.moving) .ptbl text{transform-box:fill-box;transform-origin:center;transition:transform .12s}
+body:not(.moving) .ptbl text:hover{transform:scale(1.5);paint-order:stroke;stroke:#000;stroke-width:3px}
+#hoverTip{position:fixed;z-index:90;pointer-events:none;background:#E3B64A;color:#000;font:700 13px system-ui,sans-serif;padding:4px 10px;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.5);white-space:nowrap}
+#hoverTip[hidden]{display:none}
+/* Hover: the table menu's buttons (Dealer Control, Open table, ...) grow a little and light up, so they're easier to hit */
+#tbar .btn,#tbar .bub{transition:transform .12s,box-shadow .12s}
+#tbar .btn:hover,#tbar .bub:hover{transform:scale(1.12);box-shadow:0 0 0 2px var(--gold),0 4px 12px rgba(0,0,0,.5);position:relative;z-index:2}
+/* Hover a table on the floor plan: it lights up (a gold glow) so you know which one you'll open */
+body:not(.moving) .ptbl:not(.floorc):not(.chips):not(.svc):hover{filter:drop-shadow(0 0 10px rgba(227,182,74,.9)) brightness(1.15)}
 #tbar .sec a:not(.btn){color:#fff}
 #tbar .row{display:inline-flex;padding:0;border:0;gap:4px}
 #tbar .row .nm span{display:inline;margin-left:4px;font-size:12px}
@@ -670,6 +680,27 @@ $("plan").addEventListener("pointermove", e => {
     + (gy !== null || gyS !== null ? `<line x1="0" y1="${cy}" x2="${vb.width}" y2="${cy}" stroke="#E3B64A" stroke-width="1.5" stroke-dasharray="6 5" opacity=".8"/>` : "");
   d.g.setAttribute("transform", tblXf(d.pos));
 });
+/* Table menu links (Dealer Control, Table profile): the menu redraws when the room changes, which could swallow a click
+   between press and let go. So they go on press-and-release of the same link. Inside Floor Control's box, Dealer Control
+   opens in its own tab (it doesn't fit in the box). */
+let tbGo = "";
+$("tbar").addEventListener("pointerdown", e => { const a = e.target.closest("a[href]"); tbGo = a ? a.getAttribute("href") : ""; });
+$("tbar").addEventListener("click", e => { if (e.target.closest("a[href]")) e.preventDefault(); });
+$("tbar").addEventListener("pointerup", e => {
+  const a = e.target.closest("a[href]"), h = a ? a.getAttribute("href") : ""; if (!h || h !== tbGo) return; tbGo = "";
+  const url = /casino=/.test(h) ? h : withCasino(h);
+  if (window.self !== window.top) window.open(url, "_blank"); else location.href = url;
+});
+/* Hover a table: a small label says what a tap does (open or close it, or clear a flashing call). Mouse only. */
+const hoverTip = document.createElement("div"); hoverTip.id = "hoverTip"; document.body.appendChild(hoverTip);
+$("plan").addEventListener("mousemove", e => {
+  const g = e.target.closest && e.target.closest(".ptbl");
+  if (!g || moveMode || planDrag) { hoverTip.hidden = true; return; }
+  const n = +g.dataset.tbl, flash = FLASH.some(k => callsAt(n, k).length), open = !!(tables[n] && tables[n].open);
+  hoverTip.textContent = flash ? "Tap to clear the call" : e.target.closest("[data-felt]") ? (open ? "Tap to close Table " + n : "Tap to open Table " + n) : "Tap for Table " + n + "'s menu";
+  hoverTip.hidden = false; hoverTip.style.left = e.clientX + 14 + "px"; hoverTip.style.top = e.clientY + 14 + "px";
+});
+$("plan").addEventListener("mouseleave", () => { hoverTip.hidden = true; });
 const endPlanDrag = e => {
   const d = planDrag; if (!d) return; planDrag = null;
   { const gl = $("plan").querySelector("#snapGuides"); if (gl) gl.remove(); }   // guide lines go away when you let go
