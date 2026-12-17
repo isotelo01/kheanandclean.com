@@ -173,7 +173,7 @@ import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { autoPayHourly, waitingFor, hourlyAmt } from "./promo-auto.js";   // promotions on the floor
 import { tgPath, tgBackPath, tgRailPath, rrPt, evenAng } from "./pt-tables.js";   // master table shapes
-import { ROSTER, DEALERS, CASINO, casinoDoc, withCasino, openGameNames, liveLists, expired } from "./pt-people.js";
+import { ROSTER, TEST_ALIAS, DEALERS, CASINO, casinoDoc, withCasino, openGameNames, liveLists, expired } from "./pt-people.js";
 import { startSim } from "./pt-sim.js";
 import { pg, setPg, pgName, pgAll, stakesFor, STAKES_NL, mountPgMenu } from "./pg-menu.js";   // the Games menu (poker and table games)   // 200 test players, 10 test dealers
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
@@ -299,7 +299,13 @@ let promos = {}, avail = {}, given = {}, promoSeen = null, toastT = 0;
 const PROMREF = doc(db, "playerTracker", "promos"), AVAILREF = doc(db, "playerTracker", "promoAvail"), GIVEREF = doc(db, "playerTracker", "promoGiven");
 const gameOf = n => { const t = TABLES[n]; return !t ? "" : t.tourney ? "Tournament" : t.variant ? "Poker" : t.game; };   // tournament tables get no hourly money
 const money = v => "$" + (+v || 0).toFixed(2).replace(/\.00$/, "");
-const shortNm = c => { const w = String(nameOf(c)).trim().split(/\s+/); return w.length > 1 ? w[0] + " " + w[w.length - 1][0].toUpperCase() + "." : w[0]; };   // first name + last initial
+/* Players show by alias when they have one; tap the name (or open their profile) to see the real name. */
+const aliasOf = c => (roster[c] && roster[c].alias) || (profiles[c] && profiles[c].alias) || TEST_ALIAS[c] || "";
+const showNm = c => esc(aliasOf(c) || nameOf(c));
+const realTap = c => aliasOf(c) ? ` data-real="${esc(nameOf(c))}" data-alias="${esc(aliasOf(c))}" title="Tap to see the real name" style="cursor:pointer"` : "";
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-real]"); if (!b || b.closest("a")) return;
+  b.textContent = b.textContent === b.dataset.real ? b.dataset.alias : b.dataset.real; });
+const shortNm = c => { if (aliasOf(c)) return aliasOf(c); const w = String(nameOf(c)).trim().split(/\s+/); return w.length > 1 ? w[0] + " " + w[w.length - 1][0].toUpperCase() + "." : w[0]; };   // first name + last initial
 function drawPromos() {
   autoPayHourly({ state, promos, given, gameOf, isPlayer, nameOf, setDoc, GIVEREF, fail });
   const rows = waitingFor({ state, promos, avail, gameOf });
@@ -405,7 +411,7 @@ function draw() {
     const feeders = tb.mustMove ? [n] : Object.keys(TABLES).filter(k => TABLES[k].mustMove && String(TABLES[k].mmInto) === String(n)).map(Number);
     const moveOrder = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && feeders.includes(p.table || 1) && isPlayer(c)).sort((a, b) => atMs(b[1]) - atMs(a[1]));
     const mmList = feeders.length ? `<div class="sec"><div class="lbl">${tb.mustMove ? "Move order (longest here moves first)" : "Coming from must move (next first)"}</div>
-      ${moveOrder.length ? moveOrder.map(([c, p], i) => `<div class="row"><div class="nm"><b>${i + 1}. ${esc(nameOf(c))}</b><span>Table ${p.table || 1} seat ${p.seat} &middot; ${hm(atMs(p))} at the table${i === 0 ? " &middot; <b style=\"color:var(--gold)\">moves next</b>" : ""}</span></div></div>`).join("") : `<span class="hint">Nobody seated at the must-move game.</span>`}</div>` : "";
+      ${moveOrder.length ? moveOrder.map(([c, p], i) => `<div class="row"><div class="nm"><b>${i + 1}. <span${realTap(c)}>${showNm(c)}</span></b><span>Table ${p.table || 1} seat ${p.seat} &middot; ${hm(atMs(p))} at the table${i === 0 ? " &middot; <b style=\"color:var(--gold)\">moves next</b>" : ""}</span></div></div>`).join("") : `<span class="hint">Nobody seated at the must-move game.</span>`}</div>` : "";
     { const h = `<div class="tph"><h3>Table ${n} &middot; ${esc(tblLabel(tb))}${tb.mustMove ? ` &middot; Must move${tb.mmInto && TABLES[tb.mmInto] ? " &rarr; Table " + esc(tb.mmInto) : ""}` : ""}</h3>
         <span class="tag" style="${open ? "background:var(--ok);color:#000" : "background:#5a1d1d"}">${open ? "Open" : "Closed"}</span>
         <button class="x" data-ta="x" aria-label="Close" title="Close">&times;</button></div>
@@ -417,7 +423,7 @@ function draw() {
         <button class="btn ghost" data-ta="edit">&#9998; Edit table</button></div>
       <div class="info"><span><span class="lbl">Dealer</span> ${dealer ? `<a href="./player-tracker.html?profile=${encodeURIComponent(dealer[0])}">${esc(nameOf(dealer[0]))}</a>` : `<span class="hint">None</span>`}</span>
         <span><span class="lbl">Seated</span> ${players.length + gs.length}/${tb.seats.length}</span></div>
-      ${players.length ? `<div class="sec">${players.map(([c, p]) => `<div class="row"><div class="nm"><a href="./player-tracker.html?profile=${encodeURIComponent(c)}"><b>${esc(nameOf(c))}</b></a>
+      ${players.length ? `<div class="sec">${players.map(([c, p]) => `<div class="row"><div class="nm"><a href="./player-tracker.html?profile=${encodeURIComponent(c)}" title="${esc(nameOf(c))}"><b>${showNm(c)}</b></a>
           <span>Seat ${p.seat} &middot; ${p.breakAt ? "on break " + ago(p.breakAt) : "seated " + ago(p.since || Date.now())}</span></div></div>`).join("")}</div>` : ""}
       ${gs.length ? `<div class="sec">${gs.map(g => `<div class="row"><div class="nm"><b style="color:#d8b4fe">Guest</b>
           <span>Seat ${g.s} &middot; sitting ${ago(g.start)}</span></div></div>`).join("")}</div>` : ""}

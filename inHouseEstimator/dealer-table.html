@@ -135,7 +135,7 @@ input{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-ra
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, arrayUnion, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { ROSTER, DEALERS, CASINO, casinoDoc, withCasino, chairForSeat, clockStart } from "./pt-people.js";   // 200 test players, 10 test dealers
+import { ROSTER, TEST_ALIAS, DEALERS, CASINO, casinoDoc, withCasino, chairForSeat, clockStart } from "./pt-people.js";   // 200 test players, 10 test dealers
 import { cashSettings, gameDay, cashDocName, newId, usd, cashTotals, cashLevel, LEVEL_TEXT, LEVEL_COLOR, DEALER_MAX } from "./pt-cash.js";   // buy-ins for Title 31
 const FLOOR = new URLSearchParams(location.search).has("floor");   // opened from the Floor page: floor-man extras
 if (FLOOR) { document.getElementById("floorBar").hidden = false; document.getElementById("floorBack").href = withCasino(window.self !== window.top ? "./floor.html?embed=1" : "./floor.html"); }   // inside Floor Control: back to the small floor plan
@@ -246,6 +246,12 @@ const seatXY = k => {   // k = 0-based position in TB.seats
   const a = Math.PI * ((k + 1) / (TB.seats.length + 1));
   return flip(cx + Math.cos(a) * (r - 38), cy + Math.sin(a) * (r - 38));
 };
+/* NFC chip spot for testing: a dot on the rail behind each seat (same angle as the seat, out at the rail). */
+const nfcXY = k => {
+  if (TB.shape === "oval") { const a = -Math.PI / 2 + (k + 1) * 2 * Math.PI / (TB.seats.length + 1); return flip(OX + Math.cos(a) * (OW + 4), OY + Math.sin(a) * (OH + 4)); }
+  const a = Math.PI * ((k + 1) / (TB.seats.length + 1));
+  return flip(cx + Math.cos(a) * (r - 10), cy + Math.sin(a) * (r - 10));
+};
 /* Redraw the table without flashing: the table itself (felt picture, rail, logo) is only rebuilt when it changes;
    the live part (seats, names, times) is redrawn on its own. */
 function paintTbl(svg, base, dyn) {
@@ -325,6 +331,8 @@ function draw() {
          + `<text x="${x}" y="${ty + 12}" fill="${q.breakAt ? seatColor(q) : "rgba(255,255,255,.8)"}" font-size="10" text-anchor="middle">${q.breakAt ? "Break " + fmtHrs(Date.now() - q.breakAt) : fmtHrs(seatedMs(q))}</text>`;
     }
   });
+  TB.seats.forEach((i, k) => { const [x, y] = nfcXY(k);   // NFC dots (testing): tap one for that seat's sign-in QR and link
+    s += `<g data-nfc="${i}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="11" fill="transparent"/><circle cx="${x}" cy="${y}" r="4.5" fill="#60a5fa" stroke="#fff" stroke-width="1.2"/></g>`; });
   paintTbl($("tbl"), base, s.slice(base.length));
   /* Seat requests for this table: a speech bubble pops out of that seat number; dealer taps Seat or No.
      One bubble per seat (the earliest request). It only pops in the first time it shows. */
@@ -501,10 +509,22 @@ function showDrop() {
   try { draw(); } catch (e) {}
 }
 let dragEndAt = 0;   // right after a drag (move/swap), the click that follows is ignored so no seat menu pops open
-$("tbl").addEventListener("click", e => { if (Date.now() - dragEndAt < 500) return; const g = e.target.closest("[data-seat]"); if (g) openSeat(+g.dataset.seat); });
+$("tbl").addEventListener("click", e => { if (Date.now() - dragEndAt < 500) return;
+  const nf = e.target.closest("[data-nfc]"); if (nf) { openNfc(+nf.dataset.nfc); return; }
+  const g = e.target.closest("[data-seat]"); if (g) openSeat(+g.dataset.seat); });
+/* NFC dot (testing): the seat's sign-in link as a QR code, and the link itself to tap. This is what the seat's NFC chip will hold. */
+function openNfc(n) {
+  const url = location.origin + location.pathname.replace(/dealer-table(\.html)?$/, "player-tracker.html") + "?join&t=" + T + "&s=" + n + "&casino=" + CASINO;
+  showModal(`<div class="mt">NFC chip &middot; Table ${T}, seat ${n}</div><div style="text-align:center"><div id="nfcQr" style="display:inline-block;background:#fff;padding:10px;border-radius:8px;margin:8px 0"></div>
+    <p style="margin:6px 0 0;word-break:break-all"><a href="${esc(url)}" target="_blank" style="color:var(--gold)">${esc(url)}</a></p></div>`);
+  if (window.QRCode) new QRCode($("nfcQr"), { text: url, width: 220, height: 220, colorDark: "#000000", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
+  else $("nfcQr").textContent = url;
+}
 
 /* Players show as first name + last initial on Dealer Control ("John S."); logs keep the full name. Hoisted so draw() can use it. */
-function shortName(c) { const w = String(nameOf(c) || "").trim().split(/\s+/); return w.length > 1 ? w[0] + " " + w[w.length - 1][0].toUpperCase() + "." : w[0] || ""; }
+/* Names on screen: the player's alias if they have one, otherwise first name and last initial. (Cash records keep the real name.) */
+const aliasOf = c => (roster[c] && roster[c].alias) || (profiles[c] && profiles[c].alias) || TEST_ALIAS[c] || "";
+function shortName(c) { const al = aliasOf(c); if (al) return al; const w = String(nameOf(c) || "").trim().split(/\s+/); return w.length > 1 ? w[0] + " " + w[w.length - 1][0].toUpperCase() + "." : w[0] || ""; }
 /* ---- seat menu ---- */
 let scanStream = null, scanRaf = 0, menuSeat = 0, scanGen = 0;   // scanGen: each new scan cancels any older one still opening the camera
 function showModal(html) { $("mbody").innerHTML = html; $("mclose").parentElement.hidden = false; $("modal").hidden = false; }
