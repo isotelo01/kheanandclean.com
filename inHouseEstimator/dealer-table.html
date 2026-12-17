@@ -405,8 +405,8 @@ function tableDeco(d) {
     + `<text x="200" y="${y + 17}" fill="var(--gold)" font-size="11" font-weight="700" text-anchor="middle">${esc(d ? nameOf(d) : "NO DEALER")}</text>`;
   if (TB.shape === "oval") {
     /* Poker: the game and its stakes posted on the felt, e.g. NO-LIMIT HOLD'EM, then $1/$2 under it. */
-    const gm = (TB.variant || TB.game).toUpperCase(), lg = gm.length > 14;
-    const stakes = TB.stakes ? TB.stakes.split("/").map(x => "$" + x).join("/") : "";
+    const gm = (TB.tourney ? "Tournament" : TB.variant || TB.game).toUpperCase(), lg = gm.length > 14;
+    const stakes = TB.stakes && !TB.tourney ? TB.stakes.split("/").map(x => "$" + x).join("/") : "";
     const dy = 2 * FY - (OY - OH - 15) + 6;   // just past the thin dealer rail
     const dlr = `<rect x="150" y="${dy}" width="100" height="22" rx="6" fill="#222" stroke="var(--gold)"/>`
       + `<text x="200" y="${dy + 15}" fill="var(--gold)" font-size="${d && nameOf(d).length > 14 ? 9 : 11}" font-weight="700" text-anchor="middle">${esc(d ? nameOf(d) : "NO DEALER")}</text>`;
@@ -416,12 +416,23 @@ function tableDeco(d) {
       + (stakes ? `<text x="200" y="${2 * FY - OY + 54}" fill="var(--gold)" font-size="24" font-weight="800" text-anchor="middle" filter="url(#numSh)">${esc(stakes)}</text>` : "")
       + (() => { const gi = gameInfo(); let y = 2 * FY - OY + (stakes ? 70 : 46); let t = "";   // buy-ins, then the drop, small and centered under the stakes
           for (const line of [gi.buy, gi.tiers ? "" : gi.drop]) if (line) { t += `<text x="200" y="${y}" fill="rgba(255,255,255,.85)" font-size="${line.length > 30 ? 8 : 10}" font-weight="700" text-anchor="middle">${esc(line)}</text>`; y += 11; }
-          if (gi.tiers) t += dropGrid(gi.tiers, y);
+          if (gi.tiers) { t += dropGrid(gi.tiers, y); y += 11 + (gi.tiers.some(x => +x.jp) ? 11 : 0); }
+          const sd = suggestedDrop(gi.tiers);   // what to drop right now, from the players seated
+          if (sd) t += `<text x="200" y="${y + 6}" fill="var(--gold)" font-size="12" font-weight="800" text-anchor="middle">Suggested drop ${esc(sd)}</text>`;
           return t; })();
   }
   return dealerBox(2 * FY - (cy - 24))
     + `<image href="../images/edh-casino-logo.png" x="${cx - 30}" y="${2 * FY - cy - 84}" width="60" height="47" opacity=".9"/>`
     + label(2 * FY - cy - 20);
+}
+/* Suggested drop (poker cash games only): the drop tier for the players seated now (on break doesn't count).
+   Fewer players than the first tier uses the first tier; more than the last uses the last. */
+function suggestedDrop(tiers) {
+  if (!tiers || !tiers.length || TB.tourney) return "";
+  const n = Object.keys(state).filter(c => isPlayer(c) && onT(state[c]) && !state[c].breakAt).length;
+  if (!n) return "";
+  const t = tiers.filter(x => x.p <= n).pop() || tiers[0];
+  return money(t.drop || 0) + (+t.jp ? " + " + money(t.jp) + " jackpot" : "");
 }
 /* Poker drop by players, each tier in its own parentheses with the player count in blue:
      DROP (4 $1) (5 $2) (6 $4) (7 $5)
@@ -447,7 +458,7 @@ let gProfs = {}, gCustom = {};
 const money = v => "$" + (+v % 1 ? (+v).toFixed(2) : +v);
 function gameInfo() {
   const out = { drop: "", buy: "" };
-  if (!TB) return out;
+  if (!TB || TB.tourney) return out;   // tournament table: no drop
   if (TB.variant) {   // poker: profile key is gameId|stakes
     const id = Object.keys(POKER_GAMES).find(k => POKER_GAMES[k] === TB.variant) || Object.keys(gCustom).find(k => gCustom[k] && gCustom[k].name === TB.variant) || "";
     const p = gProfs[id + "|" + (TB.stakes || "")] || {}, mode = p.dropMode || (p.dropPct ? "pct" : "players");
@@ -766,7 +777,7 @@ onAuthStateChanged(getAuth(app), async u => {
       if (!t) continue;
       if (t.deleted) { delete TABLES[n]; continue; }
       const b = BASE_TABLES[n] || {}, seats = Array.isArray(t.seats) ? t.seats : b.seats;
-      if ((t.game || b.game) && seats) TABLES[n] = { game: t.game || b.game, seats, shape: t.shape || b.shape || "half", variant: t.variant || "", stakes: t.stakes || "" };
+      if ((t.game || b.game) && seats) TABLES[n] = { game: t.game || b.game, seats, shape: t.shape || b.shape || "half", variant: t.variant || "", stakes: t.stakes || "", tourney: !!t.tourney };
     }
   } catch (e) {}
   T = pickT(); TB = TABLES[T];

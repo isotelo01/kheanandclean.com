@@ -205,7 +205,7 @@ const PLANREF = doc(db, "playerTracker", "floorplan");    // where each table si
 const PGREF = doc(db, "playerTracker", "pokergames");    // poker games list: { fav: { id: true }, custom: { id: { name, at } } }
 const makingList = new Set();   // lists being made for open tables (so a redraw doesn't make two)
 /* What a table is called: a poker table with a game picked shows stakes + game, e.g. "1/2 No-Limit Hold'em". */
-const tblLabel = tb => tb.variant ? (tb.stakes ? tb.stakes + " " : "") + tb.variant : tb.game;
+const tblLabel = tb => tb.tourney ? "Tournament" : tb.variant ? (tb.stakes ? tb.stakes + " " : "") + tb.variant : tb.game;
 const BLDREF = doc(db, "playerTracker", "building");      // building outline drawn with the room measurer's sketch tool (feet)
 const FT_PX = 16;   // floor plan units per foot (a table with its chairs is about 12 ft across)
 
@@ -224,7 +224,7 @@ function buildTables() {   // tables 1-5, changed by the floor's edits, plus add
     if (!t) continue;
     if (t.deleted) { delete T[n]; continue; }
     const b = BASE_TABLES[n] || {}, seats = Array.isArray(t.seats) ? t.seats : b.seats;
-    if ((t.game || b.game) && seats) T[n] = { game: t.game || b.game, seats, shape: t.shape || b.shape || "half", variant: t.variant || "", stakes: t.stakes || "", mustMove: !!t.mustMove, mmInto: t.mmInto || "" };
+    if ((t.game || b.game) && seats) T[n] = { game: t.game || b.game, seats, shape: t.shape || b.shape || "half", variant: t.variant || "", stakes: t.stakes || "", mustMove: !!t.mustMove, mmInto: t.mmInto || "", tourney: !!t.tourney };
   }
   TABLES = T;
 }
@@ -288,7 +288,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">
 /* ---- Promotions: who's logged in with what, hourly money paid automatically, pop-up when someone sits down ---- */
 let promos = {}, avail = {}, given = {}, promoSeen = null, toastT = 0;
 const PROMREF = doc(db, "playerTracker", "promos"), AVAILREF = doc(db, "playerTracker", "promoAvail"), GIVEREF = doc(db, "playerTracker", "promoGiven");
-const gameOf = n => { const t = TABLES[n]; return !t ? "" : t.variant ? "Poker" : t.game; };
+const gameOf = n => { const t = TABLES[n]; return !t ? "" : t.tourney ? "Tournament" : t.variant ? "Poker" : t.game; };   // tournament tables get no hourly money
 const money = v => "$" + (+v || 0).toFixed(2).replace(/\.00$/, "");
 const shortNm = c => { const w = String(nameOf(c)).trim().split(/\s+/); return w.length > 1 ? w[0] + " " + w[w.length - 1][0].toUpperCase() + "." : w[0]; };   // first name + last initial
 function drawPromos() {
@@ -386,6 +386,7 @@ function draw() {
         ${[...new Set([...favIds.map(pgName), ...(cur ? [cur] : [])])].map(g => `<option${g === cur ? " selected" : ""}>${esc(g)}</option>`).join("")}</select>
         ${cur ? `<div class="lbl">Pick the stakes</div><div class="bubs">${[...new Set([...(curId ? stakesFor(curId) : STAKES_NL), ...(tb.stakes ? [tb.stakes] : [])])]
           .map(st => `<button class="bub${st === tb.stakes ? " on" : ""}" data-tstk="${n}" data-st="${st}">${st}</button>`).join("")}</div>` : ""}
+        <div class="lbl">Tournament table</div><div class="btns"><button class="btn ${tb.tourney ? "" : "ghost"}" data-ttour="${n}">${tb.tourney ? "Tournament: On" : "Make tournament table"}</button></div>
         <div class="lbl">Must move</div><div class="btns"><button class="btn ${tb.mustMove ? "" : "ghost"}" data-tmm="${n}">${tb.mustMove ? "Must move: On" : "Make must move"}</button></div>
         ${tb.mustMove ? `<div class="lbl">Feeds into (main game)</div><select data-tmmi="${n}"><option value="">Pick the main game table</option>
           ${Object.keys(TABLES).filter(k => +k !== n && ovalGame(TABLES[k].game)).map(k => `<option value="${k}"${String(tb.mmInto) === k ? " selected" : ""}>Table ${k} &middot; ${esc(tblLabel(TABLES[k]))}</option>`).join("")}</select>` : ""}</div>` : "";
@@ -537,6 +538,14 @@ document.addEventListener("change", e => {
   const stakes = v && id && stakesFor(id).includes(old) ? old : "";   // keep the stakes if the new game has them
   list[n] = { ...(list[n] || {}), variant: v, stakes }; buildTables();
   setDoc(LISTREF, { [n]: { variant: v, stakes } }, { merge: true }).catch(fail);
+  draw();
+});
+/* Tournament table: no drop on Dealer Control and no hourly money. Saved on the table (tablelist) as tourney. */
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-ttour]"); if (!b) return;
+  const n = +b.dataset.ttour, tourney = !(TABLES[n] || {}).tourney;
+  list[n] = { ...(list[n] || {}), tourney }; buildTables();
+  setDoc(LISTREF, { [n]: { tourney } }, { merge: true }).catch(fail);
   draw();
 });
 /* Must move: the floor makes any poker table a must-move game, then picks the main game table it feeds into.

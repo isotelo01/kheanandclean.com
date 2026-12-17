@@ -66,6 +66,11 @@ td.r,th.r{text-align:right;white-space:nowrap}
 .set{display:grid;grid-template-columns:minmax(0,1fr) 170px;gap:10px;align-items:center;margin-bottom:12px}
 .warnline{color:var(--bad);font-weight:700;margin-bottom:10px}
 h2{font-size:18px;margin:20px 0 8px;color:var(--gold)}
+.part{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.bal{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.bal b{font-size:26px;color:var(--ok)}
+.tsu{display:flex;gap:8px}
+.tsu select{flex:1;min-width:0}
 @media (max-width:560px){.tot b{font-size:24px}.set{grid-template-columns:1fr}}
 @media print{
   body{background:#fff;color:#000;padding:0}
@@ -84,7 +89,7 @@ h2{font-size:18px;margin:20px 0 8px;color:var(--gold)}
   <div class="top"><h1>Cage</h1></div>
   <div class="warnline" id="warn" hidden>Not syncing with the server.</div>
   <div class="daybar"><button class="btn ghost sm" id="prev">&lsaquo;</button><b id="dayLbl"></b><button class="btn ghost sm" id="next">&rsaquo;</button><button class="btn sm" id="todayBtn" hidden>Today</button><span class="hint" id="dayHrs"></span></div>
-  <div class="chips noprint" id="tabs"><button class="chip on" data-tab="cage">Cage</button><button class="chip" data-tab="sar">Suspicious activity</button><button class="chip" data-tab="report">Daily report</button><button class="chip" data-tab="set">Settings</button></div>
+  <div class="chips noprint" id="tabs"><button class="chip on" data-tab="cage">Cage</button><button class="chip" data-tab="acct">Player accounts</button><button class="chip" data-tab="sar">Suspicious activity</button><button class="chip" data-tab="report">Daily report</button><button class="chip" data-tab="set">Settings</button></div>
   <div class="who noprint"><span class="lbl">Your name</span><input id="who" placeholder="Who is entering this" autocomplete="off" maxlength="40"></div>
 
   <!-- Cage: look a player up, enter cash in or cash out -->
@@ -99,6 +104,17 @@ h2{font-size:18px;margin:20px 0 8px;color:var(--gold)}
         <input id="amt" inputmode="decimal" placeholder="Exact amount" autocomplete="off">
         <div class="two"><button class="btn" id="sold">Chips sold<br>(cash in)</button><button class="btn ghost" id="cashed">Chips cashed<br>(cash out)</button></div>
         <div id="msg"></div>
+        <!-- Player account (front money): cash left at the cage. Deposits count as cash in, withdrawals as cash out. -->
+        <div class="part">
+          <div class="bal"><span class="lbl">Player account</span><b id="aBal">$0</b></div>
+          <div class="two"><button class="btn ghost" id="dep">Deposit<br>(cash in)</button><button class="btn ghost" id="wd">Withdraw<br>(cash out)</button></div>
+        </div>
+        <!-- Shortcut: sign this player up for a tournament -->
+        <div class="part">
+          <div class="lbl">Tournament sign-up</div>
+          <div class="tsu"><select id="tPick"></select><button class="btn ok" id="tGo">Sign up</button></div>
+          <div class="hint" id="tMsg"></div>
+        </div>
       </div>
       <div class="hint" id="pastNote" hidden>This is an earlier game day. Tap Today to enter cash.</div>
       <div class="lbl" style="margin-top:12px">This game day</div>
@@ -106,6 +122,11 @@ h2{font-size:18px;margin:20px 0 8px;color:var(--gold)}
     </div>
     <input id="q" type="search" placeholder="Find a player: name, card # or phone" autocomplete="off" style="margin-bottom:12px">
     <div class="box" id="hitsBox"><div class="lbl" id="hitsLbl"></div><div id="hits"></div></div>
+  </section>
+
+  <!-- Player accounts: everyone with money left at the cage -->
+  <section id="tab-acct" hidden>
+    <div class="box"><div class="bal"><span class="lbl">Held at the cage</span><b id="aTotal">$0</b></div><div id="aList"></div></div>
   </section>
 
   <!-- Suspicious activity: the day's notes -->
@@ -143,7 +164,7 @@ h2{font-size:18px;margin:20px 0 8px;color:var(--gold)}
 <script type="module">
 import { doc as fsDoc, arrayUnion } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { CASINO, CASINO_NAME, ROSTER, TEST_PHONES, casinoDoc } from "./pt-people.js";
-import { db, setDoc, sub, esc, $, ROSTREF, PROFREF } from "./tourney.js";
+import { db, setDoc, sub, esc, $, ROSTREF, PROFREF, TREF, occurrences, view, playerPatch, keyLabel, entries } from "./tourney.js";
 import { cashSettings, gameDay, dayBounds, shiftDay, cashDocName, newId, parseAmount, usd, hourLabel, dayLabel, timeLabel, cashTotals, cashLevel, playerLevel, onLog, LEVEL_TEXT, CTR } from "./pt-cash.js";
 
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
@@ -175,14 +196,67 @@ $("todayBtn").onclick = () => setDay(today());
 setInterval(() => { if (follow && day !== today()) setDay(today()); }, 30000);   // the game day rolled over
 
 /* ---- tabs ---- */
-const TABS = ["cage", "sar", "report", "set"];
+const TABS = ["cage", "acct", "sar", "report", "set"];
 function setTab(t) { tab = TABS.includes(t) ? t : "cage"; document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   TABS.forEach(x => { $("tab-" + x).hidden = x !== tab; }); try { history.replaceState(null, "", "#" + tab); } catch (e) {} draw(); }
 $("tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) setTab(b.dataset.tab); };
 
+/* ---- Player accounts (front money): playerTracker/accounts { card: { id: { k: "dep" | "wd", a, at, who, void } } }
+   Each deposit or withdrawal is also a cash in / cash out on the game day (same id), so it counts toward the MTL. ---- */
+const ACCREF = R("accounts");
+let accounts = {}, tours = {};
+const balOf = c => Object.values(accounts[c] || {}).reduce((x, e) => e && !e.void ? x + (e.k === "wd" ? -e.a : +e.a) : x, 0);
+const whereOf = t => t.acct ? (t.acct === "wd" ? "Account withdrawal" : "Account deposit") : t.by === "dealer" || t.tb ? "Table " + esc(t.tb || "?") + (t.sn ? ", seat " + esc(t.sn) : "") : "Cage";
+function drawAcct() {
+  const A = Object.keys(accounts).map(c => [c, balOf(c)]).filter(([, b]) => b).sort((a, b) => b[1] - a[1]);
+  $("aTotal").textContent = usd(A.reduce((x, [, b]) => x + b, 0));
+  $("aList").innerHTML = A.length ? A.map(([c, b]) => `<div class="hit" data-ac="${esc(c)}"><div class="nm"><b>${esc(nameOf(c))}</b><span>#${esc(c)}</span></div><div class="amt">${usd(b)}</div></div>`).join("")
+    : `<div class="hint">Nobody has money at the cage.</div>`;
+}
+$("aList").onclick = e => { const h = e.target.closest("[data-ac]"); if (!h) return; sel = h.dataset.ac; $("amt").value = ""; $("msg").textContent = ""; setTab("cage"); };
+function addAcct(k) {
+  if (!sel) return;
+  const a = parseAmount($("amt").value), bal = balOf(sel);
+  const say = (t, c) => { $("msg").textContent = t; $("msg").style.color = c || ""; $("msg").dataset.keep = "1"; };
+  if (!a) { say("Type the exact amount first.", "#f87171"); $("amt").focus(); return; }
+  if (k === "wd" && a > bal) { say("The account only has " + usd(bal) + ".", "#f87171"); return; }
+  if (day !== today()) { setDay(today()); return; }
+  const id = newId(), at = Date.now(), e = { k, a, at }; if (who()) e.who = who();
+  ((accounts[sel] = accounts[sel] || {}))[id] = e;
+  setDoc(ACCREF, { [sel]: { [id]: e } }, { merge: true }).catch(fail);
+  const t = { c: sel, n: nameOf(sel), k: k === "wd" ? "out" : "in", a, at, by: "cage", acct: k }; if (who()) t.who = who();
+  (data.tx = data.tx || {})[id] = t;
+  setDoc(R(cashDocName(day)), { tx: { [id]: t } }, { merge: true }).catch(fail);
+  setDoc(R("log"), { events: arrayUnion({ c: sel, a: "Cage: " + (k === "wd" ? "withdrew " + usd(a) + " from their account (cash out)" : "deposited " + usd(a) + " to their account (cash in)"), t: at }) }, { merge: true }).catch(() => {});
+  $("amt").value = "";
+  const p = cashTotals(data.tx)[sel], tot = k === "wd" ? p.out : p.in, lv = cashLevel(tot, S);
+  draw();
+  say((k === "wd" ? "Withdrew " : "Deposited ") + usd(a) + ". Account: " + usd(balOf(sel)) + ". " + (k === "wd" ? "Cash out" : "Cash in") + " this game day: " + usd(tot) + (lv ? ". " + LEVEL_TEXT[lv] + "." : "."), lv === "mtl" ? "#facc15" : lv ? "#f87171" : "#4ade80");
+}
+$("dep").onclick = () => addAcct("dep");
+$("wd").onclick = () => addAcct("wd");
+
+/* ---- Tournament sign-up shortcut (same sign-ups as the Player Sign-ups page) ---- */
+const isoToday = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+function drawTour() {
+  if (document.activeElement === $("tPick")) return;
+  const O = occurrences(tours).filter(o => o[2] >= isoToday()), cur = $("tPick").value;
+  $("tPick").innerHTML = O.length ? O.map(([k, t, d]) => { const v = view(tours, k), inIt = sel && v.players[sel];
+    return `<option value="${esc(k)}"${k === cur ? " selected" : ""}>${esc(keyLabel(t, d))}${inIt ? " (signed up)" : v.max && entries(v) >= v.max ? " (full)" : ""}</option>`; }).join("")
+    : `<option value="">No tournaments coming up</option>`;
+  $("tGo").disabled = !O.length;
+}
+$("tGo").onclick = () => {
+  const key = $("tPick").value, v = key && view(tours, key); if (!sel || !v) return;
+  if (v.players[sel]) { $("tMsg").textContent = nameOf(sel) + " is already signed up."; return; }
+  if (v.max && entries(v) >= v.max) { $("tMsg").textContent = "That tournament is full."; return; }
+  setDoc(TREF, playerPatch(tours, key, sel, { name: nameOf(sel), at: Date.now() }), { merge: true })
+    .then(() => { $("tMsg").textContent = "Signed " + nameOf(sel) + " up for " + v.name + "."; }, () => { fail(); $("tMsg").textContent = "Couldn't save. Try again."; });
+};
+
 const tagOf = lv => lv ? `<span class="tag ${lv}">${LEVEL_TEXT[lv]}</span>` : "";
 const txLine = ([id, t], canUndo) => `<div class="tx${t.void ? " void" : ""}"><b>${t.k === "out" ? "Out" : "In"} ${usd(t.a)}</b>
-  <span class="w">${timeLabel(t.at)} &middot; ${t.by === "dealer" || t.tb ? "Table " + esc(t.tb || "?") + (t.sn ? ", seat " + esc(t.sn) : "") : "Cage"}${t.who ? " &middot; " + esc(t.who) : ""}${t.sim ? " &middot; test" : ""}${t.void ? " &middot; taken back" : ""}</span>
+  <span class="w">${timeLabel(t.at)} &middot; ${whereOf(t)}${t.who ? " &middot; " + esc(t.who) : ""}${t.sim ? " &middot; test" : ""}${t.void ? " &middot; taken back" : ""}</span>
   ${canUndo && !t.void ? `<button class="undo noprint" data-undo="${esc(id)}">Take back</button>` : ""}</div>`;
 
 /* ---- Cage tab ---- */
@@ -198,6 +272,8 @@ function drawCage(T) {
       $("p" + k).textContent = usd(v); $("p" + k + "Txt").textContent = LEVEL_TEXT[lv]; $("p" + k + "Box").className = "tot " + lv; });
     $("entry").hidden = !live; $("pastNote").hidden = live;
     $("pList").innerHTML = p.list.length ? p.list.map(x => txLine(x, live)).join("") : `<div class="hint">Nothing yet.</div>`;
+    $("aBal").textContent = usd(balOf(sel));
+    drawTour();
     preview();
   }
   /* the list: search results, or everyone on the log */
@@ -213,7 +289,7 @@ function drawCage(T) {
     : `<div class="hint">${q ? "No players match." : "Nobody yet."}</div>`;
 }
 $("q").oninput = () => draw();
-$("hits").onclick = e => { const h = e.target.closest("[data-c]"); if (!h) return; sel = h.dataset.c; $("amt").value = ""; $("msg").textContent = ""; draw(); $("pBox").scrollIntoView({ block: "nearest" }); if (day === today()) $("amt").focus(); };
+$("hits").onclick = e => { const h = e.target.closest("[data-c]"); if (!h) return; sel = h.dataset.c; $("amt").value = ""; $("msg").textContent = ""; $("tMsg").textContent = ""; draw(); $("pBox").scrollIntoView({ block: "nearest" }); if (day === today()) $("amt").focus(); };
 $("pClose").onclick = () => { sel = null; draw(); };
 /* While typing: what the totals would become. */
 function preview() {
@@ -248,7 +324,10 @@ document.addEventListener("click", e => {
   if (u && data.tx && data.tx[u.dataset.undo]) { const t = data.tx[u.dataset.undo];
     if (!confirm("Take back " + (t.k === "out" ? "cash out " : "cash in ") + usd(t.a) + " for " + (t.n || t.c) + "?")) return;
     const v = { void: true, voidAt: Date.now() }; if (who()) v.voidBy = who(); Object.assign(t, v);
-    setDoc(R(cashDocName(day)), { tx: { [u.dataset.undo]: v } }, { merge: true }).catch(fail); draw(); }
+    setDoc(R(cashDocName(day)), { tx: { [u.dataset.undo]: v } }, { merge: true }).catch(fail);
+    /* an account deposit or withdrawal taken back comes off the account balance too */
+    if (t.acct && accounts[t.c] && accounts[t.c][u.dataset.undo]) { Object.assign(accounts[t.c][u.dataset.undo], v); setDoc(ACCREF, { [t.c]: { [u.dataset.undo]: v } }, { merge: true }).catch(fail); }
+    draw(); }
   if (su && data.sar && data.sar[su.dataset.sundo]) { if (!confirm("Take back this note?")) return;
     const v = { void: true, voidAt: Date.now() }; if (who()) v.voidBy = who(); Object.assign(data.sar[su.dataset.sundo], v);
     setDoc(R(cashDocName(day)), { sar: { [su.dataset.sundo]: v } }, { merge: true }).catch(fail); draw(); }
@@ -315,13 +394,15 @@ function draw() {
   const T = cashTotals(data.tx), live = day === today();
   $("dayLbl").textContent = "Game day " + dayLabel(day); $("dayHrs").textContent = hourLabel(S.dayStart) + " to " + hourLabel(S.dayStart);
   $("todayBtn").hidden = live; $("next").disabled = live; $("next").style.opacity = live ? .35 : 1;
-  if (tab === "cage") drawCage(T); else if (tab === "sar") drawSar(); else if (tab === "report") drawReport(T); else drawSet();
+  if (tab === "cage") drawCage(T); else if (tab === "acct") drawAcct(); else if (tab === "sar") drawSar(); else if (tab === "report") drawReport(T); else drawSet();
 }
 
 /* ---- start (no login for now: Player Tracker is open to anyone with the link while testing) ---- */
 sub(R("cash"), v => { const was = S.dayStart; S = cashSettings(v); if (follow && (S.dayStart !== was || day !== today())) setDay(today()); else draw(); }, fail);
 sub(ROSTREF, v => { roster = v; fillNames(); draw(); });
 sub(PROFREF, v => { profiles = v; draw(); });
+sub(ACCREF, v => { accounts = v; draw(); }, fail);
+sub(TREF, v => { tours = v; draw(); });
 function fillNames() { $("names").innerHTML = allCards().map(c => `<option value="${esc(nameOf(c))}">`).join(""); }
 fillNames();
 setDay(day);
