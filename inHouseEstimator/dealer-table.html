@@ -391,12 +391,50 @@ $("reqs").addEventListener("click", e => {
   const q = requests[c];
   if (ok) {
     const o = whoIn(q.s);
-    if (o && o !== c) { alert("Seat " + q.s + " is taken by " + nameOf(o) + "."); return; }
+    if (o && o !== c) {   // someone's already there: ask first; Yes logs them out of the seat and seats the new player
+      showModal(`<div class="mt" style="font-size:24px;text-align:center">Are you sure?</div>
+        <p style="text-align:center;font-size:18px;margin:8px 0 4px">${esc(shortName(o))} is in seat ${q.s}.</p>
+        <p style="text-align:center;font-size:18px;margin:0 0 6px">Seat ${esc(shortName(c))} there and log ${esc(shortName(o))} out of the seat?</p>
+        <div class="mfoot"><button class="btn ghost big" id="ovNo">No</button><button class="btn big" id="ovYes">Yes</button></div>`);
+      $("mclose").parentElement.hidden = true;
+      $("ovNo").onclick = closeModal;
+      $("ovYes").onclick = () => {
+        const p = get(o);
+        if (whoIn(q.s) === o) save(o, { status: "out", totalMs: liveMs(p), seat: null, since: null, waitAt: null, wager: null, breakAt: null, sessionMs: 0 },
+          "Logged out of seat " + q.s + " (table " + T + ") after " + fmtHrs(seatedMs(p)) + ": " + nameOf(c) + " was seated there");
+        seatPlayer(c, q.s, "approved"); closeModal(); doneReq(c);
+      };
+      return;
+    }
+    const gid = guestIn(q.s);
+    if (gid) {   // a guest is in that seat: the same person signing in (assign the seat), or someone new (replace the guest)
+      showModal(`<div class="mt" style="font-size:24px;text-align:center">A guest is in seat ${q.s}</div>
+        <p style="text-align:center;font-size:18px;margin:8px 0 6px">Is ${esc(shortName(c))} that guest?</p>
+        <div class="grid"><button class="btn huge" id="gaSame">Assign seat</button><button class="btn ghost huge" id="gaNew">Replace guest</button></div>
+        <p class="note" style="text-align:center">Assign seat: the guest's time and buy-ins go to ${esc(shortName(c))}.</p>
+        <div class="mfoot"><button class="btn ghost big" id="gaClose">Close</button><span></span></div>`);
+      $("mclose").parentElement.hidden = true;
+      $("gaClose").onclick = closeModal;
+      $("gaNew").onclick = () => { seatPlayer(c, q.s, "approved"); closeModal(); doneReq(c); };   // the guest's time just ends
+      $("gaSame").onclick = () => {
+        const g = guests[gid], end = Date.now(), ms = end - (g.start || end);
+        saveGuest(gid, { ...g, end, to: c });
+        seatPlayer(c, q.s, "approved");
+        const p = get(c); save(c, { ...p, totalMs: (p.totalMs || 0) + ms }, "Guest hours added: table " + T + " seat " + q.s + " (" + fmtHrs(ms) + "), was the guest in that seat");
+        const cref = doc(db, "playerTracker", cashDocName(gameDay(g.start || end)));   // the guest's buy-ins move to this player (Title 31)
+        getDoc(cref).then(sn => { const tx = (sn.exists() && sn.data().tx) || {}, up = {};
+          for (const [tid, t] of Object.entries(tx)) if (t && t.c === "guest_" + gid) up[tid] = { ...t, c, n: nameOf(c), wasGuest: gid };
+          if (Object.keys(up).length) { setDoc(cref, { tx: up }, { merge: true }).catch(fail); logEvent(c, "Guest buy-ins moved to this player (" + Object.keys(up).length + ")"); }
+        }).catch(() => {});
+        closeModal(); doneReq(c);
+      };
+      return;
+    }
     seatPlayer(c, q.s, "approved");
   } else logEvent(c, "Seat request denied (table " + T + " seat " + q.s + ")");
-  delete requests[c]; draw();
-  setDoc(REQREF, { [c]: deleteField() }, { merge: true }).catch(fail);
+  doneReq(c);
 });
+function doneReq(c) { delete requests[c]; draw(); setDoc(REQREF, { [c]: deleteField() }, { merge: true }).catch(fail); }
 const RAIL = [[17, "#1a0e06"], [14, "#3e2410"], [11, "#6b3f1d"], [7, "#8f5e33"], [4, "#b07a46"], [1.5, "#d09a62"]];
 /* Poker table: black leather rail (from the El Dorado Hills emerald table picture): dark edges to a silver-grey shine on top. */
 function tableBody(d) {
