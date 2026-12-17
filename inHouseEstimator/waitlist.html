@@ -31,6 +31,14 @@ h1{margin:0;font-size:26px;color:var(--gold)}
 .drow b{flex:1;min-width:0;font-weight:600}.drow span{font-size:13px;color:rgba(255,255,255,.65)}
 .drow .mini.brk{border-color:#3b82f6;color:#93c5fd}.drow .mini.brk.on{background:#3b82f6;color:#000}
 .drow .onbrk{color:#93c5fd}
+.drow .mini.brk.red{background:#ef4444;border-color:#ef4444;color:#fff}
+/* Rotation box: header on top, the dealers scroll in the middle, "+ Add dealer" and Rotate stay as a footer at the bottom */
+.hdr .wdg[data-w="dealers"]{min-height:560px;contain:size}
+.wdg[data-w="dealers"]{overflow:hidden}.wdg[data-w="dealers"] #dRot{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
+.wdg[data-w="dealers"] > div:last-child{flex:none;background:#0b1220;border-top:1px solid rgba(255,255,255,.12);margin:0 -12px -10px;padding:8px 12px 10px;border-radius:0 0 12px 12px}   /* solid footer */
+#dAddList{position:absolute;left:0;bottom:calc(100% + 6px);z-index:20;background:#0b1220;border:1px solid var(--gold);border-radius:12px;padding:6px;max-height:280px;overflow:auto;min-width:220px;box-shadow:0 8px 24px rgba(0,0,0,.6)}
+#dAddList button{display:block;width:100%;text-align:left;background:none;border:0;color:#fff;font:600 15px system-ui,sans-serif;padding:8px 10px;border-radius:8px;cursor:pointer}
+#dAddList button:hover{background:rgba(227,182,74,.15)}
 /* Rotation in columns: name | table | Est. $ | B Seat x, so every table and cash line up */
 #dRot .drow{display:grid;grid-template-columns:auto minmax(5.5em,1fr) 5.2em 6.2em auto auto auto;column-gap:5px}
 #dRot .dw{text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -178,7 +186,9 @@ a.bub{text-decoration:none;display:inline-block}
   <!-- Dealers: who's dealing now (and at which table), and the dealer rotation (next up on top). -->
   <div class="wdg" data-w="dealers" style="display:flex;flex-direction:column;gap:8px">
     <div class="wlbl rothd">Rotation <span id="dCount" style="font-weight:400"></span> <a href="./dealer-history.html" style="color:var(--gold);font-weight:400;margin-left:6px">History &rsaquo;</a><span id="pushIn" title="Next dealer push (rotation every 40 minutes)" style="margin-left:10px;font-weight:700;color:#fff;text-transform:none;letter-spacing:0"></span><button class="mini" id="trayBtn" title="Tap to change the tray total" style="margin-left:auto;background:none;border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:8px;padding:2px 8px;cursor:pointer;font:600 12px system-ui,sans-serif;text-transform:none;letter-spacing:0">Tray total $5,000</button></div><div id="dRot"></div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap"><select id="dPick" style="flex:1;min-width:0"></select><button class="btn sm" id="dAdd">Add</button><button class="btn ghost sm" id="dNext" title="Each dealer moves to the next table or break; the last one comes back to the top spot">Rotate</button></div>
+    <div style="position:relative;display:flex;gap:6px"><button class="btn sm" id="dAdd">+ Add dealer</button>
+      <select id="dPick" hidden></select><button class="btn ghost sm" id="dNext" style="margin-left:auto;padding:3px 10px;font-size:12px;height:auto" title="Push now (it also pushes on its own every 40 minutes)">Rotate</button>
+      <div id="dAddList" hidden></div></div>
   </div>
   <!-- Promotions: players given a promotion today (from the Promotions page), newest first. -->
   <div class="wdg" data-w="promos" style="display:flex;flex-direction:column;gap:6px">
@@ -510,7 +520,8 @@ function drawDealers() {
   const act = Object.keys(DEALERS).filter(dTable).sort((a, b) => dTable(a) - dTable(b));
   /* B = break: off the table, on break (blue, with how long). Tap B again to end the break. */
   const brk = d => state[d] && state[d].status === "break" ? state[d].breakAt || Date.now() : 0;
-  const bBtn = d => `<button class="mini brk${brk(d) ? " on" : ""}" data-dbrk="${esc(d)}" data-tip="${brk(d) ? "End break" : "Break"}">B</button>`;
+  const bBtn = d => { const red = (state[d] || {}).redBrk && brk(d);   // red B: on a red break, out of the rotation
+    return `<button class="mini brk${brk(d) ? " on" : ""}${red ? " red" : ""}" data-dbrk="${esc(d)}" data-tip="${red ? "Out of the rotation: tap to end the break" : brk(d) ? "End break" : "Break"}">B</button>`; };
   const where = d => dTable(d) ? (tables[dTable(d)] && tables[dTable(d)].open ? "Table " + dTable(d) : `<span style="color:rgba(255,255,255,.35)" title="Table closed: no dealer needed. Tap Seat to move them, x to take them off, or they go to break on the next push">Table ${dTable(d)} closed</span>`) : brk(d) ? ((state[d] || {}).redBrk ? `<span style="color:#f87171" title="Table closed: out of the rotation until the floor puts them back (Seat, or B to end the break)">Red break ${ago(brk(d))}</span>` : `<span class="onbrk">Break ${ago(brk(d))}</span>`) : "Off";
   $("dCount").textContent = rot.length ? "· " + rot.length + (rot.length > 1 ? " dealers" : " dealer") : "";
   const rotH = rot.length ? rot.map((d, i) => `<div class="drow" data-id="${esc(d)}"><span class="grip" title="Drag to move">&#10303;</span><b>${fn(dName(d))}</b><span class="dw">${where(d)}</span><span class="dc">${cashBtn(d)}</span>
@@ -522,7 +533,18 @@ function drawDealers() {
   const cur = $("dPick").value;
   $("dPick").innerHTML = pick.length ? pick.map(d => `<option value="${esc(d)}"${d === cur ? " selected" : ""}>${esc(dName(d))}</option>`).join("") : `<option value="">Everyone's on it</option>`;
 }
-$("dAdd").onclick = () => { const d = $("dPick").value; if (!d || rot.includes(d)) return; rot.push(d); saveRot(); drawDealers(); };
+/* + Add dealer (bottom left): opens the dealer list; tap one to put them on the rotation. */
+$("dAdd").onclick = () => {
+  const L = $("dAddList"), pick = Object.keys(DEALERS).filter(d => !rot.includes(d)).sort((a, b) => dName(a).localeCompare(dName(b)));
+  if (!L.hidden) { L.hidden = true; return; }
+  L.innerHTML = pick.length ? pick.map(d => `<button data-dadd="${esc(d)}">${esc(dName(d))}</button>`).join("") : `<div style="padding:8px 10px;color:var(--muted)">Everyone's on the rotation.</div>`;
+  L.hidden = false;
+};
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-dadd]");
+  if (b) { const d = b.dataset.dadd; if (!rot.includes(d)) { rot.push(d); saveRot(); drawDealers(); } $("dAddList").hidden = true; return; }
+  if (!e.target.closest("#dAdd") && !e.target.closest("#dAddList")) $("dAddList").hidden = true;   // tap anywhere else: list closes
+});
 /* Rotate: the spots (1 - 2 - 3 - B ...) stay in order; each working dealer moves down to the next spot, and the last one
    (on break) comes back to the top spot. Dealers marked Off don't move. */
 $("dNext").onclick = () => {
