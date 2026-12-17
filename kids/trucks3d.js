@@ -607,7 +607,7 @@ function vanBody(truck, t) {
     const mir = mesh(new THREE.BoxGeometry(.06, .26, .13), black); mir.position.set(X(41), Y(60), sd * (BW / 2 + .19)); truck.add(mir);
   });
   // front: lamps, grille, bumper (drawn) plus real lit lenses
-  const fH = (46 - 16) * s, front = new THREE.Mesh(new THREE.PlaneGeometry(BW + .03, fH), new THREE.MeshStandardMaterial({ map: svgTexture(vanFrontSVG(t), 1040, 400), roughness: .35, metalness: .15 }));
+  const fH = (46 - 16) * s, front = new THREE.Mesh(new THREE.PlaneGeometry(BW + .03, fH), new THREE.MeshStandardMaterial({ map: svgTexture(vanFrontSVG(t), 520, 200), roughness: .35, metalness: .15 }));
   front.position.set(X(0) + .05, Y(31), 0); front.rotation.y = Math.PI / 2; truck.add(front);
   [1, -1].forEach(sd => {
     const z = sd * (BW / 2 - BW * 22 / 260), y = Y(46 - 16 * .3), x = X(0) + .062;
@@ -616,7 +616,7 @@ function vanBody(truck, t) {
   });
   // sides: seams, handles, lettering
   [1, -1].forEach(sd => {
-    const p = new THREE.Mesh(new THREE.PlaneGeometry(L * s, 65 * s), new THREE.MeshStandardMaterial({ map: svgTexture(vanSideSVG(sd > 0), 2180, 650), transparent: true, roughness: .4, depthWrite: false }));
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(L * s, 65 * s), new THREE.MeshStandardMaterial({ map: svgTexture(vanSideSVG(sd > 0), 1090, 325), transparent: true, roughness: .4, depthWrite: false }));
     p.position.set(X(L / 2), Y(48.5), sd * (BW / 2 + .04)); if (sd < 0) p.rotation.y = Math.PI; p.renderOrder = 1; truck.add(p);
     // tall taillights on the back corners
     const red = std('#d0141b', { emissive: '#8a0000', emissiveIntensity: 1.2, roughness: .2 }), amber = std('#f0a020', { emissive: '#7a4a00', roughness: .2 });
@@ -626,7 +626,7 @@ function vanBody(truck, t) {
     const step = mesh(new THREE.BoxGeometry(60 * s, .04, .12), black); step.position.set(X(100), Y(17.5), sd * (BW / 2 + .02)); truck.add(step);
   });
   // back doors
-  const back = new THREE.Mesh(new THREE.PlaneGeometry(BW - .02, 60 * s), new THREE.MeshStandardMaterial({ map: svgTexture(vanBackSVG(t), 960, 720), roughness: .4 }));
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(BW - .02, 60 * s), new THREE.MeshStandardMaterial({ map: svgTexture(vanBackSVG(t), 480, 360), roughness: .4 }));
   back.position.set(X(L) - .04, Y(19 + 60 / 2 - 3), 0); back.rotation.y = -Math.PI / 2; truck.add(back);
   const rb = mesh(new THREE.BoxGeometry(.08, 5 * s, BW + .04), gray); rb.position.set(X(L) - .03, Y(18.5), 0); truck.add(rb);
   // a ladder rack on the roof
