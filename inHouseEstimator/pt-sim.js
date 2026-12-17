@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121701;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121702;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -134,6 +134,9 @@ export function startSim(dbIn, onStatus) {
           log("dealer", "Floor picked up " + who + "'s cash (tray at the $" + max.toLocaleString() + " max)", { tb: w && w.tb }); held = 0; }
         put(step); held += step; trayTx = { ...trayTx, ["l" + Date.now() + left]: { k: "in", a: step, at: Date.now(), by: "dealer", who } }; left -= step; } };
     let trayTx = {}, trayAl = {};   // kept current by watchAlerts (below)
+    const trayHeld = who => (dealerCash(trayTx, trayAl)[who] || {}).amt || 0;
+    const trayPickup = (who, tb) => { const t = Date.now() - 1; trayAl = { ...trayAl, ["dclr_" + who]: t }; setDoc(R(ALERTS_DOC), { ["dclr_" + who]: t }, { merge: true }).catch(fail);
+      log("dealer", "Floor picked up " + who + "'s cash (tray total $" + cashSettings(cashSet).trayMax.toLocaleString() + ")", { tb }); };
     const sarNote = (c, amt, note) => setDoc(cashRef(), { sar: { [newId()]: { c, n: ROSTER[c] || c, amt: Math.round(amt), note, who: "Floor (test)", at: Date.now(), sim: true } } }, { merge: true }).catch(fail);
     const liveMs = p => (p.totalMs || 0) + (p.status === "seated" && p.since && !p.tourney ? Date.now() - p.since : 0);   // tournament play: no hours
     const gidFor = name => { let g = Object.entries(games).find(([, v]) => v && v.name === name); if (g) return g[0];
@@ -365,6 +368,7 @@ export function startSim(dbIn, onStatus) {
           simBuy: null, simBank: null, simQuick: null, simQuickMin: null, simRebuys: null, simRebought: null, simPlayed: now });
         log(c, "Seated by hand: stays at least an hour (simulation)", { tb: p.table, sn: p.seat });
       }
+      { const mx = cashSettings(cashSet).trayMax; for (const [who, d] of Object.entries(dealerCash(trayTx, trayAl))) if (d.amt > mx) trayPickup(who); }   // nobody's tray over the total
       const simSeated = Object.entries(state).filter(([c, p]) => p && p.sim && p.status === "seated" && !DEALERS[c] && !p.tourney);
       tourneyTick(now, T);   // the day-shift tournament (below): takes over tables while it runs
       for (const k of Object.keys(T)) if (T[k].tourney) delete T[k];   // the cash game logic leaves tournament tables alone
@@ -386,7 +390,7 @@ export function startSim(dbIn, onStatus) {
             guests[id] = { t: n, s, chair: n === 1 ? s : n * 100 + s, start: now, end: null, to: null, sim: true, simEnd: now + rnd(30, 150) * MIN };
             setDoc(R("guests"), { [id]: guests[id] }, { merge: true }).catch(fail);
             log("guest", "Guest sat down at table " + n + ", seat " + s, { tb: n, sn: s });   // guests' play goes in the log under "Guest"
-            if (Math.random() < .4) { const a = Math.round(rnd(1, 4)) * 500, who = dealerName(n);
+            if (Math.random() < .4) { const a = Math.round(rnd(1, 4)) * 500, who = dealerName(n); if (who && trayHeld(who) + a > cashSettings(cashSet).trayMax) trayPickup(who, n);
               setDoc(cashRef(), { tx: { [newId()]: { c: "guest_" + id, n: "Guest (table " + n + ", seat " + s + ")", k: "in", a, at: now, by: "dealer", sim: true, tb: n, sn: s, ...(who ? { who } : {}) } } }, { merge: true }).catch(fail);
               log("guest", "Guest bought in $" + a + " (table " + n + ", seat " + s + ")", { tb: n, sn: s }); }
           }
