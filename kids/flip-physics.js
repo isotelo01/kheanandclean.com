@@ -39,7 +39,8 @@ export const BUILDS = {
   'Big Tow':      { m: 6.0, cx: -.15, cy: 1.85, k2: 2.1, pow: 1.1 },
   'Diablo':       { m: 4.2, cx: -.02, cy: 1.75, k2: 1.85, pow: 1.15 },   // light and low, sports car body
   'T-Rex':        { m: 5.2, cx: -.05, cy: 2.0,  k2: 2.1, pow: 1.05 },   // the dino rides up high and his long tail hangs off the back
-  'Rotorhead':    { m: 4.8, cx: -.1,  cy: 2.05, k2: 2.2, pow: 1.1, air: 1.15 }   // light helicopter body up high, long tail boom; floats a little in the air
+  'Rotorhead':    { m: 4.8, cx: -.1,  cy: 2.05, k2: 2.2, pow: 1.1, air: 1.15 },   // light helicopter body up high, long tail boom; floats a little in the air
+  'Khean & Clean': { m: 5.6, cx: -.05, cy: 2.1,  k2: 2.2, pow: 1.1 }    // tall work van, the extractor and water tank sit in the back
 };
 
 // box = the truck body's outline in model space (origin on the ground between the wheels): {x0, x1, y0, y1}

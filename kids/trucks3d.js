@@ -27,7 +27,9 @@ export const TRUCKS = [
   // T-Rex: a red and yellow pickup with a big T-rex riding through it: head and roaring jaws out over the hood, tail swinging off the back
   { name: 'T-Rex', body: '#e8401c', accent: '#ffc21a', rim: '#ff2a12', deco: 'trex', face: 'none' },
   // Rotorhead: a stealth helicopter monster truck - flat black faceted body, tinted cockpit, tail boom with a fan, spinning main rotor
-  { name: 'Rotorhead', body: '#3a4048', accent: '#5b636e', rim: '#6a717a', deco: 'heli', real: 'heli' }
+  { name: 'Rotorhead', body: '#3a4048', accent: '#5b636e', rim: '#6a717a', deco: 'heli', real: 'heli' },
+  // Khean & Clean: Israel's white work van (Chevy Express style cargo van) lifted onto monster truck wheels, lettered just like the real one
+  { name: 'Khean & Clean', body: '#f3f3f1', accent: '#1f2a44', rim: '#c9cdd1', deco: 'van', real: 'van', btn: '#2b3a5c' }
 ];
 // Big Tow: a good-guy tow truck monster truck (boom, hook, light bar). Not pickable yet; he watches races from the infield
 export const BIG_TOW = { name: 'Big Tow', body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' };
@@ -508,6 +510,136 @@ function avalancheBody(truck, t) {
   return stacks;
 }
 
+/* ---------- Khean & Clean: the work van (1996-2002 Chevy Express / GMC Savana cargo van shape) on monster truck running gear ----------
+   Laid out in inches like the Avalanche (same scale, same axle spots): front of the van toward +x. */
+const KC_INK = '#1f2328';
+function vanSideSVG(frontRight) {
+  // door seams, handles and the lettering from the real van, on the body side (h 16-81)
+  const u = i => frontRight ? 218 - i : i, v = h => 81 - h, x0 = Math.min(u(124), u(212)), cx = u(168);
+  const seam = (i, h0, h1) => `<path d="M${u(i)} ${v(h1)} V${v(h0)}" stroke="rgba(0,0,0,.4)" stroke-width=".45"/>`;
+  const handle = (i, h) => `<rect x="${u(i) - 3}" y="${v(h)}" width="6" height="1.5" rx=".7" fill="#2a2a2a"/>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 218 65" width="2180" height="650">
+    ${seam(73, 24, 79)}${seam(97, 22, 79)}${seam(121, 22, 79)}${handle(66, 52)}${handle(93, 52)}${handle(101, 52)}
+    <path d="M${u(2)} ${v(30)} H${u(216)}" stroke="rgba(0,0,0,.12)" stroke-width=".5"/>
+    <rect x="${x0}" y="${v(77)}" width="88" height="34" rx="3" fill="#ffffff" stroke="rgba(0,0,0,.18)" stroke-width=".4"/>
+    <text x="${cx - 4}" y="${v(69.2)}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="9.4" fill="${KC_INK}">Khean &amp; Clean</text>
+    <text x="${cx + 30.5}" y="${v(69.2)}" text-anchor="start" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="3.6" fill="${KC_INK}">LLC</text>
+    <text x="${cx}" y="${v(63.2)}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="4.6" letter-spacing=".1" fill="${KC_INK}">PROFESSIONAL STEAM CLEANING</text>
+    <text x="${cx}" y="${v(53.6)}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="9.6" fill="${KC_INK}">916-767-2520</text>
+    <text x="${cx}" y="${v(46.6)}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="4.7" fill="${KC_INK}">CARPET • TILE • PET TREATMENT</text>
+  </svg>`;
+}
+function vanFrontSVG(t) {
+  // square headlamps with amber corner lamps, a dark grille with two silver bars, gray bumper and the front plate
+  const lamp = (x, flip) => `<g transform="${flip ? `translate(${2 * x + 50} 0) scale(-1 1)` : ''}">
+      <rect x="${x}" y="6" width="36" height="20" rx="2" fill="#fff6d6" stroke="#3a3a3a" stroke-width="1.6"/>
+      <rect x="${x + 4}" y="10" width="14" height="12" rx="2" fill="#ffffff"/><rect x="${x + 20}" y="10" width="12" height="12" rx="2" fill="#f3f0e2"/>
+      <rect x="${x + 36}" y="6" width="14" height="20" rx="2" fill="#f0a020" stroke="#3a3a3a" stroke-width="1.6"/></g>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 100" width="1040" height="400">
+    <defs><linearGradient id="cr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#a9afb4"/><stop offset="1" stop-color="#e2e5e8"/></linearGradient></defs>
+    <rect width="260" height="100" fill="${t.body}"/>
+    ${lamp(4, false)}${lamp(206, true)}
+    <rect x="60" y="4" width="140" height="26" rx="3" fill="#202326" stroke="#3a3a3a" stroke-width="1.5"/>
+    <rect x="64" y="10" width="132" height="4" rx="2" fill="url(#cr)"/><rect x="64" y="20" width="132" height="4" rx="2" fill="url(#cr)"/>
+    <rect x="118" y="8" width="24" height="18" rx="3" fill="url(#cr)" stroke="#555" stroke-width=".8"/>
+    <text x="130" y="21" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="11" fill="#1f2a44">KC</text>
+    <rect x="0" y="36" width="260" height="10" fill="${t.body}"/>
+    <rect x="0" y="48" width="260" height="30" rx="4" fill="#6a6e72"/>
+    <rect x="0" y="50" width="260" height="5" fill="#7d8186"/>
+    <rect x="18" y="58" width="30" height="10" rx="3" fill="#2c2f32"/><rect x="212" y="58" width="30" height="10" rx="3" fill="#2c2f32"/>
+    <rect x="102" y="56" width="56" height="26" rx="2" fill="#ffffff" stroke="#888" stroke-width="1.2"/>
+    <text x="130" y="64" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="6" fill="#c4161c">California</text>
+    <text x="130" y="78" text-anchor="middle" font-family="Arial Narrow, Arial, sans-serif" font-weight="900" font-size="13" fill="#1a2a6c">KHEAN</text>
+    <rect x="0" y="82" width="260" height="18" fill="#2a2c2e"/>
+  </svg>`;
+}
+function vanBackSVG(t) {
+  // two swing-out back doors: the split, handles, the business name and number, the back plate
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120" width="960" height="720">
+    <rect width="160" height="120" fill="${t.body}"/>
+    <path d="M80 2 V104" stroke="rgba(0,0,0,.45)" stroke-width=".8"/>
+    <rect x="70" y="58" width="6" height="2" rx="1" fill="#2a2a2a"/><rect x="84" y="58" width="6" height="2" rx="1" fill="#2a2a2a"/>
+    <text x="80" y="30" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="14" fill="${KC_INK}">Khean &amp; Clean</text>
+    <text x="80" y="42" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="7" fill="${KC_INK}">PROFESSIONAL STEAM CLEANING</text>
+    <text x="80" y="76" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="14" fill="${KC_INK}">916-767-2520</text>
+    <rect x="62" y="84" width="36" height="18" rx="2" fill="#ffffff" stroke="#888" stroke-width="1"/>
+    <text x="80" y="89.5" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="4.2" fill="#c4161c">California</text>
+    <text x="80" y="99" text-anchor="middle" font-family="Arial Narrow, Arial, sans-serif" font-weight="900" font-size="9" fill="#1a2a6c">KHEAN</text>
+    <rect x="0" y="104" width="160" height="16" fill="#2a2c2e"/>
+  </svg>`;
+}
+function vanBody(truck, t) {
+  const s = AV_IN, xF = 1.2 + 39 * s;                                  // front of the bumper (front axle at x = 1.2, back axle 147.7 in behind it)
+  const L = 218, X = i => xF - i * s, Y = h => BODY_Y + .32 + (h - 16) * s;
+  const BW = 79.4 * s;
+  const paint = std(t.body, { metalness: .35, roughness: .32 });
+  const black = std('#151515', { roughness: .6 });
+  const gray = std('#5d6166', { roughness: .7 });
+  const glass = std('#1c2933', { metalness: .4, roughness: .06 });
+  const ext = (shape, depth, mat, bevel = .02) => {
+    const m = mesh(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3 }), mat);
+    m.position.z = -depth / 2; truck.add(m); return m;
+  };
+  const poly = list => { const sh = new THREE.Shape(); list.forEach(([i, h], k) => k ? sh.lineTo(X(i), Y(h)) : sh.moveTo(X(i), Y(h))); return sh; };
+
+  // the van's side outline: short sloped hood, big raked windshield, long flat roof, straight back; wheel wells cut out over the monster tires
+  const body = poly([[0, 16], [0, 44], [3, 46.5], [31, 51], [35, 52], [57, 78.5], [62, 80.5], [213, 80.5], [217, 79], [218, 76], [218, 19], [216, 16]]);
+  const well = (ci, r) => { const cx = X(ci), cy = Y(16); for (let k = 0; k <= 18; k++) { const a = k / 18 * Math.PI; body.lineTo(cx - r * Math.cos(a), cy + r * Math.sin(a)); } };
+  well(186.7, .47); well(39, .47); body.lineTo(X(0), Y(16));
+  ext(body, BW, paint, .035);
+  // inner wheel well liners so you can't see through the body
+  const liner = std('#111', { roughness: .95, side: THREE.DoubleSide });
+  [186.7, 39].forEach(ci => {
+    const arch = mesh(new THREE.CylinderGeometry(.47, .47, BW + .02, 24, 1, true, -Math.PI / 2, Math.PI), liner, false);
+    arch.rotation.x = Math.PI / 2; arch.position.set(X(ci), Y(16), 0); truck.add(arch);
+    const wall = mesh(new THREE.CircleGeometry(.47, 24, 0, Math.PI), liner, false); wall.position.set(X(ci), Y(16), 0); truck.add(wall);
+  });
+  // windshield (laid on the slope), door windows, black window frames
+  const a = new THREE.Vector2(X(36.5), Y(53.5)), b = new THREE.Vector2(X(56), Y(77.2));
+  const ws = mesh(new THREE.BoxGeometry(.02, a.distanceTo(b) * .95, BW * .84), glass, false);
+  { const d = b.clone().sub(a).normalize(), n = new THREE.Vector2(d.y, -d.x); ws.position.set((a.x + b.x) / 2 + n.x * .045, (a.y + b.y) / 2 + n.y * .045, 0); }
+  ws.rotation.z = Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2; truck.add(ws);
+  ext(poly([[39, 56], [57.5, 77.5], [70, 77.5], [70, 56]]), BW + .13, glass, 0);   // front door glass, both sides
+  ext(poly([[38, 55], [57, 78.5], [71, 78.5], [71, 55]]), BW + .11, black, 0);     // black frame around it
+  // mirrors: big black van mirrors on arms
+  [1, -1].forEach(sd => {
+    const arm = mesh(new THREE.BoxGeometry(.05, .03, .16), black); arm.position.set(X(40), Y(58), sd * (BW / 2 + .08)); truck.add(arm);
+    const mir = mesh(new THREE.BoxGeometry(.06, .26, .13), black); mir.position.set(X(41), Y(60), sd * (BW / 2 + .19)); truck.add(mir);
+  });
+  // front: lamps, grille, bumper (drawn) plus real lit lenses
+  const fH = (46 - 16) * s, front = new THREE.Mesh(new THREE.PlaneGeometry(BW + .03, fH), new THREE.MeshStandardMaterial({ map: svgTexture(vanFrontSVG(t), 1040, 400), roughness: .35, metalness: .15 }));
+  front.position.set(X(0) + .05, Y(31), 0); front.rotation.y = Math.PI / 2; truck.add(front);
+  [1, -1].forEach(sd => {
+    const z = sd * (BW / 2 - BW * 22 / 260), y = Y(46 - 16 * .3), x = X(0) + .062;
+    const lens = mesh(new THREE.BoxGeometry(.02, .08, .14), LIT, false); lens.position.set(x, y, z); truck.add(lens);
+    lampGlow(truck, x + .06, y, z, .55);
+  });
+  // sides: seams, handles, lettering
+  [1, -1].forEach(sd => {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(L * s, 65 * s), new THREE.MeshStandardMaterial({ map: svgTexture(vanSideSVG(sd > 0), 2180, 650), transparent: true, roughness: .4, depthWrite: false }));
+    p.position.set(X(L / 2), Y(48.5), sd * (BW / 2 + .04)); if (sd < 0) p.rotation.y = Math.PI; p.renderOrder = 1; truck.add(p);
+    // tall taillights on the back corners
+    const red = std('#d0141b', { emissive: '#8a0000', emissiveIntensity: 1.2, roughness: .2 }), amber = std('#f0a020', { emissive: '#7a4a00', roughness: .2 });
+    const tl = mesh(new THREE.BoxGeometry(.04, 14 * s, .12), red); tl.position.set(X(L) - .015, Y(44), sd * (BW / 2 - .07)); truck.add(tl);
+    const ta = mesh(new THREE.BoxGeometry(.04, 4 * s, .12), amber); ta.position.set(X(L) - .015, Y(34.5), sd * (BW / 2 - .07)); truck.add(ta);
+    // a step bar under the side doors
+    const step = mesh(new THREE.BoxGeometry(60 * s, .04, .12), black); step.position.set(X(100), Y(17.5), sd * (BW / 2 + .02)); truck.add(step);
+  });
+  // back doors
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(BW - .02, 60 * s), new THREE.MeshStandardMaterial({ map: svgTexture(vanBackSVG(t), 960, 720), roughness: .4 }));
+  back.position.set(X(L) - .04, Y(19 + 60 / 2 - 3), 0); back.rotation.y = -Math.PI / 2; truck.add(back);
+  const rb = mesh(new THREE.BoxGeometry(.08, 5 * s, BW + .04), gray); rb.position.set(X(L) - .03, Y(18.5), 0); truck.add(rb);
+  // a ladder rack on the roof
+  [1, -1].forEach(sd => { const r = mesh(new THREE.BoxGeometry(120 * s, .035, .04), black); r.position.set(X(140), Y(80.5) + .09, sd * BW * .38); truck.add(r); });
+  [90, 140, 190].forEach(i => { const c = mesh(new THREE.BoxGeometry(.05, .035, BW * .8), black); c.position.set(X(i), Y(80.5) + .09, 0); truck.add(c);
+    [1, -1].forEach(sd => { const leg = mesh(new THREE.BoxGeometry(.04, .09, .04), black); leg.position.set(X(i), Y(80.5) + .045, sd * BW * .38); truck.add(leg); }); });
+  // exhaust out under the back, passenger side (where the smoke comes out)
+  const ex = mesh(new THREE.CylinderGeometry(.05, .05, .3, 12), std('#9a9a9a', { metalness: .8, roughness: .3 }));
+  ex.rotation.z = Math.PI / 2; ex.position.set(X(L) - .15, Y(16) - .06, -BW * .3); truck.add(ex);
+  const tip = new THREE.Object3D(); tip.position.set(ex.position.x - .17, ex.position.y, ex.position.z); truck.add(tip);
+  return [tip];
+}
+
 /* ---------- Five Alarm: a ladder fire engine body on monster truck running gear ----------
    Laid out from the 2D drawing (drawing units → world), front of the truck toward +x. */
 function fireTex(draw, w, h) {
@@ -831,6 +963,7 @@ export function buildTruck(t) {
   else if (t.real === 'firetruck') stacks = fireBody(truck, t);
   else if (t.real === 'diablo') stacks = diabloBody(truck, t);
   else if (t.real === 'heli') stacks = heliBody(truck, t);
+  else if (t.real === 'van') stacks = vanBody(truck, t);
   if (t.real) {
     // the realistic bodies sit up high: lift posts, X-braces and frame rails tie them down to the chassis so they don't float
     const top = t.real === 'firetruck' ? 2.12 : BODY_Y + .32, base = BODY_Y - .1, h = top - base;
@@ -1090,8 +1223,8 @@ export function buildTruck(t) {
   });
   }   // end of the cartoon body
 
-  // each truck's name on its tailgate, small, in lettering that fits its personality
-  {
+  // each truck's name on its tailgate, small, in lettering that fits its personality (the van has its own lettering on the back doors)
+  if (t.real !== 'van') {
     const rear = t.real === 'avalanche' ? { x: -1.766 - .03, y: BODY_Y + .61, w: 1.1 }
       : t.real === 'firetruck' ? { x: (36 - 275) * (2.4 / 280) - .05, y: 2.12 + 25 * (2.4 / 280), w: 1.25 }
       : t.real === 'heli' ? { x: -1.58, y: BODY_Y + .32 + .45, w: 1.1 }   // on the back of the cabin, under the tail boom
