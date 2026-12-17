@@ -174,6 +174,7 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
     </div>
     <h2>Today</h2>
     <div class="box" id="pfNow"></div>
+    <div class="box" id="pfBuy" hidden style="margin-top:10px"></div>
     <div id="pfPatBox"><h2>Pattern</h2>
     <div class="box" id="pfPat"></div>
     <h2>Recommended promotions</h2>
@@ -202,6 +203,7 @@ import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setD
 import { ROSTER, TEST_LOGIN, TEST_ALIAS, TEST_PHONES, TEST_INFO, TEST_TYPE, TEST_STORY, PLAYER_TYPES, DEALERS, CASINO, casinoDoc, withCasino, chairForSeat, clockStart } from "./pt-people.js";
 import { RAIL_BLACK, tgPath, tgBackPath } from "./pt-tables.js";   // master table shapes
 import { startSim } from "./pt-sim.js";
+import { cashSettings, gameDay, cashDocName, newId, usd } from "./pt-cash.js";   // buy-ins for Title 31 (same record as Dealer Control and the Cage)
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 const app = initializeApp({
   apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg",
@@ -784,9 +786,47 @@ function renderProfile() {
   $("pfNow").innerHTML = `<div class="lg"><span>Status</span><b>${st}</b></div><div class="lg"><span>Hours today</span><b>${fmtHrs(liveMs(p))}</b></div>
     <div class="row" style="border:0;padding-bottom:0">${btns}</div>`;
   $("pfPatBox").hidden = isD; if (!isD) drawPattern(c, pr);
+  if (!isD) pfBuyDraw(c, p);
   const mine = events.filter(e => e.c === c).sort((a, b) => b.t - a.t);
   $("pfLog").innerHTML = mine.length ? mine.map(e => `<div class="lg"><span>${fmtWhen(e.t)}</span>${esc(e.a)}</div>`).join("")
     : `<div class="note" style="margin:0">No log ins yet.</div>`;
+}
+/* Profile > Today: buy-ins this game day, and add one (thousands: tap 1 to 5; .5 adds $500 and sticks, .5 + 2 = $2,500; Add saves).
+   Goes on the same game-day cash record as Dealer Control's buy-ins (Cage page), and in the player's log. */
+let pbSet = cashSettings({}), pbDay = "", pbTx = {}, pbStop = null, pbFor = "", pbTh = 0, pbHalf = false;
+function pbWatch() {
+  const d = gameDay(Date.now(), pbSet.dayStart); if (d === pbDay) return; pbDay = d; pbTx = {};
+  if (pbStop) pbStop();
+  pbStop = onSnapshot(doc(db, "playerTracker", cashDocName(d)), s => { pbTx = (s.exists() && s.data().tx) || {}; pbTotal(); }, () => {});
+}
+const pbIn = c => Object.values(pbTx).filter(t => t && t.c === c && t.k === "in").reduce((a, t) => a + (+t.a || 0), 0);
+function pbTotal() { if (pbFor && $("pbTot")) $("pbTot").textContent = usd(pbIn(pbFor)); }
+function pfBuyDraw(c, p) {
+  const box = $("pfBuy"); box.hidden = false;
+  if (pbFor !== c) {   // built once per player, so taps aren't lost when the page redraws
+    pbFor = c; pbTh = 0; pbHalf = false;
+    box.innerHTML = `<div class="lg"><span>Buy-ins today</span><b id="pbTot">$0</b></div>
+      <div class="lg" style="border:0"><span>Add a buy-in</span><b id="pbV" style="color:var(--gold)"></b></div>
+      <div style="display:grid;grid-template-columns:repeat(6,1fr) 1.6fr;gap:6px">${[".5", 1, 2, 3, 4, 5].map(k => `<button class="btn ghost" data-pb="${k}" style="padding:10px 0">${k}</button>`).join("")}<button class="btn" id="pbAdd" style="padding:10px 0">Add</button></div>
+      <p class="note" id="pbMsg" style="min-height:1.4em;margin:6px 0 0"></p>`;
+    const amt = () => pbTh ? pbTh * 1000 + (pbHalf ? 500 : 0) : 0;
+    const show = () => { $("pbV").textContent = amt() ? usd(amt()) : pbHalf ? "+ $500" : "";
+      box.querySelectorAll("[data-pb]").forEach(b => b.classList.toggle("ghost", !(b.dataset.pb === ".5" ? pbHalf : +b.dataset.pb === pbTh))); };
+    box.querySelectorAll("[data-pb]").forEach(b => b.onclick = () => { if (b.dataset.pb === ".5") pbHalf = !pbHalf; else pbTh = pbTh === +b.dataset.pb ? 0 : +b.dataset.pb; $("pbMsg").textContent = ""; show(); });
+    $("pbAdd").onclick = () => {
+      const a = amt(); if (!a) { $("pbMsg").textContent = "Tap 1 to 5 first."; return; }
+      pbWatch();
+      const q = get(c) || {}, seated = q.status === "seated", id = newId();
+      const t = { c, n: nameOf(c), k: "in", a, at: Date.now(), by: "floor" }; if (seated) { t.tb = q.table || 1; t.sn = q.seat; }
+      pbTx[id] = t; pbTotal();
+      setDoc(doc(db, "playerTracker", cashDocName(pbDay)), { tx: { [id]: t } }, { merge: true }).catch(() => { $("pbMsg").textContent = "Couldn't save. Check the connection."; });
+      logEvent(c, "Bought in " + usd(a) + (seated ? " (table " + (q.table || 1) + ", seat " + q.seat + ")" : ""), seated ? { tb: q.table || 1, sn: q.seat } : undefined);
+      pbTh = 0; pbHalf = false; show(); $("pbMsg").textContent = usd(a) + " buy-in added.";
+    };
+    show();
+    getDoc(doc(db, "playerTracker", "cash")).then(s => { pbSet = cashSettings(s.exists() ? s.data() : {}); pbDay = ""; pbWatch(); }, () => pbWatch());
+  }
+  pbTotal();
 }
 $("pfSave").onclick = () => {
   const c = profId;
