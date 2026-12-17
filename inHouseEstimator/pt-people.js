@@ -234,13 +234,15 @@ if (document.readyState === "loading") document.addEventListener("DOMContentLoad
 /* Phoned-in names fall off the wait list an hour after they're added. */
 export const CALL_MS = 60 * 60000;
 export const expired = v => !!(v && v.call && Date.now() - (v.at || 0) > CALL_MS);
+/* A tournament table (set on the floor plan, or borrowed by the test casino's tournament): no wait list for it. */
+const isTourneyTbl = t => !!(t.tourney || t.simTourney) || /tournament/i.test(t.variant || "");
 export const openGameNames = (tables, list) => new Set(Object.entries(list || {})
-  .filter(([n, t]) => t && t.variant && !t.deleted && tables && tables[n] && tables[n].open)
+  .filter(([n, t]) => t && t.variant && !t.deleted && !isTourneyTbl(t) && tables && tables[n] && tables[n].open)
   .map(([, t]) => (t.stakes ? t.stakes + " " : "") + t.variant));
 export function liveLists(games, wait, tables, list) {
   const open = openGameNames(tables, list), out = [];
   for (const [gid, g] of Object.entries(games || {})) {
-    if (!g || !g.name) continue;
+    if (!g || !g.name || /tournament/i.test(g.name)) continue;   // tournaments don't use the wait list
     const count = Object.values(wait || {}).filter(v => v && v.name && v.game === gid && !expired(v)).length;
     const isOpen = open.has(g.name);
     if (!isOpen && !count && !g.manual) continue;   // hidden
