@@ -4,7 +4,7 @@
    - waitingFor(): logged-in (seated) players and the promotions waiting on them, for the pop-ups.
    Data: playerTracker/promos, playerTracker/promoAvail, playerTracker/promoGiven (same as promotions.html). */
 
-export const liveMs = p => (p.totalMs || 0) + (p.status === "seated" && p.since ? Date.now() - p.since : 0);
+export const liveMs = p => (p.totalMs || 0) + (p.status === "seated" && p.since && !p.tourney ? Date.now() - p.since : 0);   // tournament play: no hours
 const dayKey = () => { const d = new Date(); return "" + d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0"); };
 const lastWrite = {};
 

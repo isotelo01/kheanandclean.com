@@ -305,7 +305,7 @@ let state = {};             // card -> { status:'out'|'wait'|'seated', seat, sin
 try { state = JSON.parse(localStorage.getItem(LS) || "{}"); } catch (e) {}
 const get = c => state[c] || { status: "out", totalMs: 0 };
 const fmtHrs = ms => { const m = Math.floor(ms / 60000); return Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
-const liveMs = p => (p.totalMs || 0) + (p.status === "seated" && p.since ? Date.now() - p.since : 0);
+const liveMs = p => (p.totalMs || 0) + (p.status === "seated" && p.since && !p.tourney ? Date.now() - p.since : 0);   // tournament play: no hours
 
 let events = [], profiles = {};
 try { events = JSON.parse(localStorage.getItem("playerTracker.log") || "[]"); profiles = JSON.parse(localStorage.getItem("playerTracker.profiles") || "{}"); } catch (e) {}
@@ -339,7 +339,7 @@ function openSeat() {
 const act = {
   wait(c)  { const p = get(c); save(c, { ...p, status: "wait", waitAt: Date.now() }); },
   seat(c, n) { const p = get(c); const s = n || openSeat(); if (!s) { alert("Table is full."); return; }
-             save(c, { ...p, status: "seated", seat: s, table: TT, since: clockStart(tables, TT), waitAt: null }); },
+             save(c, { ...p, status: "seated", seat: s, table: TT, since: clockStart(tables, TT), waitAt: null, sim: null }); },
   out(c)   { const p = get(c); save(c, { status: "out", totalMs: liveMs(p), seat: null, since: null, waitAt: null }); },
   deal(c)  { for (const d of Object.keys(DEALERS)) if (d !== c && get(d).status === "seated" && (get(d).table || 1) === TT) act.out(d);
              const p = get(c); save(c, { ...p, status: "seated", seat: 0, table: TT, since: Date.now() }); }
@@ -478,7 +478,7 @@ function applyChair(n) {
                                           : "Chair " + n + " moved: seat " + p.seat + " to seat " + s);
     return { r: "seated", seat: s };
   }
-  save(c, { ...p, status: "seated", seat: s, table: TT, since: clockStart(tables, TT), waitAt: null, breakAt: null, sessionMs: 0 });
+  save(c, { ...p, status: "seated", seat: s, table: TT, since: clockStart(tables, TT), waitAt: null, breakAt: null, sessionMs: 0, sim: null });
   logEvent(c, "Chair " + n + ": seated at seat " + s);
   return { r: "seated", seat: s };
 }
@@ -732,6 +732,12 @@ $("guestList").addEventListener("click", e => {
   save(c, { ...p, totalMs: (p.totalMs || 0) + ms });
   logEvent(c, "Guest hours added: table " + g.t + " seat " + g.s + ", " + clock(g.start) + " to " + clock(g.end) + " (" + fmtHrs(ms) + ")");
   saveGuest(id, { ...g, to: c }); render();
+  /* The guest's buy-ins (entered by the dealer while they were a guest) move to this player too, for their Title 31 totals. */
+  const cref = doc(db, "playerTracker", cashDocName(gameDay(g.start)));
+  getDoc(cref).then(sn => { const tx = (sn.exists() && sn.data().tx) || {}, up = {};
+    for (const [tid, t] of Object.entries(tx)) if (t && t.c === "guest_" + id) up[tid] = { ...t, c, n: nameOf(c), wasGuest: id };
+    if (Object.keys(up).length) { setDoc(cref, { tx: up }, { merge: true }).catch(() => {}); logEvent(c, "Guest buy-ins moved to this player (" + Object.keys(up).length + ")"); }
+  }).catch(() => {});
 });
 function renderFloor() {
   drawTable();
@@ -1342,7 +1348,7 @@ async function maybeRequestSeat() {
   if (params.has("sit")) {
     const p = all[c] || get(c);
     save(c, p.status === "seated" ? { ...p, seat: reqS, table: reqT }   // moving seats keeps their time running
-                                  : { ...p, status: "seated", seat: reqS, table: reqT, since: clockStart(tables, reqT), waitAt: null });
+                                  : { ...p, status: "seated", seat: reqS, table: reqT, since: clockStart(tables, reqT), waitAt: null, sim: null });
     box.hidden = false;
     box.innerHTML = `<div class="status" style="margin:0;color:var(--ok)">You're seated at table ${reqT}, seat ${reqS}.</div>`;
     return;
