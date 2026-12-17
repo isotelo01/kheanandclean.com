@@ -34,7 +34,7 @@ h1{margin:0;font-size:26px;color:var(--gold)}
 /* Rotation in columns: name | table | Est. $ | B Seat x, so every table and cash line up */
 #dRot .drow{display:grid;grid-template-columns:auto minmax(5.5em,1fr) 5.2em 6.2em auto auto auto;column-gap:5px}
 #dRot .dw{text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#dRot .dc{display:flex;justify-content:flex-end}#dRot .dc .mini{width:100%!important;text-align:right}
+#dRot .dc{display:flex;justify-content:flex-end}#dRot .dc .mini{width:100%!important;text-align:left}
 .grip,.drow .grip{cursor:grab;touch-action:none;user-select:none;color:rgba(255,255,255,.45);font-size:18px;line-height:1;padding:4px 2px}
 .drag{opacity:.6;background:rgba(227,182,74,.15)}
 .drow .mini{background:none;border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:8px;padding:2px 8px;cursor:pointer;font:600 13px system-ui,sans-serif}
@@ -511,7 +511,7 @@ function drawDealers() {
   /* B = break: off the table, on break (blue, with how long). Tap B again to end the break. */
   const brk = d => state[d] && state[d].status === "break" ? state[d].breakAt || Date.now() : 0;
   const bBtn = d => `<button class="mini brk${brk(d) ? " on" : ""}" data-dbrk="${esc(d)}" data-tip="${brk(d) ? "End break" : "Break"}">B</button>`;
-  const where = d => dTable(d) ? "Table " + dTable(d) : brk(d) ? `<span class="onbrk">Break ${ago(brk(d))}</span>` : "Off";
+  const where = d => dTable(d) ? (tables[dTable(d)] && tables[dTable(d)].open ? "Table " + dTable(d) : `<span style="color:rgba(255,255,255,.35)" title="Table closed: no dealer needed. Tap Seat to move them, x to take them off, or they go to break on the next push">Table ${dTable(d)} closed</span>`) : brk(d) ? ((state[d] || {}).redBrk ? `<span style="color:#f87171" title="Table closed: out of the rotation until the floor puts them back (Seat, or B to end the break)">Red break ${ago(brk(d))}</span>` : `<span class="onbrk">Break ${ago(brk(d))}</span>`) : "Off";
   $("dCount").textContent = rot.length ? "· " + rot.length + (rot.length > 1 ? " dealers" : " dealer") : "";
   const rotH = rot.length ? rot.map((d, i) => `<div class="drow" data-id="${esc(d)}"><span class="grip" title="Drag to move">&#10303;</span><b>${fn(dName(d))}</b><span class="dw">${where(d)}</span><span class="dc">${cashBtn(d)}</span>
       ${bBtn(d)}<button class="mini" data-dseat="${esc(d)}" data-tip="Put on a table">Seat</button><button class="mini" data-drm="${i}" data-tip="Take off the rotation">&times;</button></div>`).join("")
@@ -526,7 +526,7 @@ $("dAdd").onclick = () => { const d = $("dPick").value; if (!d || rot.includes(d
 /* Rotate: the spots (1 - 2 - 3 - B ...) stay in order; each working dealer moves down to the next spot, and the last one
    (on break) comes back to the top spot. Dealers marked Off don't move. */
 $("dNext").onclick = () => {
-  const spot = d => { const p = state[d] || {}; return p.status === "seated" ? "T" + (p.table || 1) : p.status === "break" ? "B" : ""; };
+  const spot = d => { const p = state[d] || {}; return p.status === "seated" ? (tables[p.table || 1] && tables[p.table || 1].open ? "T" + (p.table || 1) : "B") : p.status === "break" && !p.redBrk ? "B" : ""; };   // a closed table needs no dealer: that spot is a break; a red break (table closed) is out of the rotation until the floor puts them back
   const idx = rot.map((d, i) => spot(d) ? i : -1).filter(i => i >= 0); if (idx.length < 2) return;
   const spots = idx.map(i => spot(rot[i])), ds = idx.map(i => rot[i]); ds.unshift(ds.pop());
   const now = Date.now(), upd = {};
@@ -595,7 +595,7 @@ function dragSort(box, done) {
    so each dealer takes the spot of the row they land on. */
 dragSort($("dRot"), ids => {
   if (ids.join() === rot.join()) return;
-  const spot = d => { const p = state[d] || {}; return p.status === "seated" ? "T" + (p.table || 1) : p.status === "break" ? "B" : ""; };
+  const spot = d => { const p = state[d] || {}; return p.status === "seated" ? (tables[p.table || 1] && tables[p.table || 1].open ? "T" + (p.table || 1) : "B") : p.status === "break" && !p.redBrk ? "B" : ""; };   // a closed table needs no dealer: that spot is a break; a red break (table closed) is out of the rotation until the floor puts them back
   const spots = rot.map(spot), now = Date.now(), upd = {};
   ids.forEach((d, i) => {
     const sp = spots[i], p = state[d] || {};
@@ -771,7 +771,7 @@ document.addEventListener("click", e => {
   const db = e.target.closest("[data-dbrk]");   // dealer break on / off
   if (db) {
     const d = db.dataset.dbrk, p = state[d] || {};
-    if (p.status === "break") { state[d] = { ...p, status: "out", breakAt: null }; logEvent(d, "Break over"); }
+    if (p.status === "break") { state[d] = { ...p, status: "out", breakAt: null, redBrk: null }; logEvent(d, "Break over"); }
     else { const t = dTable(d); state[d] = { ...p, status: "break", breakAt: Date.now(), since: null }; logEvent(d, "On break" + (t ? " (off table " + t + ")" : "")); }
     setDoc(REF, { [d]: state[d] }, { merge: true }).catch(fail); draw();
   }

@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121704;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121705;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -565,13 +565,13 @@ export function startSim(dbIn, onStatus) {
       const dealerAt = n => Object.keys(DEALERS).find(dn => state[dn] && state[dn].status === "seated" && (state[dn].table || 1) === +n);
       for (const [n] of Object.entries(T)) {
         const dn = dealerAt(n);
-        if (!isOpen(n)) { if (dn && state[dn].sim) save(dn, { ...state[dn], status: "out", seat: null, since: null }); continue; }
+        if (!isOpen(n)) { if (dn) { save(dn, { ...state[dn], status: "break", seat: null, since: null, breakAt: now, redBrk: true }); log(dn, "Red break (table " + n + " closed)"); } continue; }   // out of the rotation till the floor puts them back
         if (dn && (!state[dn].sim || !shift.size || shift.has(dn))) continue;
         const busy = new Set(Object.keys(DEALERS).filter(x => state[x] && state[x].status === "seated"));
         const pickD = [...shift].find(x => !busy.has(x)) || (!shift.size ? Object.keys(DEALERS).find(x => !busy.has(x)) : null);
         if (!pickD) continue;
         if (dn) save(dn, { ...state[dn], status: "out", seat: null, since: null });
-        save(pickD, { ...(state[pickD] || {}), status: "seated", seat: 0, table: +n, since: now, sim: true });
+        save(pickD, { ...(state[pickD] || {}), status: "seated", seat: 0, table: +n, since: now, sim: true, breakAt: null, redBrk: null });
       }
       /* Dealers come and go like a real floor runs them (the rotation on Floor Control):
          - Coming in: when a dealer's shift starts on the Dealer Schedule, they're added to the rotation.
