@@ -94,9 +94,11 @@ html:not(.embed) #plan{flex:1;min-height:160px;height:auto}
 html.turned body{position:fixed;top:0;left:0;transform-origin:0 0;transform:rotate(90deg) translateY(-100%)}
 .ptbl{cursor:pointer}
 /* Calls from Dealer Control flash the table on the floor plan until the floor taps Done (or 30 min):
-   Floor = red/blue like police lights, Chips = purple/white. Floor wins if both are open. */
+   Floor = red/blue like police lights, Chips = red/white, Service = purple/white. One tap on a flashing table clears it. Floor wins if both are open. */
 @keyframes floorFl{0%,100%{filter:drop-shadow(0 0 12px #ef4444) drop-shadow(0 0 4px #ef4444)}50%{filter:drop-shadow(0 0 12px #3b82f6) drop-shadow(0 0 4px #3b82f6)}}
-@keyframes chipFl{0%,100%{filter:drop-shadow(0 0 12px #a855f7) drop-shadow(0 0 4px #a855f7)}50%{filter:drop-shadow(0 0 12px #fff) drop-shadow(0 0 4px #fff)}}
+@keyframes chipFl{0%,100%{filter:drop-shadow(0 0 12px #ef4444) drop-shadow(0 0 4px #ef4444)}50%{filter:drop-shadow(0 0 12px #fff) drop-shadow(0 0 4px #fff)}}
+@keyframes svcFl{0%,100%{filter:drop-shadow(0 0 12px #a855f7) drop-shadow(0 0 4px #a855f7)}50%{filter:drop-shadow(0 0 12px #fff) drop-shadow(0 0 4px #fff)}}
+.ptbl.svc{animation:svcFl .8s steps(1) infinite}   /* same colors as Dealer Control's buttons: Chips red, Service purple */
 .ptbl.chips{animation:chipFl .8s steps(1) infinite}
 .ptbl.floorc{animation:floorFl .8s steps(1) infinite}
 body.moving .ptbl{cursor:grab}
@@ -237,6 +239,7 @@ function buildTables() {   // tables 1-5, changed by the floor's edits, plus add
 /* One table on the floor plan, drawn from the top in a 200 x 182 box: green felt when open, grey when
    closed, a chair at each seat facing the table (gold = seated, purple = guest, blue = on break, red = break over 30 min,
    dark = empty), then its name, dealer and seats under it. Drag to move it; tap to open/close it. */
+const FLASH = ["floor", "chips", "service"];   // calls that flash a table
 const callsAt = (n, kind) => Object.entries(calls).filter(([, c]) => c && c.kind === kind && +c.t === +n && Date.now() - (c.at || 0) < 30 * 60000).map(([id]) => id);   // open calls of one kind at table n
 const tblXf = p => `translate(${p.x} ${p.y}) translate(100 91) rotate(${p.rot || 0}) scale(${p.scale || 1}) translate(-100 -91)`;
 const PLAN_DEFAULT = new Proxy({ 1: { x: 40, y: 30 }, 2: { x: 350, y: 30 }, 3: { x: 660, y: 30 }, 4: { x: 40, y: 300 }, 5: { x: 350, y: 300 } },
@@ -289,7 +292,7 @@ function planTable(n, tb, open, bySeat, dealer, nSeated, nBreak, pos) {
   s += `<text x="100" y="146" fill="#fff" font-size="14" font-weight="700" text-anchor="middle">${esc(tblLabel(tb))}${tb.mustMove ? " &#183; MM" : ""}</text>`
      + `<text x="100" y="162" fill="rgba(255,255,255,.7)" font-size="11" text-anchor="middle">${dealer ? esc(nameOf(dealer)) : open ? "Needs a dealer" : "No dealer"} &#183; ${nSeated}/${tb.seats.length} seated${nBreak ? " &#183; " + nBreak + " on break" : ""}</text>`
      + `<a href="./dealer-table.html?t=${n}&floor=1"><text x="100" y="178" fill="#E3B64A" font-size="11" font-weight="700" text-anchor="middle">Dealer Control &#8250;</text></a>`;
-  return `<g class="ptbl${selT === n ? " sel" : ""}${callsAt(n, "floor").length ? " floorc" : callsAt(n, "chips").length ? " chips" : ""}" data-tbl="${n}" transform="${tblXf(pos)}">${s}</g>`;
+  return `<g class="ptbl${selT === n ? " sel" : ""}${callsAt(n, "floor").length ? " floorc" : callsAt(n, "chips").length ? " chips" : callsAt(n, "service").length ? " svc" : ""}" data-tbl="${n}" transform="${tblXf(pos)}">${s}</g>`;
 }
 const CALLS = { drinks: "Drinks", service: "Service", chips: "Chips", floor: "Floor" };
 const $ = id => document.getElementById(id);
@@ -671,6 +674,9 @@ const endPlanDrag = e => {
   const d = planDrag; if (!d) return; planDrag = null;
   { const gl = $("plan").querySelector("#snapGuides"); if (gl) gl.remove(); }   // guide lines go away when you let go
   if (d.moved) { plan[d.n] = d.pos; setDoc(PLANREF, { [d.n]: d.pos }, { merge: true }).catch(fail); }
+  else if (e.type === "pointerup" && !moveMode && FLASH.some(k => callsAt(d.n, k).length)) {   // flashing: one tap clears that table's calls
+    const upd = {}; FLASH.forEach(k => callsAt(d.n, k).forEach(id => { upd[id] = deleteField(); }));
+    setDoc(CALLREF, upd, { merge: true }).catch(fail); FLASH.forEach(k => callsAt(d.n, k).forEach(id => delete calls[id])); draw(); return; }
   else if (e.type === "pointerup" && d.felt && !moveMode) { toggleOpen(d.n); return; }   // tap the felt: open/close the table
   else if (e.type === "pointerup") selT = selT === d.n ? 0 : d.n;   // tap the number (or anywhere else on it): its menu; tap again to let go
   draw();
