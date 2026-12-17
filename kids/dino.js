@@ -71,8 +71,9 @@ export function buildDino() {
 }
 
 /* Dino's corner: him plus two junk cars, one on each side of him (so turning to bite one never swings his tail into the other).
-   home: where he stands; face: the yaw that looks at the track. makeCar: the game's car builder. */
-export function dinoCorner({ home, face, makeCar, onCrunch, onRoar }) {
+   home: where he stands; face: the yaw that looks at the track. makeCar: the game's car builder.
+   rest: how many seconds he waits between meals, shortest and longest (the race leaves it at 10 to 20). */
+export function dinoCorner({ home, face, makeCar, onCrunch, onRoar, rest = [10, 20] }) {
   const g = new THREE.Group(), dino = buildDino(), U = dino.userData;
   dino.position.set(home.x, 0, home.z); dino.rotation.y = face; g.add(dino);
   const CAR_D = 4.6, JUNK = ['#7a5a3a', '#6b7280', '#8b3a2a', '#556b2f', '#9a8a6a'];
@@ -93,7 +94,7 @@ export function dinoCorner({ home, face, makeCar, onCrunch, onRoar }) {
   const spray = (at, color) => { for (let i = 0; i < 10; i++) { const m = mesh(bitGeo, std(color)); m.position.copy(at); g.add(m);
     bits.push({ m, v: new THREE.Vector3((Math.random() - .5) * 4, 2 + Math.random() * 3, (Math.random() - .5) * 4), life: 1.4 }); } };
 
-  let t = 0, state = 'idle', st = 0, next = 6 + Math.random() * 5, target = null, yaw = face, blinkAt = 2;
+  let t = 0, state = 'idle', st = 0, next = Math.min(6, rest[0]) + Math.random() * 5, target = null, yaw = face, blinkAt = 2;
   const ease = x => x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x);
   const turnTo = (a, k) => { let dlt = a - yaw; while (dlt > Math.PI) dlt -= Math.PI * 2; while (dlt < -Math.PI) dlt += Math.PI * 2; yaw += dlt * k; };
   const pose = (lunge, jaw, step, walk) => {   // lunge 0-1: head down and forward; jaw 0-1 open; step: how far forward he has walked
@@ -148,7 +149,7 @@ export function dinoCorner({ home, face, makeCar, onCrunch, onRoar }) {
     } else if (state === 'roar') {        // face the crowd, head up, big roar
       turnTo(face, Math.min(1, dt * 5)); lunge = -.5 * Math.sin(Math.min(1, st / 1.3) * Math.PI); jaw = Math.sin(Math.min(1, st / 1.3) * Math.PI);
       if (st > .25 && !target.roared) { target.roared = true; if (onRoar) onRoar(); }
-      if (st > 1.4) { target.roared = false; state = 'idle'; st = 0; next = t + 10 + Math.random() * 10; }
+      if (st > 1.4) { target.roared = false; state = 'idle'; st = 0; next = t + rest[0] + Math.random() * (rest[1] - rest[0]); }
     }
     pose(lunge, jaw, step, walk);
   }

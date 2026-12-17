@@ -274,7 +274,8 @@ try { localStorage.setItem('trucksProfiles', JSON.stringify([{ id: 'whistler', n
 <script type="module">
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { dinoCorner } from "./dino.js?v=3";
+import { dinoCorner } from "./dino.js?v=4";
+import { makeSidelines } from "./sidelines.js?v=1";
 import { zayZayFan } from "./zay-zay3d.js?v=1";
 import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=68";
 import { makeFlipper, BUILDS, COURSE, ground as flipGround } from "./flip-physics.js?v=10";
@@ -333,6 +334,9 @@ const smoke = new Exhaust(scene);
 /* ---------- picker ---------- */
 const trucks = ALL.map(buildTruck), towView = new URLSearchParams(location.search).get('truck') === 'tow';
 let current = null;
+// the sidelines (sidelines.js): Dino eating his junk cars, two parked trucks and a few friends watching, around the ring and along the jump track
+const sides = makeSidelines({ scene, trucks, makeCar: car3d, bump, suspKick, suspUpdate, onCrunch: () => thud(.5), onRoar: () => roar(.45) });   // (he is quieter out here than at the race)
+scene.add(sides.group);
 const pick = document.getElementById('pick');
 ALL.forEach((t, i) => {
   const b = document.createElement('button');
@@ -434,6 +438,7 @@ function saveRaceResult(winTi, allTi, boosted) {
 }
 
 function show(i) {
+  sides.place(null, [i, curIdx]);   // the truck being picked (and the one leaving) can't be one of the parked ones
   curIdx = i;
   if (current) scene.remove(current);
   current = trucks[i]; current.position.y = 3; current.userData.drop = 0;
@@ -589,25 +594,26 @@ function wakeAudio() {
 }
 ['touchend', 'click'].forEach(ev => document.addEventListener(ev, wakeAudio, { passive: true }));
 document.addEventListener('visibilitychange', () => { if (!document.hidden && actx) wakeAudio(); });
-function thud() {
+function thud(vol = 1) {
   if (!actx) return;
   const n = actx.sampleRate * .4, buf = actx.createBuffer(1, n, actx.sampleRate), d = buf.getChannelData(0);
   for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
   const s = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
-  s.buffer = buf; f.type = 'lowpass'; f.frequency.value = 500; g.gain.value = 1.2; s.connect(f).connect(g).connect(actx.destination); s.start();
+  s.buffer = buf; f.type = 'lowpass'; f.frequency.value = 500; g.gain.value = 1.2 * vol; s.connect(f).connect(g).connect(actx.destination); s.start();
 }
 // Dino's roar: a low growl that rises and falls
-function roar() {
+function roar(vol = 1) {
   if (!actx) return;
   const t = actx.currentTime, o = actx.createOscillator(), o2 = actx.createOscillator(), f = actx.createBiquadFilter(), g = actx.createGain();
   o.type = 'sawtooth'; o2.type = 'square'; o.frequency.setValueAtTime(70, t); o.frequency.linearRampToValueAtTime(130, t + .35); o.frequency.linearRampToValueAtTime(60, t + 1.1);
   o2.frequency.setValueAtTime(73, t); o2.frequency.linearRampToValueAtTime(125, t + .35); o2.frequency.linearRampToValueAtTime(58, t + 1.1);
-  f.type = 'lowpass'; f.frequency.value = 600; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.35, t + .12); g.gain.linearRampToValueAtTime(0, t + 1.15);
+  f.type = 'lowpass'; f.frequency.value = 600; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.35 * vol, t + .12); g.gain.linearRampToValueAtTime(0, t + 1.15);
   o.connect(f); o2.connect(f); f.connect(g).connect(actx.destination); o.start(t); o2.start(t); o.stop(t + 1.2); o2.stop(t + 1.2);
 }
 
 function startJump(kind = 'jump') {
   if (stunt || !current) return;
+  sides.place('track', [curIdx, (curIdx + 1) % trucks.length]);   // everyone on the sidelines lines up along the far side of the track
   const set = kind === 'crush' ? buildCrushSet() : (stuntSet = stuntSet || buildStuntSet());
   scene.add(set); ring.visible = false;
   document.getElementById('banner').textContent = kind === 'crush' ? 'CRUSHED!' : 'BIG JUMP!';
@@ -637,6 +643,7 @@ function endJump() {
   document.getElementById('banner').classList.remove('show');
   const rfDone = stunt && stunt.kind === 'flip' && stunt.real ? { speed: stunt.speed, res: stunt.f.S.result } : null;
   stopEngine(); stunt = null;
+  sides.place('ring', [curIdx]);
   if (rfDone) rfAfter(rfDone);
 }
 
@@ -709,6 +716,7 @@ function buildFlipSet() {
 }
 function startBackflip(real = false, speed) {
   if (stunt || race || !current) return;
+  sides.place('track', [curIdx]);
   flipSet = flipSet || buildFlipSet(); scene.add(flipSet); ring.visible = false;
   current.position.set(0, 0, 0); current.rotation.set(0, 0, 0); current.updateMatrixWorld(true);
   const bb = new THREE.Box3().setFromObject(current), name = ALL[curIdx].name, b = BUILDS[name] || BUILDS['Flame Fang'];
@@ -1225,6 +1233,7 @@ function looseStep(dt) {
 }
 function startRace(list) {
   if (stunt || race || list.length < 2) return;
+  sides.place('off');   // the race has its own Dino, Zay Zay and parked trucks
   ovalSet = ovalSet || buildOvalSet(); scene.add(ovalSet); ring.visible = false; ground.visible = false;
   if (wh) { wh = null; stopEngine(); }
   scene.remove(current);
@@ -1629,6 +1638,7 @@ function endRace() {
   fitCam(); ctl.target.set(0, 1.5, 0);
   const ban = document.getElementById('banner'); ban.classList.remove('show'); ban.style.fontSize = '';
   document.body.classList.remove('racing'); stopEngine(); race = null;
+  sides.place('ring', [curIdx]);
 }
 // race picker: the trucks are on a carousel (swipe it or use the arrows; tap a truck to pick it).
 // One player: tap 2 to 6 trucks to race, like before. 👥 Players: 2 to 6 players take turns - "Player 1, pick your truck!" - one truck each.
@@ -1876,11 +1886,12 @@ const clock = new THREE.Clock();
 // less to send to the graphics chip. Add ?nobake=1 to the address to switch it off (to compare).
 const bakeOn = qs.get('nobake') !== '1', bakeKeep = r => trucks.includes(r) || r === arena || r === ovalSet || r === flipSet || r === stuntSet || r === pyroSet;
 function draw() { if (bakeOn) bakeFrame(scene, { keep: bakeKeep }); ren.render(scene, cam); }
+const bannerEl = document.getElementById('banner');   // it pops up when a trick lands: that's when the sidelines cheer
 function loop() {
   const dt = Math.min(clock.getDelta(), .12), t = clock.elapsedTime;
   arena.userData.update(t, cam);
   if (race) { raceStep(dt); if (mud) mud.update(dt); draw(); requestAnimationFrame(loop); return; }
-  if (stunt) { (stunt.kind === 'crush' ? crushStep : stunt.kind === 'flip' ? flipStep : stuntStep)(dt); smoke.update(dt, current, 24); if (buddy && smoke2) smoke2.update(dt, buddy, 24); draw(); requestAnimationFrame(loop); return; }
+  if (stunt) { (stunt.kind === 'crush' ? crushStep : stunt.kind === 'flip' ? flipStep : stuntStep)(dt); smoke.update(dt, current, 24); if (buddy && smoke2) smoke2.update(dt, buddy, 24); sides.update(dt, current.position, bannerEl.classList.contains('show')); draw(); requestAnimationFrame(loop); return; }
   if (current) {
     // drop in with a bounce, then idle with a little engine shake
     const u = current.userData;
@@ -1907,6 +1918,7 @@ function loop() {
     suspUpdate(current, dt, u.drop < .3);
     smoke.update(dt, current, driving || wh ? 16 : 7);
   }
+  sides.update(dt, current && current.position, !!wh, rp.classList.contains('on'));   // the sidelines watch the truck (and cheer a wheelie); they step out while the race picker is open
   ctl.update(); keepAboveGround();
   draw();
   if (!document.body.classList.contains('ready')) document.body.classList.add('ready');   // first frame drawn: show the buttons
