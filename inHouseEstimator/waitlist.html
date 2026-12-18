@@ -167,6 +167,7 @@ body.free .wrap{position:relative}
 body.free .hdr{display:contents}
 body.free .fw{position:absolute!important;min-height:0!important;margin:0!important;contain:none!important;box-sizing:border-box}
 body.free .fw.board{transform:none}body.free .fw.board>.wdg{transform:none}
+body.free .fw.board>.wdg{flex:0 0 calc((100% - (var(--nl,5) - 1) * 12px) / var(--nl,5));min-height:0;max-height:100%;overflow-y:auto}   /* how many lists show across (the rest: scroll sideways) */
 body.free .hl.fw{overflow:auto}
 .lyChrome{position:absolute;z-index:40;border:2px dashed var(--gold);border-radius:12px;pointer-events:none;box-sizing:border-box}
 .lyChrome .grip{pointer-events:auto;position:absolute;left:0;right:0;top:0;height:30px;background:rgba(227,182,74,.92);color:#000;font:700 14px system-ui,sans-serif;
@@ -1062,7 +1063,7 @@ function placeFree() {
   document.querySelectorAll(".lyChrome").forEach(c => c.remove());
   WIDGETS.forEach(([k]) => { const el = freeEl(k); if (!el) return; el.classList.toggle("fw", free); if (!free) { ["left", "top", "width", "height"].forEach(p => el.style[p] = ""); } });
   $("lyTop").hidden = !edit; $("lyEmpty").hidden = !(edit && !(l.w || []).length);
-  if (!free) { const fe = freeEl("floor"); if (fe) turnFloor(fe, 0); return; }
+  if (!free) { const fe = freeEl("floor"); if (fe) turnFloor(fe, 0); $("board").style.removeProperty("--nl"); return; }
   const top = $("lyBar").offsetTop + $("lyBar").offsetHeight + 10 + (edit && !(l.w || []).length ? 0 : 0);
   let bottom = 0;
   WIDGETS.forEach(([k, nm]) => {
@@ -1072,10 +1073,11 @@ function placeFree() {
     Object.assign(el.style, { left: b.x + "px", top: top + b.y + "px", width: b.w + "px", height: b.h + "px" });
     bottom = Math.max(bottom, b.y + b.h);
     if (k === "floor") turnFloor(el, b.rot || 0);
+    if (k === "board") el.style.setProperty("--nl", l.lists || 5);
     if (!edit) return;
     const c = document.createElement("div"); c.className = "lyChrome"; c.dataset.k = k;
     Object.assign(c.style, { left: b.x + "px", top: top + b.y + "px", width: b.w + "px", height: b.h + "px" });
-    c.innerHTML = `<div class="grip"><b>&#10303; ${esc(nm)}</b><span class="hint" style="color:#000">${b.w} &times; ${b.h}</span>${k === "floor" ? `<button type="button" data-lyrot="1" title="Turn the floor plan" style="width:auto;padding:0 8px;font-size:13px">&#10227; ${b.rot || 0}&deg;</button>` : ""}<button type="button" data-lyx="${k}" title="Take it off">&times;</button></div><div class="rsz" title="Drag to size"></div>`;
+    c.innerHTML = `<div class="grip"><b>&#10303; ${esc(nm)}</b><span class="hint" style="color:#000">${b.w} &times; ${b.h}</span>${k === "board" ? `<button type="button" data-lynl="1" title="How many wait lists show" style="width:auto;padding:0 8px;font-size:13px">${l.lists || 5} ${(l.lists || 5) === 1 ? "list" : "lists"}</button>` : ""}${k === "floor" ? `<button type="button" data-lyrot="1" title="Turn the floor plan" style="width:auto;padding:0 8px;font-size:13px">&#10227; ${b.rot || 0}&deg;</button>` : ""}<button type="button" data-lyx="${k}" title="Take it off">&times;</button></div><div class="rsz" title="Drag to size"></div>`;
     document.querySelector(".wrap").appendChild(c);
   });
   document.querySelector(".wrap").style.minHeight = top + bottom + 20 + "px";
@@ -1089,10 +1091,19 @@ function turnFloor(el, rot) {
   const side = rot % 180 !== 0, fw = side ? H : W, fh = side ? W : H;
   Object.assign(f.style, { width: fw + "px", height: fh + "px", left: parseFloat(cs.paddingLeft) + (W - fw) / 2 + "px", top: parseFloat(cs.paddingTop) + (H - fh) / 2 + "px", transform: `rotate(${rot}deg)` });
 }
-function saveFree(id) { const l = layouts[id]; if (l) setDoc(LAYREF, { [id]: { name: l.name, free: 1, w: l.w || [], box: l.box || {} } }, { merge: true }).catch(fail); }
+function saveFree(id) { const l = layouts[id]; if (l) setDoc(LAYREF, { [id]: { name: l.name, free: 1, w: l.w || [], box: l.box || {}, lists: l.lists || 5 } }, { merge: true }).catch(fail); }
 document.addEventListener("click", e => {
-  const a = e.target.closest("[data-lyadd]"), x = e.target.closest("[data-lyx]"), rt = e.target.closest("[data-lyrot]"), l = layouts[layId];
-  if (!l || !l.free || (!a && !x && !rt)) return;
+  const a = e.target.closest("[data-lyadd]"), x = e.target.closest("[data-lyx]"), rt = e.target.closest("[data-lyrot]"), nl = e.target.closest("[data-lynl]"), l = layouts[layId];
+  if (!l || !l.free || (!a && !x && !rt && !nl)) return;
+  if (nl || (a && a.dataset.lyadd === "board" && !a.dataset.asked)) {   // how many wait lists this widget shows side by side (scroll for the rest)
+    $("lyTitle").textContent = "How many wait lists should it show?";
+    $("lyBody").innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap">${[1, 2, 3, 4, 5].map(n => `<button class="btn${n === (l.lists || (nl ? 5 : 1)) ? "" : " ghost"}" type="button" data-lynlp="${n}" style="min-width:52px">${n}</button>`).join("")}</div>
+      <div class="hint">The others are a scroll away. The main Wait List page still shows them all.</div><button class="btn ghost sm" type="button" id="lyCancel">Cancel</button>`;
+    $("lyModal").hidden = false; $("lyCancel").onclick = () => { $("lyModal").hidden = true; };
+    $("lyBody").onclick = ev => { const b = ev.target.closest("[data-lynlp]"); if (!b) return; l.lists = +b.dataset.lynlp; $("lyModal").hidden = true;
+      if (a) { a.dataset.asked = "1"; a.click(); } else { saveFree(layId); applyLayout(); } };
+    return;
+  }
   if (rt) { const d = FREE_DEF.floor, b = { ...((l.box || {}).floor || { x: d[0], y: d[1], w: d[2], h: d[3] }) }; b.rot = ((b.rot || 0) + 90) % 360;
     l.box = { ...(l.box || {}), floor: b }; saveFree(layId); applyLayout(); return; }
   if (a) {   // goes under what's already on the page
