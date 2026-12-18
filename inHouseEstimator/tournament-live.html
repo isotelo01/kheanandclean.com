@@ -46,6 +46,7 @@
   <a class="back" data-p="tournament-hub.html" href="./tournament-hub.html">&lsaquo; Tournaments</a>
   <div class="top"><h1>Live Tournament Control</h1></div>
   <select id="pick"></select>
+  <div id="tdPop" hidden style="position:sticky;top:0;z-index:50;margin:8px 0;display:grid;gap:6px"></div>
   <div id="main"></div>
   <datalist id="players"></datalist>
 </div>
@@ -459,12 +460,38 @@ function publishMoves(m) {
   const v = m ? [{ id: m.id, key, fromT: m.fromT, toT: m.toT, to: m.to, why: m.why }] : [], j = JSON.stringify(v);   // no name: the dealer picks who moves
   if (j === pubJ && j === JSON.stringify(clocks.seatMoves || [])) return; pubJ = j; clocks.seatMoves = v; setDoc(CLOCKREF, { seatMoves: v }, { merge: true }).catch(() => {});
 }
+/* The TD's pop-up (Live Control only): a player to move, a table that can break now, and a table one bust away
+   from breaking. The X hides that one until it changes. */
+const popHid = new Set();
+function soonBreak(t) {   // the table that breaks after one more bust (break order first, else the shortest)
+  const { alive, by, used } = seatState(t); if (used.length < 2) return null;
+  const fits = n => alive.length - 1 <= used.filter(T => T.n !== n).reduce((a, T) => a + T.seats.length, 0);
+  const ord0 = ((clocks.breakOrder || {})[key] || []).map(Number), nxt = ord0.find(k => used.some(T => T.n === k) && fits(k));
+  return nxt != null ? nxt : (used.slice().sort((a, b) => by[a.n].length - by[b.n].length || b.n - a.n).find(T => fits(T.n)) || {}).n || null;
+}
+function drawPop(t, br, bal) {
+  const el = $("tdPop"); if (!el) return; const it = [];
+  if (bal) it.push(["bal|" + bal.id, "#f97316", "Move a player", "Table " + bal.fromT + " → Table " + bal.toT + " (open seat " + esc(bal.to) + ")"]);
+  if (br) it.push(["brk|" + br.n + "|" + seatState(t).alive.length, "#ef4444", "Table can break", "Table " + br.n + " can break now"]);
+  else { const sb = soonBreak(t); if (sb) it.push(["soon|" + sb + "|" + seatState(t).alive.length, "#eab308", "Breaking soon", "Table " + sb + " is one player away from breaking"]); }
+  const show = it.filter(x => !popHid.has(x[0]));
+  el.innerHTML = show.map(([id, c, h, b]) => `<div style="display:flex;align-items:center;gap:10px;background:#0b1220;border:2px solid ${c};border-radius:12px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.5)">
+      <div style="flex:1"><b style="color:${c}">${h}</b><div>${b}</div></div><button class="btn sm ghost" data-popgo>Seating</button><button class="btn sm ghost" data-pophide="${esc(id)}">&times;</button></div>`).join("");
+  el.hidden = !show.length;
+}
+document.addEventListener("click", e => {
+  const h = e.target.closest("[data-pophide]"); if (h) { popHid.add(h.dataset.pophide); const t = T(); if (t) drawSeating(); return; }
+  if (e.target.closest("[data-popgo]")) { const s = $("seating"); if (s) s.scrollIntoView({ behavior: "smooth", block: "center" }); }
+});
 function drawSeating() {
   const el = $("seating"); if (!el) return; const t = T(); if (!t) return;
   const on = autoOn(); if (on) autoSeat();
   const alt = altMoves(t), br = breakPlan(t), bal = balancePlan(t), cancelled = bal && (clocks.seatCancel || {})[bal.id];
   publishMoves(on && bal && !bal.last2 && !cancelled ? bal : null);
   TTB.flash(bal ? [bal.fromT, bal.toT] : []);   // the tournament tables plan flashes the short table and the one to move from
+  /* The Floor Plan flashes the short-handed tournament table (floor's page: flash only, no pop-up). */
+  const sT = bal ? bal.toT : 0; if (((clocks.shortT || {})[key] || 0) !== sT) { clocks.shortT = { ...(clocks.shortT || {}), [key]: sT }; setDoc(CLOCKREF, { shortT: { [key]: sT } }, { merge: true }).catch(() => {}); }
+  drawPop(t, br, bal);
   const row = (title, sub, btn) => `<div class="row"><div class="nm"><b>${title}</b><div class="hint">${sub}</div></div>${btn}</div>`;
   let body = "";
   if (alt.length) body += row(alt.length + (alt.length === 1 ? " alternate" : " alternates") + " to seat", alt.map(m => esc(m.name) + " → " + esc(m.to)).join("<br>"), `<button class="btn sm" data-sq="alt">Seat</button>`);

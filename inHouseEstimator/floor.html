@@ -101,6 +101,8 @@ html.turned body{position:fixed;top:0;left:0;transform-origin:0 0;transform:rota
 .ptbl.svc{animation:svcFl .8s steps(1) infinite}   /* same colors as Dealer Control's buttons: Chips red, Service purple */
 .ptbl.chips{animation:chipFl .8s steps(1) infinite}
 .ptbl.floorc{animation:floorFl .8s steps(1) infinite}
+@keyframes shortFl{0%,100%{filter:drop-shadow(0 0 12px #f97316) drop-shadow(0 0 4px #f97316)}50%{filter:none}}
+.ptbl.shortT{animation:shortFl 1s steps(1) infinite}   /* a short-handed tournament table (Live Control's balance move) */
 body.moving .ptbl{cursor:grab}
 body.moving #plan{outline:2px dashed var(--gold);outline-offset:-2px}
 .ptbl.sel > rect:first-child{stroke:#E3B64A;stroke-width:2;stroke-dasharray:6 5}
@@ -305,7 +307,7 @@ function planTable(n, tb, open, bySeat, dealer, nSeated, nBreak, pos) {
   if (!open) s += `<text x="100" y="${label + 18}" fill="#f87171" font-size="12" font-weight="700" letter-spacing="2" text-anchor="middle" pointer-events="none">CLOSED</text>`;
   s += `<text x="100" y="146" fill="#fff" font-size="14" font-weight="700" text-anchor="middle">${esc(tblLabel(tb))}${tb.mustMove ? " &#183; MM" : ""}</text>`
      + `<a href="./dealer-table.html?t=${n}&floor=1"><text x="100" y="164" fill="#E3B64A" font-size="11" font-weight="700" text-anchor="middle">Dealer Control &#8250;</text></a>`;
-  return `<g class="ptbl${selT === n ? " sel" : ""}${callsAt(n, "floor").length ? " floorc" : callsAt(n, "chips").length ? " chips" : callsAt(n, "service").length ? " svc" : ""}" data-tbl="${n}" transform="${tblXf(pos)}">${s}</g>`;
+  return `<g class="ptbl${selT === n ? " sel" : ""}${callsAt(n, "floor").length ? " floorc" : callsAt(n, "chips").length ? " chips" : callsAt(n, "service").length ? " svc" : shortTs.has(+n) && tb.tourney ? " shortT" : ""}" data-tbl="${n}" transform="${tblXf(pos)}">${s}</g>`;
 }
 const CALLS = { drinks: "Drinks", service: "Service", chips: "Chips", floor: "Floor" };
 const $ = id => document.getElementById(id);
@@ -363,7 +365,7 @@ const isPlayer = c => !!(ROSTER[c] || roster[c]);
 const loaded = new Set(), NEED = 9;
 /* Tournament tables: who today's tournament seated at table n ({ seat: player }), from the tournaments' seat
    ("Table 2, seat 5"), not busted. They show in the chairs like logged-in players. */
-let tourSeats = {};
+let tourSeats = {}, shortTs = new Set();   // shortTs: short-handed tournament tables (playerTracker/tclock shortT, set by Live Control)
 function tSeated(n) {
   const d = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10), out = {}, re = /^Table (\d+), seat (\d+)$/;
   for (const t of Object.values(tourSeats || {})) { if (!t) continue;
@@ -831,6 +833,7 @@ onAuthStateChanged(getAuth(app), u => {
   on(BLDREF, v => { try { building = v.sketch ? JSON.parse(v.sketch) : null; } catch (e) { building = null; } });
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(doc(db, "playerTracker", "tournaments"), snap => { tourSeats = snap.exists() ? snap.data() : {}; draw(); }, () => {});   // tournament seating
+  onSnapshot(doc(db, "playerTracker", "tclock"), snap => { const v = (snap.exists() && snap.data().shortT) || {}; shortTs = new Set(Object.values(v).filter(Boolean).map(Number)); draw(); }, () => {});
   onSnapshot(doc(db, "playerTracker", "guests"), snap => { guests = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(SNAPREF, snap => { const v = snap.exists() ? snap.data() : {}; for (const k of Object.keys(closeSnap)) delete closeSnap[k];   // who was at each closed table (40 minutes)
     for (const [k, x] of Object.entries(v)) if (x && Date.now() - x.at < 40 * 60000) closeSnap[k] = x; draw(); }, () => {});
