@@ -166,13 +166,14 @@ body:not(.moving) .ptbl:not(.floorc):not(.chips):not(.svc):hover{filter:drop-sha
         <button class="btn ghost sm" id="bldLink" style="margin-left:6px">Add walls</button>
         <button class="btn ghost sm" id="moveMode" style="margin-left:4px">Edit table position on floor</button>
         <button class="btn sm" id="addTbl" style="margin-left:4px">+ Add a table</button>
-        <button class="btn sm" id="addPg" style="margin-left:4px">+ Add a poker game</button></p>
+        <a class="btn sm" id="addPg" href="./games.html" style="margin-left:4px">Waitlist games</a></p>
       <div class="add" id="addTblBox" hidden style="background:#0b1220;border:1px solid var(--gold);border-radius:12px;padding:10px">
         <input id="tGame" list="tblGames" placeholder="Game, e.g. Blackjack" autocomplete="off" style="flex:1;min-width:160px">
         <datalist id="tblGames"><option>Blackjack</option><option>Baccarat</option><option>Poker</option><option>Three Card Poker</option><option>Ultimate Texas Hold'em</option><option>Pai Gow</option></datalist>
         <select id="tSeats" aria-label="Seats"><option>5</option><option>6</option><option selected>7</option><option>8</option><option>9</option><option>10</option></select>
         <select id="tShape" aria-label="Shape"><option value="half">Half-moon</option><option value="oval">Oval</option></select>
         <button class="btn" id="tCreate">Add table</button>
+        <button class="btn ghost" id="tCancel" title="Close" aria-label="Close" style="min-width:44px">&times;</button>
       </div>
       <!-- Poker games: star your favorites; tap Start list to open a wait list for that game; write in your own. -->
       <div id="pgBox" hidden></div>   <!-- the Games menu (pg-menu.js) -->
@@ -197,7 +198,7 @@ import { cashTotals } from "./pt-cash.js";   // promotions on the floor
 import { tgPath, tgBackPath, tgRailPath, rrPt, evenAng } from "./pt-tables.js";   // master table shapes
 import { ROSTER, TEST_ALIAS, DEALERS, CASINO, casinoDoc, withCasino, openGameNames, liveLists, expired } from "./pt-people.js";
 import { startSim } from "./pt-sim.js";
-import { pg, setPg, pgName, pgAll, stakesFor, STAKES_NL, mountPgMenu } from "./pg-menu.js";   // the Games menu (poker and table games)   // 200 test players, 10 test dealers
+import { pg, setPg, pgName, pgAll, stakesFor, STAKES_NL, mountPgMenu, TABLE_GAMES } from "./pg-menu.js";   // the Games menu (poker and table games)   // 200 test players, 10 test dealers
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 /* Inside the Waitlist page (?embed). PLAN_ROT turns the whole plan (0 = as drawn; 90 = a quarter turn clockwise). */
 const EMBED = new URLSearchParams(location.search).has("embed"), PLAN_ROT = 0;
@@ -523,7 +524,7 @@ function draw() {
       $("tpEdit").innerHTML = `<div class="sec" id="tpForm" hidden>
           <div class="lbl">Table label</div><input id="eLabel" maxlength="16" value="${esc(tb.label || "")}" placeholder="${n}"><input id="eNum" type="hidden" value="${n}">
           <div class="lbl">Room</div><select id="eRoom">${[["main", "Main floor"], ...Object.entries(rooms).filter(([, r]) => r && r.name).map(([id, r]) => [id, r.name])].map(([id, nm]) => `<option value="${esc(id)}"${(tb.room || "main") === id ? " selected" : ""}>${esc(nm)}</option>`).join("")}</select>
-          <div class="lbl">Game</div><select id="eGame">${[...new Set(["Poker", "Blackjack", "Baccarat", "Three Card Poker", "Ultimate Texas Hold'em", "Pai Gow", tb.game].filter(Boolean))].map(g => `<option${g === tb.game ? " selected" : ""}>${esc(g)}</option>`).join("")}</select>
+          <div class="lbl">Game</div><select id="eGame">${[...new Set(["Poker", ...Object.values(TABLE_GAMES), tb.game].filter(Boolean))].map(g => `<option${g === tb.game ? " selected" : ""}>${esc(g)}</option>`).join("")}</select>
           <div class="lbl">Seats</div><select id="eSeats">${[5, 6, 7, 8, 9, 10].map(k => `<option${k === tb.seats.length ? " selected" : ""}>${k}</option>`).join("")}</select>
           <div class="btns" style="display:flex"><button class="btn ghost" data-ta="del" style="color:var(--bad);border-color:var(--bad)">Delete table</button>
             <button class="btn" data-ta="save" style="margin-left:auto">Save</button></div>
@@ -687,7 +688,12 @@ $("tgName").onkeydown = e => { if (e.key === "Enter") addTG(); };
 const listFor = name => Object.keys(games).find(gid => games[gid] && games[gid].name === name);
 const pgMenu = mountPgMenu($("pgBox"), { PGREF, GAMESREF, games: () => games, listFor, fail, after: () => draw(),
   WAITREF, wait: () => wait, running: nm => openGameNames(tables, list).has(nm) });
-$("addPg").onclick = pgMenu.toggle;
+/* Open the Games menu on its Poker games or Table games tab (tap the same button again to close it). */
+let pgTabOpen = "";
+const openPgTab = tab => { const box = $("pgBox");
+  if (!box.hidden && pgTabOpen === tab) { box.hidden = true; pgTabOpen = ""; return; }
+  if (box.hidden) pgMenu.toggle(); pgTabOpen = tab; const b = box.querySelector(`[data-pgtab="${tab}"]`); if (b) b.click(); };
+$("addPg").href = "./games.html?casino=" + encodeURIComponent(CASINO);   // the Games page (poker games and table games)
 /* A poker table's game (from the strip): saved on the table, stays until changed. */
 document.addEventListener("change", e => {
   const wg = e.target.closest("[data-twg]");
@@ -800,6 +806,7 @@ $("moveMode").onclick = () => {
 const ovalGame = g => /poker|hold.?em|omaha|stud/i.test(g) && !/three card|ultimate|pai gow/i.test(g);
 $("addTbl").onclick = () => { $("addTblBox").hidden = !$("addTblBox").hidden; if (!$("addTblBox").hidden) $("tGame").focus(); };
 $("tGame").oninput = () => { const o = ovalGame($("tGame").value); $("tShape").value = o ? "oval" : "half"; if (o && $("tSeats").value === "7") $("tSeats").value = "9"; };
+$("tCancel").onclick = () => { $("tGame").value = ""; $("addTblBox").hidden = true; };   // X: close without adding
 $("tCreate").onclick = () => {
   const game = $("tGame").value.trim(); if (!game) { $("tGame").focus(); return; }
   const n = Math.max(0, ...Object.keys(TABLES).map(Number)) + 1, count = +$("tSeats").value;

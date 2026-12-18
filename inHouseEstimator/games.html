@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Games</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Games (Player Tracker): the casino's games, poker games (with their stakes) on one side and table games on the
+   other. Star favorites, tap a stakes bubble or a table game to start (or close) its wait list, add your own.
+   Same data as the Games menu on the Floor Plan and Floor Control (pg-menu.js): playerTracker/pokergames and
+   playerTracker/waitgames. The games here are the ones the tables pick from. */
+.gcols{display:grid;grid-template-columns:1.5fr 1fr;gap:14px;align-items:start}
+@media (max-width:900px){ .gcols{grid-template-columns:1fr} }
+.gcols .pgMenu{position:static !important;display:block !important;max-height:none !important;width:auto !important;box-shadow:none !important}
+.gcols .pgMenu .pgh,.gcols .pgMenu .tabs{display:none !important}
+#pokerCol .pgMenu [data-pane="table"],#tableCol .pgMenu [data-pane="poker"]{display:none !important}
+#tableCol .pgMenu [data-pane="table"]{display:block !important}
+.bub{border:1px solid var(--gold);background:none;color:var(--gold);border-radius:999px;padding:4px 11px;font:700 13px system-ui,sans-serif;cursor:pointer}
+.bub.on{background:var(--ok);border-color:var(--ok);color:#000}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" data-p="player-tracker-hub.html" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a>
+  <div class="top"><h1>Games</h1><a class="btn ghost" data-p="game-profiles.html" href="./game-profiles.html">Game Profiles &rsaquo;</a></div>
+  <p class="hint" style="margin:-4px 0 12px">Star your favorites. Tap a stakes bubble or a table game to start its wait list (green = list open; tap again to close it). Add your own poker game at the bottom, or your own stakes with +.</p>
+  <div class="gcols">
+    <div class="box" id="pokerCol"><div class="lbl" style="margin-bottom:8px">Poker games</div><div id="pgPoker"></div></div>
+    <div class="box" id="tableCol"><div class="lbl" style="margin-bottom:8px">Table games</div><div id="pgTable"></div></div>
+  </div>
+</div>
+<script type="module">
+import { CASINO, casinoDoc, openGameNames } from "./pt-people.js";
+import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { db, sub, $ } from "./tourney.js";
+import { setPg, mountPgMenu } from "./pg-menu.js";
+document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
+const doc = casinoDoc(fsDoc), fail = () => alert("Not syncing with the server.");
+const PGREF = doc(db, "playerTracker", "pokergames"), GAMESREF = doc(db, "playerTracker", "waitgames"), WAITREF = doc(db, "playerTracker", "waitlist");
+const TBLREF = doc(db, "playerTracker", "tables"), LISTREF = doc(db, "playerTracker", "tablelist");
+let games = {}, wait = {}, tables = {}, list = {};
+const listFor = name => Object.keys(games).find(gid => games[gid] && games[gid].name === name);
+const opts = () => ({ PGREF, GAMESREF, games: () => games, listFor, fail, after: () => redraw(), WAITREF, wait: () => wait, running: nm => openGameNames(tables, list).has(nm) });
+/* The same Games menu twice: the left one shows its poker pane, the right one its table games pane. */
+const A = mountPgMenu($("pgPoker"), opts()), B = mountPgMenu($("pgTable"), opts());
+$("pgPoker").hidden = false; $("pgTable").hidden = false;
+function redraw() { A.draw(); B.draw(); $("pgPoker").hidden = false; $("pgTable").hidden = false; }
+sub(PGREF, v => { setPg(v || {}); redraw(); }); sub(GAMESREF, v => { games = v || {}; redraw(); });
+sub(WAITREF, v => { wait = v || {}; }); sub(TBLREF, v => { tables = v || {}; }); sub(LISTREF, v => { list = v || {}; });
+</script>
+</body>
+</html>
