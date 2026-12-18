@@ -11,6 +11,7 @@ import { tgPath, tgRailPath, rrPt, evenAng } from "./pt-tables.js";
 const doc = casinoDoc(fsDoc);
 export const LISTDOC = doc(db, "playerTracker", "tablelist");
 const PLANREF = doc(db, "playerTracker", "floorplan");
+const TBLDOC = doc(db, "playerTracker", "tables");   // which tables are open: { n: { open, openAt } } (Floor Control)
 export const isTT = x => !!(x && (x.tourney || x.simTourney || /tournament/i.test(x.variant || "")));
 /* Same starter tables as the floor plan (EDH only); the table list holds the floor's edits and added tables. */
 const BASE = CASINO !== "edh" ? {} : {
@@ -23,7 +24,7 @@ const PLAN_AT = n => ({ 1: { x: 40, y: 30 }, 2: { x: 350, y: 30 }, 3: { x: 660, 
 /* getT: the tournament being shown (or null). onSeat(n, seat): a seat on a tournament table was tapped.
    seatInfo(n, seat) -> { name, sel }: what to show in a seat. onList: called with the raw table list on each change. */
 export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, seatInfo, savePlayer, fail = () => alert("Not syncing with the server.") } = {}) {
-  let tlist = {}, plan = {}, more = false, shut = false, blkN = 5;
+  let tlist = {}, plan = {}, tabs = {}, more = false, shut = false, blkN = 5;
   /* Who's in a seat, from the tournament's sign-ups (Live Control uses this; Sign-ups passes its own). */
   if (!seatInfo) seatInfo = (n, st) => { const t = getT(), want = "Table " + n + ", seat " + st;
     const e = t && Object.values(t.players || {}).find(v => v && !v.out && v.seat === want);
@@ -44,7 +45,7 @@ export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, se
     if (Object.keys(upd).length) setDoc(LISTDOC, upd, { merge: true }).catch(fail);
   }
   function tableSVG(n, x) {
-    const tt = isTT(x), felt = tt ? "#1d4e9e" : "#3a3f4b", pos = plan[n] || PLAN_AT(n), blocked = x.tBlocked || [];
+    const tt = isTT(x), busy = !tt && tabs[n] && tabs[n].open, felt = tt ? "#1d4e9e" : busy ? "#0f6b3a" : "#3a3f4b", pos = plan[n] || PLAN_AT(n), blocked = x.tBlocked || [];
     const seat = (sx, sy, s) => { const inf = (tt && seatInfo && seatInfo(n, s)) || {}, bl = tt && blocked.includes(s);
       const f = inf.name ? "#16a34a" : bl ? "#b91c1c" : "#0b1220";   // green = seated, red = closed
       return `<g ${tt ? `data-tseat="${n}|${s}" style="cursor:${inf.name && savePlayer ? "grab" : "pointer"};touch-action:none"` : ""}><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="13" fill="${f}" stroke="${inf.sel ? "#facc15" : "rgba(255,255,255,.6)"}" stroke-width="${inf.sel ? 3.5 : 1.3}"/>`
@@ -53,14 +54,14 @@ export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, se
     let s = "";
     if (!halfMoon(x)) {
       s += `<g data-tt="${n}" style="cursor:pointer"><rect x="12" y="24" width="176" height="76" rx="38" fill="#0a0a0a"/><rect x="21" y="32" width="158" height="60" rx="30" fill="${felt}"/>`
-        + `<text x="100" y="72" fill="#fff" font-size="26" font-weight="700" text-anchor="middle">${n}</text></g>`;
+        + `<text x="100" y="72" fill="#fff" font-size="26" font-weight="700" text-anchor="middle">${n}</text>${busy ? `<text x="100" y="88" fill="#facc15" font-size="11" font-weight="800" text-anchor="middle">IN USE</text>` : ""}</g>`;
       x.seats.forEach((st, k) => { const a = evenAng((k + 1) / (x.seats.length + 1), 96, 50, 50), [px, py] = rrPt(a, 96, 50, 50); s += seat(100 + px, 62 + py, st); });
     } else {
       s += `<g data-tt="${n}" style="cursor:pointer"><path d="${tgRailPath(100, 16, 77.5)}" fill="none" stroke="#0a0a0a" stroke-width="9"/><path d="${tgPath(100, 16, 73)}" fill="${felt}"/>`
-        + `<text x="100" y="56" fill="#fff" font-size="26" font-weight="700" text-anchor="middle">${n}</text></g>`;
+        + `<text x="100" y="56" fill="#fff" font-size="26" font-weight="700" text-anchor="middle">${n}</text>${busy ? `<text x="100" y="72" fill="#facc15" font-size="11" font-weight="800" text-anchor="middle">IN USE</text>` : ""}</g>`;
       x.seats.forEach((st, k) => { const a = Math.PI * ((k + 1) / (x.seats.length + 1)); s += seat(100 + Math.cos(a) * 94, 16 + Math.sin(a) * 94, st); });
     }
-    return `<g transform="translate(${pos.x} ${pos.y}) translate(100 91) rotate(${pos.rot || 0}) scale(${pos.scale || 1}) translate(-100 -91)">${s}</g>`;
+    return `<g transform="translate(${pos.x} ${pos.y}) translate(100 91) rotate(${pos.rot || 0}) scale(${pos.scale || 1}) translate(-100 -91)"${busy ? ' opacity=".55"' : ""}>${s}</g>`;
   }
   function draw() {
     const el = document.getElementById(elId); if (!el) return;
@@ -80,7 +81,7 @@ export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, se
       ${half.length ? `<button class="btn ghost sm" data-ttmore style="position:absolute;top:8px;right:8px" title="${more ? "Hide half-moon tables" : "Show half-moon tables (7 seats max)"}">${more ? "&minus;" : "+"}</button>` : ""}</div>
       ${on.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px"><span class="hint">Every table:</span><select data-ttblkn>${Array.from({ length: Math.max(...on.map(([, x]) => (x.seats || []).length || 9)) }, (_, i) => `<option value="${i + 1}"${blkN === i + 1 ? " selected" : ""}>Seat ${i + 1}</option>`).join("")}</select>
         <button class="btn sm ghost" data-ttblkall="1">Close</button><button class="btn sm ghost" data-ttblkall="0">Open</button></div>` : ""}
-      <div class="hint" style="margin-top:8px">${on.length ? on.length + (on.length === 1 ? " table" : " tables") + ", " + seats + " seats" + (t ? " &middot; " + entries(t) + " signed up" : "") + " &middot; tap a seat to close it (red), tap again to open it" : "Tap a table to make it a tournament table. Receipts wait until there are some."}</div>`
+      <div class="hint" style="margin-top:8px">${on.length ? on.length + (on.length === 1 ? " table" : " tables") + ", " + seats + " seats" + (t ? " &middot; " + entries(t) + " signed up" : "") + " &middot; tap a seat to close it (red), tap again to open it" : "Tap a closed table to make it a tournament table (a table running a game shows IN USE: close it on Floor Control first). Receipts wait until there are some."}</div>`
       : `<span class="hint">No poker tables on the floor plan yet.</span>`;
   }
   /* Drag a seated (green) seat onto another seat: open -> they move there; seated -> the two swap. Not onto a closed seat. */
@@ -140,14 +141,29 @@ export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, se
       setDoc(LISTDOC, { [n]: { tBlocked: nb } }, { merge: true }).catch(fail); return; }
     const b = e.target.closest("[data-tt]"); if (!b) return;
     const n = b.dataset.tt, x = merged()[n] || {}, tg = halfMoon(x) && x.game !== "Poker";
+    if (!isTT(x) && tabs[n] && tabs[n].open) { alert("Table " + n + " is running a game. Close it on Floor Control first, then make it a tournament table."); return; }
     const v = isTT(x) ? { tourney: deleteField(), simTourney: deleteField(), variant: x.prevVariant || "", stakes: x.prevStakes || "", prevVariant: deleteField(), prevStakes: deleteField(),
           ...(x.prevSeats ? { seats: x.prevSeats, prevSeats: deleteField() } : {}), ...(x.prevGame ? { game: x.prevGame, prevGame: deleteField() } : {}), tBlocked: deleteField() }   // given back: its own game and seats again, blocked seats cleared
       : { tourney: true, variant: "Tournament", stakes: "", prevVariant: x.variant || "", prevStakes: x.stakes || "", mustMove: false, mmInto: "",
           seats: seatsOf(capOf(x)), prevSeats: x.seats || seatsOf(9), ...(tg ? { game: "Poker", prevGame: x.game } : {}) };
     setDoc(LISTDOC, { [n]: v }, { merge: true }).catch(fail);
+    setOpen(n, !isTT(x));   // a tournament table is open while the tournament uses it; given back, it's closed
   });
   document.addEventListener("change", e => { if (e.target.matches && e.target.matches("[data-ttblkn]")) blkN = +e.target.value; });
   sub(LISTDOC, v => { tlist = v || {}; draw(); if (onList) onList(tlist); });
   sub(PLANREF, v => { plan = v || {}; draw(); });
-  return { draw, list: () => tlist, ref: LISTDOC };
+  sub(TBLDOC, v => { tabs = v || {}; draw(); });
+  function setOpen(n, open) { tabs = { ...tabs, [n]: { ...(tabs[n] || {}), open } };
+    setDoc(TBLDOC, { [n]: open ? { open: true, openAt: Date.now() } : { open: false, openAt: deleteField() } }, { merge: true }).catch(fail); }
+  /* A tournament table that broke: give it back (its own game and seats) and close it, free for a cash game or another tournament. */
+  function release(n) { const x = merged()[n] || {}; if (!isTT(x)) return;
+    setDoc(LISTDOC, { [n]: { tourney: deleteField(), simTourney: deleteField(), variant: x.prevVariant || "", stakes: x.prevStakes || "", prevVariant: deleteField(), prevStakes: deleteField(),
+      ...(x.prevSeats ? { seats: x.prevSeats, prevSeats: deleteField() } : {}), ...(x.prevGame ? { game: x.prevGame, prevGame: deleteField() } : {}), tBlocked: deleteField() } }, { merge: true }).catch(fail);
+    setOpen(n, false); }
+  /* Undo a table break (Live Control): make it a tournament table again and open it. */
+  function retake(n) { const x = merged()[n] || {}; if (isTT(x)) return; const tg = halfMoon(x) && x.game !== "Poker";
+    setDoc(LISTDOC, { [n]: { tourney: true, variant: "Tournament", stakes: "", prevVariant: x.variant || "", prevStakes: x.stakes || "", mustMove: false, mmInto: "",
+      seats: seatsOf(capOf(x)), prevSeats: x.seats || seatsOf(9), ...(tg ? { game: "Poker", prevGame: x.game } : {}) } }, { merge: true }).catch(fail);
+    setOpen(n, true); }
+  return { draw, list: () => tlist, ref: LISTDOC, release, retake };
 }

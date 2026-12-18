@@ -342,6 +342,18 @@ function drawReport() {
       ${L.filter(x => x.k === "sale").map(x => `<tr><td style="${td}">${tm(x.at)}</td><td style="${td}">${esc(x.t || "")}</td><td style="${td}">${esc(x.d || "")}</td><td style="${td}">${esc(x.name || "")}</td><td style="${td}">${W[x.what] || esc(x.what)}</td><td style="${td};color:${x.undo ? "#f87171" : "var(--ok)"}">${x.undo ? "Undone" : "Sold"}</td></tr>`).join("")}</table></div></details>`
     : `<div class="hint">Downs and sales show here once the tournament starts (keep this page open: it logs the dealers' downs).</div>`);
 }
+/* Undo the last table break (tournament director, here on Live Control only): the table becomes a tournament table
+   again and its players go back to their old seats (the ones still sitting where the break put them). */
+const brkUndo = () => (clocks.brkUndo || {})[key];
+function saveBrkUndo(b) { const v = { n: b.n, at: Date.now(), moves: b.moves.map(m => ({ c: m.c, from: m.from, to: m.to })) };
+  clocks.brkUndo = { ...(clocks.brkUndo || {}), [key]: v }; setDoc(CLOCKREF, { brkUndo: { [key]: v } }, { merge: true }).catch(fail); }
+function undoBreak() {
+  const u = brkUndo(), t = T(); if (!u || !t) return;
+  if (!confirm("Undo the break of Table " + u.n + "? It becomes a tournament table again and its players go back to their old seats.")) return;
+  TTB.retake(u.n);
+  applyMoves(u.moves.filter(m => { const p = (t.players || {})[m.c]; return p && !p.out && p.seat === m.to; }).map(m => ({ c: m.c, name: (t.players[m.c] || {}).name || nameOf(m.c), from: m.to, to: m.from, why: "Break undone" })));
+  clocks.brkUndo = { ...(clocks.brkUndo || {}), [key]: null }; setDoc(CLOCKREF, { brkUndo: { [key]: deleteField() } }, { merge: true }).catch(fail);
+}
 let seatLog = [];
 function applyMoves(moves) {
   const t = T(); if (!t) return;
@@ -354,7 +366,7 @@ function autoSeat(force) {   // alternates into open seats; force (the sim's flo
   for (let i = 0; i < 30; i++) { const t = T(); if (!t) return;
     const a = altMoves(t); if (a.length) { applyMoves(a); continue; }
     if (!force) return;
-    const b = breakPlan(t); if (b && b.moves.length) { applyMoves(b.moves); continue; }
+    const b = breakPlan(t); if (b && b.moves.length) { applyMoves(b.moves); TTB.release(b.n); continue; }
     const m = balancePlan(t); if (m) { applyMoves([m]); continue; }
     return; }
 }
@@ -379,6 +391,7 @@ function drawSeating() {
   el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><div class="lbl" style="flex:1">Seating</div>
       <button class="btn sm ${on ? "ok" : "ghost"}" id="autoSeat">Auto seating: ${on ? "On" : "Off"}</button></div>
     ${body || `<div class="hint">Tables are balanced.</div>`}
+    ${brkUndo() ? `<div class="row"><div class="nm"><b>Table ${brkUndo().n} broke</b><div class="hint">${new Date(brkUndo().at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} &middot; ${brkUndo().moves.length} players moved</div></div><button class="btn sm ghost" id="undoBrk">Undo break</button></div>` : ""}
     <div class="hint" style="margin-top:6px">${on ? "On: alternates take open seats by themselves; when a table gets 2 short, the dealer at the full table gets a light to move a player (the last two tables are the floor's)." : "Off: moves are only suggested here."}</div>
     ${seatLog.length ? `<div class="hint" style="margin-top:8px">${seatLog.map(esc).join("<br>")}</div>` : ""}`;
 }
@@ -388,7 +401,8 @@ document.addEventListener("click", e => {
   if (e.target.id === "autoSeat") { const on = !autoOn(); clocks.seatAuto = { ...(clocks.seatAuto || {}), [key]: on };
     setDoc(CLOCKREF, { seatAuto: { [key]: on } }, { merge: true }).catch(fail); drawSeating(); return; }
   const bk = e.target.closest("[data-brk]");
-  if (bk) { const t = T(), b = t && breakPlan(t, +bk.dataset.brk); if (b && confirm("Break Table " + b.n + "? Its " + b.moves.length + " players get new seats drawn at random.")) { applyMoves(b.moves); simMsg && simMsg("Table " + b.n + " broke: " + b.moves.map(m => m.name + " → " + m.to).join(", ")); } drawSeating(); return; }
+  if (bk) { const t = T(), b = t && breakPlan(t, +bk.dataset.brk); if (b && confirm("Break Table " + b.n + "? Its " + b.moves.length + " players get new seats drawn at random, and the table closes.")) { applyMoves(b.moves); TTB.release(b.n); saveBrkUndo(b); simMsg && simMsg("Table " + b.n + " broke: " + b.moves.map(m => m.name + " → " + m.to).join(", ")); } drawSeating(); return; }
+  if (e.target.id === "undoBrk") { undoBreak(); drawSeating(); return; }
   const q = e.target.closest("[data-sq]"); if (!q) return; const t = T(); if (!t) return;
   if (q.dataset.sq === "alt") applyMoves(altMoves(t));
 
