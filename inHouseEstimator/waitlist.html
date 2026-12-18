@@ -239,6 +239,7 @@ body.free .wdg[data-w="floor"].rot iframe{position:absolute;flex:none;transform-
       <button class="rico" id="dSch" title="Today's dealer schedule: who's coming in" aria-label="Today's dealer schedule"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
       <button class="mini" id="trayBtn" title="Tap to change the tray total" style="margin-left:auto;background:none;border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:8px;padding:2px 8px;cursor:pointer;font:600 12px system-ui,sans-serif;text-transform:none;letter-spacing:0">Tray total $5,000</button>
       <div id="dAddList" hidden></div><div id="dSchList" hidden></div><select id="dPick" hidden></select><button id="dNext" hidden></button></div>   <!-- no Rotate button: the push happens on its own every 40 minutes -->
+    <div id="dComing"></div>   <!-- dealers coming on shift in the next 1.5 hours (and any late), on top of the rotation -->
     <div class="drow dhead"><span></span><span></span><span class="dw">Rotation</span><span class="dc" style="justify-content:flex-start">Tray</span><span></span><span></span><span style="text-align:center">Here</span></div><div id="dRot"></div>
   </div>
   <!-- Promotions: players given a promotion today (from the Promotions page), newest first. -->
@@ -616,6 +617,7 @@ function drawDealers() {
   const rotH = rot.length ? rot.map((d, i) => `<div class="drow" data-id="${esc(d)}"><span class="grip" title="Drag to move">&#10303;</span><b>${fn(dName(d))}</b><span class="dw">${where(d)}</span><span class="dc">${cashBtn(d)}</span>
       ${bBtn(d)}<button class="mini" data-dseat="${esc(d)}" data-tip="Put on a table">Seat</button><button class="mini hrs${d === longest ? " long" : ""}" data-drm="${i}" data-tip="Here ${hereTxt(d)}: tap to send home">${hereTxt(d) || "0:00"}</button></div>`).join("")
     : `<div class="empty">Add dealers below to build the rotation.</div>`;
+  try { drawComing(); } catch (e) {}
   if ($("dRot")._h !== rotH) { $("dRot")._h = rotH; $("dRot").innerHTML = rotH; }   // only redraw when something changed (a redraw under the mouse made the buttons jump)
   fitNames();
   const pick = Object.keys(DEALERS).filter(d => !rot.includes(d)).sort((a, b) => dName(a).localeCompare(dName(b)));
@@ -629,6 +631,24 @@ $("dAdd").onclick = () => {
   L.innerHTML = pick.length ? pick.map(d => `<button data-dadd="${esc(d)}">${esc(dName(d))}</button>`).join("") : `<div style="padding:8px 10px;color:var(--muted)">Everyone's on the rotation.</div>`;
   L.hidden = false;
 };
+/* Coming on shift: dealers due in the next 1.5 hours who aren't here yet, with a countdown; late ones (shift
+   started, not in) in red. Top of the rotation box, from the Dealer Schedule. */
+let dSched = {};
+function drawComing() {
+  const now = new Date(), wd = (now.getDay() + 6) % 7, mon = new Date(now); mon.setDate(now.getDate() - wd);
+  const iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), today = iso(now), out = [];
+  for (const [num, row] of Object.entries((dSched.weeks || {})[iso(mon)] || {})) {
+    const sh = (dSched.shifts || {})[row && row[wd]]; if (!sh || !sh.start || (sh.role || "dealer") !== "dealer" || !DEALERS[num] || rot.includes(num)) continue;
+    const p = state[num] || {}; if (p.eoDay === today || p.offDay === today) continue;
+    const [h, m] = sh.start.split(":").map(Number), st = new Date(now); st.setHours(h, m, 0, 0);
+    const mins = Math.round((st - now) / 60000);
+    if (mins > 90 || mins < -60) continue;   // due within 1.5 hours, or up to an hour late
+    out.push({ mins, h: `<div style="display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:2px 0"><span>${esc(dName(num))}</span><b style="color:${mins < 0 ? "#f87171" : "#facc15"}">${mins < 0 ? "late " + (-mins) + " min" : mins === 0 ? "now" : "in " + (mins >= 60 ? Math.floor(mins / 60) + "h " + (mins % 60) + "m" : mins + " min")}</b></div>` });
+  }
+  const el = $("dComing"), h = out.length ? `<div style="border:1px solid rgba(250,204,21,.45);border-radius:10px;padding:6px 10px"><div class="wlbl" style="margin:0 0 2px">Coming on shift</div>${out.sort((a, b) => a.mins - b.mins).map(o => o.h).join("")}</div>` : "";
+  if (el._h !== h) { el._h = h; el.innerHTML = h; }
+}
+setInterval(() => { try { drawComing(); } catch (e) {} }, 30000);
 /* Clock: today's dealer schedule (Dealer Schedule page), earliest first, with who's here, coming in, or done. */
 $("dSch").onclick = async () => {
   const L = $("dSchList"); if (!L.hidden) { L.hidden = true; return; }
@@ -1120,6 +1140,7 @@ onAuthStateChanged(getAuth(app), u => {
   on(REF, v => state = v); on(doc(db, "playerTracker", "guests"), v => guests = v); on(ROTREF, v => rot = Array.isArray(v.order) ? v.order.filter(d => DEALERS[d]) : []); on(GIVEREF, v => given = v); on(AVAILREF, v => avail = v); on(PROMREF, v => promos = v); on(WAITREF, v => wait = v); on(GAMESREF, v => games = v); on(TBLREF, v => tables = v); on(LISTREF, v => tlist = v); on(PGREF, setPg);
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+  onSnapshot(doc(db, "playerTracker", "dealerSched"), snap => { dSched = snap.exists() ? snap.data() : {}; try { drawComing(); } catch (e) {} }, () => {});   // for Coming on shift
   onSnapshot(LAYREF, snap => { if (lyDragging) return; layouts = snap.exists() ? snap.data() : {}; applyLayout(); }, () => {});   // the casino's saved layouts
   setInterval(draw, 30000);   // keep the wait times ticking
   /* Must move pop-ups: newest on top, three at a time; the X clears it. */
