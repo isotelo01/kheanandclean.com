@@ -55,7 +55,7 @@ import { CASINO, casinoDoc, DEALERS } from "./pt-people.js";
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { db, TREF, CLOCKREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, chips, entries, left, shownLeft, withCounts, bubbleRows, pool, avgStack, rebuys, addons, houseTake, chipsInPlay, dealerTake, dealerApps,
   occurrences, pickDefault, view, playerPatch, keyLabel, levelsOf, levelNo, anteText, levelMs, timeLeft, fmtClock, $ } from "./tourney.js";
-import { payoutMoney, placesPaid, ord } from "./structures.js";
+import { payoutMoney, payoutTable, placesPaid, ord } from "./structures.js";
 import { tourTables, isTT } from "./pt-tourtables.js";
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
 const qs = new URLSearchParams(location.search), today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
@@ -157,7 +157,7 @@ function drawList() {
   const B = (clocks.bubble || {})[key], PL = bubbleRows(rows, B);   // with any bubble places added (the + below)
   $("pays").innerHTML = rows.length ? `<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;font-size:20px;font-weight:800"><span>${PL.length} paid${B && B.extra ? ` <span class="hint" style="font-size:14px">(${B.extra} bubble)</span>` : ""}</span><span style="color:var(--ok)">${money(pp)} pool</span></div><div class="pay">`
       + PL.map(q => `<span>${ord(q.place)}${q.bubble ? ` <span style="font-size:10px;color:var(--gold)">BUBBLE</span>` : ""}</span><span class="${byPlace[q.place] ? "w" : "hint"}">${byPlace[q.place] ? esc(byPlace[q.place]) : ""}</span><span><b>$${q.amt.toLocaleString()}</b></span>`).join("")
-      + `</div><div style="margin-top:8px;text-align:center"><button class="btn sm ghost" id="bubOpen">+ Bubble</button></div>`
+      + `</div><div style="margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">${t.payout.style === "custom" ? "" : `<button class="btn sm" id="bubHouse">+1 place (house structure)</button>`}${B && B.extra ? `<button class="btn sm bad" id="bubHouseX">Back to default payouts</button>` : ""}<button class="btn sm ghost" id="bubOpen">+ Bubble (custom)</button></div>`
     : `<div class="hint">${!t.payout ? "No payout set. Pick one on the Tournament Creator (Edit)." : "Payouts show once players sign up."}</div>`;
   drawBub(rows);
 }
@@ -222,6 +222,14 @@ document.addEventListener("change", e => {
 document.addEventListener("click", e => {
   if (e.target.id === "bubOpen") { const c = (clocks.bubble || {})[key]; bub = c && c.extra ? { extra: c.extra, cuts: c.cuts || {}, bamt: c.bamt || {} } : { extra: 1, cuts: {}, bamt: {} }; drawBub(); return; }
   if (e.target.id === "bubClose") { bub = null; drawBub(); return; }
+  /* House bubble: one tap pays one more place on the tournament's own payout structure (tap again for another). */
+  if (e.target.id === "bubHouse" || e.target.id === "bubHouseX") { const t = T(); if (!t || !t.payout) return;
+    const cur = (clocks.bubble || {})[key], k = e.target.id === "bubHouseX" ? 0 : (cur && cur.pcts ? +cur.extra || 0 : 0) + 1, n = entries(t);
+    const v = k ? { extra: k, pcts: payoutTable(n, t.payout, k).map(r => ({ from: r.from, to: r.to, pct: r.pct })) } : null;
+    if (k && cur && cur.extra && !cur.pcts && !confirm("This replaces the custom bubble payout. Go ahead?")) return;
+    if (!k && !confirm("Go back to the default payouts (no bubble)?")) return;
+    clocks.bubble = { ...(clocks.bubble || {}), [key]: v }; setDoc(CLOCKREF, { bubble: { [key]: v || deleteField() } }, { merge: true }).catch(fail);
+    bub = null; drawList(); drawBub(); return; }
   if (e.target.id === "bubPreSave") { bubRead(); const n = (($("bubPreN") || {}).value || "").trim(); if (!n) { alert("Name the preset first."); return; }
     const v = { extra: bub.extra, cuts: bub.cuts, bamt: bub.bamt, at: Date.now() }; clocks.bubblePresets = { ...(clocks.bubblePresets || {}), [n]: v };
     setDoc(CLOCKREF, { bubblePresets: { [n]: v } }, { merge: true }).catch(fail); document.activeElement && document.activeElement.blur(); drawBub(); return; }

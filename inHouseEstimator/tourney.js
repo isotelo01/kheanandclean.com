@@ -105,6 +105,13 @@ export const houseTake = t => ((t.fee || 0) + extra(t.buyFees)) * entries(t) + (
 export function bubbleRows(rows, b) {
   const P = []; (rows || []).forEach(r => { for (let k = r.from; k <= r.to; k++) P.push({ place: k, amt: r.amt }); });
   const x = b && +b.extra; if (!x || !P.length) return P;
+  if (b.pcts) {   /* House bubble: the house payout structure paying more places. pcts [{ from, to, pct }] (saved when it was
+                     applied); the pool is today's, rounded down to $5 a place like the payouts, leftover to 1st. */
+    const pool = P.reduce((a, q) => a + q.amt, 0), n0 = P.length, out = [];
+    b.pcts.forEach(r => { for (let k = r.from; k <= r.to; k++) out.push({ place: k, amt: Math.floor(pool * r.pct / 100 / 5) * 5, ...(k > n0 ? { bubble: true } : {}) }); });
+    if (out.length) out[0].amt += pool - out.reduce((a, q) => a + q.amt, 0);
+    out.taken = 0; return out;
+  }
   if (b.cuts) {   /* Per place (Live Control's bubble calculator): cuts { place: { pct } or { amt } } off each paid place;
                      bamt { bubble place: $ } fixed pay for a bubble place, the rest split evenly over the others; leftover to 1st. */
     let taken = 0;

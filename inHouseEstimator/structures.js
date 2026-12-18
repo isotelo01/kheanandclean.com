@@ -83,8 +83,8 @@ const tiersFor = paid => {   // [[from, to], ...] 1-based places
   return t;
 };
 /* [{ from, to, pct }] (pct of the prize pool for EACH place in the tier); adds to 100. */
-export function payoutTable(n, p) {
-  const paid = placesPaid(n, p), s = PAYOUT_STYLES[p.style] || PAYOUT_STYLES.standard;
+export function payoutTable(n, p, add) {   // add: extra places paid on the same structure (house bubble)
+  const paid = Math.min(n, placesPaid(n, p) + (p.style === "custom" ? 0 : +add || 0)), s = PAYOUT_STYLES[p.style] || PAYOUT_STYLES.standard;
   if (!paid) return [];
   if (p.style === "custom") {   // your own percents; fewer players than places: the paid places share the 100%
     const C = (p.custom || []).filter(v => +v > 0).slice(0, paid), tot = C.reduce((a, b) => a + +b, 0) || 1;
@@ -96,8 +96,8 @@ export function payoutTable(n, p) {
   return tiers.map(t => ({ from: t.from, to: t.to, pct: t.each / tot * 100 }));
 }
 /* Dollar amounts, rounded down to $5 per place; what's left over from rounding goes to 1st. */
-export function payoutMoney(n, p, pool) {
-  const T = payoutTable(n, p); if (!T.length || !pool) return [];
+export function payoutMoney(n, p, pool, add) {
+  const T = payoutTable(n, p, add); if (!T.length || !pool) return [];
   const rows = T.map(t => ({ ...t, amt: Math.floor(pool * t.pct / 100 / 5) * 5 }));
   const used = rows.reduce((x, r) => x + r.amt * (r.to - r.from + 1), 0); rows[0].amt += pool - used;
   return rows;
