@@ -361,6 +361,16 @@ const isPlayer = c => !!(ROSTER[c] || roster[c]);
 /* Nothing is drawn until the saved floor (tables, positions, open/closed, walls, games, seats) has loaded once,
    so the plan shows up in its real layout instead of the built-in starter tables jumping into place. */
 const loaded = new Set(), NEED = 9;
+/* Tournament tables: who today's tournament seated at table n ({ seat: player }), from the tournaments' seat
+   ("Table 2, seat 5"), not busted. They show in the chairs like logged-in players. */
+let tourSeats = {};
+function tSeated(n) {
+  const d = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10), out = {}, re = /^Table (\d+), seat (\d+)$/;
+  for (const t of Object.values(tourSeats || {})) { if (!t) continue;
+    const P = t.repeat && t.repeat.type && t.repeat.type !== "once" ? ((((t.runs || {})[d]) || {}).players || {}) : (t.date === d ? t.players || {} : {});
+    for (const p of Object.values(P)) { const m = p && !p.out && re.exec(p.seat || ""); if (m && +m[1] === +n) out[+m[2]] = { name: p.name, tourney: true }; } }
+  return out;
+}
 function draw() {
   if (loaded.size < NEED) return;
   try { drawPromos(); } catch (e) { console.error("promos", e); }   // a promo problem never stops the floor (or a table pop-up closing)
@@ -388,8 +398,9 @@ function draw() {
     const brk = players.filter(([, p]) => p.breakAt).length;
     const open = !!(tables[n] && tables[n].open);
     const bySeat = {}; players.forEach(([, p]) => { bySeat[p.seat] = p; });
+    let tn = 0; if (tb.tourney) for (const [st, p] of Object.entries(tSeated(n))) if (!bySeat[st]) { bySeat[st] = p; tn++; }   // tournament players seated here (Sign-ups / Live Control)
     const gs = guestsAt(n).filter(g => !bySeat[g.s]); gs.forEach(g => { bySeat[g.s] = { guest: true }; });
-    return planTable(n, tb, open, bySeat, dealer && dealer[0], players.length + gs.length, brk, plan[n] || PLAN_DEFAULT[n]);
+    return planTable(n, tb, open || tn > 0, bySeat, dealer && dealer[0], players.length + gs.length + tn, brk, plan[n] || PLAN_DEFAULT[n]);
   }).join("") + "</g>";
   /* Waitlist (embed): zoom to just the tables and inside walls, so the plan fills its spot instead of sitting small in empty floor. */
   if (EMBED && !planDrag) {
@@ -819,6 +830,7 @@ onAuthStateChanged(getAuth(app), u => {
   on(PGREF, setPg);
   on(BLDREF, v => { try { building = v.sketch ? JSON.parse(v.sketch) : null; } catch (e) { building = null; } });
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+  onSnapshot(doc(db, "playerTracker", "tournaments"), snap => { tourSeats = snap.exists() ? snap.data() : {}; draw(); }, () => {});   // tournament seating
   onSnapshot(doc(db, "playerTracker", "guests"), snap => { guests = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(SNAPREF, snap => { const v = snap.exists() ? snap.data() : {}; for (const k of Object.keys(closeSnap)) delete closeSnap[k];   // who was at each closed table (40 minutes)
     for (const [k, x] of Object.entries(v)) if (x && Date.now() - x.at < 40 * 60000) closeSnap[k] = x; draw(); }, () => {});
