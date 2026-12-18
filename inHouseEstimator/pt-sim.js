@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121720;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121722;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -82,20 +82,39 @@ const bbOf = stakes => { const n = String(stakes || "1/3").split("/").map(Number
 function moneyIn(c, T, t) {   // what they bring and bet this visit
   const P = personaOf(c);
   if (t.poker) { const bb = bbOf(t.stakes || T.stakes[0]); const buy = Math.round(bb * 100 * rnd(.6, 1.6) / 20) * 20; return { simBank: buy, simBuy: buy, simBet: bb }; }
-  const lo = T.bet[0] || 10, hi = T.bet[1] || 25, bet = Math.max(5, Math.round(rnd(lo, hi) / 5) * 5);
-  const buy = Math.round(bet * rnd(15, 40) / 20) * 20;   // most bring 15 to 40 bets
+  /* Table games: most buy in $50, $100, $200, $500 or $1,000 (a few $5 to $20, a few big ones); every hand they bet about
+     10% of what they have in front of them, never under the $5 minimum (see playOut). */
+  const r = Math.random(), buy = r < .03 ? [5, 10, 20][Math.floor(Math.random() * 3)] : r < .2 ? 50 : r < .5 ? 100 : r < .7 ? 200 : r < .78 ? 300 : r < .92 ? 500 : r < .985 ? 1000 : [2000, 3000, 5000][Math.floor(Math.random() * 3)];
+  const bet = Math.max(5, Math.round(buy * .1 / 5) * 5);
   return { simBank: buy, simBuy: buy, simBet: bet, simRebuys: P.kind === "Degenerate" || has(c, /chases losses/i) ? 2 : Math.random() < .5 ? 1 : 0 };   // about half will reach in once more if they bust
 }
+/* Collection fees (Cage page, Drop tab; playerTracker/cash.fees { game: { tiers: [{ upTo, fee }], jp } }): what the house
+   charges per hand on a table game, by the bet (e.g. $1 up to $100, $2 up to $500), plus a jackpot drop per hand.
+   Nothing set for a game = nothing charged. */
+let FEES = {};
+const feeFor = (game, bet) => { const f = FEES[game] || {}, tiers = (f.tiers || []).filter(x => x && +x.fee > 0).sort((a, b) => (+a.upTo || 1e12) - (+b.upTo || 1e12));
+  const t = tiers.find(x => !(+x.upTo) || bet <= +x.upTo); return { fee: t ? +t.fee : 0, jp: +f.jp || 0 }; };
 /* minutes of play -> win/loss for this stretch */
 function playOut(c, p, t, mins, n = 1) {   // n = players at the table
   const P = personaOf(c);
   if (t.poker) return 0;   // poker money moves between the players at the table, pot by pot (see "Poker pots" in the tick)
   if (false) { const hands = mins / 60 * handsAnHour("", n, 20, true), wr = (POKER_WR[P.kind] ?? -6) + (has(c, /plays every hand/i) ? -4 : 0) + (has(c, /folds everything/i) ? 1 : 0);
     return Math.round((hands / 100 * wr + Math.sqrt(hands) * 9 * gauss()) * p.simBet); }   // about 90 bb spread per 100 hands
-  const [edge, sd, hph] = EDGE[t.game] || EDGE.Blackjack, hands = mins / 60 * handsAnHour(t.game, n, hph, false);
-  let bet = p.simBet; if (has(c, /shot-taker|plays up/i) && p.simBank > p.simBuy * 1.3) bet = Math.round(bet * 1.5 / 5) * 5;   // presses when winning
-  const skill = t.game === "Blackjack" && has(c, /never splits/i) ? .01 : 0;
-  return Math.round(-hands * bet * (edge + skill) + Math.sqrt(hands) * bet * sd * gauss());
+  const [edge, sd, hph] = EDGE[t.game] || EDGE.Blackjack, skill = t.game === "Blackjack" && has(c, /never splits/i) ? .01 : 0;
+  /* Hand by hand, at the table's real pace (fewer hands a minute with more players): each hand they bet 10% of what's in
+     front of them, rounded to $5, never under the $5 minimum (or what's left). Each hand wins or loses around that bet,
+     with the game's house edge. Leftover fractions of a hand carry to the next stretch. */
+  p._hc = (p._hc || 0) + mins / 60 * handsAnHour(t.game, n, hph, false); let hands = Math.floor(p._hc); p._hc -= hands;
+  let bank = p.simBank || 0, start = bank, last = 0;
+  while (hands-- > 0 && bank >= 5) {
+    let bet = Math.max(5, Math.round(bank * .1 / 5) * 5); if (has(c, /shot-taker|plays up/i) && bank > p.simBuy * 1.3) bet = Math.round(bet * 1.5 / 5) * 5;   // presses when winning
+    bet = Math.min(bet, bank); last = bet;
+    const { fee, jp } = feeFor(t.game, bet); if (fee + jp) { if (bank - fee - jp < 5) break; bank -= fee + jp; p._fee = (p._fee || 0) + fee; p._jp = (p._jp || 0) + jp; }   // collection fee + jackpot drop: into the table's drop box
+    bank += Math.round(bet * (-(edge + skill) + sd * gauss()));
+    bank = Math.max(0, bank);
+  }
+  if (last) p.simBet = last;   // the bet they're on now (shows as their wager)
+  return bank - start;
 }
 const isPokerName = g => /poker$|hold'?em|omaha|plo|stud/i.test(g || "") && !/three card|ultimate/i.test(g || "");
 
@@ -132,7 +151,7 @@ export function startSim(dbIn, onStatus) {
     const dealerName = n => { const d = Object.keys(state).find(x => DEALERS[x] && state[x] && state[x].status === "seated" && (state[x].table || 1) === +n); return d ? DEALERS[d] : ""; };
     const dealt = n => isOpen(n) && !!dealerName(n);   // players only sit down and buy in where a dealer is working
     /* Buy-ins go in on the dealer's tablet like a real dealer would: $500 steps, $5,000 at most per entry (.5 to 5). */
-    const cash = (c, k, a, w) => { if (!(a >= 500)) return;
+    const cash = (c, k, a, w) => { if (!(a >= 1)) return;   // every buy-in and cash-out, any amount
       const who = k === "in" && w && w.tb ? dealerName(w.tb) : "", put = amt => setDoc(cashRef(), { tx: { [newId()]: { c, n: ROSTER[c] || c, k, a: amt, at: Date.now(), by: k === "in" ? "dealer" : "cage", sim: true, ...(who ? { who } : {}), ...(w || {}) } } }, { merge: true }).catch(fail);
       if (k !== "in") { put(Math.round(a)); return; }
       /* Over the dealer's limit ($5,000): the dealer calls the floor (a Floor call on the floor plan) and the buy-in goes through
@@ -143,7 +162,7 @@ export function startSim(dbIn, onStatus) {
          players, about 1 in 5 at table games). That never touches the dealer's tray either. */
       { const tb = w && w.tb ? TABLES()[w.tb] : null;
         if (Math.random() < (tb && tb.poker ? .5 : .2)) { setDoc(cashRef(), { tx: { [newId()]: { c, n: ROSTER[c] || c, k: "in", a: Math.round(a), at: Date.now(), by: "cage", sim: true, ...(w || {}) } } }, { merge: true }).catch(fail); return; } }
-      let left = Math.max(500, Math.round(a / 500) * 500);
+      let left = Math.round(a);
       /* A tray never goes over the Dealers page's max ($5,000 to start): before it would, the floor picks up the cash. */
       const max = cashSettings(cashSet).trayMax; let held = who ? ((dealerCash(trayTx, trayAl)[who] || {}).amt || 0) : 0;
       while (left > 0) { const step = Math.min(5000, left);
@@ -200,6 +219,18 @@ export function startSim(dbIn, onStatus) {
       accts[c] = { ...(accts[c] || {}), [id]: e }; setDoc(R("accounts"), { [c]: { [id]: e } }, { merge: true }).catch(fail);
       setDoc(cashRef(), { tx: { [id]: { c, n: ROSTER[c] || c, k: k === "wd" ? "out" : "in", a: Math.round(a), at, by: "cage", acct: k, sim: true, ...(w || {}) } } }, { merge: true }).catch(fail);
       log(c, "Cage: " + (k === "wd" ? "withdrew $" + Math.round(a).toLocaleString("en-US") + " from their account" : "deposited $" + Math.round(a).toLocaleString("en-US") + " to their account")); };
+    /* Table drop (playerTracker/drop { "YYYY-MM-DD": { grave|day|swing: { table: { fee, jp } } } }): the collection fee and
+       jackpot drop every hand (table games, as set on the Cage page's Drop tab) and the poker rake go in the drop box. */
+    let dropDoc = {}, dropDirty = {};
+    const shiftOf = d => { const h = d.getHours(); return h < 8 ? "grave" : h < 16 ? "day" : "swing"; };
+    const dropAdd = (tb, a, jp) => { const now = new Date(), d = isoOf(now), sh = shiftOf(now); const day = dropDoc[d] = dropDoc[d] || {}, S = day[sh] = day[sh] || {};
+      const x = S[tb] = typeof S[tb] === "object" && S[tb] ? S[tb] : { fee: +S[tb] || 0, jp: 0 }; x.fee += a || 0; x.jp += jp || 0; (dropDirty[d] = dropDirty[d] || {})[sh] = S; };
+    const dropFlush = () => { if (!Object.keys(dropDirty).length) return; setDoc(R("drop"), dropDirty, { merge: true }).catch(fail); dropDirty = {}; };
+    /* Chips out: the third-party bank (TPP) banks the table games. It buys a rack of chips from the cage with cash when
+       the day shift starts ($50,000), wins what the players lose and pays what they win, and sells its chips back to the
+       cage at midnight. playerTracker/chipsOut { tpp: { bal, at }, log: { id: { k: "buy" | "sell", a, at } } }. */
+    let tpp = { bal: 0 }, tppLoaded = false, tppDirty = false;
+    const tppMove = d => { tpp.bal = Math.max(0, (tpp.bal || 0) + d); tppDirty = true; };
     let ccounts = {}, ccLoaded = false;
     const CHIP_MIX = [[5000, .1], [1000, .2], [500, .2], [100, .25], [25, .15], [5, .08]], BILL_MIX = [[100, .7], [50, .1], [20, .15], [10, .03], [5, .015]];
     const breakDown = (total, mix) => { const o = {}; let left = Math.max(0, Math.round(total)); for (const [v, sh] of mix) { const n = Math.floor(total * sh / v); if (n > 0 && n * v <= left) { o[v] = n; left -= n * v; } } if (left > 0) o[1] = left; return o; };
@@ -209,14 +240,29 @@ export function startSim(dbIn, onStatus) {
       if ((ccounts[d] || {})[sh]) return;   // this shift is counted
       const order = ["grave", "day", "swing"], i = order.indexOf(sh), y = new Date(now); y.setDate(y.getDate() - 1);
       const pd = i ? d : isoOf(y), psh = order[(i + 2) % 3], prev = (ccounts[pd] || {})[psh];
-      let chips = 250000, cashT = 60000;
+      let chips = 250000, cashT = 60000, safe = 400000, dropIn = 0;
+      /* The third party buys its rack at the start of the day shift and sells it all back at midnight. */
+      let tppBuy = 0, tppSell = 0;
+      if (tppLoaded && Object.keys(TABLES()).some(k => !TABLES()[k].poker)) {
+        if (sh === "day" && !(tpp.bal > 0)) tppBuy = 50000;
+        if (sh === "grave" && tpp.bal > 0) tppSell = Math.round(tpp.bal);
+        if (tppBuy || tppSell) { const id = newId(), e = { k: tppBuy ? "buy" : "sell", a: tppBuy || tppSell, at: Date.now() };
+          tpp.bal = tppBuy ? tppBuy : 0; tppDirty = true; setDoc(R("chipsOut"), { log: { [id]: e } }, { merge: true }).catch(fail);
+          log("cage", "Third-party bank " + (tppBuy ? "bought $" + tppBuy.toLocaleString("en-US") + " in chips" : "sold back $" + tppSell.toLocaleString("en-US") + " in chips") + " at the cage"); }
+      }
       if (prev) {   // last count, then this past shift's cage cash
         const st = new Date(pd + "T" + ["00:00", "08:00", "16:00"][order.indexOf(psh)]).getTime(), en = st + 8 * 3600000;
         let inn = 0, out = 0; for (const t of Object.values(trayTx || {})) if (t && !t.void && t.at >= st && t.at < en) { if (t.k === "out") out += +t.a || 0; else if (t.by === "cage") inn += +t.a || 0; }
         chips = Math.max(0, (prev.chipTotal || 0) - inn + out); cashT = Math.max(0, (prev.cashTotal || 0) + inn - out);
+        /* The safe: the table drop boxes (cash bought in at the tables + the collection fees) come in each shift; the drawer
+           keeps about $60,000 and the rest goes to the safe (or the safe tops the drawer up). */
+        let tableCash = 0; for (const t of Object.values(trayTx || {})) if (t && !t.void && t.at >= st && t.at < en && t.k !== "out" && t.by === "dealer") tableCash += +t.a || 0;
+        dropIn = Object.values(((dropDoc[pd] || {})[psh]) || {}).reduce((a, b) => a + (typeof b === "object" && b ? (+b.fee || 0) + (+b.jp || 0) : +b || 0), 0);
+        safe = (prev.safeTotal ?? 400000) + tableCash + dropIn; const move = cashT - 60000; safe += move; cashT -= move;
       }
+      chips += tppSell - tppBuy; cashT += tppBuy - tppSell;   // the third party's buy / sell back
       const cashier = Object.values(CAGE)[Math.floor(Math.random() * Math.max(1, Object.keys(CAGE).length))] || "Cage";
-      const rec = { chips: breakDown(chips, CHIP_MIX), cash: breakDown(cashT, BILL_MIX), chipTotal: Math.round(chips), cashTotal: Math.round(cashT), at: Date.now(), by: cashier, sim: true };
+      const rec = { chips: breakDown(chips, CHIP_MIX), cash: breakDown(cashT, BILL_MIX), chipTotal: Math.round(chips), cashTotal: Math.round(cashT), safeTotal: Math.round(safe), dropTotal: Math.round(dropIn), at: Date.now(), by: cashier, sim: true };
       ccounts[d] = { ...(ccounts[d] || {}), [sh]: rec }; setDoc(R("cageCounts"), { [d]: { [sh]: rec } }, { merge: true }).catch(fail);
     }
     function sit(c, n, s, t) {
@@ -428,7 +474,7 @@ export function startSim(dbIn, onStatus) {
           simBuy: null, simBank: null, simQuick: null, simQuickMin: null, simRebuys: null, simRebought: null, simPlayed: now });
         log(c, "Seated by hand: stays at least 2 hours, sitting (simulation)", { tb: p.table, sn: p.seat });
       }
-      { const mx = cashSettings(cashSet).trayMax; for (const [who, d] of Object.entries(dealerCash(trayTx, trayAl))) if (d.amt > mx || d.amt % 500) trayPickup(who); }   // nobody's tray over the total; odd amounts left from before the $500 steps get cleared
+      { const mx = cashSettings(cashSet).trayMax; for (const [who, d] of Object.entries(dealerCash(trayTx, trayAl))) if (d.amt > mx) trayPickup(who); }   // nobody's tray over the total; odd amounts left from before the $500 steps get cleared
       /* Seat sensors match who's really in the seat: warm for anyone sitting there (player or guest, logged in by hand or not),
          cold when they're on break or the seat's empty. Only real changes are written. */
       { const want = {};
@@ -489,7 +535,7 @@ export function startSim(dbIn, onStatus) {
           if (put.length < 2) continue;
           const w = put.map(([[c, p]]) => Math.exp((POKER_WR[personaOf(c).kind] ?? -6) / 9 + (p.simLuck || 0) * .8)), sum = w.reduce((a, b) => a + b, 0);
           let k = 0, roll = Math.random() * sum; while (k < w.length - 1 && (roll -= w[k]) > 0) k++;
-          const rake = Math.min(5, Math.round(pot * .1)), win = put[k][0][0];
+          const rake = Math.min(5, Math.round(pot * .1)), win = put[k][0][0]; dropAdd(n, rake, 0);   // the rake goes in the drop box
           put.forEach(([[c], x]) => { delta[c] = (delta[c] || 0) - x; }); delta[win] = (delta[win] || 0) + pot - rake;
           if (pot - rake >= 100 * bb) log(win, "Won a $" + (pot - rake).toLocaleString("en-US") + " pot (table " + n + ")", { tb: +n });
         }
@@ -515,7 +561,10 @@ export function startSim(dbIn, onStatus) {
         if (p.simBuy && tb && p.since) {
           const mins = (now - (p.simPlayed || now)) / MIN, P = personaOf(c);
           if (mins >= .2) {
-            let bank = (p.simBank || 0) + playOut(c, p, tb, mins, players(p.table || 1).length), extra = { simPlayed: now };
+            p._fee = 0; p._jp = 0; let bank = (p.simBank || 0) + playOut(c, p, tb, mins, players(p.table || 1).length);
+            if (p._fee || p._jp) dropAdd(p.table || 1, p._fee, p._jp);
+            if (!tb.poker && tpp.bal > 0) tppMove(-(bank - (p.simBank || 0)));   // the third-party bank wins what the player loses, pays what they win
+            let extra = { simPlayed: now, ...(tb.poker ? {} : { simBet: p.simBet, wager: p.simBet, _hc: p._hc || 0 }) };   // table games: their bet shows as their wager on Dealer Control
             const up = bank - p.simBuy - (p.simRebought || 0);
             if (bank <= 0) {
               if (((p.simRebuys || 0) > 0 && Math.random() < .6 || pokerNew(c)) && dealerName(p.table || 1)) { extra = { ...extra, simBank: p.simBuy, simRebuys: Math.max(0, (p.simRebuys || 0) - 1), simRebought: (p.simRebought || 0) + p.simBuy };
@@ -539,7 +588,8 @@ export function startSim(dbIn, onStatus) {
          (12 AM, 8 AM, 4 PM) the cashier counts: last count, plus the cash that came in at the cage this shift (buy-ins
          there, account deposits), minus the cash paid out (cash-outs, withdrawals); chips go the other way. The first
          count ever starts the bankroll: $250,000 in chips, $60,000 in the drawer. Broken down by chip color and bill. */
-      cageCount();
+      cageCount(); dropFlush();
+      if (tppDirty) { tppDirty = false; setDoc(R("chipsOut"), { tpp: { bal: Math.round(tpp.bal), at: Date.now() } }, { merge: true }).catch(fail); }
 
       /* Third man up (poker, full game): only two players can be away from the table at once; when a third gets up,
          the first one who left has their seat picked up. */
@@ -740,7 +790,7 @@ export function startSim(dbIn, onStatus) {
     }
 
     on("poc", v => state = v); on("tables", v => open = v); on("tablelist", v => tablelist = v); on("waitgames", v => games = v);
-    on("accounts", v => { accts = v; seedAccounts(); }); on("cageCounts", v => { ccounts = v; ccLoaded = true; }); on("waitlist", v => wait = v); on("dealerSched", v => sched = v); on("cash", v => cashSet = v); on("simlock", v => lock = v); watchAlerts({ db: D, doc, onSnapshot, nameOf: c => ROSTER[c] || c, cb: (l, d2) => { trayTx = d2.tx || {}; trayAl = d2.alerts || {}; } }); on("guests", v => guests = v); on("rotation", v => rot = v);
+    on("accounts", v => { accts = v; seedAccounts(); }); on("cageCounts", v => { ccounts = v; ccLoaded = true; }); on("chipsOut", v => { if (!tppDirty) tpp = { ...(v && v.tpp || { bal: 0 }) }; tppLoaded = true; }); on("drop", v => { for (const [d, x] of Object.entries(v || {})) { dropDoc[d] = dropDoc[d] || {}; for (const [sh, S] of Object.entries(x || {})) if (!((dropDirty[d] || {})[sh])) dropDoc[d][sh] = S; } }); on("waitlist", v => wait = v); on("dealerSched", v => sched = v); on("cash", v => { cashSet = v; FEES = (v && v.fees) || {}; }); on("simlock", v => lock = v); watchAlerts({ db: D, doc, onSnapshot, nameOf: c => ROSTER[c] || c, cb: (l, d2) => { trayTx = d2.tx || {}; trayAl = d2.alerts || {}; } }); on("guests", v => guests = v); on("rotation", v => rot = v);
     on("heat", v => heatDoc = v); on("tournaments", v => tours = v); on("tclock", v => clocks = v);
     on("simPersonas", v => personaEdits = v); on("gameProfiles", v => profiles = v); on("pokerHands", v => hands = v);
     setTimeout(() => { tick(); timer = setInterval(tick, TICK); }, 4000);   // give the listeners a moment to load

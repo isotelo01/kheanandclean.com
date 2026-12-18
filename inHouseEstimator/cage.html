@@ -125,7 +125,7 @@ h2{font-size:18px;margin:20px 0 8px;color:var(--gold)}
   <div class="top"><h1>Cage</h1><button class="btn ghost sm noprint" style="margin-left:auto" onclick="cageLogOut()">Log out</button></div>
   <div class="warnline" id="warn" hidden>Not syncing with the server.</div>
   <div class="daybar"><button class="btn ghost sm" id="prev">&lsaquo;</button><b id="dayLbl"></b><button class="btn ghost sm" id="next">&rsaquo;</button><button class="btn sm" id="todayBtn" hidden>Today</button><span class="hint" id="dayHrs"></span></div>
-  <div class="chips noprint" id="tabs"><button class="chip on" data-tab="cage">Cage</button><button class="chip" data-tab="acct">Player accounts</button><button class="chip" data-tab="sar">Suspicious activity</button><button class="chip" data-tab="counts">Counts</button><button class="chip" data-tab="report">Daily report</button><button class="chip" data-tab="set">Settings</button></div>
+  <div class="chips noprint" id="tabs"><button class="chip on" data-tab="cage">Cage</button><button class="chip" data-tab="acct">Player accounts</button><button class="chip" data-tab="sar">Suspicious activity</button><button class="chip" data-tab="counts">Counts</button><button class="chip" data-tab="drop">Drop</button><button class="chip" data-tab="report">Daily report</button><button class="chip" data-tab="set">Settings</button></div>
   <div class="who noprint"><span class="lbl">Cashier</span><b id="who" title="Whoever is on duty right now (later: the person signed in)">…</b></div>
 
   <!-- Cage: look a player up, enter cash in or cash out -->
@@ -183,6 +183,7 @@ h2{font-size:18px;margin:20px 0 8px;color:var(--gold)}
 
   <!-- Counts: chips by color and the cash drawer, once a shift; a calendar of every day's counts -->
   <section id="tab-counts" hidden>
+    <div class="box" style="margin-bottom:14px"><b>Chips out</b><div class="hint" style="margin:4px 0 8px">Every chip on the floor is the casino's to cash. Live.</div><div id="chipsOut"></div></div>
     <div class="box">
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
         <b>Shift count</b><input type="date" id="cnDay" style="height:40px"><select id="cnShift" style="height:40px">
@@ -192,6 +193,7 @@ h2{font-size:18px;margin:20px 0 8px;color:var(--gold)}
         <div><div class="lbl" style="margin-bottom:6px">Chips: how many of each</div><table class="cnT" id="cnChips"></table></div>
         <div><div class="lbl" style="margin-bottom:6px">Cash drawer: how many of each bill</div><table class="cnT" id="cnCash"></table></div>
       </div>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:10px"><b>Safe</b> $<input id="cnSafe" inputmode="numeric" placeholder="0" style="width:140px;height:36px"><span class="hint">the vault: drop boxes and extra drawer cash</span></div>
       <div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap"><button class="btn" id="cnSave">Save count</button><span class="hint" id="cnDiff"></span></div>
     </div>
     <div class="box" style="margin-top:14px">
@@ -199,6 +201,12 @@ h2{font-size:18px;margin:20px 0 8px;color:var(--gold)}
       <div id="cal" class="cal"></div>
       <div id="calDay" style="margin-top:12px"></div>
     </div>
+  </section>
+
+  <!-- Drop: collection fees per hand, the jackpot drop, each table's drop box by shift, jackpots and promotions paid -->
+  <section id="tab-drop" hidden>
+    <div class="box"><b>Collection fees</b><div class="hint" style="margin:4px 0 8px">What the house charges each hand, by the bet, plus the jackpot drop. Leave a game blank and nothing is charged.</div><div id="feeBox"></div></div>
+    <div class="box" style="margin-top:14px"><div style="display:flex;gap:10px;align-items:center;margin-bottom:8px"><b>Drop</b><input type="date" id="dropDay" style="height:40px"></div><div id="dropOut"></div></div>
   </section>
 
   <!-- Daily report -->
@@ -271,7 +279,7 @@ $("todayBtn").onclick = () => setDay(today());
 setInterval(() => { if (follow && day !== today()) setDay(today()); }, 30000);   // the game day rolled over
 
 /* ---- tabs ---- */
-const TABS = ["cage", "acct", "sar", "counts", "report", "set"];
+const TABS = ["cage", "acct", "sar", "counts", "drop", "report", "set"];
 function setTab(t) { tab = TABS.includes(t) ? t : "cage"; document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   TABS.forEach(x => { $("tab-" + x).hidden = x !== tab; }); try { history.replaceState(null, "", "#" + tab); } catch (e) {} draw(); }
 $("tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) setTab(b.dataset.tab); };
@@ -297,6 +305,7 @@ document.addEventListener("input", e => { if (e.target.matches && e.target.match
 function cnLoad() {   // the saved count for the picked day and shift, if any
   const c = ((counts[$("cnDay").value] || {})[$("cnShift").value]) || null;
   for (const k of ["chips", "cash"]) document.querySelectorAll(`[data-cn="${k}"]`).forEach(i => { i.value = c && c[k] && c[k][i.dataset.v] ? c[k][i.dataset.v] : ""; });
+  $("cnSafe").value = c && c.safeTotal != null ? Math.round(c.safeTotal).toLocaleString("en-US") : "";
   $("cnSaved").textContent = c ? "Saved by " + (c.by || "the cage") + " at " + timeLabel(c.at) : "Not counted yet";
   cnTotals(); cnDiff();
 }
@@ -310,7 +319,8 @@ function cnDiff() {   // compared with the shift before
 $("cnDay").onchange = () => { calM = null; cnLoad(); drawCal(); }; $("cnShift").onchange = cnLoad;
 $("cnSave").onclick = () => {
   const chips = cnRead("chips"), cash = cnRead("cash"), d = $("cnDay").value, sh = $("cnShift").value;
-  const rec = { chips, cash, chipTotal: cnSum(chips), cashTotal: cnSum(cash), at: Date.now(), ...(who() ? { by: who() } : {}) };
+  const sf = parseFloat(String($("cnSafe").value).replace(/[^\d.]/g, ""));
+  const rec = { chips, cash, chipTotal: cnSum(chips), cashTotal: cnSum(cash), ...(sf >= 0 ? { safeTotal: Math.round(sf) } : {}), at: Date.now(), ...(who() ? { by: who() } : {}) };
   counts[d] = { ...(counts[d] || {}), [sh]: rec };
   setDoc(CNREF, { [d]: { [sh]: rec } }, { merge: true }).then(() => { cnLoad(); drawCal(); }).catch(() => alert("Couldn't save the count."));
 };
@@ -324,8 +334,8 @@ function drawCal() {
   $("cal").innerHTML = h;
   const c = counts[sel] || {};
   $("calDay").innerHTML = `<b>${new Date(sel + "T12:00").toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}</b>
-    <table class="cnT" style="margin-top:6px"><tr><td><b>Shift</b></td><td><b>Chips</b></td><td><b>Cash drawer</b></td></tr>
-    ${Object.entries(SHIFTS).map(([k, nm]) => `<tr><td>${nm}${c[k] && c[k].by ? ` <span class="hint">(${esc(c[k].by)})</span>` : ""}</td><td>${c[k] ? usd(c[k].chipTotal) : "&mdash;"}</td><td>${c[k] ? usd(c[k].cashTotal) : "&mdash;"}</td></tr>`).join("")}</table>
+    <table class="cnT" style="margin-top:6px"><tr><td><b>Shift</b></td><td><b>Chips</b></td><td><b>Cash drawer</b></td><td><b>Safe</b></td></tr>
+    ${Object.entries(SHIFTS).map(([k, nm]) => `<tr><td>${nm}${c[k] && c[k].by ? ` <span class="hint">(${esc(c[k].by)})</span>` : ""}</td><td>${c[k] ? usd(c[k].chipTotal) : "&mdash;"}</td><td>${c[k] ? usd(c[k].cashTotal) : "&mdash;"}</td><td>${c[k] && c[k].safeTotal != null ? usd(c[k].safeTotal) : "&mdash;"}</td></tr>`).join("")}</table>
     <p style="margin:10px 0 0"><button class="btn ghost sm" data-calrep="${sel}">Open this day's Daily report</button></p>`;
 }
 $("calPrev").onclick = () => { calM = new Date(calM.getFullYear(), calM.getMonth() - 1, 1); drawCal(); };
@@ -334,7 +344,61 @@ document.addEventListener("click", e => {
   const b = e.target.closest("[data-cal]"); if (b) { $("cnDay").value = b.dataset.cal; cnLoad(); drawCal(); return; }
   const rp = e.target.closest("[data-calrep]"); if (rp) { setDay(rp.dataset.calrep); setTab("report"); }
 });
-sub(CNREF, v => { counts = v || {}; cnLoad(); drawCal(); });
+sub(CNREF, v => { counts = v || {}; cnLoad(); drawCal(); drawOut(); });
+/* Chips out: chips in the cage (last count), with the third-party bank, and in players' hands at the tables. */
+let chipsOutDoc = {}, pocDoc = {}, guestsDoc = {};
+function drawOut() {
+  let last = null; for (const d of Object.keys(counts).sort().reverse()) { const c = counts[d] || {}; for (const sh of ["swing", "day", "grave"]) if (c[sh]) { last = c[sh]; break; } if (last) break; }
+  const cageChips = last ? +last.chipTotal || 0 : 0, tppBal = +((chipsOutDoc.tpp || {}).bal) || 0;
+  const plChips = Object.values(pocDoc).reduce((a, p) => a + (p && p.status === "seated" && p.seat && p.simBank > 0 ? +p.simBank : 0), 0);
+  const log = Object.values(chipsOutDoc.log || {}).sort((a, b) => b.at - a.at).slice(0, 3);
+  $("chipsOut").innerHTML = `<table class="cnT"><tr><td>In the cage (last count)</td><td>${usd(cageChips)}</td></tr>
+    <tr><td>Third-party bank (TPP)</td><td>${usd(tppBal)}</td></tr><tr><td>Players at the tables</td><td>${usd(plChips)}</td></tr>
+    <tr class="tot"><td>Chips out on the floor</td><td>${usd(tppBal + plChips)}</td></tr></table>
+    ${log.length ? `<div class="hint" style="margin-top:6px">${log.map(e => `TPP ${e.k === "buy" ? "bought" : "sold back"} ${usd(e.a)} &middot; ${new Date(e.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })} ${timeLabel(e.at)}`).join("<br>")}</div>` : ""}`;
+}
+sub(R("chipsOut"), v => { chipsOutDoc = v || {}; drawOut(); });
+sub(R("poc"), v => { pocDoc = v || {}; drawOut(); });
+
+/* ---- Drop (Cage page, Drop tab): the collection fees the house charges per hand on table games (by the bet), the jackpot
+   drop per hand, and what went in each table's drop box by shift (playerTracker/drop, filled in by the tables, with the
+   poker rake), plus the jackpot and promotions paid out that day. No fee set for a game = nothing is charged. ---- */
+const FEE_GAMES = ["Blackjack", "Baccarat", "Three Card Poker", "Ultimate Texas Hold'em"];
+let rawCash = {}, dropDoc = {}, givenDoc = {};
+function drawFees() {
+  const F = rawCash.fees || {};
+  $("feeBox").innerHTML = FEE_GAMES.map(g => { const f = F[g] || {}, t = f.tiers || [];
+    const tier = i => `<span style="white-space:nowrap">${i < 2 ? "bets up to $" : "over that"}${i < 2 ? `<input data-fup="${esc(g)}" data-i="${i}" value="${t[i] && t[i].upTo ? t[i].upTo : ""}" inputmode="numeric" style="width:70px;height:34px">` : ""}: $<input data-ffee="${esc(g)}" data-i="${i}" value="${t[i] && t[i].fee ? t[i].fee : ""}" inputmode="decimal" style="width:56px;height:34px"></span>`;
+    return `<div class="set" style="align-items:center"><div><b>${esc(g)}</b><div class="hint">Fee per hand${t.some(x => +x.fee) ? "" : " (none set: nothing is charged)"}</div></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">${tier(0)}${tier(1)}${tier(2)}<span style="white-space:nowrap">jackpot $<input data-fjp="${esc(g)}" value="${f.jp || ""}" inputmode="decimal" style="width:56px;height:34px"></span></div></div>`; }).join("");
+}
+document.addEventListener("change", e => {
+  const el = e.target; if (!el.matches || !el.matches("[data-fup],[data-ffee],[data-fjp]")) return;
+  const g = el.dataset.fup || el.dataset.ffee || el.dataset.fjp, num = sel => { const v = parseFloat(String((document.querySelector(sel) || {}).value || "").replace(/[^\d.]/g, "")); return v > 0 ? v : 0; };
+  const q = (k, i) => `[data-${k}="${CSS.escape(g)}"]` + (i == null ? "" : `[data-i="${i}"]`);
+  const tiers = [0, 1, 2].map(i => ({ upTo: i < 2 ? num(q("fup", i)) : 0, fee: num(q("ffee", i)) })).filter(x => x.fee > 0);
+  setDoc(R("cash"), { fees: { [g]: { tiers, jp: num(q("fjp")) } } }, { merge: true }).catch(fail);
+});
+function drawDrop() {
+  const d = $("dropDay").value, D = dropDoc[d] || {}, SH = { grave: "Graveyard", day: "Day", swing: "Swing" };
+  const tbs = [...new Set(Object.values(D).flatMap(x => Object.keys(x || {})))].sort((a, b) => a - b);
+  const val = x => typeof x === "object" && x ? x : { fee: +x || 0, jp: 0 };
+  let tf = 0, tj = 0;
+  const rows = tbs.map(tb => { let f = 0, j = 0; const cells = Object.keys(SH).map(sh => { const v = val((D[sh] || {})[tb]); f += v.fee; j += v.jp; return `<td>${v.fee + v.jp ? usd(v.fee + v.jp) : "&mdash;"}</td>`; }).join("");
+    tf += f; tj += j; return `<tr><td>Table ${esc(tb)}</td>${cells}<td>${usd(f)}</td><td>${usd(j)}</td></tr>`; }).join("");
+  /* paid out that day: jackpots and promotions (promoGiven: { id: { amount, promoName, at, day } }) */
+  const st = new Date(d + "T00:00").getTime(), en = st + 864e5, paid = Object.values(givenDoc || {}).filter(x => x && (x.day === d || (x.at >= st && x.at < en)));
+  const jpPaid = paid.filter(x => /jackpot/i.test(x.promoName || "")).reduce((a, x) => a + (+x.amount || 0), 0), promoPaid = paid.filter(x => !/jackpot/i.test(x.promoName || "")).reduce((a, x) => a + (+x.amount || 0), 0);
+  $("dropOut").innerHTML = `<table class="cnT"><tr><td><b>Table</b></td>${Object.values(SH).map(x => `<td><b>${x}</b></td>`).join("")}<td><b>Fees</b></td><td><b>Jackpot</b></td></tr>
+    ${rows || `<tr><td colspan="6" class="hint">No drop for this day yet.</td></tr>`}
+    <tr class="tot"><td>Total</td><td></td><td></td><td></td><td>${usd(tf)}</td><td>${usd(tj)}</td></tr></table>
+    <table class="cnT" style="margin-top:12px"><tr><td>Drop (fees + rake)</td><td>${usd(tf)}</td></tr><tr><td>Jackpot drop in</td><td>${usd(tj)}</td></tr>
+    <tr><td>Jackpots paid out</td><td>${usd(jpPaid)}</td></tr><tr><td>Promotions paid out (free play, hourly, comps)</td><td>${usd(promoPaid)}</td></tr>
+    <tr class="tot"><td>House after promotions</td><td>${usd(tf - promoPaid)}</td></tr></table>`;
+}
+$("dropDay").value = isoD(new Date()); $("dropDay").onchange = drawDrop;
+sub(R("drop"), v => { dropDoc = v || {}; drawDrop(); });
+sub(R("promoGiven"), v => { givenDoc = v || {}; drawDrop(); });
 
 /* ---- Player accounts (front money): playerTracker/accounts { card: { id: { k: "dep" | "wd", a, at, who, void } } }
    Each deposit or withdrawal is also a cash in / cash out on the game day (same id), so it counts toward the MTL. ---- */
@@ -555,7 +619,7 @@ function draw() {
 }
 
 /* ---- start (no login for now: Player Tracker is open to anyone with the link while testing) ---- */
-sub(R("cash"), v => { const was = S.dayStart; S = cashSettings(v); if (follow && (S.dayStart !== was || day !== today())) setDay(today()); else draw(); }, fail);
+sub(R("cash"), v => { rawCash = v || {}; drawFees(); const was = S.dayStart; S = cashSettings(v); if (follow && (S.dayStart !== was || day !== today())) setDay(today()); else draw(); }, fail);
 sub(ROSTREF, v => { roster = v; fillNames(); draw(); });
 sub(PROFREF, v => { profiles = v; draw(); });
 sub(ACCREF, v => { accounts = v; draw(); if (!v._seeded) seedAccounts(); }, fail);
