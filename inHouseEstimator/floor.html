@@ -526,7 +526,7 @@ document.addEventListener("click", e => {
    (their time so far is kept), opening starts it again (not for anyone on break). */
 /* Restore a table closed by accident: reopens it and puts back everyone who was there (players, dealer, guests).
    Offered for 40 minutes after the close (one push): a bar at the bottom of the screen, and a Restore button in the table's menu. */
-const closeSnap = {};
+const closeSnap = {}, SNAPREF = doc(db, "playerTracker", "closeSnaps");   // saved, so Restore survives a refresh (and shows on every device)
 function showRestore(n) {
   let bar = $("restoreBar"); if (!bar) { bar = document.createElement("div"); bar.id = "restoreBar"; document.body.appendChild(bar); }
   bar.innerHTML = `Table ${n} closed <button class="btn sm" data-restore="${n}">Restore</button><button class="x" data-rclose="1" aria-label="Dismiss">&times;</button>`;
@@ -544,7 +544,7 @@ function restoreTable(n) {
   for (const [id, g] of Object.entries(S.guests)) gu[id] = { ...g, end: null };
   if (Object.keys(upd).length) { Object.assign(state, upd); setDoc(REF, upd, { merge: true }).catch(fail); }
   if (Object.keys(gu).length) { Object.assign(guests, gu); setDoc(doc(db, "playerTracker", "guests"), gu, { merge: true }).catch(fail); }
-  delete closeSnap[n]; if ($("restoreBar")) $("restoreBar").hidden = true; draw();
+  delete closeSnap[n]; setDoc(SNAPREF, { [n]: deleteField() }, { merge: true }).catch(fail); if ($("restoreBar")) $("restoreBar").hidden = true; draw();
 }
 document.addEventListener("click", e => {
   const r = e.target.closest("[data-restore]"); if (r) { restoreTable(+r.dataset.restore); return; }
@@ -557,7 +557,7 @@ function toggleOpen(n) {
     const snapP = {}, snapG = {};
     for (const [c, p] of Object.entries(state)) if (p && p.status === "seated" && (p.table || 1) === n) snapP[c] = { ...p };
     for (const [id, g] of Object.entries(guests)) if (g && !g.end && +g.t === +n) snapG[id] = { ...g };
-    closeSnap[n] = { at: now, players: snapP, guests: snapG };
+    closeSnap[n] = { at: now, players: snapP, guests: snapG }; setDoc(SNAPREF, { [n]: closeSnap[n] }, { merge: true }).catch(fail);
     setTimeout(() => showRestore(n), 0);
   }
   tables[n] = { ...(tables[n] || {}), open };
@@ -781,6 +781,8 @@ onAuthStateChanged(getAuth(app), u => {
   on(BLDREF, v => { try { building = v.sketch ? JSON.parse(v.sketch) : null; } catch (e) { building = null; } });
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(doc(db, "playerTracker", "guests"), snap => { guests = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+  onSnapshot(SNAPREF, snap => { const v = snap.exists() ? snap.data() : {}; for (const k of Object.keys(closeSnap)) delete closeSnap[k];   // who was at each closed table (40 minutes)
+    for (const [k, x] of Object.entries(v)) if (x && Date.now() - x.at < 40 * 60000) closeSnap[k] = x; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROMREF, snap => { promos = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(AVAILREF, snap => { avail = snap.exists() ? snap.data() : {}; draw(); }, () => {});
