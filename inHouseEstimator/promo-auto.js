@@ -44,3 +44,38 @@ export function waitingFor({ state, promos, avail, gameOf }) {
     .map(([c, p]) => ({ c, p, items: by[c].sort((x, y) => x[1].at - y[1].at).map(([id, a]) => { const v = promos[a.promo];
       return { id, v, amt: v.type === "hourly" ? hourlyAmt(p, v, gameOf) : +v.amount || 0 }; }) }));
 }
+
+/* Free play for the best players, loaded on their card once a week (Monday's week), while the Floor page is open:
+   - Top Players Free Play: $50 to the 10 players with the most hours played.
+   - Big Action Free Play: $100 to the 5 players who bought in the most over the last 7 days (the cage log).
+   Each lands in promoAvail (waiting on the player, green free play bubble on Floor Control) until it's used.
+   The two promotions are added to the Promotions page if they aren't there; edit the amounts there. */
+export const TOP_PROMOS = {
+  pTopHours: { name: "Top Players Free Play", type: "freeplay", amount: 50, games: [], top: 10, by: "hours", desc: "Every week, the 10 players with the most hours played get $50 free play on their card." },
+  pTopBuyin: { name: "Big Action Free Play", type: "freeplay", amount: 100, games: [], top: 5, by: "buyin", desc: "Every week, the 5 players who bought in the most over the last 7 days get $100 free play on their card." }
+};
+let topBusy = false;
+export async function autoTopPlayers({ state, promos, isPlayer, setDoc, getDoc, cashRef, PROMREF, AVAILREF, cashTotals }) {
+  if (topBusy) return; topBusy = true;
+  try {
+    const now = new Date(), mon = new Date(now); mon.setHours(12, 0, 0, 0); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
+    const wk = mon.toISOString().slice(0, 10), add = {}, mark = {};
+    for (const [pid, def] of Object.entries(TOP_PROMOS)) {
+      const v = promos[pid];
+      if (!v) { mark[pid] = { ...def, at: Date.now() }; continue; }   // add it this time; award on the next pass
+      if (v.off || v.lastWeek === wk) continue;
+      let score = {};
+      if ((v.by || def.by) === "hours") { for (const [c, p] of Object.entries(state || {})) if (p && isPlayer(c)) score[c] = liveMs(p); }
+      else for (let i = 0; i < 7; i++) {
+        const d = new Date(now); d.setDate(d.getDate() - i); const day = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+        try { const s = await getDoc(cashRef("cash_" + day)); if (!s.exists()) continue;
+          for (const t of Object.values(cashTotals(s.data().tx || {}))) if (isPlayer(t.c)) score[t.c] = (score[t.c] || 0) + t.in; } catch (e) {}
+      }
+      const winners = Object.entries(score).filter(([, x]) => x > 0).sort((a, b) => b[1] - a[1]).slice(0, +v.top || def.top).map(([c]) => c);
+      winners.forEach((c, i) => { add["a" + Date.now() + pid + i] = { card: c, promo: pid, at: Date.now(), auto: true, week: wk }; });
+      mark[pid] = { lastWeek: wk, lastWinners: winners };
+    }
+    if (Object.keys(mark).length) await setDoc(PROMREF, mark, { merge: true });
+    if (Object.keys(add).length) await setDoc(AVAILREF, add, { merge: true });
+  } catch (e) {} finally { topBusy = false; }
+}

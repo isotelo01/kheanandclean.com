@@ -184,8 +184,9 @@ body:not(.moving) .ptbl:not(.floorc):not(.chips):not(.svc):hover{filter:drop-sha
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
-import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot, deleteField, arrayUnion } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { autoPayHourly, waitingFor, hourlyAmt } from "./promo-auto.js";   // promotions on the floor
+import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, deleteField, arrayUnion } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { autoPayHourly, waitingFor, hourlyAmt, autoTopPlayers } from "./promo-auto.js";
+import { cashTotals } from "./pt-cash.js";   // promotions on the floor
 import { tgPath, tgBackPath, tgRailPath, rrPt, evenAng } from "./pt-tables.js";   // master table shapes
 import { ROSTER, TEST_ALIAS, DEALERS, CASINO, casinoDoc, withCasino, openGameNames, liveLists, expired } from "./pt-people.js";
 import { startSim } from "./pt-sim.js";
@@ -310,7 +311,7 @@ const CALLS = { drinks: "Drinks", service: "Service", chips: "Chips", floor: "Fl
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 /* ---- Promotions: who's logged in with what, hourly money paid automatically, pop-up when someone sits down ---- */
-let promos = {}, avail = {}, given = {}, promoSeen = null, toastT = 0;
+let promos = {}, avail = {}, given = {}, promoSeen = null, toastT = 0, topTry = 0, promosLoaded = false;
 const PROMREF = doc(db, "playerTracker", "promos"), AVAILREF = doc(db, "playerTracker", "promoAvail"), GIVEREF = doc(db, "playerTracker", "promoGiven");
 const gameOf = n => { const t = TABLES[n]; return !t ? "" : t.tourney ? "Tournament" : t.variant ? "Poker" : t.game; };   // tournament tables get no hourly money
 const money = v => "$" + (+v || 0).toFixed(2).replace(/\.00$/, "");
@@ -323,6 +324,7 @@ document.addEventListener("click", e => { const b = e.target.closest && e.target
 const shortNm = c => { if (aliasOf(c)) return aliasOf(c); const w = String(nameOf(c)).trim().split(/\s+/); return w.length > 1 ? w[0] + " " + w[w.length - 1][0].toUpperCase() + "." : w[0]; };   // first name + last initial
 function drawPromos() {
   autoPayHourly({ state, promos, given, gameOf, isPlayer, nameOf, setDoc, GIVEREF, fail });
+  if (promosLoaded && Date.now() - topTry > 60000 && Object.keys(state).length) { topTry = Date.now(); autoTopPlayers({ state, promos, isPlayer, setDoc, getDoc, cashRef: n => doc(db, "playerTracker", n), PROMREF, AVAILREF, cashTotals }); }   // weekly free play for the best players
   const rows = waitingFor({ state, promos, avail, gameOf });
   /* hourly money earned today, for players seated now */
   const H = Object.entries(promos).filter(([, v]) => v && v.type === "hourly");
@@ -784,7 +786,7 @@ onAuthStateChanged(getAuth(app), u => {
   onSnapshot(SNAPREF, snap => { const v = snap.exists() ? snap.data() : {}; for (const k of Object.keys(closeSnap)) delete closeSnap[k];   // who was at each closed table (40 minutes)
     for (const [k, x] of Object.entries(v)) if (x && Date.now() - x.at < 40 * 60000) closeSnap[k] = x; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
-  onSnapshot(PROMREF, snap => { promos = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+  onSnapshot(PROMREF, snap => { promos = snap.exists() ? snap.data() : {}; promosLoaded = true; draw(); }, () => {});
   onSnapshot(AVAILREF, snap => { avail = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(GIVEREF, snap => { given = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   setInterval(draw, 30000);   // keep the times ticking
