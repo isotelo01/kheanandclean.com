@@ -419,7 +419,7 @@ function draw() {
         ${cur ? `<div class="lbl">Pick the stakes</div><div class="bubs">${[...new Set([...(curId ? stakesFor(curId) : STAKES_NL), ...(tb.stakes ? [tb.stakes] : [])])]
           .map(st => `<button class="bub${st === tb.stakes ? " on" : ""}" data-tstk="${n}" data-st="${st}">${st}</button>`).join("")}</div>` : ""}
         <div class="lbl">Tournament table</div><div class="btns"><button class="btn ${tb.tourney ? "" : "ghost"}" data-ttour="${n}">${tb.tourney ? "Tournament: On" : "Make tournament table"}</button></div>
-        <div class="lbl">Main game / must move</div><div class="btns"><button class="btn ${tb.mainGame ? "" : "ghost"}" data-tmain="${n}">${tb.mainGame ? "Main game: On" : "Make main game"}</button><button class="btn ${tb.mustMove ? "" : "ghost"}" data-tmm="${n}">${tb.mustMove ? "Must move: On" : "Make must move"}</button></div>
+        <div class="lbl">Main game / must move</div><div class="btns"><button class="btn ${tb.mainGame ? "" : "ghost"}" data-tmain="${n}">${tb.mainGame ? "Main game: On" : !tb.mustMove && autoMain(n) ? "Main game (longest running)" : "Make main game"}</button><button class="btn ${tb.mustMove ? "" : "ghost"}" data-tmm="${n}">${tb.mustMove ? "Must move: On" : "Make must move"}</button></div>
         ${tb.mustMove ? `<div class="lbl">Feeds table</div>${sameGame(n).length > 1 ? `<select data-tmmi="${n}">${sameGame(n).map(k => `<option value="${k}"${String(tb.mmInto || mainFor(n)) === k ? " selected" : ""}>Table ${k} &middot; ${esc(tblLabel(TABLES[k]))}</option>`).join("")}</select>`
           : `<div class="hint" style="font-size:14px">${mainFor(n) ? "Table " + mainFor(n) + " &middot; " + esc(tblLabel(TABLES[mainFor(n)])) : "No other " + esc(tblLabel(tb)) + " table yet"}</div>`}` : ""}</div>` : "";
     /* Must move order: players at the must-move table(s) feeding this game, longest at the table first = next to move. */
@@ -570,8 +570,8 @@ function toggleOpen(n) {
     for (const [id, g] of Object.entries(guests)) if (g && !g.end && +g.t === +n) snapG[id] = { ...g };
     closeSnap[n] = { at: now, players: snapP, guests: snapG }; setDoc(SNAPREF, { [n]: closeSnap[n] }, { merge: true }).catch(fail);
   }
-  tables[n] = { ...(tables[n] || {}), open };
-  setDoc(TBLREF, { [n]: { open } }, { merge: true }).catch(fail);
+  tables[n] = { ...(tables[n] || {}), open, ...(open ? { openAt: now } : {}) };
+  setDoc(TBLREF, { [n]: { open, openAt: open ? now : deleteField() } }, { merge: true }).catch(fail);   // openAt: how long the game has been running
   for (const [c, p] of Object.entries(state)) {
     if (!open && p && p.status === "seated" && (p.table || 1) === n && DEALERS[c]) {   // table closed: its dealer goes on a red break (out of the rotation until the floor puts them back)
       upd[c] = { ...p, status: "break", breakAt: now, since: null, redBrk: true, totalMs: (p.totalMs || 0) + (p.since ? now - p.since : 0) };
@@ -648,9 +648,15 @@ document.addEventListener("click", e => {
 });
 /* The main game is always the same game: the other table running it (an open one first), not itself a must move. */
 const sameGame = n => { const tb = TABLES[n]; return !tb ? [] : Object.keys(TABLES).filter(k => +k !== +n && !TABLES[k].mustMove && !TABLES[k].tourney && tblLabel(TABLES[k]) === tblLabel(tb)); };   // only tables running the same game
+/* Is table n its game's main game by default (nobody marked one, and it has been running the longest)? */
+function autoMain(n) { const tb = TABLES[n]; if (!tb || tb.mainGame || tb.tourney) return false; const all = [String(n), ...sameGame(n)];
+  if (all.some(k => TABLES[k].mainGame) || all.length < 2) return false;
+  const since = k => (tables[k] && (tables[k].openAt || tables[k].simAt)) || 0;
+  return all.sort((a, b) => !!(tables[b] && tables[b].open) - !!(tables[a] && tables[a].open) || since(a) - since(b) || a - b)[0] === String(n); }
 function mainFor(n) {
   const same = sameGame(n);
-  return same.sort((a, b) => !!TABLES[b].mainGame - !!TABLES[a].mainGame || !!(tables[b] && tables[b].open) - !!(tables[a] && tables[a].open) || a - b)[0] || "";
+  const since = k => (tables[k] && (tables[k].openAt || tables[k].simAt)) || 0;   // when it opened (0 = unknown: counts as the oldest)
+  return same.sort((a, b) => !!TABLES[b].mainGame - !!TABLES[a].mainGame || !!(tables[b] && tables[b].open) - !!(tables[a] && tables[a].open) || since(a) - since(b) || a - b)[0] || "";   // default: the game that has been running the longest
 }
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-tmm]"); if (!b) return;

@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121714;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121715;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -518,7 +518,8 @@ export function startSim(dbIn, onStatus) {
         const gid = gidFor(t.gname), L = listOf(gid).filter(([, v]) => !v.call), pl = players(n);
         if (!isOpen(n) && L.length >= POKER_OPEN) { open[n] = { ...(open[n] || {}), open: true, sim: true }; setDoc(R("tables"), { [n]: open[n] }, { merge: true }).catch(fail);
           /* Must move: a second table opening for a game that's already running becomes its must-move game, feeding the main game. */
-          const main = Object.keys(T).find(k => +k !== +n && T[k].poker && T[k].gname === t.gname && isOpen(k) && !T[k].mustMove);
+          const main = Object.keys(T).filter(k => +k !== +n && T[k].poker && T[k].gname === t.gname && isOpen(k) && !T[k].mustMove)
+            .sort((a, b) => !!(tablelist[b] || {}).mainGame - !!(tablelist[a] || {}).mainGame || ((open[a].openAt || open[a].simAt || 0) - (open[b].openAt || open[b].simAt || 0)))[0];   // the main game: marked, else the one running longest
           if (main) { const v = { mustMove: true, mmInto: String(main) }; tablelist[n] = { ...(tablelist[n] || {}), ...v }; setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail); t.mustMove = true; t.mmInto = +main; } }
         else if (isOpen(n) && open[n].sim && pl.length < breakAt && pl.every(([, p]) => p.sim) && now - (open[n].simAt || 0) > 45 * MIN)   /* a new game gets 45 minutes to fill before it can break */ {
           pl.forEach(([c], i) => { leave(c, "game broke"); addWait(c, gid, false, 1 + i); });
