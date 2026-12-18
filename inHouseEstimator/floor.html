@@ -158,11 +158,12 @@ body:not(.moving) .ptbl:not(.floorc):not(.chips):not(.svc):hover{filter:drop-sha
     <button class="btn" id="tgAdd">Add list</button></div>
   <div class="warn" id="warn">Not syncing with the server.</div>
   <div id="roomBar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0"></div>
+  <div id="maxBar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 8px"></div>
   <div class="cols">
     <main>
       <h2>Floor plan</h2>
       <p class="hint">Tap a table's felt to open or close it; tap its number for its details. To move tables, tap Edit table position on floor.
-        <a href="./measure.html?building=1" id="bldLink" class="btn ghost sm" style="margin-left:6px">Edit building shape</a>
+        <button class="btn ghost sm" id="bldLink" style="margin-left:6px">Add walls</button>
         <button class="btn ghost sm" id="moveMode" style="margin-left:4px">Edit table position on floor</button>
         <button class="btn sm" id="addTbl" style="margin-left:4px">+ Add a table</button>
         <button class="btn sm" id="addPg" style="margin-left:4px">+ Add a poker game</button></p>
@@ -176,6 +177,9 @@ body:not(.moving) .ptbl:not(.floorc):not(.chips):not(.svc):hover{filter:drop-sha
       <!-- Poker games: star your favorites; tap Start list to open a wait list for that game; write in your own. -->
       <div id="pgBox" hidden></div>   <!-- the Games menu (pg-menu.js) -->
       <div id="tbar" hidden><div id="tpLive"></div><div id="tpEdit"></div></div>
+      <div id="wallBar" hidden style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:#0b1220;border:1px solid var(--gold);border-radius:12px;padding:8px 10px;margin:6px 0">
+        <b style="color:var(--gold)">Walls</b><span class="hint">Drag on the floor plan to draw a wall or line (it snaps straight). Tap a wall to delete it.</span>
+        <button class="btn sm ghost" id="wallUndo" style="margin-left:auto">Undo</button><button class="btn sm ghost" id="wallClear">Clear all</button><button class="btn sm" id="wallDone">Done</button></div>
       <svg id="plan" viewBox="0 0 900 560"></svg>
       <div id="promoBox"><h2>Promotions (logged in)</h2>
         <div class="box" id="promoList"><div class="empty">Loading...</div></div>
@@ -234,8 +238,12 @@ const PGREF = doc(db, "playerTracker", "pokergames");    // poker games list: { 
 const makingList = new Set();   // lists being made for open tables (so a redraw doesn't make two)
 /* What a table is called: a poker table with a game picked shows stakes + game, e.g. "1/2 No-Limit Hold'em". */
 const tblLabel = tb => tb.tourney ? "Tournament" : tb.variant ? (tb.stakes ? tb.stakes + " " : "") + tb.variant : tb.game;
+const WALLREF = doc(db, "playerTracker", ROOM === "main" ? "walls" : "walls_" + ROOM);   // reference walls/lines drawn on the plan: { lines: [{ x1, y1, x2, y2 }] }
+let walls = [], wallMode = false, wallDraw = null;
 const BLDREF = doc(db, "playerTracker", ROOM === "main" ? "building" : "building_" + ROOM), ROOMSREF = doc(db, "playerTracker", "rooms");
-let rooms = {};      // building outline drawn with the room measurer's sketch tool (feet)
+let rooms = {}, fset = {};   // fset: playerTracker/floorSettings { maxOpen }: the most tables the casino can have open at once (all rooms)
+const FSETREF = doc(db, "playerTracker", "floorSettings");
+const openCount = () => Object.keys(TABLES).filter(n => tables[n] && tables[n].open).length;      // building outline drawn with the room measurer's sketch tool (feet)
 const FT_PX = 16;   // floor plan units per foot (a table with its chairs is about 12 ft across)
 
 /* Same tables, test roster and dealers as the other Player Tracker pages. */
@@ -380,11 +388,21 @@ function tSeated(n) {
   return out;
 }
 /* Rooms bar: this window's room, a button to open each other room in its own window, and + Add room. */
+/* Table max: how many tables can be open at once (some casinos have more tables than they can open). */
+function drawMax() {
+  if (EMBED || !$("maxBar")) return; const mx = +fset.maxOpen || 0, oc = openCount();
+  $("maxBar").innerHTML = `<span class="hint">Open tables:</span> <b style="color:${mx && oc >= mx ? "var(--bad)" : "#fff"}">${oc}${mx ? " / " + mx + " max" : ""}</b>
+    <button class="btn sm ghost" id="maxGear" title="Table max" style="min-width:36px">&#9881;</button>
+    ${maxGear ? `<label class="hint" style="display:flex;align-items:center;gap:6px">Table max <input id="maxOpen" type="number" min="0" max="99" inputmode="numeric" value="${mx || ""}" placeholder="none" style="width:70px"></label>` : ""}`;
+}
+let maxGear = false;   // the table max is set once and rarely changed: behind the gear
+document.addEventListener("click", e => { if (e.target.id === "maxGear") { maxGear = !maxGear; drawMax(); } });
+document.addEventListener("change", e => { if (e.target.id !== "maxOpen") return; maxGear = false; const v = Math.max(0, Math.min(99, parseInt(e.target.value, 10) || 0));
+  fset.maxOpen = v; setDoc(FSETREF, { maxOpen: v }, { merge: true }).catch(fail); drawMax(); });
 function drawRooms() {
   const R = [["main", "Main floor"], ...Object.entries(rooms).filter(([, r]) => r && r.name).sort((a, b) => (a[1].at || 0) - (b[1].at || 0)).map(([id, r]) => [id, r.name])];
   const cur = (R.find(x => x[0] === ROOM) || [ROOM, ROOM])[1];
   $("fpTitle").textContent = ROOM === "main" ? "Floor Plan" : "Floor Plan · " + cur; if (ROOM !== "main") document.title = cur + " · Floor Plan";
-  $("bldLink").href = "./measure.html?building=1" + (ROOM === "main" ? "" : "&room=" + encodeURIComponent(ROOM));
   if (EMBED) return;
   $("roomBar").innerHTML = `<span class="hint">Rooms:</span>` + R.map(([id, nm]) => id === ROOM ? `<span class="btn sm" style="pointer-events:none">${esc(nm)}</span>`
       : `<a class="btn sm ghost" href="./floor.html?room=${encodeURIComponent(id)}" target="fp_${esc(id)}">${esc(nm)} &#8599;</a>`).join("") + `<button class="btn sm ghost" id="addRoom">+ Add room</button>`;
@@ -398,6 +416,7 @@ document.addEventListener("click", e => {
   window.open("./floor.html?room=" + encodeURIComponent(id), "fp_" + id);   // the new room opens in its own window
 });
 function draw() {
+  try { drawMax(); } catch (e) {}
   if (loaded.size < NEED) return;
   try { drawPromos(); } catch (e) { console.error("promos", e); }   // a promo problem never stops the floor (or a table pop-up closing)
   /* Floor plan: every table where the floor put it. Skipped mid-drag so the table doesn't jump. */
@@ -414,9 +433,19 @@ function draw() {
               return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="rgba(227,182,74,.7)" stroke-width="4" stroke-linecap="round"/>`; }).join("");
     vbW = Math.max(vbW, (Math.max(...xs) - mx) * FT_PX + 40); vbH = Math.max(vbH, (Math.max(...ys) - my) * FT_PX + 40);
   }
+  walls.forEach(w => { vbW = Math.max(vbW, w.x1 + 20, w.x2 + 20); vbH = Math.max(vbH, w.y1 + 20, w.y2 + 20); });
   for (const n of Object.keys(TABLES).filter(k => inRoom(TABLES[k]))) { const q = plan[n] || PLAN_DEFAULT[n]; vbW = Math.max(vbW, q.x + 230); vbH = Math.max(vbH, q.y + 210); }
   if (!planDrag) $("plan").setAttribute("viewBox", PLAN_ROT ? `0 0 ${Math.round(vbH)} ${Math.round(vbW)}` : `0 0 ${Math.round(vbW)} ${Math.round(vbH)}`);
-  if (!planDrag) $("plan").innerHTML = (PLAN_ROT ? `<g transform="translate(${Math.round(vbH)} 0) rotate(90)">` : "<g>") + bld + Object.entries(TABLES).filter(([, tb]) => inRoom(tb)).map(([n, tb]) => {   // this room's tables only
+  /* Walls drawn: the plan crops to them (and the tables), dropping the empty space around. Not while drawing walls. */
+  if (!planDrag && !wallMode && walls.length && !EMBED) {
+    const xs = walls.flatMap(w => [w.x1, w.x2]), ys = walls.flatMap(w => [w.y1, w.y2]);
+    for (const n of Object.keys(TABLES).filter(k => inRoom(TABLES[k]))) { const q = plan[n] || PLAN_DEFAULT[n]; if (!q) continue; xs.push(q.x, q.x + 200); ys.push(q.y, q.y + 182); }
+    const x0 = Math.min(...xs) - 20, y0 = Math.min(...ys) - 20, w0 = Math.max(...xs) + 20 - x0, h0 = Math.max(...ys) + 20 - y0;
+    $("plan").setAttribute("viewBox", `${Math.round(x0)} ${Math.round(y0)} ${Math.round(w0)} ${Math.round(h0)}`);
+  }
+  if (!planDrag) $("plan").innerHTML = (PLAN_ROT ? `<g transform="translate(${Math.round(vbH)} 0) rotate(90)">` : "<g>") + bld + walls.map((w, i) => `<line ${wallMode ? `data-wall="${i}" style="cursor:pointer"` : 'pointer-events="none"'} x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="#E3B64A" stroke-width="${wallMode ? 8 : 5}" stroke-linecap="round" opacity=".8"/>`).join("")
+    + `<line id="wallPrev" x1="0" y1="0" x2="0" y2="0" stroke="#facc15" stroke-width="6" stroke-dasharray="10 6" stroke-linecap="round" pointer-events="none" visibility="hidden"/>`
+    + Object.entries(TABLES).filter(([, tb]) => inRoom(tb)).map(([n, tb]) => {   // this room's tables only
     n = +n;
     const on = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && (p.table || 1) === n);
     const dealer = on.find(([c]) => DEALERS[c]);
@@ -601,6 +630,7 @@ function toggleOpen(n) {
     if (confirm("Restore Table " + n + " the way it was?")) { restoreTable(n, confirm("Keep the players and the dealer?\n\nOK = keep them   ·   Cancel = clear them (open it empty)")); return; }
     delete closeSnap[n]; setDoc(SNAPREF, { [n]: deleteField() }, { merge: true }).catch(fail);   // no: open it fresh
   }
+  if (open && +fset.maxOpen > 0 && openCount() >= +fset.maxOpen) { alert("Max open tables reached (" + fset.maxOpen + "). Close a table first, or raise the max."); return; }   // the casino's table max
   if (!open && TABLES[n] && TABLES[n].tourney) { alert("Can't close a tournament table. The tournament director gives it back on Live Control."); return; }   // the TD's table, not the floor's
   if (!open) {   // closing: ask first, and keep a copy so it can be restored
     if (!confirm("Close Table " + n + "?")) return;
@@ -779,6 +809,34 @@ $("tCreate").onclick = () => {
 
 /* Floor plan: drag a table to move it (saved for everyone); a tap without dragging opens/closes it. */
 const planPt = e => { const m = $("plan").getScreenCTM().inverse(); return new DOMPoint(e.clientX, e.clientY).matrixTransform(m); };
+/* Walls: Edit building shape turns on wall drawing right on the plan: drag to draw a line (snaps to straight lines
+   and a 10-point grid), tap a wall to delete it. Saved for this room. */
+const wallPt = e => { const m = $("plan").getScreenCTM(); if (!m) return null; const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()); return { x: pt.x, y: pt.y }; };
+const snap10 = v => Math.round(v / 10) * 10;
+function wallEnd(a, b) {   // straight: horizontal, vertical or 45 degrees, whichever is closest
+  let dx = b.x - a.x, dy = b.y - a.y; const ang = Math.atan2(dy, dx), st = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4), len = Math.hypot(dx, dy);
+  return { x: snap10(a.x + Math.cos(st) * len), y: snap10(a.y + Math.sin(st) * len) };
+}
+const saveWalls = () => setDoc(WALLREF, { lines: walls }).catch(fail);
+$("bldLink").onclick = () => { wallMode = !wallMode; $("wallBar").hidden = !wallMode; $("bldLink").textContent = wallMode ? "Done with walls" : "Add walls"; draw(); };
+$("wallDone").onclick = () => $("bldLink").click();
+$("wallUndo").onclick = () => { if (!walls.length) return; walls = walls.slice(0, -1); saveWalls(); draw(); };
+$("wallClear").onclick = () => { if (!walls.length || !confirm("Delete all the walls in this room?")) return; walls = []; saveWalls(); draw(); };
+$("plan").addEventListener("pointerdown", e => {
+  if (!wallMode) return; e.stopImmediatePropagation(); e.preventDefault();
+  const hit = e.target.closest && e.target.closest("[data-wall]");
+  if (hit) { const i = +hit.dataset.wall; if (confirm("Delete this wall?")) { walls = walls.filter((_, k) => k !== i); saveWalls(); draw(); } return; }
+  const p = wallPt(e); if (!p) return; wallDraw = { a: { x: snap10(p.x), y: snap10(p.y) } }; try { $("plan").setPointerCapture(e.pointerId); } catch (er) {}
+}, true);
+$("plan").addEventListener("pointermove", e => {
+  if (!wallMode) return; e.stopImmediatePropagation(); if (!wallDraw) return;
+  const p = wallPt(e), l = $("wallPrev"); if (!p || !l) return; const b = wallEnd(wallDraw.a, p); wallDraw.b = b;
+  l.setAttribute("x1", wallDraw.a.x); l.setAttribute("y1", wallDraw.a.y); l.setAttribute("x2", b.x); l.setAttribute("y2", b.y); l.setAttribute("visibility", "visible");
+}, true);
+const wallUp = e => { if (!wallMode) return; e.stopImmediatePropagation(); const w = wallDraw; wallDraw = null; const l = $("wallPrev"); if (l) l.setAttribute("visibility", "hidden");
+  if (w && w.b && Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) >= 20) { walls = [...walls, { x1: w.a.x, y1: w.a.y, x2: w.b.x, y2: w.b.y }]; saveWalls(); draw(); } };
+$("plan").addEventListener("pointerup", wallUp, true); $("plan").addEventListener("pointercancel", wallUp, true);
+$("plan").addEventListener("click", e => { if (wallMode) e.stopImmediatePropagation(); }, true);
 $("plan").addEventListener("pointerdown", e => {
   const g = e.target.closest(".ptbl"); if (!g || e.target.closest("a")) return;
   e.preventDefault(); $("plan").setPointerCapture(e.pointerId);
@@ -864,6 +922,8 @@ onAuthStateChanged(getAuth(app), u => {
   on(PGREF, setPg);
   on(BLDREF, v => { try { building = v.sketch ? JSON.parse(v.sketch) : null; } catch (e) { building = null; } });
   on(ROOMSREF, v => { rooms = v || {}; drawRooms(); });
+  onSnapshot(FSETREF, snap => { fset = snap.exists() ? snap.data() : {}; drawMax(); }, () => {});
+  onSnapshot(WALLREF, snap => { walls = ((snap.exists() && snap.data().lines) || []).filter(w => w && isFinite(w.x1)); if (!wallDraw) draw(); }, () => {});
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(doc(db, "playerTracker", "tournaments"), snap => { tourSeats = snap.exists() ? snap.data() : {}; draw(); }, () => {});   // tournament seating
   onSnapshot(doc(db, "playerTracker", "tclock"), snap => { const v = (snap.exists() && snap.data().shortT) || {}; shortTs = new Set(Object.values(v).filter(Boolean).map(Number)); draw(); }, () => {});
