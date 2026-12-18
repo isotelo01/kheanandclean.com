@@ -49,3 +49,39 @@ export function breakAlert({ watch, table, nameOf, isOut, bust }) {
   setInterval(draw, 30000);
   return { draw };
 }
+
+/* Players coming: after a table break, each table getting players shows a bar on its dealer screens with who's coming,
+   their seat and a "Sat down" button. Anyone not marked stays red, so the dealer sees who's missing (dodging the big
+   blind or the button). Gone once everyone's marked (or busted), or after 3 hours. Marks: playerTracker/tclock
+   brkSat { key: { "<the break's time>": { card: time } } }. markSat(key, at, card) saves one. */
+export function comingAlert({ watch, table, nameOf, isOut, markSat }) {
+  let clocks = {};
+  const bar = document.createElement("div");
+  bar.style.cssText = "position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top) + 8px);z-index:80;display:none;background:#1a1405;border:2px solid #facc15;border-radius:14px;padding:10px 12px;font-family:system-ui;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.6);max-height:45vh;overflow:auto";
+  document.body.appendChild(bar);
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  function draw() {
+    const T = +table(), all = clocks.brkUndo || {}, rows = [];
+    for (const [key, b] of Object.entries(all)) {
+      if (!b || Date.now() - b.at > 3 * 3600000) continue;
+      const done = (((clocks.brkSat || {})[key]) || {})[b.at] || {};
+      (b.moves || []).forEach(m => { const mm = /^Table (\d+), seat (\d+)$/.exec(m.to || ""); if (!mm || +mm[1] !== T || (isOut && isOut(m.c, key))) return;
+        rows.push({ key, at: b.at, from: b.n, c: m.c, seat: +mm[2], sat: !!done[m.c] }); });
+    }
+    if (!rows.length || rows.every(r => r.sat)) { bar.style.display = "none"; return; }
+    rows.sort((a, b) => a.seat - b.seat);
+    const n = rows.filter(r => r.sat).length;
+    bar.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="flex:1;color:#facc15;font-size:clamp(16px,2.6vw,22px)">Players coming from Table ${esc([...new Set(rows.map(r => r.from))].join(", "))}</b><span style="opacity:.8">${n} of ${rows.length} seated</span></div>`
+      + rows.map(r => `<div style="display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:10px;margin-top:4px;background:${r.sat ? "rgba(22,163,74,.18)" : "rgba(185,28,28,.35)"}">
+        <b style="flex:1;font-size:clamp(16px,2.6vw,22px)">${esc(nameOf(r.c, r.key) || r.c)}</b><span style="font-weight:800">Seat ${r.seat}</span>
+        ${r.sat ? `<span style="color:#4ade80;font-weight:800">&#10003; Seated</span>` : `<button data-csat="${esc(r.c)}" data-ck="${esc(r.key)}" data-cat="${r.at}" style="padding:8px 14px;border:0;border-radius:10px;background:#16a34a;color:#fff;font:800 15px system-ui">Sat down</button>`}</div>`).join("");
+    bar.style.display = "block";
+  }
+  bar.addEventListener("click", e => { const b = e.target.closest("[data-csat]"); if (!b) return;
+    const k = b.dataset.ck, at = +b.dataset.cat, c = b.dataset.csat, cur = (clocks.brkSat || {})[k] || {};
+    clocks.brkSat = { ...(clocks.brkSat || {}), [k]: { ...cur, [at]: { ...(cur[at] || {}), [c]: Date.now() } } };
+    markSat(k, at, c); draw(); });
+  watch(v => { clocks = v || {}; draw(); });
+  setInterval(draw, 30000);
+  return { draw };
+}
