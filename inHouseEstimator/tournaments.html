@@ -209,6 +209,17 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--gold) 50%),l
     <div class="hint" id="nMsg"></div>
   </div>
   <div class="grid" id="list"></div>
+  <!-- Receipt builder: what goes on every tournament entry receipt (Sign-ups page, Receipt link) -->
+  <div class="box" id="rcBox" style="margin-top:16px">
+    <h2 style="margin-top:0">Receipt builder</h2>
+    <div class="hint" style="margin-bottom:8px">What prints on each player's entry receipt (80 mm receipt paper). Changes save as you go.</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;align-items:start">
+      <div><div id="rcFields" style="display:grid;gap:6px"></div>
+        <div style="margin-top:10px"><div class="lbl">Top line</div><input id="rcHead" placeholder="Tournament entry" style="width:100%"></div>
+        <div style="margin-top:8px"><div class="lbl">Bottom line</div><input id="rcFoot" placeholder="Good luck! Thank you" style="width:100%"></div></div>
+      <div><div class="lbl" style="margin-bottom:6px">Preview</div><div id="rcPrev" style="display:inline-block;border:1px solid var(--line);border-radius:6px;overflow:hidden"></div></div>
+    </div>
+  </div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
@@ -586,6 +597,23 @@ onAuthStateChanged(getAuth(app), u => {
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
 });
+</script>
+<script type="module">
+/* Receipt builder (Tournament Creator): pick what shows on entry receipts; preview with a sample guest entry. */
+import { CASINO_NAME } from "./pt-people.js";
+import { RECEIPTREF, RECEIPT_FIELDS, receiptHTML, setDoc, sub, esc, $ } from "./tourney.js";
+let L = {};
+const save = patch => setDoc(RECEIPTREF, patch, { merge: true }).catch(() => alert("Couldn't save the receipt layout."));
+function drawRc() {
+  $("rcFields").innerHTML = RECEIPT_FIELDS.map(([k, nm]) => `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-rcf="${k}"${!L.show || L.show[k] !== false ? " checked" : ""}> ${esc(nm)}</label>`).join("");
+  if (document.activeElement !== $("rcHead")) $("rcHead").value = L.header || ""; if (document.activeElement !== $("rcFoot")) $("rcFoot").value = L.footer || "";
+  $("rcPrev").innerHTML = receiptHTML(L, { casino: CASINO_NAME, tournament: "Daily $100 No-Limit", player: "Sample Guest", guest: true, seat: "Table 1, seat 4", entry: 12, buyin: 80, fee: 20, at: Date.now() });
+}
+document.addEventListener("change", e => { const c = e.target.closest && e.target.closest("[data-rcf]"); if (!c) return; L.show = { ...(L.show || {}), [c.dataset.rcf]: c.checked }; save({ show: { [c.dataset.rcf]: c.checked } }); drawRc(); });
+$("rcHead").onchange = () => { L.header = $("rcHead").value.trim(); save({ header: L.header }); drawRc(); };
+$("rcFoot").onchange = () => { L.footer = $("rcFoot").value.trim(); save({ footer: L.footer }); drawRc(); };
+sub(RECEIPTREF, v => { L = v || {}; drawRc(); });
+drawRc();
 </script>
 <script src="pt-logo.js"></script>
 <script src="./pt-home.js"></script>
