@@ -4,7 +4,8 @@
            players: { card: { name, at, out (time busted), place } }, at } }
          playerTracker/tclock { id: { level (0-based), running, endsAt (ms, while running), left (ms, while paused) } } */
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
-import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot as fsOnSnapshot, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { ROSTER, casinoDoc } from "./pt-people.js";
 export { setDoc, onSnapshot, deleteField, ROSTER };
 
@@ -18,6 +19,10 @@ const app = initializeApp({
 });
 const getFirestore = a => { try { return initializeFirestore(a, /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ? { experimentalForceLongPolling: true } : {}); } catch (e) { return fsGetFirestore(a); } };
 export const db = getFirestore(app);
+/* Listen only once sign-in has been checked: a page that listens before that gets refused by the server
+   ("Not syncing with the server"). Same as Firestore's onSnapshot otherwise; the stop function works right away. */
+const authReady = new Promise(res => { const u = onAuthStateChanged(getAuth(app), () => { u(); res(); }); });
+const onSnapshot = (...a) => { let un = null, dead = false; authReady.then(() => { if (!dead) un = fsOnSnapshot(...a); }); return () => { dead = true; if (un) un(); }; };
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 export const TREF = doc(db, "playerTracker", "tournaments"), CLOCKREF = doc(db, "playerTracker", "tclock");
 export const CALREF = doc(db, "playerTracker", "calendar");   // Casino Calendar: { id: { name, kind, date, repeat, from, to, note } }

@@ -9,6 +9,11 @@
 <title>Cage</title>
 <link rel="stylesheet" href="./tourney.css">
 <style>
+.cnT{width:100%;border-collapse:collapse}.cnT td{padding:4px 6px;border-bottom:1px solid var(--line)}.cnT td:last-child{text-align:right;font-weight:700}
+.cnT input{width:90px;height:34px}.cnT tr.tot td{border-bottom:0;font-weight:800;color:var(--gold)}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.cal .dh{text-align:center;font-size:12px;color:var(--muted);font-weight:700}
+.cal button{min-height:54px;border-radius:8px;border:1px solid var(--line);background:var(--field);color:#fff;font:600 13px system-ui,sans-serif;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.cal button.has{border-color:var(--gold)}.cal button.sel{background:rgba(227,182,74,.25)}.cal button small{font-size:11px;color:var(--gold)}.cal button.today{outline:2px solid #4ade80}
 /* Cage (Player Tracker): cash tracking for Title 31.
    Cage tab: look a player up, enter chips sold (cash in) or chips cashed (cash out) with the exact amount; their running
      total for the game day turns yellow at the log line and red close to $10,000.
@@ -120,7 +125,7 @@ h2{font-size:18px;margin:20px 0 8px;color:var(--gold)}
   <div class="top"><h1>Cage</h1><button class="btn ghost sm noprint" style="margin-left:auto" onclick="cageLogOut()">Log out</button></div>
   <div class="warnline" id="warn" hidden>Not syncing with the server.</div>
   <div class="daybar"><button class="btn ghost sm" id="prev">&lsaquo;</button><b id="dayLbl"></b><button class="btn ghost sm" id="next">&rsaquo;</button><button class="btn sm" id="todayBtn" hidden>Today</button><span class="hint" id="dayHrs"></span></div>
-  <div class="chips noprint" id="tabs"><button class="chip on" data-tab="cage">Cage</button><button class="chip" data-tab="acct">Player accounts</button><button class="chip" data-tab="sar">Suspicious activity</button><button class="chip" data-tab="report">Daily report</button><button class="chip" data-tab="set">Settings</button></div>
+  <div class="chips noprint" id="tabs"><button class="chip on" data-tab="cage">Cage</button><button class="chip" data-tab="acct">Player accounts</button><button class="chip" data-tab="sar">Suspicious activity</button><button class="chip" data-tab="counts">Counts</button><button class="chip" data-tab="report">Daily report</button><button class="chip" data-tab="set">Settings</button></div>
   <div class="who noprint"><span class="lbl">Cashier</span><b id="who" title="Whoever is on duty right now (later: the person signed in)">…</b></div>
 
   <!-- Cage: look a player up, enter cash in or cash out -->
@@ -174,6 +179,26 @@ h2{font-size:18px;margin:20px 0 8px;color:var(--gold)}
       <div class="hint" id="sarPast" hidden>This is an earlier game day. Tap Today to write a note.</div>
     </div>
     <div class="box"><div class="lbl">Notes for this game day</div><div id="sarList"></div></div>
+  </section>
+
+  <!-- Counts: chips by color and the cash drawer, once a shift; a calendar of every day's counts -->
+  <section id="tab-counts" hidden>
+    <div class="box">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+        <b>Shift count</b><input type="date" id="cnDay" style="height:40px"><select id="cnShift" style="height:40px">
+          <option value="grave">Graveyard (12 AM - 8 AM)</option><option value="day">Day (8 AM - 4 PM)</option><option value="swing">Swing (4 PM - 12 AM)</option></select>
+        <span class="hint" id="cnSaved"></span></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px">
+        <div><div class="lbl" style="margin-bottom:6px">Chips: how many of each</div><table class="cnT" id="cnChips"></table></div>
+        <div><div class="lbl" style="margin-bottom:6px">Cash drawer: how many of each bill</div><table class="cnT" id="cnCash"></table></div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap"><button class="btn" id="cnSave">Save count</button><span class="hint" id="cnDiff"></span></div>
+    </div>
+    <div class="box" style="margin-top:14px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><button class="btn ghost sm" id="calPrev">&lsaquo;</button><b id="calTitle" style="flex:1;text-align:center"></b><button class="btn ghost sm" id="calNext">&rsaquo;</button></div>
+      <div id="cal" class="cal"></div>
+      <div id="calDay" style="margin-top:12px"></div>
+    </div>
   </section>
 
   <!-- Daily report -->
@@ -246,10 +271,70 @@ $("todayBtn").onclick = () => setDay(today());
 setInterval(() => { if (follow && day !== today()) setDay(today()); }, 30000);   // the game day rolled over
 
 /* ---- tabs ---- */
-const TABS = ["cage", "acct", "sar", "report", "set"];
+const TABS = ["cage", "acct", "sar", "counts", "report", "set"];
 function setTab(t) { tab = TABS.includes(t) ? t : "cage"; document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   TABS.forEach(x => { $("tab-" + x).hidden = x !== tab; }); try { history.replaceState(null, "", "#" + tab); } catch (e) {} draw(); }
 $("tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) setTab(b.dataset.tab); };
+
+/* ---- Counts (playerTracker/cageCounts { "YYYY-MM-DD": { grave|day|swing: { chips: {1: n, ...}, cash: {1: n, ...},
+   chipTotal, cashTotal, by, at } } }): the chip bank by color and the cashier's drawer, counted once a shift. The calendar
+   shows each day's counts; tap a day for its counts and a link to that day's Daily report. ---- */
+const CHIPS = [1, 5, 25, 100, 500, 1000, 5000], BILLS = [1, 5, 10, 20, 50, 100], SHIFTS = { grave: "Graveyard", day: "Day", swing: "Swing" };
+const CNREF = R("cageCounts"); let counts = {}, calM = null;
+const isoD = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const shiftNow = () => { const h = new Date().getHours(); return h < 8 ? "grave" : h < 16 ? "day" : "swing"; };
+$("cnDay").value = isoD(new Date()); $("cnShift").value = shiftNow();
+const cnTable = (id, list, kind) => { $(id).innerHTML = list.map(v => `<tr><td>$${v.toLocaleString("en-US")}</td><td><input inputmode="numeric" data-cn="${kind}" data-v="${v}" placeholder="0"></td><td data-ln="${kind}${v}">$0</td></tr>`).join("")
+  + `<tr class="tot"><td>Total</td><td></td><td id="${kind}Tot">$0</td></tr>`; };
+cnTable("cnChips", CHIPS, "chips"); cnTable("cnCash", BILLS, "cash");
+const cnRead = kind => { const o = {}; document.querySelectorAll(`[data-cn="${kind}"]`).forEach(i => { const n = parseInt(i.value, 10); if (n > 0) o[i.dataset.v] = n; }); return o; };
+const cnSum = o => Object.entries(o).reduce((t, [v, n]) => t + v * n, 0);
+function cnTotals() {
+  for (const k of ["chips", "cash"]) { $(k + "Tot").textContent = usd(cnSum(cnRead(k)));
+    document.querySelectorAll(`[data-cn="${k}"]`).forEach(i => { document.querySelector(`[data-ln="${k}${i.dataset.v}"]`).textContent = usd((parseInt(i.value, 10) || 0) * i.dataset.v); }); }
+}
+document.addEventListener("input", e => { if (e.target.matches && e.target.matches("[data-cn]")) { cnTotals(); cnDiff(); } });
+function cnLoad() {   // the saved count for the picked day and shift, if any
+  const c = ((counts[$("cnDay").value] || {})[$("cnShift").value]) || null;
+  for (const k of ["chips", "cash"]) document.querySelectorAll(`[data-cn="${k}"]`).forEach(i => { i.value = c && c[k] && c[k][i.dataset.v] ? c[k][i.dataset.v] : ""; });
+  $("cnSaved").textContent = c ? "Saved by " + (c.by || "the cage") + " at " + timeLabel(c.at) : "Not counted yet";
+  cnTotals(); cnDiff();
+}
+function cnDiff() {   // compared with the shift before
+  const order = ["grave", "day", "swing"], d = $("cnDay").value, i = order.indexOf($("cnShift").value);
+  const prevDay = i ? d : isoD(new Date(new Date(d + "T12:00").getTime() - 864e5)), prevSh = order[(i + 2) % 3], prev = (counts[prevDay] || {})[prevSh];
+  if (!prev) { $("cnDiff").textContent = ""; return; }
+  const dc = cnSum(cnRead("chips")) - (prev.chipTotal || 0), dm = cnSum(cnRead("cash")) - (prev.cashTotal || 0), sg = x => (x >= 0 ? "+" : "-") + usd(Math.abs(x));
+  $("cnDiff").textContent = "Since " + SHIFTS[prevSh] + ": chips " + sg(dc) + ", drawer " + sg(dm);
+}
+$("cnDay").onchange = () => { calM = null; cnLoad(); drawCal(); }; $("cnShift").onchange = cnLoad;
+$("cnSave").onclick = () => {
+  const chips = cnRead("chips"), cash = cnRead("cash"), d = $("cnDay").value, sh = $("cnShift").value;
+  const rec = { chips, cash, chipTotal: cnSum(chips), cashTotal: cnSum(cash), at: Date.now(), ...(who() ? { by: who() } : {}) };
+  counts[d] = { ...(counts[d] || {}), [sh]: rec };
+  setDoc(CNREF, { [d]: { [sh]: rec } }, { merge: true }).then(() => { cnLoad(); drawCal(); }).catch(() => alert("Couldn't save the count."));
+};
+function drawCal() {
+  const sel = $("cnDay").value; calM = calM || new Date(new Date(sel + "T12:00").getFullYear(), new Date(sel + "T12:00").getMonth(), 1);
+  $("calTitle").textContent = calM.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const first = (calM.getDay() + 6) % 7, days = new Date(calM.getFullYear(), calM.getMonth() + 1, 0).getDate(), todayIso = isoD(new Date());
+  let h = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(x => `<div class="dh">${x}</div>`).join("") + "<div></div>".repeat(first);
+  for (let i = 1; i <= days; i++) { const d = isoD(new Date(calM.getFullYear(), calM.getMonth(), i, 12)), n = Object.keys(counts[d] || {}).length;
+    h += `<button data-cal="${d}" class="${n ? "has" : ""}${d === sel ? " sel" : ""}${d === todayIso ? " today" : ""}">${i}${n ? `<small>${n}/3 counts</small>` : ""}</button>`; }
+  $("cal").innerHTML = h;
+  const c = counts[sel] || {};
+  $("calDay").innerHTML = `<b>${new Date(sel + "T12:00").toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}</b>
+    <table class="cnT" style="margin-top:6px"><tr><td><b>Shift</b></td><td><b>Chips</b></td><td><b>Cash drawer</b></td></tr>
+    ${Object.entries(SHIFTS).map(([k, nm]) => `<tr><td>${nm}${c[k] && c[k].by ? ` <span class="hint">(${esc(c[k].by)})</span>` : ""}</td><td>${c[k] ? usd(c[k].chipTotal) : "&mdash;"}</td><td>${c[k] ? usd(c[k].cashTotal) : "&mdash;"}</td></tr>`).join("")}</table>
+    <p style="margin:10px 0 0"><button class="btn ghost sm" data-calrep="${sel}">Open this day's Daily report</button></p>`;
+}
+$("calPrev").onclick = () => { calM = new Date(calM.getFullYear(), calM.getMonth() - 1, 1); drawCal(); };
+$("calNext").onclick = () => { calM = new Date(calM.getFullYear(), calM.getMonth() + 1, 1); drawCal(); };
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-cal]"); if (b) { $("cnDay").value = b.dataset.cal; cnLoad(); drawCal(); return; }
+  const rp = e.target.closest("[data-calrep]"); if (rp) { setDay(rp.dataset.calrep); setTab("report"); }
+});
+sub(CNREF, v => { counts = v || {}; cnLoad(); drawCal(); });
 
 /* ---- Player accounts (front money): playerTracker/accounts { card: { id: { k: "dep" | "wd", a, at, who, void } } }
    Each deposit or withdrawal is also a cash in / cash out on the game day (same id), so it counts toward the MTL. ---- */
@@ -500,9 +585,9 @@ setTab((location.hash || "").slice(1));
 <!-- Fills waiting: the floor sent a fill to the cage (Floor Alerts). Opens the Chip Runner list to mark them Delivered. -->
 <a id="fillBar" hidden href="./floor-alerts.html?runner" style="position:fixed;top:10px;right:10px;z-index:60;background:#60a5fa;color:#000;font:700 15px Arial,Helvetica,sans-serif;padding:10px 14px;border-radius:12px;text-decoration:none;box-shadow:0 2px 10px rgba(0,0,0,.4)"></a>
 <script type="module">
-import { doc as fsDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { casinoDoc } from "./pt-people.js";
-import { db } from "./tourney.js";
+import { db, onSnapshot } from "./tourney.js";   // waits for sign-in
 const doc = casinoDoc(fsDoc);
 onSnapshot(doc(db, "playerTracker", "fills"), sn => {
   const n = Object.values(sn.exists() ? sn.data() : {}).filter(f => f && !f.done && Date.now() - (f.at || 0) < 8 * 3600000).length, b = document.getElementById("fillBar");
