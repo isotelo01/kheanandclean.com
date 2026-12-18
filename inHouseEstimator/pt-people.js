@@ -327,7 +327,21 @@ const EDH_FLOOR = {
 const EDH_CAGE = { "C701": "Counter Carla", "C702": "Fill Slip Fred", "C703": "Window Wendy", "C704": "Bank Roll Bill",
   "C705": "Cash Drawer Dora", "C706": "Rack Count Rex", "C707": "Marker Marge", "C708": "Teller Ted" };   // cage cashiers: 2 on day and swing, 1 on graveyard
 
-const STAFF = CASINO === "edh" ? { dealers: EDH_DEALERS, dual: EDH_DUAL, runners: EDH_RUNNERS, floor: EDH_FLOOR, shiftmgr: EDH_SHIFTMGR, cage: EDH_CAGE, servers: EDH_SERVERS, tds: EDH_TDS, gm: EDH_GM } 
+/* Park West Cordova test crew: a full staff for 12 running tables (their own people, none shared with EDH).
+   66 dealers (the last 3 are dual rates), 9 floor managers, 13 chip runners, 5 shift managers, 11 servers
+   (2 graveyard, 2 day, 3 swing), 8 cage cashiers and a general manager (no tournament directors: Cordova runs no tournaments). Names are made up. */
+const PW_FIRST = ["Alma","Benny","Carmen","Dario","Elena","Felix","Gina","Hector","Iris","Joaquin","Kara","Leo","Marisol","Nico","Olivia","Pablo","Quinn","Rosa",
+  "Sergio","Tanya","Ulises","Vera","Wes","Ximena","Yolanda","Zane","Adriana","Bruno","Celia","Diego","Esme","Frankie","Gabe","Hazel","Ignacio","Jade"];
+const PW_LAST = ["Cordova","Folsom","Mather","Sunrise","Zinfandel","Kilgore","Bradshaw","Sloughhouse","Riverbend","Goldcountry","Rancho","Hazelwood","Coloma","Natoma","Prairie","Mills"];
+const pwNames = (ids, off) => Object.fromEntries(ids.map((id, i) => { const k = i + off; return [id, PW_FIRST[k % PW_FIRST.length] + " " + PW_LAST[(k * 7 + Math.floor(k / PW_FIRST.length)) % PW_LAST.length]]; }));
+const pwIds = (pre, from, n) => Array.from({ length: n }, (_, i) => pre + (from + i));
+const PW_DEALERS = pwNames(pwIds("", 2101, 66), 0);
+const PW_DUAL = ["2164", "2165", "2166"];
+const PW_RUNNERS = pwNames(pwIds("R", 101, 13), 66), PW_FLOOR = pwNames(pwIds("F", 201, 9), 79), PW_SHIFTMGR = pwNames(pwIds("M", 301, 5), 88);
+const PW_SERVERS = pwNames(pwIds("S", 501, 11), 93), PW_CAGE = pwNames(pwIds("C", 701, 8), 104), PW_GM = pwNames(["G401"], 114);
+
+const STAFF = CASINO === "edh" ? { dealers: EDH_DEALERS, dual: EDH_DUAL, runners: EDH_RUNNERS, floor: EDH_FLOOR, shiftmgr: EDH_SHIFTMGR, cage: EDH_CAGE, servers: EDH_SERVERS, tds: EDH_TDS, gm: EDH_GM }
+  : CASINO === "parkwest" ? { dealers: PW_DEALERS, dual: PW_DUAL, runners: PW_RUNNERS, floor: PW_FLOOR, shiftmgr: PW_SHIFTMGR, cage: PW_CAGE, servers: PW_SERVERS, tds: {}, gm: PW_GM }
   : { dealers: {}, dual: [], runners: {}, floor: {}, shiftmgr: {}, cage: {}, servers: {}, tds: {}, gm: {} };   // other casinos start blank: no staff until they hire
 export const DEALERS = STAFF.dealers, DUAL = STAFF.dual, RUNNERS = STAFF.runners, FLOOR = STAFF.floor, SHIFTMGR = STAFF.shiftmgr,
   CAGE = STAFF.cage, SERVERS = STAFF.servers, TDS = STAFF.tds, GM = STAFF.gm;

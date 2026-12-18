@@ -181,6 +181,13 @@ $("copy").onclick = () => { const last = new Date(monday); last.setDate(last.get
 $("clear").onclick = () => { if (!confirm("Clear everyone's shifts for this week?")) return; const w = iso(monday); if (data.weeks) delete data.weeks[w]; save({ weeks: { [w]: deleteField() } }); drawGrid(); };
 /* Test schedule: the first time the page opens with nothing scheduled, fill this week and the next 3.
    Dealers split across the three shifts; each works 5 days with 2 days off, staggered so every day is covered. */
+/* Park West Cordova runs up to 12 tables: half again as many dealers on every dealer shift, and servers 2 on graveyard,
+   2 on day, 3 on swing. */
+if (CASINO === "parkwest") {
+  for (const v of Object.values(START)) if (!v.role) { v.need = Math.ceil(v.need * 1.5); if (v.needs) v.needs = v.needs.map(x => Math.ceil(x * 1.5)); }
+  START.vgrave.need = 2; START.vday.need = 2; START.vswing.need = 3;
+  delete START.tdday;   // no tournaments at Cordova: no tournament director shift
+}
 function seedSchedule() {
   data.shifts = JSON.parse(JSON.stringify(START));
   /* Each shift gets its own crew: enough people that nobody works more than 5 eight-hour days (40 hours) and every
@@ -208,7 +215,8 @@ function seedSchedule() {
   });
   floorPlan(weeks, data.shifts);
   data.weeks = weeks; data.seedV = 9; data.floorV = 1; if (!data.rotation) data.rotation = 40;
-  setDoc(SREF, { shifts: data.shifts, weeks, seedV: 9, floorV: 1, rotation: data.rotation, seeded: true }).catch(fail); draw();
+  if (CASINO === "parkwest") data.pwStaff = 1;   // Cordova's crew has been put on the schedule once
+  setDoc(SREF, { shifts: data.shifts, weeks, seedV: 9, floorV: 1, rotation: data.rotation, seeded: true, ...(CASINO === "parkwest" ? { pwStaff: 1 } : {}) }).catch(fail); draw();
 }
 /* Floor managers: one a shift (Graveyard 12 AM, Day 8 AM, Swing 4 PM), five shifts a week each. A dual rate (a dealer who
    also runs the floor) takes that shift's other two days and deals three days, so they work five shifts too.
@@ -235,7 +243,7 @@ function floorPlan(weeks, sh) {   // changes weeks in place; returns the same ro
 }
 /* Shift managers and servers: their shifts (added if missing), and their rows filled in for this week and the next three
    wherever none of them is on yet (5 days each, every shift's need covered every day). Runs when the page opens. */
-function fillShiftMgr() { fillCrew(["mgrave", "mday", "mswing"], SHIFTMGR); fillCrew(["vgrave", "vday", "vswing"], SERVERS); fillCrew(["tdday"], TDS); fillCrew(["cgrave", "cday", "cswing"], CAGE); }
+function fillShiftMgr() { fillCrew(["mgrave", "mday", "mswing"], SHIFTMGR); fillCrew(["vgrave", "vday", "vswing"], SERVERS); if (Object.keys(TDS).length) fillCrew(["tdday"], TDS); fillCrew(["cgrave", "cday", "cswing"], CAGE); }
 function fillCrew(ids, P) {
   ensureShifts(); const sp = {}, patch = {}, M = Object.keys(P);
   ids.forEach(id => { if (!data.shifts[id]) { data.shifts[id] = { ...START[id] }; sp[id] = data.shifts[id]; } });
@@ -304,7 +312,7 @@ $("rot").addEventListener("input", () => { const v = parseInt($("rot").value); i
 draw();
 let first = true;
 let subbed = false; onAuthStateChanged(getAuth(), () => { if (subbed) return; subbed = true;   // sign-in first, or the server refuses the read
-sub(SREF, v => { data = v; draw(); drawRot(); if (first) { first = false; if ((data.seedV || 0) < 9) seedSchedule(); else if ((data.floorV || 0) < 1) seedFloor(); fillEmptyWeeks(); fillShiftMgr(); } }, fail);
+sub(SREF, v => { data = v; draw(); drawRot(); if (first) { first = false; if ((data.seedV || 0) < 9 || (CASINO === "parkwest" && !data.pwStaff)) seedSchedule(); else if ((data.floorV || 0) < 1) seedFloor(); fillEmptyWeeks(); fillShiftMgr(); } }, fail);
 });   // test schedule v2 (staggered shifts) replaces the first test one
 </script>
 <script src="pt-logo.js"></script>
