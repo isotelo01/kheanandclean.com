@@ -164,61 +164,73 @@ function drawList() {
 /* ---- Bubble calculator: pay more places by taking money off the paid places. Works both ways: type what comes off
    each place ($ or %) and it shows what each bubble place gets, or type what a bubble place gets and it shows what
    comes off each place. Apply saves it (playerTracker/tclock bubble[key]); the payouts everywhere follow it. ---- */
-let bub = null;   // the open calculator: { extra, mode ("pct" | "amt" | "split"), val, pay, sel }
+let bub = null;   // the open calculator: { extra, cuts: { place: { pct } | { amt } }, bamt: { bubble place: $ } }
+/* Per place: each paid place gets its own % off or $ off; each bubble place its own $ (blank = an even share of what's
+   left). Named presets (playerTracker/tclock bubblePresets) save a setup to use again. */
+const bubNum = v => { const n = parseFloat(v); return isFinite(n) && n > 0 ? n : 0; };
 function drawBub(rows) {
   const el = $("bubCalc"); if (!el) return;
   if (!bub) { el.innerHTML = ""; return; }
-  if (document.activeElement && document.activeElement.closest && document.activeElement.closest("#bubCalc") && document.activeElement.tagName === "INPUT" && document.activeElement.type !== "checkbox") { bubPreview(rows); return; }
-  rows = rows || bubRowsNow(); const base = bubbleRows(rows, null), cur = (clocks.bubble || {})[key], sel = new Set((bub.sel || []).map(Number));
+  if (document.activeElement && document.activeElement.closest && document.activeElement.closest("#bubCalc") && document.activeElement.tagName === "INPUT") { bubPreview(rows); return; }
+  rows = rows || bubRowsNow(); const base = bubbleRows(rows, null), cur = (clocks.bubble || {})[key], PR = clocks.bubblePresets || {};
+  const inp = "width:100%;min-width:0;padding:6px;font-size:15px";
   el.innerHTML = `<div class="box" style="margin-top:10px;border-color:var(--gold)"><div class="lbl" style="margin-bottom:8px">Bubble payout</div>
-    <div style="display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:center">
-      <span class="hint">Extra places to pay</span><input id="bubX" inputmode="numeric" value="${bub.extra}">
-      <span class="hint">How</span><select id="bubM">
-        <option value="pct"${bub.mode === "pct" ? " selected" : ""}>Take a % off each place</option>
-        <option value="amt"${bub.mode === "amt" ? " selected" : ""}>Take a fixed $ off each place</option>
-        <option value="split"${bub.mode === "split" ? " selected" : ""}>Split the bubble pay evenly</option></select>
-      ${bub.mode === "split" ? "" : `<span class="hint">${bub.mode === "pct" ? "% off each" : "$ off each"}</span><input id="bubV" inputmode="decimal" value="${bub.val || ""}" placeholder="0">`}
-      <span class="hint">Each bubble place gets $</span><input id="bubP" inputmode="decimal" value="${bub.pay || ""}" placeholder="0"></div>
-    <div class="hint" style="margin:10px 0 4px">Take from: <a href="#" id="bubAll" style="color:var(--gold)">all</a> (none checked = all)</div>
-    <div style="display:flex;flex-wrap:wrap;gap:8px">${base.map(q => `<label style="display:flex;align-items:center;gap:4px;font-size:14px"><input type="checkbox" data-bsel="${q.place}"${sel.has(q.place) ? " checked" : ""}>${ord(q.place)}</label>`).join("")}</div>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px"><span class="hint">Extra places to pay</span><input id="bubX" inputmode="numeric" value="${bub.extra}" style="width:70px"></div>
+    <div style="display:grid;grid-template-columns:auto auto 1fr 1fr auto;gap:6px 8px;align-items:center;font-size:14px">
+      <span class="hint">Place</span><span class="hint">Now</span><span class="hint">% off</span><span class="hint">or $ off</span><span class="hint">New</span>
+      ${base.map(q => { const c = (bub.cuts || {})[q.place] || {}; return `<b>${ord(q.place)}</b><span>$${q.amt.toLocaleString()}</span>
+        <input data-bpct="${q.place}" inputmode="decimal" value="${c.pct || ""}" placeholder="%" style="${inp}"><input data-bamt="${q.place}" inputmode="decimal" value="${c.amt || ""}" placeholder="$" style="${inp}"><b id="bn${q.place}"></b>`; }).join("")}
+      ${Array.from({ length: bub.extra }, (_, i) => base.length + 1 + i).map(k => `<b style="color:var(--gold)">${ord(k)}</b><span class="hint">bubble</span>
+        <input data-bfix="${k}" inputmode="decimal" value="${(bub.bamt || {})[k] || ""}" placeholder="even share $" style="${inp};grid-column:span 2"><b id="bn${k}" style="color:var(--gold)"></b>`).join("")}
+    </div>
     <div id="bubPrev" style="margin-top:8px"></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px"><span class="hint">Presets</span>
+      <select id="bubPre"><option value="">Load a preset...</option>${Object.keys(PR).sort().map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select>
+      <input id="bubPreN" placeholder="Preset name" style="width:150px"><button class="btn sm ghost" id="bubPreSave">Save preset</button>${Object.keys(PR).length ? `<button class="btn sm ghost" id="bubPreDel">Delete preset</button>` : ""}</div>
     <div style="display:flex;gap:8px;margin-top:10px"><button class="btn ok" id="bubApply" style="flex:1">Apply</button>${cur && cur.extra ? `<button class="btn bad" id="bubOff">Remove bubble</button>` : ""}<button class="btn ghost" id="bubClose">Close</button></div></div>`;
   bubPreview(rows);
 }
 const bubRowsNow = () => { const t = T(); if (!t) return []; const n = entries(t), pp = pool(withCounts(t, clocks, key)); return t.payout && n && pp ? payoutMoney(n, t.payout, pp) : []; };
 function bubPreview(rows) {
   const el = $("bubPrev"); if (!el || !bub) return; rows = rows || bubRowsNow();
-  const P = bubbleRows(rows, bub), base = bubbleRows(rows, null), took = base.reduce((a, q) => a + q.amt, 0) - P.filter(q => !q.bubble).reduce((a, q) => a + q.amt, 0);
-  el.innerHTML = `<div class="hint" style="margin-bottom:4px">Takes $${took.toLocaleString()} off the paid places${bub.extra ? " → $" + Math.floor(took / bub.extra).toLocaleString() + " to each bubble place" : ""}</div>`
-    + P.map((q, i) => `<div style="display:flex;justify-content:space-between;font-size:14px;padding:2px 0;${q.bubble ? "color:var(--gold);font-weight:700" : ""}"><span>${ord(q.place)}${q.bubble ? " (bubble)" : ""}</span><span>${q.bubble || base[i].amt === q.amt ? "" : `<s class="hint">$${base[i].amt.toLocaleString()}</s> `}$${q.amt.toLocaleString()}</span></div>`).join("");
+  const P = bubbleRows(rows, { ...bub, cuts: bub.cuts || {} }), base = bubbleRows(rows, null);
+  P.forEach(q => { const c = $("bn" + q.place); if (c) c.textContent = "$" + q.amt.toLocaleString(); });
+  const cuts = bub.cuts || {}, taken = base.reduce((a, q) => { const c = cuts[q.place] || {}, w = +c.pct ? Math.round(q.amt * c.pct / 100) : Math.round(+c.amt || 0); return a + Math.min(q.amt, Math.max(0, w)); }, 0);
+  const bTot = P.filter(q => q.bubble).reduce((a, q) => a + q.amt, 0), left = taken - bTot;
+  el.innerHTML = `<div class="hint">Taken off the paid places: <b>$${taken.toLocaleString()}</b> &middot; to the bubble places: <b>$${bTot.toLocaleString()}</b>${left > 0 ? ` &middot; left over (goes to 1st): <b>$${left.toLocaleString()}</b>` : ""}</div>`;
 }
-/* Both ways: type what comes off ($ or %) and the bubble pay is worked out; type the bubble pay and what comes off is. */
-function bubCalc(from) {
-  const rows = bubRowsNow(), base = bubbleRows(rows, null), sel = new Set((bub.sel || []).map(Number)), C = base.filter(q => !sel.size || sel.has(q.place));
-  const sum = C.reduce((a, q) => a + q.amt, 0), N = C.length;
-  if (bub.mode === "split") return;   // split: the bubble pay is what's typed
-  if (from === "pay") { const need = (+bub.pay || 0) * bub.extra; bub.val = bub.mode === "pct" ? (sum ? Math.ceil(need / sum * 1000) / 10 : 0) : (N ? Math.ceil(need / N) : 0); if ($("bubV")) $("bubV").value = bub.val || ""; }
-  else { const P = bubbleRows(rows, bub), took = base.reduce((a, q) => a + q.amt, 0) - P.filter(q => !q.bubble).reduce((a, q) => a + q.amt, 0); bub.pay = bub.extra ? Math.floor(took / bub.extra) : 0; if ($("bubP")) $("bubP").value = bub.pay || ""; }
+function bubRead() {   // the boxes into bub
+  bub.extra = Math.max(0, Math.min(20, parseInt(($("bubX") || {}).value) || 0));
+  const cuts = {}, bamt = {};
+  document.querySelectorAll("#bubCalc [data-bpct]").forEach(i => { const v = bubNum(i.value); if (v) cuts[i.dataset.bpct] = { pct: Math.min(100, v) }; });
+  document.querySelectorAll("#bubCalc [data-bamt]").forEach(i => { const v = bubNum(i.value); if (v && !cuts[i.dataset.bamt]) cuts[i.dataset.bamt] = { amt: v }; });
+  document.querySelectorAll("#bubCalc [data-bfix]").forEach(i => { const v = bubNum(i.value); if (v) bamt[i.dataset.bfix] = v; });
+  bub.cuts = cuts; bub.bamt = bamt;
 }
 document.addEventListener("input", e => {
-  if (!bub || !e.target.closest || !e.target.closest("#bubCalc") || e.target.type === "checkbox") return;
-  bub.extra = Math.max(0, parseInt(($("bubX") || {}).value) || 0);
-  if (e.target.id === "bubP") { bub.pay = +e.target.value || 0; bubCalc("pay"); }
-  else { if ($("bubV")) bub.val = +$("bubV").value || 0; bubCalc("val"); }
-  bubPreview();
+  if (!bub || !e.target.closest || !e.target.closest("#bubCalc") || e.target.id === "bubPreN") return;
+  /* % off or $ off for a place: typing one clears the other. */
+  if (e.target.dataset.bpct && e.target.value) { const o = document.querySelector(`#bubCalc [data-bamt="${e.target.dataset.bpct}"]`); if (o) o.value = ""; }
+  if (e.target.dataset.bamt && e.target.value) { const o = document.querySelector(`#bubCalc [data-bpct="${e.target.dataset.bamt}"]`); if (o) o.value = ""; }
+  bubRead(); bubPreview();
 });
 document.addEventListener("change", e => {
   if (!bub) return;
-  if (e.target.id === "bubM") { bub.mode = e.target.value; bub.val = 0; e.target.blur(); drawBub(); bubCalc("pay"); bubPreview(); return; }
-  const cb = e.target.closest && e.target.closest("[data-bsel]");
-  if (cb) { const k = +cb.dataset.bsel, s0 = new Set((bub.sel || []).map(Number)); cb.checked ? s0.add(k) : s0.delete(k); bub.sel = [...s0].sort((a, b) => a - b); bubCalc("pay"); bubPreview(); }
+  if (e.target.id === "bubX") { bubRead(); e.target.blur(); drawBub(); return; }   // more or fewer bubble places: redraw the rows
+  if (e.target.id === "bubPre" && e.target.value) { const pr = (clocks.bubblePresets || {})[e.target.value]; if (pr) { bub = { extra: +pr.extra || 0, cuts: pr.cuts || {}, bamt: pr.bamt || {} }; e.target.blur(); drawBub(); } }
 });
 document.addEventListener("click", e => {
-  if (e.target.id === "bubOpen") { const c = (clocks.bubble || {})[key]; bub = c && c.extra ? { extra: c.extra, mode: c.mode || "pct", val: c.val || 0, pay: c.pay || 0, sel: c.sel || [] } : { extra: 1, mode: "pct", val: 0, pay: 0, sel: [] }; drawBub(); return; }
-  if (e.target.id === "bubAll") { e.preventDefault(); bub.sel = []; drawBub(); bubCalc("pay"); bubPreview(); return; }
+  if (e.target.id === "bubOpen") { const c = (clocks.bubble || {})[key]; bub = c && c.extra ? { extra: c.extra, cuts: c.cuts || {}, bamt: c.bamt || {} } : { extra: 1, cuts: {}, bamt: {} }; drawBub(); return; }
   if (e.target.id === "bubClose") { bub = null; drawBub(); return; }
+  if (e.target.id === "bubPreSave") { bubRead(); const n = (($("bubPreN") || {}).value || "").trim(); if (!n) { alert("Name the preset first."); return; }
+    const v = { extra: bub.extra, cuts: bub.cuts, bamt: bub.bamt, at: Date.now() }; clocks.bubblePresets = { ...(clocks.bubblePresets || {}), [n]: v };
+    setDoc(CLOCKREF, { bubblePresets: { [n]: v } }, { merge: true }).catch(fail); document.activeElement && document.activeElement.blur(); drawBub(); return; }
+  if (e.target.id === "bubPreDel") { const n = ($("bubPre") || {}).value; if (!n) { alert("Pick the preset to delete in the list first."); return; }
+    if (!confirm("Delete the preset \"" + n + "\"?")) return; const P0 = { ...(clocks.bubblePresets || {}) }; delete P0[n]; clocks.bubblePresets = P0;
+    setDoc(CLOCKREF, { bubblePresets: { [n]: deleteField() } }, { merge: true }).catch(fail); drawBub(); return; }
   if (e.target.id === "bubApply" || e.target.id === "bubOff") {
-    const v = e.target.id === "bubOff" ? null : { extra: bub.extra, mode: bub.mode, val: bub.val, pay: bub.pay, sel: bub.sel || [] };
+    if (e.target.id === "bubApply") bubRead();
+    const v = e.target.id === "bubOff" ? null : { extra: bub.extra, cuts: bub.cuts || {}, bamt: bub.bamt || {} };
     clocks.bubble = { ...(clocks.bubble || {}), [key]: v }; setDoc(CLOCKREF, { bubble: { [key]: v || deleteField() } }, { merge: true }).catch(fail);
     bub = null; drawList(); drawBub(); return; }
 });

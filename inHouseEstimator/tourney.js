@@ -105,6 +105,16 @@ export const houseTake = t => ((t.fee || 0) + extra(t.buyFees)) * entries(t) + (
 export function bubbleRows(rows, b) {
   const P = []; (rows || []).forEach(r => { for (let k = r.from; k <= r.to; k++) P.push({ place: k, amt: r.amt }); });
   const x = b && +b.extra; if (!x || !P.length) return P;
+  if (b.cuts) {   /* Per place (Live Control's bubble calculator): cuts { place: { pct } or { amt } } off each paid place;
+                     bamt { bubble place: $ } fixed pay for a bubble place, the rest split evenly over the others; leftover to 1st. */
+    let taken = 0;
+    P.forEach(p => { const c = b.cuts[p.place] || {}, want = +c.pct ? Math.round(p.amt * c.pct / 100) : Math.round(+c.amt || 0), cut = Math.min(p.amt, Math.max(0, want)); p.amt -= cut; taken += cut; });
+    const n0 = P.length, B = [], fixed = b.bamt || {};
+    for (let i = 1; i <= x; i++) B.push({ place: n0 + i, amt: 0, bubble: true });
+    let left = taken; B.filter(q => +fixed[q.place] > 0).forEach(q => { q.amt = Math.min(left, Math.round(+fixed[q.place])); left -= q.amt; });
+    const free = B.filter(q => !(+fixed[q.place] > 0)); if (free.length) { const each = Math.floor(left / free.length); free.forEach(q => q.amt = each); left -= each * free.length; }
+    P[0].amt += left; return P.concat(B);
+  }
   const sel = b.sel && b.sel.length ? new Set(b.sel.map(Number)) : null, C = P.filter(p => !sel || sel.has(p.place)); if (!C.length) return P;
   let taken = 0;
   const each0 = b.mode === "split" ? Math.ceil((+b.pay || 0) * x / C.length) : 0;
