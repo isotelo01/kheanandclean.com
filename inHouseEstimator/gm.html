@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>General Manager</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* General Manager (Player Tracker): the whole casino on one page, live. Today's cash (from the cage log), the floor right
+   now (players, guests, tables, wait lists, dealers), this week's labor (from the Dealer Schedule), and every report.
+   Read-only: nothing here changes anything. */
+body{padding:calc(env(safe-area-inset-top) + 10px) 14px 60px}
+.wrap{max-width:1100px}
+h2{font-size:13px;color:var(--gold);text-transform:uppercase;letter-spacing:.08em;margin:18px 0 8px}
+.big{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.big div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px}
+.big b{display:block;font-size:24px;font-weight:800}.big span{font-size:13px;color:var(--muted)}
+.big .warn{color:#f87171}.big .ok{color:#4ade80}.big .y{color:#facc15}
+.reps{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.reps a{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;color:inherit;text-decoration:none}
+.reps a:hover{border-color:var(--gold)}
+.reps .t{font-weight:700;font-size:16px}.reps .s{font-size:13px;color:var(--muted);margin-top:2px}
+.note{color:var(--muted);font-size:13px;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" data-p="player-tracker-hub.html" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a>
+  <h1>General Manager</h1>
+  <div class="note" id="when"></div>
+
+  <h2>Today's cash <span id="dayLbl" style="color:var(--muted);text-transform:none;letter-spacing:0"></span></h2>
+  <div class="big" id="cashBox"></div>
+
+  <h2>The floor right now</h2>
+  <div class="big" id="floorBox"></div>
+
+  <h2>Labor this week</h2>
+  <div class="big" id="laborBox"></div>
+
+  <h2>Reports</h2>
+  <div class="reps">
+    <a data-p="cage.html"><div class="t">Daily Report</div><div class="s">Cash in and out, MTL log, CTRs (Cage)</div></a>
+    <a data-p="labor.html"><div class="t">Labor</div><div class="s">Hours, overtime and pay by person</div></a>
+    <a data-p="dealer-schedule.html"><div class="t">Schedule</div><div class="s">Dealers, runners, floor and shift managers</div></a>
+    <a data-p="dealer-history.html"><div class="t">Dealer History</div><div class="s">Every table, break and push, by day</div></a>
+    <a data-p="floor-alerts.html"><div class="t">Floor Alerts</div><div class="s">MTL, tray and call alerts</div></a>
+    <a data-p="wait-history.html"><div class="t">Wait History</div><div class="s">Who waited, how long, where they sat</div></a>
+    <a data-p="player-analytics.html"><div class="t">Player Analytics</div><div class="s">Hours, games and trends by player</div></a>
+    <a data-p="players.html"><div class="t">Players</div><div class="s">Every player, their card and time</div></a>
+    <a data-p="promotions.html"><div class="t">Promotions</div><div class="s">What's running and what's been given out</div></a>
+    <a data-p="tournament-hub.html"><div class="t">Tournaments</div><div class="s">Fields, prize pools and results</div></a>
+    <a data-p="kitchen.html"><div class="t">Kitchen</div><div class="s">Food orders and receipts</div></a>
+    <a data-p="waitlist.html"><div class="t">Floor Control</div><div class="s">Wait lists, rotation and tables, live</div></a>
+  </div>
+</div>
+<script type="module">
+import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
+import { DEALERS, casinoDoc, withCasino } from "./pt-people.js";
+import { cashSettings, gameDay, cashDocName, cashTotals, usd, dayLabel, CTR } from "./pt-cash.js";
+import { db, onSnapshot, $ } from "./tourney.js";
+const doc = casinoDoc(fsDoc), R = n => doc(db, "playerTracker", n);
+document.querySelectorAll("[data-p]").forEach(a => { a.href = withCasino("./" + a.dataset.p); });
+
+let S = cashSettings({}), tx = {}, state = {}, guests = {}, tables = {}, wait = {}, sched = {}, labor = {}, rot = [];
+const DEF = { dealer: 16.90, floor: 28, runner: 17.50, shift: 35 }, GM_SALARY = 150000;
+const iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const mondayOf = d => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+const len = sh => { const [a, b] = sh.start.split(":").map(Number), [c, d] = sh.end.split(":").map(Number); let m = c * 60 + d - (a * 60 + b); if (m <= 0) m += 1440; return m / 60; };
+const box = (label, val, cls = "") => `<div><span>${label}</span><b class="${cls}">${val}</b></div>`;
+
+function draw() {
+  $("when").textContent = "Live · updated " + new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  /* Cash today (game day) */
+  const T = Object.values(cashTotals(tx)), cin = T.reduce((a, p) => a + p.in, 0), cout = T.reduce((a, p) => a + p.out, 0);
+  const onLog = T.filter(p => p.in >= S.mtl || p.out >= S.mtl).length, ctr = T.filter(p => p.in > CTR || p.out > CTR).length;
+  $("dayLbl").textContent = "· " + dayLabel(gameDay(Date.now(), S.dayStart));
+  $("cashBox").innerHTML = box("Cash in", usd(cin)) + box("Cash out", usd(cout)) + box("Drop (in − out)", usd(cin - cout), cin - cout >= 0 ? "ok" : "warn")
+    + box("Buy-ins", T.reduce((a, p) => a + p.list.filter(([, t]) => !t.void && t.k !== "out").length, 0)) + box("On the MTL log", onLog, onLog ? "y" : "") + box("CTRs (over $10,000)", ctr, ctr ? "warn" : "");
+  /* Floor now */
+  const seated = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && p.seat && !DEALERS[c]);
+  const onBreak = seated.filter(([, p]) => p.breakAt).length;
+  const gNow = Object.values(guests).filter(g => g && !g.end).length;
+  const openT = Object.values(tables).filter(t => t && t.open).length;
+  const waiting = Object.values(wait).filter(v => v && v.name).length + Object.values(state).filter(p => p && p.status === "wait").length;
+  const dOn = Object.keys(DEALERS).filter(d => state[d] && state[d].status === "seated").length;
+  const dBrk = Object.keys(DEALERS).filter(d => state[d] && state[d].status === "break").length;
+  $("floorBox").innerHTML = box("Players seated", seated.length) + box("Players on break", onBreak) + box("Guests", gNow) + box("In the building", seated.length + gNow)
+    + box("Tables open", openT) + box("On wait lists", waiting, waiting ? "y" : "") + box("Dealers dealing", dOn) + box("Dealers on break", dBrk) + box("Dealers here", rot.length);
+  /* Labor this week (same math as the Labor page: overtime over 8 a day or 40 a week) */
+  const wk = (sched.weeks || {})[iso(mondayOf(new Date()))] || {}, SH = sched.shifts || {}, rates = { ...DEF, ...(labor.rates || {}) };
+  let pay = 0, hrs = 0, ot = 0; const people = new Set();
+  for (const [num, days] of Object.entries(wk)) {
+    if (!days) continue; let week = 0;
+    for (let i = 0; i < 7; i++) {
+      const sh = SH[days[i]]; if (!sh || !sh.start || !sh.end) continue;
+      const r = sh.role || "dealer", h = len(sh), rate = +((labor.people || {})[num] || rates[r] || 0);
+      const dOT = Math.max(0, h - 8), dReg = h - dOT, wOT = Math.max(0, week + dReg - 40), reg = dReg - wOT, o = dOT + wOT; week += reg;
+      pay += reg * rate + o * rate * 1.5; hrs += h; ot += o; people.add(num);
+    }
+  }
+  const gm = (+labor.gmSalary || GM_SALARY) / 52; pay += gm;
+  $("laborBox").innerHTML = box("Labor this week", usd(Math.round(pay))) + box("Hours", Math.round(hrs).toLocaleString("en-US")) + box("Overtime hours", Math.round(ot * 10) / 10, ot ? "y" : "")
+    + box("People scheduled", people.size + 1) + box("Labor vs. drop today", cin - cout > 0 ? Math.round(pay / 7 / (cin - cout) * 100) + "%" : "—");
+}
+
+let started = false;
+onAuthStateChanged(getAuth(), () => { if (started) return; started = true;   // sign in first, or the server refuses the reads
+  const on = (n, set) => onSnapshot(R(n), s => { set(s.exists() ? s.data() : {}); draw(); }, () => { $("when").textContent = "Not connected to the server."; });
+  let cashUnsub = null, curDay = "";
+  const watchCash = () => { const d = gameDay(Date.now(), S.dayStart); if (d === curDay) return; curDay = d; if (cashUnsub) cashUnsub(); cashUnsub = on(cashDocName(d), v => { tx = v.tx || {}; }); };
+  on("cash", v => { S = cashSettings(v); watchCash(); });
+  on("poc", v => state = v); on("guests", v => guests = v); on("tables", v => tables = v); on("waitlist", v => wait = v);
+  on("dealerSched", v => sched = v); on("labor", v => labor = v); on("rotation", v => rot = Array.isArray(v.order) ? v.order : []);
+  setInterval(() => { watchCash(); draw(); }, 30000);   // the game day rolls over; times stay fresh
+});
+</script>
+<script src="pt-logo.js"></script>
+<script src="./pt-home.js"></script>
+</body>
+</html>
