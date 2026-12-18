@@ -534,16 +534,17 @@ function showRestore(n) {
   bar.innerHTML = `Table ${n} closed <button class="btn sm" data-restore="${n}">Restore</button><button class="x" data-rclose="1" aria-label="Dismiss">&times;</button>`;
   bar.hidden = false; clearTimeout(bar._t); bar._t = setTimeout(() => { bar.hidden = true; }, 60000);
 }
-function restoreTable(n) {
+function restoreTable(n, keep = true) {   // keep = false: the table opens empty (no players, guests or dealer back)
   const S = closeSnap[n]; if (!S || Date.now() - S.at > 40 * 60000) { alert("It's been over 40 minutes: too late to restore this one."); return; }
   const now = Date.now(), upd = {}, gu = {};
   tables[n] = { ...(tables[n] || {}), open: true }; setDoc(TBLREF, { [n]: { open: true } }, { merge: true }).catch(fail);
   for (const [c, p] of Object.entries(S.players)) {
+    if (!keep) continue;
     const cur = state[c] || {}; if (cur.status === "seated" && (cur.table || 1) !== n) continue;   // they already sat somewhere else: leave them
     upd[c] = { ...p, totalMs: cur.totalMs ?? p.totalMs, since: p.since ? now : p.since, sessionMs: p.sessionMs || 0, redBrk: null };
     setDoc(doc(db, "playerTracker", "log"), { events: arrayUnion({ c, a: "Restored to table " + n + " (closed by mistake)", t: now }) }, { merge: true }).catch(fail);
   }
-  for (const [id, g] of Object.entries(S.guests)) gu[id] = { ...g, end: null };
+  if (keep) for (const [id, g] of Object.entries(S.guests)) gu[id] = { ...g, end: null };
   if (Object.keys(upd).length) { Object.assign(state, upd); setDoc(REF, upd, { merge: true }).catch(fail); }
   if (Object.keys(gu).length) { Object.assign(guests, gu); setDoc(doc(db, "playerTracker", "guests"), gu, { merge: true }).catch(fail); }
   delete closeSnap[n]; setDoc(SNAPREF, { [n]: deleteField() }, { merge: true }).catch(fail); if ($("restoreBar")) $("restoreBar").hidden = true; draw();
@@ -554,13 +555,17 @@ document.addEventListener("click", e => {
 });
 function toggleOpen(n) {
   const open = !(tables[n] && tables[n].open), now = Date.now(), upd = {};
+  /* Opening a table that was closed in the last 40 minutes: offer to put it back the way it was. */
+  if (open && closeSnap[n] && now - closeSnap[n].at < 40 * 60000) {
+    if (confirm("Restore Table " + n + " the way it was?")) { restoreTable(n, confirm("Keep the players and the dealer?\n\nOK = keep them   ·   Cancel = clear them (open it empty)")); return; }
+    delete closeSnap[n]; setDoc(SNAPREF, { [n]: deleteField() }, { merge: true }).catch(fail);   // no: open it fresh
+  }
   if (!open) {   // closing: ask first, and keep a copy so it can be restored
     if (!confirm("Close Table " + n + "?")) return;
     const snapP = {}, snapG = {};
     for (const [c, p] of Object.entries(state)) if (p && p.status === "seated" && (p.table || 1) === n) snapP[c] = { ...p };
     for (const [id, g] of Object.entries(guests)) if (g && !g.end && +g.t === +n) snapG[id] = { ...g };
     closeSnap[n] = { at: now, players: snapP, guests: snapG }; setDoc(SNAPREF, { [n]: closeSnap[n] }, { merge: true }).catch(fail);
-    setTimeout(() => showRestore(n), 0);
   }
   tables[n] = { ...(tables[n] || {}), open };
   setDoc(TBLREF, { [n]: { open } }, { merge: true }).catch(fail);
