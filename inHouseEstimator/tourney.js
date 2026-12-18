@@ -112,6 +112,14 @@ export function bubbleRows(rows, b) {
     if (out.length) out[0].amt += pool - out.reduce((a, q) => a + q.amt, 0);
     out.taken = 0; return out;
   }
+  if (b.per) {   /* Step by step (Live Control's custom bubble): per [{ cuts: { place: { pct } | { amt } } }, ...], one for each
+                    bubble place: what comes off each paid place (worked out on its payout before any bubble) pays that bubble place. */
+    const base = P.map(q => q.amt), n0 = P.length, B = [];
+    for (let i = 0; i < x; i++) { const cuts = ((b.per[i] || {}).cuts) || {}; let got = 0;
+      P.forEach((p, j) => { const c = cuts[p.place] || {}, want = +c.pct ? Math.round(base[j] * c.pct / 100) : Math.round(+c.amt || 0), cut = Math.min(p.amt, Math.max(0, want)); p.amt -= cut; got += cut; });
+      B.push({ place: n0 + i + 1, amt: got, bubble: true }); }
+    const R = P.concat(B); R.taken = B.reduce((a, q) => a + q.amt, 0); return R;
+  }
   if (b.cuts) {   /* Per place (Live Control's bubble calculator): cuts { place: { pct } or { amt } } off each paid place;
                      bamt { bubble place: $ } fixed pay for a bubble place, the rest split evenly over the others; leftover to 1st. */
     let taken = 0;
