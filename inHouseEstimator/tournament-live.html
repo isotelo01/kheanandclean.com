@@ -103,12 +103,17 @@ function syncSeats() {
 }
 function drawTT() {
   const el = $("ttbl"); if (!el) return; syncSeats();
-  const P = Object.entries(tlist).filter(([, x]) => x && !x.deleted).sort((a, b) => a[0] - b[0]);   // any table can be a tournament table
+  const all = Object.entries(tlist).filter(([, x]) => x && !x.deleted).sort((a, b) => a[0] - b[0]);
+  const isPk = x => x.shape === "oval" || (x.prevGame || x.game) === "Poker" || (!x.shape && !x.game);   // oval / poker tables
+  const half = all.filter(([, x]) => !isPk(x));   // half-moon tables wait behind the + button (unless already in use)
+  const P = [...all.filter(([, x]) => isPk(x)), ...half.filter(([, x]) => ttMore || isTT(x))];
   const on = P.filter(([, x]) => isTT(x)), t = T(), seats = on.reduce((a, [, x]) => a + ((x.seats || []).length || 9), 0);
-  el.innerHTML = P.length ? `<div style="display:flex;flex-wrap:wrap;gap:8px">${P.map(([n, x]) => `<button class="btn${isTT(x) ? "" : " ghost"}" data-tt="${esc(n)}" title="${isTT(x) ? "Tournament table: tap to give it back" : "Tap to make it a tournament table"}">Table ${esc(n)}${isTT(x) ? "" : `<span style="font-weight:500;opacity:.7"> &middot; ${esc(((x.stakes ? x.stakes + " " : "") + (x.variant || "")).trim() || x.game || "open")}</span>`}</button>`).join("")}</div>
+  el.innerHTML = P.length ? `<div style="display:flex;flex-wrap:wrap;gap:8px">${P.map(([n, x]) => `<button class="btn${isTT(x) ? "" : " ghost"}" data-tt="${esc(n)}" title="${isTT(x) ? "Tournament table: tap to give it back" : "Tap to make it a tournament table"}">Table ${esc(n)}</button>`).join("")}${half.length ? `<button class="btn ghost" id="ttMore" title="${ttMore ? "Hide half-moon tables" : "Show half-moon tables (7 seats max)"}">${ttMore ? "&minus;" : "+"}</button>` : ""}</div>
     <div class="hint" style="margin-top:8px">${on.length ? on.length + (on.length === 1 ? " table" : " tables") + ", " + seats + " seats" + (t ? " &middot; " + entries(t) + " signed up" : "") : "No tournament tables yet: receipts wait until there are some."}</div>` : `<span class="hint">No poker tables on the floor plan yet.</span>`;
 }
+let ttMore = false;
 document.addEventListener("click", e => {
+  if (e.target.closest("#ttMore")) { ttMore = !ttMore; drawTT(); return; }
   const b = e.target.closest("[data-tt]"); if (!b) return;
   const n = b.dataset.tt, x = tlist[n] || {};
   const seatsOf = k => Array.from({ length: k }, (_, i) => i + 1), tg = x.game && x.game !== "Poker" && x.shape !== "oval";
