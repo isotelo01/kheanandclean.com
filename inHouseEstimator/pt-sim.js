@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121711;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121712;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -587,6 +587,10 @@ export function startSim(dbIn, onStatus) {
 
       /* 5. Dealers: one on each open table, on shift now if the schedule has anyone; sim dealers leave closed tables. */
       const shift = onShift(); { const td = isoOf(new Date()); for (const dn of [...shift]) if ((state[dn] || {}).eoDay === td || ((rot.order || []).length && !(rot.order || []).includes(dn) && (state[dn] || {}).status === "out" && (state[dn] || {}).offDay === td)) shift.delete(dn); }   // EO'd or sent home today: not coming back
+      /* Two dealers on one table (a mix-up on the floor): the one who got there last keeps it; the other goes on break. */
+      { const byT = {}; for (const dn of Object.keys(DEALERS)) { const q = state[dn]; if (q && q.status === "seated") (byT[q.table || 1] = byT[q.table || 1] || []).push(dn); }
+        for (const [n, ds] of Object.entries(byT)) if (ds.length > 1) ds.sort((a, b) => (state[b].since || 0) - (state[a].since || 0)).slice(1).forEach(dn => {
+          const q = state[dn]; save(dn, { ...q, status: "break", seat: null, since: null, breakAt: now, totalMs: (q.totalMs || 0) + (q.since ? now - q.since : 0) }); log(dn, "On break (table " + n + " already had a dealer)"); }); }
       const dealerAt = n => Object.keys(DEALERS).find(dn => state[dn] && state[dn].status === "seated" && (state[dn].table || 1) === +n);
       for (const [n] of Object.entries(T)) {
         const dn = dealerAt(n);
