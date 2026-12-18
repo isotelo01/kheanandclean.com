@@ -52,7 +52,7 @@
 <script type="module">
 import { CASINO, casinoDoc, DEALERS } from "./pt-people.js";
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { db, TREF, CLOCKREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, chips, entries, left, shownLeft, withCounts, pool, avgStack, rebuys, addons, houseTake, chipsInPlay, dealerTake, dealerApps,
+import { db, TREF, CLOCKREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, chips, entries, left, shownLeft, withCounts, bubbleRows, pool, avgStack, rebuys, addons, houseTake, chipsInPlay, dealerTake, dealerApps,
   occurrences, pickDefault, view, playerPatch, keyLabel, levelsOf, levelNo, anteText, levelMs, timeLeft, fmtClock, $ } from "./tourney.js";
 import { payoutMoney, placesPaid, ord } from "./structures.js";
 import { tourTables, isTT } from "./pt-tourtables.js";
@@ -90,6 +90,7 @@ const TTB = tourTables(T, { fail, savePlayer: (c, v, patch) => savePlayer(c, v, 
 
 function draw() {
   const a = document.activeElement; if (a && (a.id === "rin" || a.id === "q") && a.value) { drawList(); return; }
+  if (a && a.closest && a.closest("#bubCalc")) { drawList(); return; }   // typing in the bubble calculator: don't rebuild it
   const O = occurrences(tours);
   if (O.length && !O.some(o => o[0] === key)) { const id = key.split("|")[0], o = O.find(x => x[0].startsWith(id + "|") && x[2] >= today()); key = o ? o[0] : pickDefault(tours); }
   $("pick").innerHTML = O.map(([k, t, d]) => `<option value="${esc(k)}"${k === key ? " selected" : ""}>${esc(keyLabel(t, d))}</option>`).join("") || `<option>No tournaments yet</option>`;
@@ -116,7 +117,7 @@ function draw() {
         <div class="reg"><input id="rin" list="players" placeholder="Late sign-up: player or guest name" autocomplete="off"><button class="btn ok" id="rgo">Add</button></div>
         <div id="list"></div></div></div>
     <div><div class="stats" id="stats" style="margin-top:0"></div>
-      <div class="box"><div style="display:flex;align-items:center;margin-bottom:8px"><div class="lbl" style="flex:1">Payouts</div><button class="btn sm ghost" id="payHide">${(clocks.payHide || {})[key] ? "Show payouts" : "Hide payouts"}</button></div><div id="pays"></div></div></div></div>`;
+      <div class="box"><div style="display:flex;align-items:center;margin-bottom:8px"><div class="lbl" style="flex:1">Payouts</div><button class="btn sm ghost" id="payHide">${(clocks.payHide || {})[key] ? "Show payouts" : "Hide payouts"}</button></div><div id="pays"></div><div id="bubCalc"></div></div></div></div>`;
   drawClock(); drawList();
 }
 function drawList() {
@@ -148,11 +149,74 @@ function drawList() {
   const rows = t.payout && n && pp ? payoutMoney(n, t.payout, pp) : [];
   const byPlace = {}; P.forEach(([, p]) => { if (p.place) byPlace[p.place] = p.name; });
   if (left(t) === 1) { const w = P.find(([, p]) => !p.out); if (w) byPlace[1] = w[1].name; }
-  $("pays").innerHTML = rows.length ? `<div class="hint" style="margin-bottom:6px">${placesPaid(n, t.payout)} paid · ${money(pp)} pool</div><div class="pay">` + rows.map(r => {
-      const places = []; for (let k = r.from; k <= r.to; k++) places.push(k);
-      return places.map(k => `<span>${ord(k)}</span><span class="${byPlace[k] ? "w" : "hint"}">${byPlace[k] ? esc(byPlace[k]) : ""}</span><span><b>$${r.amt.toLocaleString()}</b></span>`).join("");
-    }).join("") + `</div>` : `<div class="hint">${!t.payout ? "No payout set. Pick one on the Tournament Creator (Edit)." : "Payouts show once players sign up."}</div>`;
+  const B = (clocks.bubble || {})[key], PL = bubbleRows(rows, B);   // with any bubble places added (the + below)
+  $("pays").innerHTML = rows.length ? `<div class="hint" style="margin-bottom:6px">${PL.length} paid${B && B.extra ? " (" + B.extra + " bubble)" : ""} · ${money(pp)} pool</div><div class="pay">`
+      + PL.map(q => `<span>${ord(q.place)}${q.bubble ? ` <span style="font-size:10px;color:var(--gold)">BUBBLE</span>` : ""}</span><span class="${byPlace[q.place] ? "w" : "hint"}">${byPlace[q.place] ? esc(byPlace[q.place]) : ""}</span><span><b>$${q.amt.toLocaleString()}</b></span>`).join("")
+      + `</div><div style="margin-top:8px;text-align:center"><button class="btn sm ghost" id="bubOpen">+ Bubble</button></div>`
+    : `<div class="hint">${!t.payout ? "No payout set. Pick one on the Tournament Creator (Edit)." : "Payouts show once players sign up."}</div>`;
+  drawBub(rows);
 }
+/* ---- Bubble calculator: pay more places by taking money off the paid places. Works both ways: type what comes off
+   each place ($ or %) and it shows what each bubble place gets, or type what a bubble place gets and it shows what
+   comes off each place. Apply saves it (playerTracker/tclock bubble[key]); the payouts everywhere follow it. ---- */
+let bub = null;   // the open calculator: { extra, mode ("pct" | "amt" | "split"), val, pay, sel }
+function drawBub(rows) {
+  const el = $("bubCalc"); if (!el) return;
+  if (!bub) { el.innerHTML = ""; return; }
+  if (document.activeElement && document.activeElement.closest && document.activeElement.closest("#bubCalc") && document.activeElement.tagName === "INPUT" && document.activeElement.type !== "checkbox") { bubPreview(rows); return; }
+  rows = rows || bubRowsNow(); const base = bubbleRows(rows, null), cur = (clocks.bubble || {})[key], sel = new Set((bub.sel || []).map(Number));
+  el.innerHTML = `<div class="box" style="margin-top:10px;border-color:var(--gold)"><div class="lbl" style="margin-bottom:8px">Bubble payout</div>
+    <div style="display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:center">
+      <span class="hint">Extra places to pay</span><input id="bubX" inputmode="numeric" value="${bub.extra}">
+      <span class="hint">How</span><select id="bubM">
+        <option value="pct"${bub.mode === "pct" ? " selected" : ""}>Take a % off each place</option>
+        <option value="amt"${bub.mode === "amt" ? " selected" : ""}>Take a fixed $ off each place</option>
+        <option value="split"${bub.mode === "split" ? " selected" : ""}>Split the bubble pay evenly</option></select>
+      ${bub.mode === "split" ? "" : `<span class="hint">${bub.mode === "pct" ? "% off each" : "$ off each"}</span><input id="bubV" inputmode="decimal" value="${bub.val || ""}" placeholder="0">`}
+      <span class="hint">Each bubble place gets $</span><input id="bubP" inputmode="decimal" value="${bub.pay || ""}" placeholder="0"></div>
+    <div class="hint" style="margin:10px 0 4px">Take from: <a href="#" id="bubAll" style="color:var(--gold)">all</a> (none checked = all)</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px">${base.map(q => `<label style="display:flex;align-items:center;gap:4px;font-size:14px"><input type="checkbox" data-bsel="${q.place}"${sel.has(q.place) ? " checked" : ""}>${ord(q.place)}</label>`).join("")}</div>
+    <div id="bubPrev" style="margin-top:8px"></div>
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn ok" id="bubApply" style="flex:1">Apply</button>${cur && cur.extra ? `<button class="btn bad" id="bubOff">Remove bubble</button>` : ""}<button class="btn ghost" id="bubClose">Close</button></div></div>`;
+  bubPreview(rows);
+}
+const bubRowsNow = () => { const t = T(); if (!t) return []; const n = entries(t), pp = pool(withCounts(t, clocks, key)); return t.payout && n && pp ? payoutMoney(n, t.payout, pp) : []; };
+function bubPreview(rows) {
+  const el = $("bubPrev"); if (!el || !bub) return; rows = rows || bubRowsNow();
+  const P = bubbleRows(rows, bub), base = bubbleRows(rows, null), took = base.reduce((a, q) => a + q.amt, 0) - P.filter(q => !q.bubble).reduce((a, q) => a + q.amt, 0);
+  el.innerHTML = `<div class="hint" style="margin-bottom:4px">Takes $${took.toLocaleString()} off the paid places${bub.extra ? " → $" + Math.floor(took / bub.extra).toLocaleString() + " to each bubble place" : ""}</div>`
+    + P.map((q, i) => `<div style="display:flex;justify-content:space-between;font-size:14px;padding:2px 0;${q.bubble ? "color:var(--gold);font-weight:700" : ""}"><span>${ord(q.place)}${q.bubble ? " (bubble)" : ""}</span><span>${q.bubble || base[i].amt === q.amt ? "" : `<s class="hint">$${base[i].amt.toLocaleString()}</s> `}$${q.amt.toLocaleString()}</span></div>`).join("");
+}
+/* Both ways: type what comes off ($ or %) and the bubble pay is worked out; type the bubble pay and what comes off is. */
+function bubCalc(from) {
+  const rows = bubRowsNow(), base = bubbleRows(rows, null), sel = new Set((bub.sel || []).map(Number)), C = base.filter(q => !sel.size || sel.has(q.place));
+  const sum = C.reduce((a, q) => a + q.amt, 0), N = C.length;
+  if (bub.mode === "split") return;   // split: the bubble pay is what's typed
+  if (from === "pay") { const need = (+bub.pay || 0) * bub.extra; bub.val = bub.mode === "pct" ? (sum ? Math.ceil(need / sum * 1000) / 10 : 0) : (N ? Math.ceil(need / N) : 0); if ($("bubV")) $("bubV").value = bub.val || ""; }
+  else { const P = bubbleRows(rows, bub), took = base.reduce((a, q) => a + q.amt, 0) - P.filter(q => !q.bubble).reduce((a, q) => a + q.amt, 0); bub.pay = bub.extra ? Math.floor(took / bub.extra) : 0; if ($("bubP")) $("bubP").value = bub.pay || ""; }
+}
+document.addEventListener("input", e => {
+  if (!bub || !e.target.closest || !e.target.closest("#bubCalc") || e.target.type === "checkbox") return;
+  bub.extra = Math.max(0, parseInt(($("bubX") || {}).value) || 0);
+  if (e.target.id === "bubP") { bub.pay = +e.target.value || 0; bubCalc("pay"); }
+  else { if ($("bubV")) bub.val = +$("bubV").value || 0; bubCalc("val"); }
+  bubPreview();
+});
+document.addEventListener("change", e => {
+  if (!bub) return;
+  if (e.target.id === "bubM") { bub.mode = e.target.value; bub.val = 0; e.target.blur(); drawBub(); bubCalc("pay"); bubPreview(); return; }
+  const cb = e.target.closest && e.target.closest("[data-bsel]");
+  if (cb) { const k = +cb.dataset.bsel, s0 = new Set((bub.sel || []).map(Number)); cb.checked ? s0.add(k) : s0.delete(k); bub.sel = [...s0].sort((a, b) => a - b); bubCalc("pay"); bubPreview(); }
+});
+document.addEventListener("click", e => {
+  if (e.target.id === "bubOpen") { const c = (clocks.bubble || {})[key]; bub = c && c.extra ? { extra: c.extra, mode: c.mode || "pct", val: c.val || 0, pay: c.pay || 0, sel: c.sel || [] } : { extra: 1, mode: "pct", val: 0, pay: 0, sel: [] }; drawBub(); return; }
+  if (e.target.id === "bubAll") { e.preventDefault(); bub.sel = []; drawBub(); bubCalc("pay"); bubPreview(); return; }
+  if (e.target.id === "bubClose") { bub = null; drawBub(); return; }
+  if (e.target.id === "bubApply" || e.target.id === "bubOff") {
+    const v = e.target.id === "bubOff" ? null : { extra: bub.extra, mode: bub.mode, val: bub.val, pay: bub.pay, sel: bub.sel || [] };
+    clocks.bubble = { ...(clocks.bubble || {}), [key]: v }; setDoc(CLOCKREF, { bubble: { [key]: v || deleteField() } }, { merge: true }).catch(fail);
+    bub = null; drawList(); drawBub(); return; }
+});
 /* Save one player's record for this date (keeps the local copy in step). */
 function savePlayer(c, v, patch) {
   const [id, date] = key.split("|"), src = tours[id], rep = src.repeat && src.repeat.type && src.repeat.type !== "once";

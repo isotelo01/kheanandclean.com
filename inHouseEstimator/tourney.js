@@ -98,6 +98,23 @@ export const pool = t => Math.max(t.gtd || 0, (t.buyIn || 0) * entries(t) + (t.r
 /* What the house keeps: house fees and extra fees on each buy-in, rebuy and add-on. */
 const extra = a => (a || []).reduce((x, f) => x + (f.amt || 0), 0);
 export const houseTake = t => ((t.fee || 0) + extra(t.buyFees)) * entries(t) + ((t.rebuyFee || 0) + extra(t.rebuyFees)) * rebuys(t) + ((t.addonFee || 0) + extra(t.addonFees)) * addons(t);
+/* Bubble payouts (Live Control's + under Payouts): pay `extra` more places with money taken off the paid places.
+   b: { extra, mode, val, pay, sel } — sel: the places that chip in (all when empty);
+   mode "pct": val % off each of them; "amt": $val off each; "split": the bubble places' total (pay x extra) split evenly
+   over them. What's taken is split evenly over the new places (leftover dollars to 1st). Returns { place, amt, bubble }. */
+export function bubbleRows(rows, b) {
+  const P = []; (rows || []).forEach(r => { for (let k = r.from; k <= r.to; k++) P.push({ place: k, amt: r.amt }); });
+  const x = b && +b.extra; if (!x || !P.length) return P;
+  const sel = b.sel && b.sel.length ? new Set(b.sel.map(Number)) : null, C = P.filter(p => !sel || sel.has(p.place)); if (!C.length) return P;
+  let taken = 0;
+  const each0 = b.mode === "split" ? Math.ceil((+b.pay || 0) * x / C.length) : 0;
+  C.forEach(p => { const want = b.mode === "pct" ? Math.round(p.amt * (+b.val || 0) / 100) : b.mode === "split" ? each0 : Math.round(+b.val || 0);
+    const cut = Math.min(p.amt, Math.max(0, want)); p.amt -= cut; taken += cut; });
+  const each = Math.floor(taken / x), rem = taken - each * x, n0 = P.length;
+  for (let i = 1; i <= x; i++) P.push({ place: n0 + i, amt: each, bubble: true });
+  P[0].amt += rem;
+  return P;
+}
 /* Chips in play and the average stack (everyone gets the starting stack; rebuys and add-ons add theirs). */
 export const startOf = t => t.startStack || ((t.stack || 0) + (t.dealerChips || 0) + (t.feeChips || 0));
 /* Dealer appreciation: optional, checked off per player (p.dealer) on Dealer Control / Live Control. It adds its
