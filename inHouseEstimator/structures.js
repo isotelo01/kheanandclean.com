@@ -95,10 +95,10 @@ export function payoutTable(n, p, add) {   // add: extra places paid on the same
   const tot = tiers.reduce((x, t) => x + t.each * t.cnt, 0);
   return tiers.map(t => ({ from: t.from, to: t.to, pct: t.each / tot * 100 }));
 }
-/* Dollar amounts, rounded down to $5 per place; what's left over from rounding goes to 1st. */
+/* Dollar amounts, rounded down to whole dollars per place; what's left over from rounding goes to 1st (adds up to the pool). */
 export function payoutMoney(n, p, pool, add) {
   const T = payoutTable(n, p, add); if (!T.length || !pool) return [];
-  const rows = T.map(t => ({ ...t, amt: Math.floor(pool * t.pct / 100 / 5) * 5 }));
+  const rows = T.map(t => ({ ...t, amt: Math.floor(pool * t.pct / 100) }));
   const used = rows.reduce((x, r) => x + r.amt * (r.to - r.from + 1), 0); rows[0].amt += pool - used;
   return rows;
 }
