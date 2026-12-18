@@ -26,6 +26,13 @@ body{background:#000}
 .mini b{font-size:22px}
 #q{margin-bottom:6px}
 .list{max-height:60vh;overflow:auto}
+/* Hold-to-do buttons: hold Bust 3 seconds, Rebuy / Add-on / Dealer 2 seconds (a bar fills while you hold). */
+.hb{position:relative;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
+.hb::after{content:"";position:absolute;left:0;bottom:0;height:100%;width:0;background:rgba(255,255,255,.28);pointer-events:none}
+.hb.holding::after{width:100%;transition:width var(--ms) linear}
+.hb.done{outline:2px solid var(--ok)}
+.hb.got{opacity:.45;background:#374151;color:#fff}   /* already bought: greyed; hold 5 seconds to undo */
+.acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 </style>
 </head>
 <body>
@@ -36,8 +43,9 @@ body{background:#000}
   <div id="main"></div>
 </div>
 <script type="module">
-import { CASINO, TEST_ALIAS } from "./pt-people.js";
-import { levelBeep, TREF, CLOCKREF, setDoc, sub, esc, money, chips, entries, left, pool, avgStack, occurrences, pickDefault, view, keyLabel, playerPatch, ROSTREF, PROFREF, levelsOf, levelNo, anteText, timeLeft, fmtClock, $ } from "./tourney.js";
+import { CASINO, TEST_ALIAS, casinoDoc } from "./pt-people.js";
+import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { levelBeep, TREF, CLOCKREF, setDoc, sub, esc, money, chips, entries, left, pool, avgStack, occurrences, pickDefault, view, keyLabel, playerPatch, ROSTREF, PROFREF, db, deleteField, levelsOf, levelNo, anteText, timeLeft, fmtClock, $ } from "./tourney.js";
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
 const qs = new URLSearchParams(location.search);
 let roster = {}, profiles = {}, tours = {}, clocks = {}, tid = qs.get("t") ? qs.get("t") + "|" + (qs.get("d") || "") : "", q = "";   // tid = "id|date"
@@ -52,6 +60,7 @@ function drawClock() {
     <div class="sub" style="margin-top:8px">${nb ? "Next: " + LV[i + 1].brk + " min break" : N ? `Next: ${chips(N.sb)} / ${chips(N.bb)}${N.ante ? " &middot; ante " + chips(N.ante) : ""}` : "Last level"}</div>`;
 }
 function draw() {
+  if (holding) { redrawLater = true; return; }   // don't rebuild the list under a finger that's holding a button
   const a = document.activeElement; const typing = a && a.id === "q";
   const O = occurrences(tours); if (O.length && !O.some(o => o[0] === tid)) { const id = tid.split("|")[0], o = O.find(x => x[0].startsWith(id + "|") && x[2] >= new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10)); tid = o ? o[0] : pickDefault(tours); }
   $("pick").innerHTML = O.map(([k, t, d]) => `<option value="${esc(k)}"${k === tid ? " selected" : ""}>${esc(keyLabel(t, d))}</option>`).join("") || `<option>No tournaments yet</option>`;
@@ -64,26 +73,67 @@ function draw() {
   const seatN = p => { const m = /Table (\d+), seat (\d+)/.exec(p.seat || ""); return m ? [+m[1], +m[2]] : null; };
   const inP = Object.entries(t.players || {}).filter(([, p]) => !p.out && (!TBL || (seatN(p) || [])[0] === +TBL) && (!q || p.name.toLowerCase().includes(q)))
     .sort((x, y) => TBL ? (seatN(x[1]) || [0, 0])[1] - (seatN(y[1]) || [0, 0])[1] : x[1].name.localeCompare(y[1].name));
-  const listHtml = inP.map(([c, p]) => `<div class="row"><div class="nm">${TBL && seatN(p) ? `<span style="color:var(--gold);font-weight:800;margin-right:8px">${seatN(p)[1]}</span>` : ""}${esc(aliasOf(c) || shortNm(p.name))}</div><button class="btn sm bad" data-bust="${esc(c)}">Bust</button></div>`).join("") || `<div class="hint">${q ? "No match." : "No players left."}</div>`;
+  /* What they can buy right now (what this tournament sells): rebuys and dealer appreciation while registration is
+     open; the add-on at add-on time (the break after the add-on level, or that level when no break follows). */
+  const ck = clocks[tid] || { level: 0 }, LVs = levelsOf(t), li = Math.min(ck.level || 0, LVs.length - 1), curNo = levelNo(t, li), isBrk = i => !!(LVs[i] && LVs[i].brk);
+  const reg = +t.regLevel || 0, adL = +t.addonLevel || reg, regOpen = !reg || (curNo <= reg && !(isBrk(li) && curNo === reg));
+  const addonOpen = !adL || (isBrk(li) ? curNo === adL : (curNo === adL && !isBrk(li + 1))), maxR = t.rebuyMax === "unlimited" ? Infinity : +t.rebuyMax || Infinity;
+  /* Bought: the button stays, greyed (hold it 5 seconds to undo). Not on sale right now and not bought: no button. */
+  const B = (kind, c, label, ms) => `<button class="btn sm hb" data-hold="${kind}" data-c="${esc(c)}" style="--ms:${ms}s">${label}</button>`;
+  const U = (kind, c, label) => `<button class="btn sm hb got" data-hold="${kind}" data-undo="1" data-c="${esc(c)}" style="--ms:5s" title="Hold 5 seconds to undo">&#10003; ${label}</button>`;
+  const acts = (c, p) => [
+    t.rebuy ? (isFinite(maxR) ? Array.from({ length: maxR }, (_, i) => (p.r || 0) > i ? ((p.r || 0) === i + 1 ? U("rebuy", c, "Rebuy " + (i + 1)) : `<button class="btn sm hb got" disabled>&#10003; Rebuy ${i + 1}</button>`)
+          : (p.r || 0) === i && regOpen ? B("rebuy", c, "Rebuy " + (i + 1), 2) : "").join("")
+        : (p.r ? U("rebuy", c, "Rebuy " + p.r) : "") + (regOpen ? B("rebuy", c, "Rebuy", 2) : "")) : "",
+    t.addon ? (p.a ? U("addon", c, "Add-on") : addonOpen ? B("addon", c, "Add-on", 2) : "") : "",
+    t.dealer ? (p.dealer ? U("dealer", c, "Dealer") : regOpen ? B("dealer", c, "Dealer", 2) : "") : "",
+    `<button class="btn sm bad hb" data-hold="bust" data-c="${esc(c)}" style="--ms:3s">Bust</button>`].join("");
+  const listHtml = inP.map(([c, p]) => `<div class="row"><div class="nm">${TBL && seatN(p) ? `<span style="color:var(--gold);font-weight:800;margin-right:8px">${seatN(p)[1]}</span>` : ""}${esc(aliasOf(c) || shortNm(p.name))}</div><div class="acts">${acts(c, p)}</div></div>`).join("") || `<div class="hint">${q ? "No match." : "No players left."}</div>`;
   if (typing && $("list")) { $("list").innerHTML = listHtml; return; }
   $("main").innerHTML = `<div class="lay"><div><div class="box big" id="clk"></div>
       <div class="mini"><div class="box"><div class="hint">Players</div><b>${left(t)} / ${entries(t)}</b></div>
         <div class="box"><div class="hint">Avg stack</div><b>${chips(avgStack(t))}</b></div>
         <div class="box"><div class="hint">Prize pool</div><b style="color:var(--ok)">${money(pool(t))}</b></div></div></div>
     <div class="box"><div class="lbl" style="margin-bottom:8px">Players still in${TBL ? " &middot; Table " + esc(TBL) : ""}</div>
+      <div class="hint" style="margin-bottom:6px">Hold Bust 3 seconds; hold Rebuy, Add-on or Dealer 2 seconds. Bought ones stay grey: hold 5 seconds to undo.</div>
       <div class="list" id="list">${listHtml}</div></div></div>`;
   drawClock();
 }
 document.addEventListener("input", e => { if (e.target.id === "q") { q = e.target.value.trim().toLowerCase(); draw(); } });
-document.addEventListener("click", e => {
-  const b = e.target.closest("[data-bust]"), t = view(tours, tid); if (!b || !t) return;
-  const c = b.dataset.bust, place = left(t);
-  if (!confirm("Bust " + t.players[c].name + "? They finish in place " + place + ".")) return;
-  const v = { ...t.players[c], out: Date.now(), place };
+/* Hold to do it: the bar fills; let go early and nothing happens. Saves to the tournament (and the Dealer report's sales log). */
+const TLOGREF = casinoDoc(fsDoc)(db, "playerTracker", "tLog");
+let holdT = null, holding = false, redrawLater = false;
+function savePl(c, v, patch) {
   const [id, date] = tid.split("|"), T = tours[id];   // keep the local copy in step
   if (T.repeat && T.repeat.type && T.repeat.type !== "once") T.runs[date].players[c] = v; else T.players[c] = v;
-  setDoc(TREF, playerPatch(tours, tid, c, v), { merge: true }).catch(() => alert("Not syncing with the server.")); draw();
+  setDoc(TREF, playerPatch(tours, tid, c, patch || v), { merge: true }).catch(() => alert("Not syncing with the server."));
+}
+function doHold(kind, c, undo) {
+  const t = view(tours, tid), p = t && t.players[c]; if (!p) return;
+  if (undo) {   // held 5 seconds on a greyed (bought) button: take it back
+    const f = kind === "rebuy" ? "r" : kind === "addon" ? "a" : "dealer", v = kind === "rebuy" ? Math.max(0, (p.r || 0) - 1) : null;
+    const nv = { ...p }; if (v) nv[f] = v; else delete nv[f];
+    savePl(c, nv, { [f]: v || deleteField() });
+    const at = Date.now(), TBL = new URLSearchParams(location.search).get("back") || "";
+    setDoc(TLOGREF, { [tid]: { ["s" + at + Math.random().toString(36).slice(2, 5)]: { k: "sale", what: kind, undo: true, c, name: p.name, d: "Dealer Screen" + (TBL ? " (Table " + TBL + ")" : ""), t: TBL, at } } }, { merge: true }).catch(() => {});
+    return draw();
+  }
+  if (kind === "bust") { const place = left(t); savePl(c, { ...p, out: Date.now(), place }, { out: Date.now(), place }); }
+  else { const f = kind === "rebuy" ? "r" : kind === "addon" ? "a" : "dealer", v = kind === "rebuy" ? (p.r || 0) + 1 : kind === "addon" ? 1 : true;
+    savePl(c, { ...p, [f]: v }, { [f]: v });
+    const at = Date.now(), TBL = new URLSearchParams(location.search).get("back") || "";
+    setDoc(TLOGREF, { [tid]: { ["s" + at + Math.random().toString(36).slice(2, 5)]: { k: "sale", what: kind, undo: false, c, name: p.name, d: "Dealer Screen" + (TBL ? " (Table " + TBL + ")" : ""), t: TBL, at } } }, { merge: true }).catch(() => {}); }
+  draw();
+}
+document.addEventListener("pointerdown", e => {
+  const b = e.target.closest("[data-hold]"); if (!b) return; e.preventDefault();
+  if (b.disabled) return; const ms = b.dataset.undo ? 5000 : b.dataset.hold === "bust" ? 3000 : 2000; holding = true; b.classList.add("holding");
+  const stop = () => { clearTimeout(holdT); b.classList.remove("holding"); holding = false; if (redrawLater) { redrawLater = false; draw(); } };
+  holdT = setTimeout(() => { b.classList.remove("holding"); b.classList.add("done"); holding = false; doHold(b.dataset.hold, b.dataset.c, !!b.dataset.undo); }, ms);
+  const up = () => { stop(); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); b.removeEventListener("pointerleave", up); };
+  addEventListener("pointerup", up); addEventListener("pointercancel", up); b.addEventListener("pointerleave", up);
 });
+document.addEventListener("contextmenu", e => { if (e.target.closest("[data-hold]")) e.preventDefault(); });   // a long press isn't a menu
 $("pick").onchange = () => { tid = $("pick").value; q = ""; draw(); };
 setInterval(drawClock, 1000);
 draw();

@@ -3,6 +3,8 @@
    swipeTo({ dir: -1 (swipe left) | 1 (swipe right), url: () => address or "" to ignore, skip: () => true to ignore }). */
 export function swipeTo({ dir, url, skip }) {
   let x0 = null, y0 = 0, dx = 0, on = false, id = null;
+  /* Sideways finger moves come to the page (not taken by the browser as a pan, which cancels the swipe); up-down scrolling still works. */
+  document.documentElement.style.touchAction = "pan-y"; if (document.body) document.body.style.touchAction = "pan-y";
   const el = document.documentElement, set = (x, t) => { el.style.transition = t ? "transform .22s ease-out" : "none"; el.style.transform = x ? `translateX(${x}px)` : ""; };
   addEventListener("pointerdown", e => { if ((skip && skip(e)) || !url()) return; x0 = e.clientX; y0 = e.clientY; dx = 0; on = false; id = e.pointerId; }, { passive: true });
   addEventListener("pointermove", e => {
