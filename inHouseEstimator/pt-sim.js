@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121709;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121711;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -58,7 +58,7 @@ function breakTrip(c) {   // where they go when they get up, and for how long (m
   if (drinker && Math.random() < .5) return ["getting a drink", rnd(2, 6)];
   if (P.kind === "Comp hunter" && Math.random() < .4) return ["food (comp)", rnd(8, 20)];
   const why = ["bathroom", "getting a drink", "to the car", "smoke break", "phone call", "ATM", "food"][Math.floor(Math.random() * 7)];
-  return [why, Math.random() < .85 ? rnd(1, 8) : rnd(11, 25)];
+  const x = Math.random(); return [why, x < .85 ? rnd(1, 8) : x < .96 ? rnd(11, 25) : rnd(31, 45)];   // now and then someone is gone too long
 }
 const breakGap = c => { const P = personaOf(c); let lo = 20, hi = 70;   // minutes until they get up again
   if (has(c, /smoke/i)) { lo = 12; hi = 35; } if (has(c, /headphones|plays every hand/i) || P.kind === "Professional") { lo = 40; hi = 110; }
@@ -181,7 +181,7 @@ export function startSim(dbIn, onStatus) {
         if (p.simQuick && !keep && (p.simBank || 0) >= SAR_MIN) sarNote(c, p.simBank, "Bought in $" + p.simBuy.toLocaleString("en-US") + " at table " + (p.table || 1) + ", played about " + (p.simQuickMin || 10) + " minutes with very little action, then cashed out $" + Math.round(p.simBank).toLocaleString("en-US") + ".");
         const net = (p.simBank || 0) - p.simBuy - (p.simRebought || 0); log(c, "Cashed out $" + Math.max(0, p.simBank || 0) + " (" + (net >= 0 ? "up $" + net : "down $" + -net) + ")", { net, tb: p.table }); }
       if (!DEALERS[c]) heatSet(p.table || 1, p.seat, false);   // they get up and go: the seat's sensor goes cold
-      save(c, { status: "out", totalMs: liveMs(p), seat: null, since: null, waitAt: null, breakAt: null, chair: null, sim: null, simEnd: null, simSit: null, simQuick: null, simQuickMin: null, simKeep: keep && p.simBuy ? Math.max(0, p.simBank || 0) : null });
+      save(c, { status: "out", totalMs: liveMs(p), seat: null, since: null, waitAt: null, breakAt: null, chair: null, sim: null, simHand: null, simEnd: null, simSit: null, simQuick: null, simQuickMin: null, simKeep: keep && p.simBuy ? Math.max(0, p.simBank || 0) : null });
       log(c, "Logged out" + (why ? " (" + why + ")" : "")); }
 
     /* Dealers on shift right now (Dealer Schedule weeks: Monday's date -> dealer -> 0..6 (Mon..Sun) -> shift id). */
@@ -366,9 +366,10 @@ export function startSim(dbIn, onStatus) {
          in the seat for at least an hour (1 to 3 hours), then they get up and go home like everyone else. No cash in or out for them. */
       for (const [c, p] of Object.entries(state)) {
         if (!p || p.sim || p.status !== "seated" || !p.seat || DEALERS[c] || p.tourney) continue;
-        save(c, { ...p, sim: true, simSeatAt: now, simEnd: now + rnd(60, 180) * MIN, simNext: now + breakGap(c) * MIN, simSit: null, simBack: p.breakAt ? now + 5 * MIN : null,
+        heatSet(p.table, p.seat, true);   // sitting in the seat: sensor warm, clock running
+        save(c, { ...p, sim: true, simHand: true, simSeatAt: now, simEnd: now + rnd(120, 240) * MIN, simNext: now + rnd(40, 90) * MIN, simSit: null, simBack: null, breakAt: null, since: p.breakAt || !p.since ? clockStart(open, p.table) : p.since,
           simBuy: null, simBank: null, simQuick: null, simQuickMin: null, simRebuys: null, simRebought: null, simPlayed: now });
-        log(c, "Seated by hand: stays at least an hour (simulation)", { tb: p.table, sn: p.seat });
+        log(c, "Seated by hand: stays at least 2 hours, sitting (simulation)", { tb: p.table, sn: p.seat });
       }
       { const mx = cashSettings(cashSet).trayMax; for (const [who, d] of Object.entries(dealerCash(trayTx, trayAl))) if (d.amt > mx || d.amt % 500) trayPickup(who); }   // nobody's tray over the total; odd amounts left from before the $500 steps get cleared
       /* Seat sensors match who's really in the seat: warm for anyone sitting there (player or guest, logged in by hand or not),
@@ -409,14 +410,20 @@ export function startSim(dbIn, onStatus) {
       }
 
       /* 0. Way over the target (the room got slower): send a couple of test players home each tick. */
-      if (simSeated.length > target + 2) simSeated.filter(([c]) => !pokerNew(c)).sort(() => Math.random() - .5).slice(0, 2).forEach(([c]) => leave(c, "slow night"));
+      if (simSeated.length > target + 2) simSeated.filter(([c, p]) => !pokerNew(c) && !p.simHand).sort(() => Math.random() - .5).slice(0, 2).forEach(([c]) => leave(c, "slow night"));
       /* 1. Seated sim players: walk around (break), come back, or go home. */
       for (const [c] of simSeated) {
         const p = state[c]; if (!p || p.status !== "seated" || p.tourney) continue;   // (the tournament may have just moved them)
         if (p.simSit) {   // logged in, not sitting yet: they sit down, the sensor goes warm, the clock starts
           if (now >= p.simSit) { heatSet(p.table, p.seat, true); save(c, { ...p, simSit: null, breakAt: null, since: clockStart(open, p.table), simNext: now + breakGap(c) * MIN }); log(c, "Heat sensor: sat down at seat " + p.seat + " (table " + p.table + "), clock started", { tb: p.table, sn: p.seat }); }
           continue; }
-        if (p.breakAt) { if (now >= p.simBack) { if (p.simBack - p.breakAt > 15 * MIN && !pokerNew(c)) leave(c, "away 15 min"); else { heatSet(p.table, p.seat, true); save(c, { ...p, breakAt: null, simBack: null, since: clockStart(open, p.table), simNext: now + breakGap(c) * MIN }); log(c, "Heat sensor: back at seat " + p.seat + " (table " + p.table + ")", { tb: p.table, sn: p.seat }); } } continue; }
+        if (p.breakAt) { if (now >= p.simBack) { const pk = !!(T[p.table] && T[p.table].poker), lim = pk ? 30 : 15;   // poker: away over 30 minutes and the seat gets picked up
+          if (p.simBack - p.breakAt > lim * MIN && !pokerNew(c)) leave(c, pk ? "away over 30 min, seat picked up" : "away 15 min"); else { heatSet(p.table, p.seat, true); save(c, { ...p, breakAt: null, simBack: null, since: clockStart(open, p.table), simNext: now + breakGap(c) * MIN }); log(c, "Heat sensor: back at seat " + p.seat + " (table " + p.table + ")", { tb: p.table, sn: p.seat }); } } continue; }
+        if (p.simHand) {   // seated by hand: stays 2 to 4 hours, sitting; one short walk (bathroom, about 5 min) partway through, never right away
+          if (p.breakAt) { if (now >= (p.simBack || 0)) { heatSet(p.table, p.seat, true); save(c, { ...p, breakAt: null, simBack: null, since: clockStart(open, p.table) }); log(c, "Heat sensor: back at seat " + p.seat + " (table " + p.table + ")", { tb: p.table, sn: p.seat }); } continue; }
+          if (now >= (p.simEnd || 0)) { leave(c); continue; }
+          if (p.simNext && now >= p.simNext && now < p.simEnd - 15 * MIN) { heatSet(p.table, p.seat, false); save(c, { ...p, totalMs: liveMs(p), sessionMs: (p.sessionMs || 0) + (p.since ? now - p.since : 0), since: null, breakAt: now, simBack: now + rnd(4, 7) * MIN, simNext: null }); log(c, "Heat sensor: left seat " + p.seat + " (bathroom), seat held"); }
+          continue; }
         if (now >= (p.simEnd || 0)) { leave(c); continue; }
         if (p.simQuick && now >= p.simQuick) { leave(c, "left after a few minutes"); continue; }
         /* play the hands since last tick */
@@ -442,6 +449,14 @@ export function startSim(dbIn, onStatus) {
             const [why, m] = breakTrip(c); heatSet(p.table, p.seat, false); save(c, { ...p, totalMs: liveMs(p), sessionMs: (p.sessionMs || 0) + (p.since ? now - p.since : 0), since: null, breakAt: now, simBack: now + m * MIN }); log(c, "Heat sensor: left seat " + p.seat + " (" + why + "), seat held"); }
           else save(c, { ...p, simNext: now + breakGap(c) * MIN });
         }
+      }
+
+      /* Third man up (poker, full game): only two players can be away from the table at once; when a third gets up,
+         the first one who left has their seat picked up. */
+      for (const [n, t] of Object.entries(T)) {
+        if (!t.poker || t.tourney || !isOpen(n) || freeSeats(n, t).length) continue;
+        const away = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && +p.table === +n && p.seat && p.breakAt && !DEALERS[c]).sort((a, b) => a[1].breakAt - b[1].breakAt);
+        while (away.length > 2) { const [c] = away.shift(); leave(c, "third man up, seat picked up"); }
       }
 
       /* 2. Tables: table games open to fit the crowd (one always open); close extra ones the sim opened once empty. */

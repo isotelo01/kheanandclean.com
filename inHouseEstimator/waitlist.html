@@ -45,6 +45,8 @@ h1{margin:0;font-size:26px;color:var(--gold)}
 .drow.dhead{display:grid;column-gap:5px;padding:0 0 2px;border-bottom:1px solid rgba(255,255,255,.15);font-size:10px;color:var(--gold);text-transform:uppercase;letter-spacing:.08em}
 #dAddList{position:absolute;right:0;top:calc(100% + 6px);z-index:20;background:#0b1220;border:1px solid var(--gold);border-radius:12px;padding:6px;max-height:280px;overflow:auto;min-width:220px;box-shadow:0 8px 24px rgba(0,0,0,.6)}
 #dAddList{text-transform:none;letter-spacing:0}
+#dSchList{position:absolute;right:0;top:calc(100% + 6px);z-index:20;background:#0b1220;border:1px solid var(--gold);border-radius:12px;padding:8px 10px;max-height:340px;overflow:auto;min-width:260px;box-shadow:0 8px 24px rgba(0,0,0,.6);text-transform:none;letter-spacing:0;color:#fff;font:600 14px system-ui,sans-serif}
+#dSchList .sr{display:flex;gap:10px;justify-content:space-between;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.08)}#dSchList .sr:last-child{border-bottom:0}#dSchList .st{font-weight:500;color:var(--muted);white-space:nowrap}
 #dAddList button{display:block;width:100%;text-align:left;background:none;border:0;color:#fff;font:600 15px system-ui,sans-serif;padding:8px 10px;border-radius:8px;cursor:pointer}
 #dAddList button:hover{background:rgba(227,182,74,.15)}
 /* Rotation in columns: name | table | Est. $ | B Seat x, so every table and cash line up */
@@ -196,8 +198,9 @@ a.bub{text-decoration:none;display:inline-block}
     <div class="wlbl rothd" style="position:relative"><span id="dCount" style="font-weight:700"></span><span id="pushIn" title="Next dealer push (every 40 minutes)" style="font-weight:700;color:#fff;text-transform:none;letter-spacing:0"></span>
       <a class="rico" href="./dealer-history.html" title="Dealer history: every table, break and push" aria-label="Dealer history"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg></a>
       <button class="rico" id="dAdd" title="Add a dealer to the rotation" aria-label="Add a dealer">+</button>
+      <button class="rico" id="dSch" title="Today's dealer schedule: who's coming in" aria-label="Today's dealer schedule"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
       <button class="mini" id="trayBtn" title="Tap to change the tray total" style="margin-left:auto;background:none;border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:8px;padding:2px 8px;cursor:pointer;font:600 12px system-ui,sans-serif;text-transform:none;letter-spacing:0">Tray total $5,000</button>
-      <div id="dAddList" hidden></div><select id="dPick" hidden></select><button id="dNext" hidden></button></div>   <!-- no Rotate button: the push happens on its own every 40 minutes -->
+      <div id="dAddList" hidden></div><div id="dSchList" hidden></div><select id="dPick" hidden></select><button id="dNext" hidden></button></div>   <!-- no Rotate button: the push happens on its own every 40 minutes -->
     <div class="drow dhead"><span></span><span></span><span class="dw">Rotation</span><span class="dc" style="justify-content:flex-start">Tray</span><span></span><span></span><span style="text-align:center">Here</span></div><div id="dRot"></div>
   </div>
   <!-- Promotions: players given a promotion today (from the Promotions page), newest first. -->
@@ -558,7 +561,27 @@ $("dAdd").onclick = () => {
   L.innerHTML = pick.length ? pick.map(d => `<button data-dadd="${esc(d)}">${esc(dName(d))}</button>`).join("") : `<div style="padding:8px 10px;color:var(--muted)">Everyone's on the rotation.</div>`;
   L.hidden = false;
 };
+/* Clock: today's dealer schedule (Dealer Schedule page), earliest first, with who's here, coming in, or done. */
+$("dSch").onclick = async () => {
+  const L = $("dSchList"); if (!L.hidden) { L.hidden = true; return; }
+  L.innerHTML = '<div style="color:var(--muted)">Loading…</div>'; L.hidden = false;
+  let sc = {}; try { const sn = await getDoc(doc(db, "playerTracker", "dealerSched")); sc = sn.exists() ? sn.data() : {}; } catch (e) { L.innerHTML = '<div style="color:var(--muted)">Couldn\'t load the schedule.</div>'; return; }
+  const now = new Date(), wd = (now.getDay() + 6) % 7, mon = new Date(now); mon.setDate(now.getDate() - wd);
+  const iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), today = iso(now);
+  const t12 = hm => { const [h, m] = hm.split(":").map(Number); return ((h + 11) % 12 + 1) + ":" + String(m).padStart(2, "0") + (h < 12 ? " AM" : " PM"); };
+  const rows = [];
+  for (const [num, row] of Object.entries((sc.weeks || {})[iso(mon)] || {})) {
+    const sh = (sc.shifts || {})[row && row[wd]]; if (!sh || !sh.start || !sh.end || (sh.role || "dealer") !== "dealer" || !DEALERS[num]) continue;
+    const [h1, m1] = sh.start.split(":").map(Number), [h2, m2] = sh.end.split(":").map(Number);
+    const st = new Date(now); st.setHours(h1, m1, 0, 0); const en = new Date(now); en.setHours(h2, m2, 0, 0); if (en <= st) en.setDate(en.getDate() + 1);
+    const p = state[num] || {};
+    const tag = p.eoDay === today ? "EO" : p.offDay === today ? "Gone home" : rot.includes(num) ? "Here" : now < st ? "Coming in" : now >= en ? "Done" : "Not in yet";
+    rows.push({ st: +st, h: `<div class="sr"><span>${esc(dName(num))}</span><span class="st">${t12(sh.start)} – ${t12(sh.end)} · <b style="color:${tag === "Here" ? "#4ade80" : tag === "Not in yet" ? "#f87171" : tag === "Coming in" ? "#facc15" : "var(--muted)"}">${tag}</b></span></div>` });
+  }
+  L.innerHTML = rows.length ? rows.sort((a, b) => a.st - b.st).map(r => r.h).join("") : '<div style="color:var(--muted)">No dealers on the schedule today.</div>';
+};
 document.addEventListener("click", e => {
+  if (!e.target.closest("#dSch") && !e.target.closest("#dSchList")) $("dSchList").hidden = true;
   const b = e.target.closest("[data-dadd]");
   if (b) { const d = b.dataset.dadd; if (!rot.includes(d)) { rot.push(d); const p = state[d] || {}; if (!p.inAt || Date.now() - p.inAt > 16 * 3600000) { state[d] = { ...p, inAt: Date.now() }; setDoc(REF, { [d]: { inAt: state[d].inAt } }, { merge: true }).catch(fail); } saveRot(); drawDealers(); } $("dAddList").hidden = true; return; }
   if (!e.target.closest("#dAdd") && !e.target.closest("#dAddList")) $("dAddList").hidden = true;   // tap anywhere else: list closes
