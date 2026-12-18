@@ -256,7 +256,8 @@ body.free .wdg[data-w="floor"].rot iframe{position:absolute;flex:none;transform-
       <div id="npMsg" style="font-size:13px;min-height:1em"></div>
       <div style="display:flex;justify-content:space-between;gap:6px"><button class="btn ghost sm" id="npClose">Close</button><button class="btn sm ok" id="npSave">Create player</button></div>
     </div></div>
-    <input id="prSearch" type="search" placeholder="Search players" autocomplete="off" style="padding:6px 10px;font-size:14px">
+    <input id="prSearch" type="search" placeholder="Search players: name or phone" autocomplete="off" style="padding:6px 10px;font-size:14px">
+    <div id="plinBox" hidden style="border:1px solid var(--gold);border-radius:10px;padding:8px 10px;display:grid;gap:6px"></div>   <!-- Log player in: table, then seat -->
     <div id="prList"></div>
   </div>
   <div class="wdg" data-w="floor"><div class="fopen"><a class="btn ghost sm" href="./floor.html" target="_blank">Open &rsaquo;</a></div><iframe id="floorFrame" title="Floor plan"></iframe></div>
@@ -270,7 +271,7 @@ body.free .wdg[data-w="floor"].rot iframe{position:absolute;flex:none;transform-
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, deleteField, arrayUnion, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { ROSTER, TEST_ALIAS, DEALERS, CASINO, casinoDoc, withCasino, liveLists, openGameNames, expired, CALL_MS, clockStart } from "./pt-people.js";   // 200 test players, 10 test dealers
+import { ROSTER, TEST_ALIAS, TEST_PHONES, DEALERS, CASINO, casinoDoc, withCasino, liveLists, openGameNames, expired, CALL_MS, clockStart } from "./pt-people.js";   // 200 test players, 10 test dealers
 import { startSim } from "./pt-sim.js";
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";   // Floor Alerts: the red count on the Alerts button
 import { pg, setPg, pgName, pgAll, stakesFor, TABLE_GAMES, tableGames, mountPgMenu } from "./pg-menu.js";   // the Games menu (poker and table games)
@@ -840,7 +841,48 @@ function drawPromos() {
   $("prList").innerHTML = P.length ? tn.map(t => { const L = byT[t], fp = L.filter(p => fpOf(p.card).length).length, gm = ((tlist || {})[t] || {}).variant ? ((tlist[t].stakes ? tlist[t].stakes + " " : "") + tlist[t].variant) : ((tlist || {})[t] || {}).game || BASE_GAME[t] || "";
       return `<details class="ptbl" data-t="${t}"${prOpen.has(String(t)) || q ? " open" : ""}><summary><span class="ptN">Table ${t}</span><span class="ptG">${esc(gm)}</span><span class="ptC">${L.length} ${L.length === 1 ? "player" : "players"}</span>${fp ? `<span class="fpBub" title="${fp} ${fp === 1 ? "player has" : "players have"} free play they haven't used: tap to see">$ ${fp}</span>` : ""}</summary>${L.map(rowH).join("")}</details>`; }).join("")
     : `<div class="empty">${q ? "No active player by that name." : "No active players."}</div>`;
+  /* Searching: players who aren't logged in (by name or phone) get a Log player in button. */
+  if (q.length >= 2) {
+    const dq = q.replace(/\D/g, ""), seen = new Set(Object.keys(state).filter(c => state[c] && (state[c].status === "seated" || state[c].status === "break")));
+    const phoneOf = c => String((profiles[c] && profiles[c].phone) || TEST_PHONES[c] || "").replace(/\D/g, "");
+    const out = [...new Set([...Object.keys(ROSTER), ...Object.keys(roster)])].filter(c => !seen.has(c) && isPlayer(c)
+      && (nameOf(c).toLowerCase().includes(q) || (dq.length >= 3 && phoneOf(c).includes(dq)))).slice(0, 8);
+    const fmt = d => d.length === 10 ? "(" + d.slice(0, 3) + ") " + d.slice(3, 6) + "-" + d.slice(6) : d;
+    if (out.length) $("prList").innerHTML += `<div class="wlbl" style="margin-top:8px">Not logged in</div>` + out.map(c => `<div class="prow"><div class="pn">${esc(nameOf(c))} <span class="hint">${esc(fmt(phoneOf(c)))}</span></div>
+      <div class="pt"><button class="btn sm" type="button" data-plin="${esc(c)}">Log player in</button></div></div>`).join("");
+  }
 }
+/* Log player in (from the floor): pick an open table, then a seat. Taken seats are grayed out; picking one asks first (override). */
+let plinFor = null;
+function drawPlin() {
+  const B = $("plinBox"); if (!plinFor) { B.hidden = true; B.innerHTML = ""; return; }
+  const T = allTables().filter(n => tables[n] && tables[n].open), tSel = B.querySelector("#plinT"), cur = tSel ? tSel.value : (T[0] || "");
+  const seatOpts = n => seatsOf(n).map(s => { const c = whoAt(n, s); return `<option value="${s}"${c ? ` data-taken="${esc(nameOf(c))}" style="color:#6b7280"` : ""}>Seat ${s}${c ? " (taken: " + esc(nameOf(c).split(" ")[0]) + ")" : ""}</option>`; }).join("");
+  B.innerHTML = `<div style="display:flex;align-items:center;gap:8px"><b style="flex:1">Log in ${esc(nameOf(plinFor))}</b><button class="btn ghost sm" type="button" id="plinX">&times;</button></div>` +
+    (T.length ? `<select id="plinT">${T.map(n => `<option value="${esc(n)}"${String(n) === String(cur) ? " selected" : ""}>${esc((tlist[n] && tlist[n].label) || "Table " + n)} &middot; ${esc(tblName(n))}</option>`).join("")}</select>
+      <select id="plinS">${seatOpts(cur)}</select><button class="btn sm ok" type="button" id="plinGo">Log in</button>` : `<div class="empty">No tables are open.</div>`);
+  const firstOpen = seatsOf(cur).find(s => !whoAt(cur, s)); if ($("plinS") && firstOpen) $("plinS").value = firstOpen;
+  B.hidden = false;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-plin]"); if (b) { plinFor = b.dataset.plin; drawPlin(); return; }
+  if (e.target.id === "plinX") { plinFor = null; drawPlin(); return; }
+  if (e.target.id !== "plinGo" || !plinFor) return;
+  const n = $("plinT").value, opt = $("plinS").selectedOptions[0], s = +$("plinS").value, c = plinFor;
+  if (opt && opt.dataset.taken && !confirm("Are you sure? Seat " + s + " is taken by " + opt.dataset.taken + ". They'll be logged out and " + nameOf(c) + " gets the seat.")) return;
+  const old = opt && opt.dataset.taken ? whoAt(n, s) : null;
+  if (old && old !== c) {   // override: the player in that seat is logged out (their time so far is kept)
+    const o = state[old] || {}, tot = (+o.totalMs || 0) + (o.since ? Date.now() - o.since : 0);
+    state[old] = { ...o, status: "out", seat: null, since: null, waitAt: null, breakAt: null, totalMs: tot };
+    setDoc(REF, { [old]: state[old] }, { merge: true }).catch(fail); logEvent(old, "Logged out by the floor (seat " + s + " given to " + nameOf(c) + ")");
+  }
+  const p = state[c] || {};
+  state[c] = { ...p, status: "seated", seat: s, table: +n, since: clockStart(tables, +n), waitAt: null, breakAt: null, page: null, sim: null };
+  setDoc(REF, { [c]: state[c] }, { merge: true }).catch(fail);
+  logEvent(c, "Logged in by the floor: table " + n + " seat " + s + (opt && opt.dataset.taken ? " (override: seat was taken)" : ""));
+  plinFor = null; drawPlin(); $("prSearch").value = ""; draw();
+});
+document.addEventListener("change", e => { if (e.target.id === "plinT") drawPlin(); });
 $("prSearch").addEventListener("input", drawPromos);
 /* Which tables are dropped down (kept across redraws). */
 const prOpen = new Set();
