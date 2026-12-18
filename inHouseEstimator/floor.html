@@ -245,7 +245,7 @@ function buildTables() {   // tables 1-5, changed by the floor's edits, plus add
     if (!t) continue;
     if (t.deleted) { delete T[n]; continue; }
     const b = BASE_TABLES[n] || {}, seats = Array.isArray(t.seats) ? t.seats : b.seats;
-    if ((t.game || b.game) && seats) T[n] = { game: t.game || b.game, seats, shape: t.shape || b.shape || "half", variant: t.variant || "", stakes: t.stakes || "", mustMove: !!t.mustMove, mmInto: t.mmInto || "", tourney: !!t.tourney };
+    if ((t.game || b.game) && seats) T[n] = { game: t.game || b.game, seats, shape: t.shape || b.shape || "half", variant: t.variant || "", stakes: t.stakes || "", mustMove: !!t.mustMove, mmInto: t.mmInto || "", mainGame: !!t.mainGame, tourney: !!t.tourney };
   }
   TABLES = T;
 }
@@ -419,9 +419,9 @@ function draw() {
         ${cur ? `<div class="lbl">Pick the stakes</div><div class="bubs">${[...new Set([...(curId ? stakesFor(curId) : STAKES_NL), ...(tb.stakes ? [tb.stakes] : [])])]
           .map(st => `<button class="bub${st === tb.stakes ? " on" : ""}" data-tstk="${n}" data-st="${st}">${st}</button>`).join("")}</div>` : ""}
         <div class="lbl">Tournament table</div><div class="btns"><button class="btn ${tb.tourney ? "" : "ghost"}" data-ttour="${n}">${tb.tourney ? "Tournament: On" : "Make tournament table"}</button></div>
-        <div class="lbl">Must move</div><div class="btns"><button class="btn ${tb.mustMove ? "" : "ghost"}" data-tmm="${n}">${tb.mustMove ? "Must move: On" : "Make must move"}</button></div>
-        ${tb.mustMove ? `<div class="lbl">Feeds into (main game)</div><select data-tmmi="${n}"><option value="">Pick the main game table</option>
-          ${Object.keys(TABLES).filter(k => +k !== n && ovalGame(TABLES[k].game)).map(k => `<option value="${k}"${String(tb.mmInto) === k ? " selected" : ""}>Table ${k} &middot; ${esc(tblLabel(TABLES[k]))}</option>`).join("")}</select>` : ""}</div>` : "";
+        <div class="lbl">Main game / must move</div><div class="btns"><button class="btn ${tb.mainGame ? "" : "ghost"}" data-tmain="${n}">${tb.mainGame ? "Main game: On" : "Make main game"}</button><button class="btn ${tb.mustMove ? "" : "ghost"}" data-tmm="${n}">${tb.mustMove ? "Must move: On" : "Make must move"}</button></div>
+        ${tb.mustMove ? `<div class="lbl">Feeds table</div>${sameGame(n).length > 1 ? `<select data-tmmi="${n}">${sameGame(n).map(k => `<option value="${k}"${String(tb.mmInto || mainFor(n)) === k ? " selected" : ""}>Table ${k} &middot; ${esc(tblLabel(TABLES[k]))}</option>`).join("")}</select>`
+          : `<div class="hint" style="font-size:14px">${mainFor(n) ? "Table " + mainFor(n) + " &middot; " + esc(tblLabel(TABLES[mainFor(n)])) : "No other " + esc(tblLabel(tb)) + " table yet"}</div>`}` : ""}</div>` : "";
     /* Must move order: players at the must-move table(s) feeding this game, longest at the table first = next to move. */
     const atMs = p => (p.sessionMs || 0) + (p.since ? Date.now() - p.since : 0);
     const hm = ms => { const m = Math.floor(ms / 60000); return Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
@@ -456,8 +456,8 @@ function draw() {
           <div class="lbl">Table number</div><input id="eNum" type="number" inputmode="numeric" min="1" max="99" value="${n}">
           <div class="lbl">Game</div><input id="eGame" list="tblGames" value="${esc(tb.game)}" autocomplete="off">
           <div class="lbl">Seats</div><select id="eSeats">${[5, 6, 7, 8, 9, 10].map(k => `<option${k === tb.seats.length ? " selected" : ""}>${k}</option>`).join("")}</select>
-          <div class="btns"><button class="btn" data-ta="save">Save</button>
-            <button class="btn ghost" data-ta="del" style="color:var(--bad);border-color:var(--bad)">Delete table</button></div>
+          <div class="btns" style="display:flex"><button class="btn ghost" data-ta="del" style="color:var(--bad);border-color:var(--bad)">Delete table</button>
+            <button class="btn" data-ta="save" style="margin-left:auto">Save</button></div>
           <p class="hint" id="eMsg" style="margin-top:8px"></p></div>`;
     }
   } else { $("tbar").hidden = true; panelFor = 0; }
@@ -493,7 +493,10 @@ document.addEventListener("click", e => {
   if (ta && selT) {
     const n = selT, q = { ...(plan[n] || PLAN_DEFAULT[n]) }, a = ta.dataset.ta;
     if (a === "open") { toggleOpen(n); return; }
-    if (a === "x") { selT = 0; $("tpLive")._h = ""; draw(); return; }
+    if (a === "x") {   // X: if the table editor is open with changes, save them too (a mistake stops it and says why)
+      const f = $("tpForm"), tb = TABLES[n];
+      if (f && !f.hidden && tb && ($("eNum").value !== String(n) || $("eGame").value.trim() !== tb.game || +$("eSeats").value !== tb.seats.length)) { saveTableEdit(n); return; }
+      selT = 0; $("tpLive")._h = ""; draw(); return; }
     if (a === "edit") { $("tpForm").hidden = !$("tpForm").hidden; return; }
     if (a === "save") { saveTableEdit(n); return; }
     if (a === "del") {
@@ -633,9 +636,26 @@ document.addEventListener("click", e => {
 });
 /* Must move: the floor makes any poker table a must-move game, then picks the main game table it feeds into.
    Saved on the table (tablelist) as mustMove and mmInto (the main table's number). */
+/* Main game: the table a game's must-move tables feed. One per game: turning it on here turns it off on the other tables
+   of that game, and that game's must-move tables now feed this one. */
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-tmain]"); if (!b) return;
+  const n = +b.dataset.tmain, on = !(TABLES[n] || {}).mainGame, w = {}, lbl = tblLabel(TABLES[n]);
+  w[n] = { mainGame: on, ...(on ? { mustMove: false, mmInto: "" } : {}) };
+  if (on) for (const k of Object.keys(TABLES)) if (+k !== n && tblLabel(TABLES[k]) === lbl) { if (TABLES[k].mainGame) w[k] = { ...(w[k] || {}), mainGame: false }; if (TABLES[k].mustMove) w[k] = { ...(w[k] || {}), mmInto: String(n) }; }
+  for (const [k, v] of Object.entries(w)) list[k] = { ...(list[k] || {}), ...v };
+  buildTables(); setDoc(LISTREF, w, { merge: true }).catch(fail); draw();
+});
+/* The main game is always the same game: the other table running it (an open one first), not itself a must move. */
+const sameGame = n => { const tb = TABLES[n]; return !tb ? [] : Object.keys(TABLES).filter(k => +k !== +n && !TABLES[k].mustMove && !TABLES[k].tourney && tblLabel(TABLES[k]) === tblLabel(tb)); };   // only tables running the same game
+function mainFor(n) {
+  const same = sameGame(n);
+  return same.sort((a, b) => !!TABLES[b].mainGame - !!TABLES[a].mainGame || !!(tables[b] && tables[b].open) - !!(tables[a] && tables[a].open) || a - b)[0] || "";
+}
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-tmm]"); if (!b) return;
-  const n = +b.dataset.tmm, mustMove = !(TABLES[n] || {}).mustMove, mmInto = mustMove ? ((TABLES[n] || {}).mmInto || "") : "";
+  const n = +b.dataset.tmm, mustMove = !(TABLES[n] || {}).mustMove, mmInto = mustMove ? String(mainFor(n)) : "";
+  if (mustMove && TABLES[n].mainGame) { list[n] = { ...(list[n] || {}), mainGame: false }; setDoc(LISTREF, { [n]: { mainGame: false } }, { merge: true }).catch(fail); }
   list[n] = { ...(list[n] || {}), mustMove, mmInto }; buildTables();
   setDoc(LISTREF, { [n]: { mustMove, mmInto } }, { merge: true }).catch(fail);
   draw();
@@ -678,7 +698,7 @@ function saveTableEdit(n) {
   }
   setDoc(LISTREF, w, { merge: true }).catch(fail);
   list[m] = t; if (m !== n) list[n] = BASE_TABLES[n] ? { deleted: true } : null;
-  buildTables(); selT = m; panelFor = 0; draw();
+  buildTables(); selT = 0; panelFor = 0; $("tpLive")._h = ""; draw();   // saved: the editor and the table menu close
 }
 /* Edit table position on floor: unlocks dragging, rotate and size; tap again (Done moving tables) to lock. */
 $("moveMode").onclick = () => {
