@@ -329,7 +329,7 @@ function openSeats(alive, tabs) {   // free seats on the tournament tables, deal
 /* Seating (deterministic, so two open pages agree):
    - alternates (in sign-up order) take open seats; with auto seating on that happens by itself;
    - break: when everyone left fits on the other tables, it suggests breaking the shortest table (the floor taps Break);
-   - balance: when a table is 2 or more players shorter than the fullest, a player has to move from the fullest to it.
+   - balance: when tables get further apart than "Balance tables within" (1 to 5), a player moves from the fullest to the shortest.
      With auto seating on, the dealer at the full table gets a light on Dealer Control, moves a player like in real
      life, then picks who moved (or cancels). Down to the last two tables the floor does it: no lights. */
 const nmOf = ([c, p]) => p.name || nameOf(c);
@@ -368,7 +368,7 @@ function breakPlan(t, n) {   // { n, moves } for table n (default: the shortest 
 function balancePlan(t) {   // one move from the fullest table to the shortest, when they're 2 or more apart
   const { alive, by, used } = seatState(t); if (used.length < 2) return null;
   const srt = used.slice().sort((a, b) => by[b.n].length - by[a.n].length || a.n - b.n), big = srt[0], low = srt[srt.length - 1];
-  if (by[big.n].length - by[low.n].length < 2) return null;
+  if (by[big.n].length - by[low.n].length <= balWithin()) return null;   // tables kept within N players of each other (Seating box)
   const to = openSeats(alive, [low])[0], mover = by[big.n].slice().sort((a, b) => seatOf(b[1].seat)[1] - seatOf(a[1].seat)[1])[0];
   return to && mover ? { fromT: big.n, toT: low.n, to, last2: used.length <= 2, c: mover[0], name: nmOf(mover), from: mover[1].seat,
     why: "Balance (" + by[big.n].length + " vs " + by[low.n].length + ")", id: to + "|" + alive.length } : null;
@@ -435,6 +435,7 @@ function applyMoves(moves) {
   seatLog = seatLog.slice(0, 8);
 }
 const autoOn = () => !!((clocks.seatAuto || {})[key]);
+const balWithin = () => +((clocks.balWithin || {})[key]) || 1;   // balance tables within this many players (1 to 5)
 function autoSeat(force) {   // alternates into open seats; force (the sim's floor person): breaks and balance moves too
   for (let i = 0; i < 30; i++) { const t = T(); if (!t) return;
     const a = altMoves(t); if (a.length) { applyMoves(a); continue; }
@@ -467,9 +468,10 @@ function drawSeating() {
       `<select id="balWho"><option value="">Who moved?</option>${at.slice().sort((a, b) => seatOf(a[1].seat)[1] - seatOf(b[1].seat)[1]).map(([c, p]) => `<option value="${esc(c)}">Seat ${seatOf(p.seat)[1]} &middot; ${esc(p.name || nameOf(c))}</option>`).join("")}</select>`); }
   el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><div class="lbl" style="flex:1">Seating</div>
       <button class="btn sm ${on ? "ok" : "ghost"}" id="autoSeat">Auto seating: ${on ? "On" : "Off"}</button></div>
+    <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap"><span class="hint">Balance tables within</span>${[1, 2, 3, 4, 5].map(k => `<button class="btn sm ${balWithin() === k ? "ok" : "ghost"}" data-balw="${k}" style="min-width:36px">${k}</button>`).join("")}<span class="hint">player${balWithin() === 1 ? "" : "s"}</span></div>
     ${body || `<div class="hint">Tables are balanced.</div>`}
     ${brkUndo() ? `<div class="row"><div class="nm"><b>Table ${brkUndo().n} broke</b><div class="hint">${new Date(brkUndo().at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} &middot; ${brkUndo().moves.length} players moved</div></div><button class="btn sm ghost" id="undoBrk">Undo break</button></div>` : ""}
-    <div class="hint" style="margin-top:6px">${on ? "On: alternates take open seats by themselves; when a table gets 2 short, the dealer at the full table gets a light to move a player (the last two tables are the floor's)." : "Off: moves are only suggested here."}</div>
+    <div class="hint" style="margin-top:6px">${on ? "On: alternates take open seats by themselves; when tables get more than that apart, the dealer at the full table gets a light to move a player (the last two tables are the floor's)." : "Off: moves are only suggested here."}</div>
     ${seatLog.length ? `<div class="hint" style="margin-top:8px">${seatLog.map(esc).join("<br>")}</div>` : ""}`;
 }
 document.addEventListener("change", e => {   // the floor picks who moved for a balance move
@@ -490,6 +492,8 @@ document.addEventListener("click", e => {
     setDoc(CLOCKREF, { payHide: { [key]: on } }, { merge: true }).catch(fail); e.target.textContent = on ? "Show payouts" : "Hide payouts"; return; }
   if (e.target.id === "beepBtn") { const on = (clocks.beep || {})[key] === false; clocks.beep = { ...(clocks.beep || {}), [key]: on };
     setDoc(CLOCKREF, { beep: { [key]: on } }, { merge: true }).catch(fail); e.target.textContent = "Level beep: " + (on ? "On" : "Off"); return; }
+  const bw = e.target.closest("[data-balw]");
+  if (bw) { const k = +bw.dataset.balw; clocks.balWithin = { ...(clocks.balWithin || {}), [key]: k }; setDoc(CLOCKREF, { balWithin: { [key]: k } }, { merge: true }).catch(fail); drawSeating(); return; }
   if (e.target.id === "autoSeat") { const on = !autoOn(); clocks.seatAuto = { ...(clocks.seatAuto || {}), [key]: on };
     setDoc(CLOCKREF, { seatAuto: { [key]: on } }, { merge: true }).catch(fail); drawSeating(); return; }
   const bk = e.target.closest("[data-brk]");
