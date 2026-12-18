@@ -55,6 +55,7 @@ h1{margin:0;font-size:26px;color:var(--gold)}
 #dRot .dc{display:flex;justify-content:flex-end}#dRot .dc .mini{width:100%!important;text-align:left}
 .grip,.drow .grip{cursor:grab;touch-action:none;user-select:none;color:rgba(255,255,255,.45);font-size:18px;line-height:1;padding:4px 2px}
 .drag{opacity:.6;background:rgba(227,182,74,.15)}
+#dRot .dw{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}   /* grab a table to move it on its own */
 .drow .mini{background:none;border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:8px;padding:2px 8px;cursor:pointer;font:600 13px system-ui,sans-serif}
 select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:10px;padding:8px;font:inherit}
 .hl{display:flex;flex-direction:column;gap:10px;min-width:0}
@@ -637,18 +638,20 @@ $("dRot").addEventListener("click", e => {
 
 /* ---- Drag to reorder: press a name (or its grip) and slide it up or down its list. done(ids) gets the new order. ---- */
 var dragging = false;   // var: draw() can run before this line
-function dragSort(box, done) {
+function dragSort(box, done, pin) {   // pin: selectors of cells that stay on their row while names slide (rotation: table, B)
   box.addEventListener("pointerdown", e => {
     const g = e.target.closest(".grip, .nm>b, .drow>b"); if (!g) return;
     const row = g.closest("[data-id]"), list = row && row.parentElement; if (!row || !box.contains(row)) return;
     const x0 = e.clientX, y0 = e.clientY; let live = false;   // a tap (no slide) still opens a name's profile link
     const rows = () => [...list.children].filter(r => r.dataset.id);
+    const fixed = pin ? rows().map(r => pin.map(q => { const el = r.querySelector(q); return el ? el.outerHTML : null; })) : null;   // each row's spot, as it was
+    const repin = () => { if (fixed) rows().forEach((r, i) => pin.forEach((q, k) => { const el = r.querySelector(q); if (el && fixed[i][k] != null) el.outerHTML = fixed[i][k]; })); };
     const move = ev => {
       if (!live) { if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 6) return; live = dragging = true; row.classList.add("drag"); }
       ev.preventDefault();
       const t = document.elementFromPoint(ev.clientX, ev.clientY), over = t && t.closest("[data-id]");   // works on the turned page too
       if (!over || over === row || over.parentElement !== list) return;
-      const R = rows(); list.insertBefore(row, R.indexOf(over) > R.indexOf(row) ? over.nextSibling : over);
+      const R = rows(); list.insertBefore(row, R.indexOf(over) > R.indexOf(row) ? over.nextSibling : over); repin();
     };
     const up = () => {
       removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
@@ -664,8 +667,15 @@ function dragSort(box, done) {
    so each dealer takes the spot of the row they land on. */
 dragSort($("dRot"), ids => {
   if (ids.join() === rot.join()) return;
-  const spot = d => { const p = state[d] || {}; return p.status === "seated" ? (tables[p.table || 1] && tables[p.table || 1].open ? "T" + (p.table || 1) : "B") : p.status === "break" && !p.redBrk ? "B" : ""; };   // a closed table needs no dealer: that spot is a break; a red break (table closed) is out of the rotation until the floor puts them back
-  const spots = rot.map(spot), now = Date.now(), upd = {};
+  applyDrop(ids);
+}, [".dw", "[data-dbrk]"]);
+function applyDrop(ids) {
+  applySpots(ids, rot.map(rotSpot));
+}
+const rotSpot = d => { const p = state[d] || {}; return p.status === "seated" ? (tables[p.table || 1] && tables[p.table || 1].open ? "T" + (p.table || 1) : "B") : p.status === "break" && !p.redBrk ? "B" : ""; };
+/* Give each dealer (in list order) the spot on their row: T<n> = deal that table, B = break, "" = off. */
+function applySpots(ids, spots) {
+  const spot = rotSpot, now = Date.now(), upd = {};
   ids.forEach((d, i) => {
     const sp = spots[i], p = state[d] || {};
     if (sp === spot(d)) return;
@@ -676,7 +686,33 @@ dragSort($("dRot"), ids => {
     upd[d] = state[d]; logEvent(d, sp === "B" ? "On break (swapped)" : sp ? "Dealing table " + sp.slice(1) + " (swapped)" : "Off (swapped)");
   });
   rot = ids; saveRot(); if (Object.keys(upd).length) setDoc(REF, upd, { merge: true }).catch(fail); draw();
-});
+}
+/* Drag a table (the Rotation column) on its own: the names stay put and the table / B slides to another row,
+   so that row's dealer takes it; the spots in between shift one row. */
+(() => {
+  const box = $("dRot");
+  box.addEventListener("pointerdown", e => {
+    const cell = e.target.closest(".drow .dw"); if (!cell || !box.contains(cell)) return;
+    const rows = () => [...box.querySelectorAll(".drow[data-id]")], R0 = rows(), from = R0.indexOf(cell.closest(".drow")); if (from < 0) return;
+    const labels = R0.map(r => r.querySelector(".dw").innerHTML), spots = rot.map(rotSpot);
+    const x0 = e.clientX, y0 = e.clientY; let live = false, to = from;
+    const show = () => { const L = labels.slice(), [m] = L.splice(from, 1); L.splice(to, 0, m); rows().forEach((r, i) => { const c = r.querySelector(".dw"); c.innerHTML = L[i]; c.classList.toggle("drag", i === to); }); };
+    const move = ev => {
+      if (!live) { if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 6) return; live = dragging = true; }
+      ev.preventDefault();
+      const t = document.elementFromPoint(ev.clientX, ev.clientY), over = t && t.closest(".drow[data-id]"); if (!over || !box.contains(over)) return;
+      const k = rows().indexOf(over); if (k >= 0 && k !== to) { to = k; show(); }
+    };
+    const up = () => {
+      removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+      if (!live) return; dragging = false; box._h = "";   // labels were moved by hand: force a fresh draw
+      if (to === from) { drawDealers(); return; }
+      const S = spots.slice(), [m] = S.splice(from, 1); S.splice(to, 0, m);
+      applySpots(rot.slice(), S);
+    };
+    addEventListener("pointermove", move, { passive: false }); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+  });
+})();
 /* Wait list: the new order keeps the same set of line spots (ord), so someone added later still goes to the bottom. */
 dragSort($("board"), ids => {
   const k = id => wait[id] ? (wait[id].ord ?? wait[id].at) : 0, spots = ids.map(k).sort((a, b) => a - b), upd = {};
