@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121803;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121804;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -801,6 +801,20 @@ export function startSim(dbIn, onStatus) {
           } }
         if (order.join() !== (rot.order || []).join()) { rot = { ...rot, order }; setDoc(R("rotation"), { order }, { merge: true }).catch(fail); } }
 
+      /* Pushes: every 20 minutes (a down) the floor pushes the rotation. Down the list everyone moves one spot: each dealer
+         goes to the next table, the one off the last spot goes on break, and the one on break comes in. With the list set
+         table, table, table, break, each dealer deals 3 tables and then gets a break. Tournament tables too. */
+      { const DOWN = 20 * MIN, order = rot.order || [];
+        const sp = dn => { const q = state[dn] || {}; return q.status === "seated" && (isOpen(q.table || 1) || (T[q.table || 1] || {}).tourney || /tournament/i.test(((tablelist[q.table || 1]) || {}).variant || "")) ? +(q.table || 1) : q.status === "break" && !q.redBrk ? "B" : null; };
+        const live = order.filter(dn => sp(dn) != null);
+        if (!rot.lastPush) { rot.lastPush = now; setDoc(R("rotation"), { lastPush: now }, { merge: true }).catch(fail); }
+        else if (now - rot.lastPush >= DOWN && live.length >= 2 && live.some(dn => sp(dn) === "B")) {
+          const slots = live.map(sp);
+          live.forEach((dn, i) => { const to = slots[(i + 1) % slots.length], q = state[dn] || {};
+            if (to === "B") { save(dn, { ...q, status: "break", seat: null, table: q.table, since: null, breakAt: now, redBrk: null, totalMs: (q.totalMs || 0) + (q.since ? now - q.since : 0) }); log(dn, "Push: on break"); }
+            else { save(dn, { ...q, status: "seated", seat: 0, table: to, since: now, breakAt: null, redBrk: null, sim: true }); log(dn, "Push: to table " + to, { tb: to }); } });
+          rot.lastPush = now; setDoc(R("rotation"), { lastPush: now }, { merge: true }).catch(fail);
+        } }
       /* Rotation (Waitlist page Dealers box): the dealers on the tables in table order, then on-shift dealers on break.
          Only filled in while it's empty or the sim set it, so a rotation built by hand is left alone. */
       if (!(rot.order || []).length || rot.sim) {
