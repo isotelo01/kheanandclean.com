@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121707;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121708;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -369,7 +369,7 @@ export function startSim(dbIn, onStatus) {
           simBuy: null, simBank: null, simQuick: null, simQuickMin: null, simRebuys: null, simRebought: null, simPlayed: now });
         log(c, "Seated by hand: stays at least an hour (simulation)", { tb: p.table, sn: p.seat });
       }
-      { const mx = cashSettings(cashSet).trayMax; for (const [who, d] of Object.entries(dealerCash(trayTx, trayAl))) if (d.amt > mx) trayPickup(who); }   // nobody's tray over the total
+      { const mx = cashSettings(cashSet).trayMax; for (const [who, d] of Object.entries(dealerCash(trayTx, trayAl))) if (d.amt > mx || d.amt % 500) trayPickup(who); }   // nobody's tray over the total; odd amounts left from before the $500 steps get cleared
       const simSeated = Object.entries(state).filter(([c, p]) => p && p.sim && p.status === "seated" && !DEALERS[c] && !p.tourney);
       tourneyTick(now, T);   // the day-shift tournament (below): takes over tables while it runs
       for (const k of Object.keys(T)) if (T[k].tourney) delete T[k];   // the cash game logic leaves tournament tables alone
