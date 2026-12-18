@@ -232,6 +232,7 @@ import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setD
 import { ROSTER, TEST_LOGIN, TEST_ALIAS, TEST_PHONES, TEST_INFO, TEST_TYPE, TEST_STORY, PLAYER_TYPES, DEALERS, CASINO, casinoDoc, withCasino, chairForSeat, clockStart } from "./pt-people.js";
 import { RAIL_BLACK, tgPath, tgBackPath } from "./pt-tables.js";   // master table shapes
 import { startSim } from "./pt-sim.js";
+import { receiptHTML } from "./pt-receipt.js";   // tournament entry receipts (Receipts button)
 import { cashSettings, gameDay, cashDocName, newId, usd } from "./pt-cash.js";   // buy-ins for Title 31 (same record as Dealer Control and the Cage)
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 const app = initializeApp({
@@ -772,6 +773,7 @@ function renderDealer() {
 let pubLists = {}, joinOpen = false;   // lists posted by the Waitlist page (playerTracker/layout "lists")
 let meOpen = false;   // player tapped their name: card number and alias showing
 let hrsOpen = false;  // player tapped "Hours today": their hours showing
+let rcOpen = false;   // Receipts view: the player's tournament entry receipts (saved on their record by the Sign-ups page)
 let rwOpen = false, rwOn = false, rwPromos = {}, rwAvail = {}, rwGiven = {};   // Rewards view on the player's page (Promotions data, loaded on first open)
 let disputeSent = false;   // player sent an hours dispute (kept so the page redraw doesn't lose it)
 let foodAt = 0;   // when this player last asked for food service (button rests 5 minutes)
@@ -820,13 +822,16 @@ function renderPlayer() {
     return;
   }
   if (rwOpen) { $("meBox").innerHTML = rewardsView(); return; }
+  if (rcOpen) { const R = Object.values(p.tReceipts || {}).sort((a, b) => (b.at || 0) - (a.at || 0));
+    $("meBox").innerHTML = `<div class="who" style="font-size:22px">Receipts</div>${R.length ? R.map(x => `<div style="display:flex;justify-content:center;margin:10px 0">${receiptHTML(x.layout || {}, x)}</div>`).join("") : `<p class="note">No receipts yet. Your tournament entry receipts show up here.</p>`}
+      <div class="grid"><button class="btn ghost" data-a="receipts" data-c="${myCard}">Back</button></div>`; return; }
   $("meBox").innerHTML = `<div class="who" id="meName" style="cursor:pointer">${esc(myAlias || capName(nameOf(myCard)))} <span style="font-size:.6em;-webkit-text-fill-color:var(--gold)">${meOpen ? "&#9652;" : "&#9662;"}</span></div><div class="card"${meOpen ? "" : " hidden"}>Card #${myCard} &middot; ${myAlias ? "Alias: " + esc(myAlias) + " " : ""}<a href="#" id="aliasEd" style="color:var(--gold)">${myAlias ? "change" : "add an alias"}</a></div>
     ${st ? `<div class="status">${st}</div>` : ""}${p.status === "seated" && p.breakAt ? `<div class="note" style="margin:-10px 0 12px;color:#facc15;font-weight:700">Lobbying &middot; away from the table ${Math.max(1, Math.round((Date.now() - p.breakAt) / 60000))} min</div>` : ""}
     <div class="note" id="hrsTap" style="cursor:pointer">Logged hours <span style="color:var(--gold)">${hrsOpen ? "&#9652;" : "&#9662;"}</span></div><div class="hrsWrap"${hrsOpen ? "" : " hidden"}><div class="hrs">${fmtHrs(liveMs(p))}</div><button class="btn ghost sm" id="hrsDispute" type="button"${disputeSent ? " disabled" : ""}>Dispute my hours</button> <span class="note" id="hrsMsg">${disputeSent ? "Sent. The floor will check your hours." : ""}</span></div>
     <div class="grid">
       <button class="btn" data-a="joinOpen" data-c="${myCard}">${joinOpen ? "Close" : mine.length ? "Lists" : "Join the list"}</button>${pick}
       <button class="btn qrBtn" id="qrLink"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#000" d="M2 2h8v8H2zm2 2v4h4V4zm10-2h8v8h-8zm2 2v4h4V4zM2 14h8v8H2zm2 2v4h4v-4zM5 5h2v2H5zm12 0h2v2h-2zM5 17h2v2H5zm9-3h2v2h-2zm2 2h2v2h-2zm2-2h2v2h-2zm2 2h2v2h-2zm-6 4h2v2h-2zm4 0h4v2h-4zm2-2h2v2h-2z"/></svg>QR code</button>
-      <button class="btn rwBtn" data-a="rewards" data-c="${myCard}">Rewards</button>
+      <button class="btn rwBtn" data-a="rewards" data-c="${myCard}">Rewards</button>${Object.keys(p.tReceipts || {}).length ? `<button class="btn" data-a="receipts" data-c="${myCard}">Receipts</button>` : ""}
       <button class="btn foodBtn" id="foodReq"${p.status !== "seated" || (foodAt && Date.now() - foodAt < 5 * 60000) ? " disabled" : ""}>${foodAt && Date.now() - foodAt < 5 * 60000 ? "Food service is on the way" : "Request food service"}</button>
       <button class="btn ghost" data-a="out" data-c="${myCard}" ${p.status === "out" ? "disabled" : ""}>Log out of seat</button>
       <button class="btn ghost" data-a="signOut" data-c="${myCard}">Log out</button>
@@ -1010,6 +1015,7 @@ document.addEventListener("click", e => {
   if (a === "askSeat") { askSeat(c); return; }
   if (a === "joinOpen") { joinOpen = !joinOpen; render(); return; }
   if (a === "rewards") { rwOpen = !rwOpen; rwWatch(); render(); return; }
+  if (a === "receipts") { rcOpen = !rcOpen; render(); return; }
   if (a === "joinList" || a === "leaveList") {   // the Waitlist page puts them on / takes them off
     const k = a === "joinList" ? "join" : "leave", p = get(myCard);
     state[myCard] = { ...p, [k]: [...new Set([...(p[k] || []), c])] }; render();
