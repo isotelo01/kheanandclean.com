@@ -16,7 +16,7 @@ import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc } fro
 import { POKER_GAMES } from "./pg-menu.js";
 import { SIM_PERSONA, ROSTER, DEALERS, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
-import { cashSettings, gameDay, cashDocName, newId, SAR_MIN } from "./pt-cash.js";
+import { cashSettings, gameDay, cashDocName, newId, SAR_MIN, DEALER_MAX } from "./pt-cash.js";
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";   // dealers' trays (est. cash since the last pickup)   // cash record for Title 31 (Cage page)
 
 const BASE = CASINO !== "edh" ? {} : {
@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121715;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121717;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -135,6 +135,14 @@ export function startSim(dbIn, onStatus) {
     const cash = (c, k, a, w) => { if (!(a >= 500)) return;
       const who = k === "in" && w && w.tb ? dealerName(w.tb) : "", put = amt => setDoc(cashRef(), { tx: { [newId()]: { c, n: ROSTER[c] || c, k, a: amt, at: Date.now(), by: k === "in" ? "dealer" : "cage", sim: true, ...(who ? { who } : {}), ...(w || {}) } } }, { merge: true }).catch(fail);
       if (k !== "in") { put(Math.round(a)); return; }
+      /* Over the dealer's limit ($5,000): the dealer calls the floor (a Floor call on the floor plan) and the buy-in goes through
+         the cage, not the table, so it never touches the dealer's tray. */
+      if (a > DEALER_MAX) { if (w && w.tb) setDoc(R("calls"), { ["c" + Date.now() + "b" + w.tb]: { t: +w.tb, kind: "floor", at: Date.now(), sim: true, why: "Buy-in over $" + DEALER_MAX.toLocaleString("en-US") } }, { merge: true }).catch(fail);   // the dealer calls the floor
+        setDoc(cashRef(), { tx: { [newId()]: { c, n: ROSTER[c] || c, k: "in", a: Math.round(a), at: Date.now(), by: "cage", sim: true, ...(w || {}) } } }, { merge: true }).catch(fail); log(c, "Bought in $" + Math.round(a).toLocaleString("en-US") + " at the cage (over the $" + DEALER_MAX.toLocaleString("en-US") + " table limit)", w && w.tb ? { tb: w.tb } : undefined); return; }
+      /* Smaller buy-ins: some players buy their chips at the cage first and bring them to the table (about half of poker
+         players, about 1 in 5 at table games). That never touches the dealer's tray either. */
+      { const tb = w && w.tb ? TABLES()[w.tb] : null;
+        if (Math.random() < (tb && tb.poker ? .5 : .2)) { setDoc(cashRef(), { tx: { [newId()]: { c, n: ROSTER[c] || c, k: "in", a: Math.round(a), at: Date.now(), by: "cage", sim: true, ...(w || {}) } } }, { merge: true }).catch(fail); return; } }
       let left = Math.max(500, Math.round(a / 500) * 500);
       /* A tray never goes over the Dealers page's max ($5,000 to start): before it would, the floor picks up the cash. */
       const max = cashSettings(cashSet).trayMax; let held = who ? ((dealerCash(trayTx, trayAl)[who] || {}).amt || 0) : 0;
@@ -173,11 +181,32 @@ export function startSim(dbIn, onStatus) {
     /* Poker players settle in: at least 45 minutes, most 1 to 3 hours, some up to 8 (and they don't hop tables). */
     const pokerStay = () => { const r = Math.random(); return (r < .2 ? rnd(60, 75) : r < .8 ? rnd(60, 180) : rnd(180, 480)) * MIN; };
     const pokerNew = c => { const p = state[c]; if (!p) return false; const tb = TABLES()[p.table || 1]; return !!(tb && tb.poker) && Date.now() - (p.simSeatAt || p.simPlayed || 0) < 60 * MIN; };   // poker: nobody leaves on their own in their first hour
+    /* Player accounts (the cage's Player accounts tab, playerTracker/accounts { card: { id: { k: "dep" | "wd", a, at } } }).
+       Not many people bank at the cage: about 1 player in 25 has an account, most holding $5,000 to $10,000, a couple
+       only $800 to $1,000. Only they use it: a buy-in sometimes comes out of their account, and leaving with $1,000 or
+       more they sometimes put it back in instead of taking cash. */
+    const hashOf = c => [...String(c)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
+    const HOLDERS = Object.keys(ROSTER).filter(c => hashOf(c) % 25 === 0), smallAcct = c => hashOf(c) % 4 === 0;
+    const isHolder = c => HOLDERS.includes(c);
+    let accts = {}, acctsSeeded = false;
+    function seedAccounts() {   // first time only: give each account holder their opening balance (no cash moves today)
+      if (acctsSeeded) return; acctsSeeded = true; const add = {};
+      for (const c of HOLDERS) if (!accts[c] || !Object.keys(accts[c]).length) { const id = newId() + c, a = smallAcct(c) ? Math.round(rnd(800, 1000) / 50) * 50 : Math.round(rnd(5000, 10000) / 500) * 500;
+        add[c] = { [id]: { k: "dep", a, at: Date.now() - 30 * 24 * 3600000, sim: true, note: "Opening balance" } }; accts[c] = { ...(accts[c] || {}), ...add[c] }; }
+      if (Object.keys(add).length) setDoc(R("accounts"), add, { merge: true }).catch(fail);
+    }
+    const acctBal = c => Object.values(accts[c] || {}).reduce((t, e) => t + (e && !e.void ? (e.k === "wd" ? -1 : 1) * (+e.a || 0) : 0), 0);
+    const acctMove = (c, k, a, w) => { const id = newId(), at = Date.now(), e = { k, a: Math.round(a), at, sim: true };
+      accts[c] = { ...(accts[c] || {}), [id]: e }; setDoc(R("accounts"), { [c]: { [id]: e } }, { merge: true }).catch(fail);
+      setDoc(cashRef(), { tx: { [id]: { c, n: ROSTER[c] || c, k: k === "wd" ? "out" : "in", a: Math.round(a), at, by: "cage", acct: k, sim: true, ...(w || {}) } } }, { merge: true }).catch(fail);
+      log(c, "Cage: " + (k === "wd" ? "withdrew $" + Math.round(a).toLocaleString("en-US") + " from their account" : "deposited $" + Math.round(a).toLocaleString("en-US") + " to their account")); };
     function sit(c, n, s, t) {
       const p = state[c] || { status: "out", totalMs: 0 }, T = typeOf(c), now = Date.now();
       const money = moneyIn(c, T, t);
       if (!t.poker && money.simBuy >= SAR_MIN && Math.random() < .12) { money.simQuickMin = Math.round(rnd(6, 14)); money.simQuick = now + money.simQuickMin * MIN; }   // buys in big, leaves after a few minutes
-      cash(c, "in", money.simBuy - (p.simKeep || 0), { tb: +n, sn: s });   // chips they kept when their last table closed aren't new cash
+      const need = money.simBuy - (p.simKeep || 0);
+      if (isHolder(c) && need > 0 && acctBal(c) >= need && Math.random() < .6) acctMove(c, "wd", need, { tb: +n });   // account holder: the buy-in comes out of their account
+      else cash(c, "in", need, { tb: +n, sn: s });   // chips they kept when their last table closed aren't new cash
       save(c, { ...p, ...money, simKeep: null, simPlayed: now, status: "seated", seat: s, table: +n, since: null, waitAt: null, breakAt: now, sessionMs: 0, chair: null, sim: true,
         simSit: now,   /* sits down right after logging in (next tick) */ simEnd: t.poker ? now + pokerStay() : Math.min(now + stayHours(c, T) * 60 * MIN, Math.max(now + 30 * MIN, jobCurfew(c, new Date(now)))), simNext: null, simSeatAt: now });   // work in the morning: they head home by their usual time
       log(c, "Logged in at seat " + s + ", walking to the seat", { tb: +n, sn: s });
@@ -186,7 +215,7 @@ export function startSim(dbIn, onStatus) {
     }
     function leave(c, why) { const p = state[c]; if (!p || p.status !== "seated") return;
       const keep = /^(game broke|table closed|table taken)/.test(why || "");   // the table went away: they keep their chips, no cash changes hands
-      if (p.simBuy) { if (!keep) cash(c, "out", Math.max(0, p.simBank || 0));
+      if (p.simBuy) { if (!keep) { const b = Math.max(0, p.simBank || 0); if (isHolder(c) && b >= 1000 && Math.random() < .4) acctMove(c, "dep", b, { tb: p.table }); else cash(c, "out", b); }   // account holders sometimes bank their chips
         if (p.simQuick && !keep && (p.simBank || 0) >= SAR_MIN) sarNote(c, p.simBank, "Bought in $" + p.simBuy.toLocaleString("en-US") + " at table " + (p.table || 1) + ", played about " + (p.simQuickMin || 10) + " minutes with very little action, then cashed out $" + Math.round(p.simBank).toLocaleString("en-US") + ".");
         const net = (p.simBank || 0) - p.simBuy - (p.simRebought || 0); log(c, "Cashed out $" + Math.max(0, p.simBank || 0) + " (" + (net >= 0 ? "up $" + net : "down $" + -net) + ")", { net, tb: p.table }); }
       if (!DEALERS[c]) heatSet(p.table || 1, p.seat, false);   // they get up and go: the seat's sensor goes cold
@@ -673,7 +702,7 @@ export function startSim(dbIn, onStatus) {
     }
 
     on("poc", v => state = v); on("tables", v => open = v); on("tablelist", v => tablelist = v); on("waitgames", v => games = v);
-    on("waitlist", v => wait = v); on("dealerSched", v => sched = v); on("cash", v => cashSet = v); on("simlock", v => lock = v); watchAlerts({ db: D, doc, onSnapshot, nameOf: c => ROSTER[c] || c, cb: (l, d2) => { trayTx = d2.tx || {}; trayAl = d2.alerts || {}; } }); on("guests", v => guests = v); on("rotation", v => rot = v);
+    on("accounts", v => { accts = v; seedAccounts(); }); on("waitlist", v => wait = v); on("dealerSched", v => sched = v); on("cash", v => cashSet = v); on("simlock", v => lock = v); watchAlerts({ db: D, doc, onSnapshot, nameOf: c => ROSTER[c] || c, cb: (l, d2) => { trayTx = d2.tx || {}; trayAl = d2.alerts || {}; } }); on("guests", v => guests = v); on("rotation", v => rot = v);
     on("heat", v => heatDoc = v); on("tournaments", v => tours = v); on("tclock", v => clocks = v);
     on("simPersonas", v => personaEdits = v); on("gameProfiles", v => profiles = v); on("pokerHands", v => hands = v);
     setTimeout(() => { tick(); timer = setInterval(tick, TICK); }, 4000);   // give the listeners a moment to load

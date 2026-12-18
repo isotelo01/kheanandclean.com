@@ -413,11 +413,11 @@ function draw() {
     /* Poker table: pick which poker game it's running (favorites, plus whatever it's on now). It stays until changed. */
     const favIds = pgAll().filter(id => pg.fav[id]), cur = tb.variant || "";
     const curId = pgAll().find(id => pgName(id) === cur);   // then the stakes, under the game: that game's bubbles
-    const pick = ovalGame(tb.game) ? `<div style="display:grid;gap:4px"><div class="lbl">Pick a game</div><select data-tv="${n}">
-        <option value="">${favIds.length ? "Pick a game" : "Star games in + Add a poker game"}</option>
-        ${[...new Set([...favIds.map(pgName), ...(cur ? [cur] : [])])].map(g => `<option${g === cur ? " selected" : ""}>${esc(g)}</option>`).join("")}</select>
-        ${cur ? `<div class="lbl">Pick the stakes</div><div class="bubs">${[...new Set([...(curId ? stakesFor(curId) : STAKES_NL), ...(tb.stakes ? [tb.stakes] : [])])]
-          .map(st => `<button class="bub${st === tb.stakes ? " on" : ""}" data-tstk="${n}" data-st="${st}">${st}</button>`).join("")}</div>` : ""}
+    /* The games come from the wait list's games (Floor Control), stakes and all, e.g. "2/3 No-Limit Hold'em". */
+    const wl = [...new Set(Object.values(games || {}).filter(g => g && g.name && !/tournament/i.test(g.name)).map(g => g.name))].sort(), curName = tb.variant ? (tb.stakes ? tb.stakes + " " : "") + tb.variant : "";
+    const pick = ovalGame(tb.game) ? `<div style="display:grid;gap:4px"><div class="lbl">Game</div><select data-twg="${n}">
+        <option value="">${wl.length ? "Pick a game" : "No games on the wait list yet"}</option>
+        ${[...new Set([...wl, ...(curName ? [curName] : [])])].map(g => `<option${g === curName ? " selected" : ""}>${esc(g)}</option>`).join("")}</select>
         ${tb.tourney ? `<div class="lbl">Tournament table</div><div class="btns"><button class="btn" data-ttour="${n}">End tournament table</button></div>` : ""}
         <div class="lbl">Main game / must move</div><div class="btns"><button class="btn ${tb.mainGame ? "" : "ghost"}" data-tmain="${n}">${tb.mainGame ? "Main game: On" : !tb.mustMove && autoMain(n) ? "Main game (longest running)" : "Make main game"}</button><button class="btn ${tb.mustMove ? "" : "ghost"}" data-tmm="${n}">${tb.mustMove ? "Must move: On" : "Make must move"}</button></div>
         ${tb.mustMove ? `<div class="lbl">Feeds table</div>${sameGame(n).length > 1 ? `<select data-tmmi="${n}">${sameGame(n).map(k => `<option value="${k}"${String(tb.mmInto || mainFor(n)) === k ? " selected" : ""}>Table ${k} &middot; ${esc(tblLabel(TABLES[k]))}</option>`).join("")}</select>`
@@ -618,6 +618,12 @@ const pgMenu = mountPgMenu($("pgBox"), { PGREF, GAMESREF, games: () => games, li
 $("addPg").onclick = pgMenu.toggle;
 /* A poker table's game (from the strip): saved on the table, stays until changed. */
 document.addEventListener("change", e => {
+  const wg = e.target.closest("[data-twg]");
+  if (wg) {   // a wait list game: "2/3 No-Limit Hold'em" -> stakes 2/3, game No-Limit Hold'em
+    const n = +wg.dataset.twg, m = wg.value.match(/^(\d+(?:\/\d+)+)\s+(.+)$/), stakes = m ? m[1] : "", variant = m ? m[2] : wg.value;
+    list[n] = { ...(list[n] || {}), variant, stakes }; buildTables();
+    setDoc(LISTREF, { [n]: { variant, stakes } }, { merge: true }).catch(fail); draw(); return;
+  }
   const sel = e.target.closest("[data-tv]"); if (!sel) return;
   const n = +sel.dataset.tv, v = sel.value;
   const id = pgAll().find(k => pgName(k) === v), old = (TABLES[n] || {}).stakes || "";

@@ -256,7 +256,7 @@ $("tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) setT
 const ACCREF = R("accounts");
 let accounts = {}, tours = {};
 const balOf = c => Object.values(accounts[c] || {}).reduce((x, e) => e && !e.void ? x + (e.k === "wd" ? -e.a : +e.a) : x, 0);
-const whereOf = t => t.acct ? (t.acct === "wd" ? "Account withdrawal" : "Account deposit") : t.by === "dealer" || t.tb ? "Table " + esc(t.tb || "?") + (t.sn ? ", seat " + esc(t.sn) : "") : "Cage";
+const whereOf = t => t.acct ? (t.acct === "wd" ? "Account withdrawal" : "Account deposit") : t.by === "cage" && t.tb ? "Cage (for Table " + esc(t.tb) + ")" : t.by === "dealer" || t.tb ? "Table " + esc(t.tb || "?") + (t.sn ? ", seat " + esc(t.sn) : "") : "Cage";
 function drawAcct() {
   const A = Object.keys(accounts).map(c => [c, balOf(c)]).filter(([, b]) => b).sort((a, b) => b[1] - a[1]);
   $("aTotal").textContent = usd(A.reduce((x, [, b]) => x + b, 0));
@@ -307,7 +307,23 @@ $("tGo").onclick = () => {
 const tagOf = lv => lv ? `<span class="tag ${lv}">${LEVEL_TEXT[lv]}</span>` : "";
 const txLine = ([id, t], canUndo) => `<div class="tx${t.void ? " void" : ""}"><b>${t.k === "out" ? "Out" : "In"} ${usd(t.a)}</b>
   <span class="w">${timeLabel(t.at)} &middot; ${whereOf(t)}${t.who ? " &middot; " + esc(t.who) : ""}${t.sim ? " &middot; test" : ""}${t.void ? " &middot; taken back" : ""}</span>
-  ${canUndo && !t.void ? `<button class="undo noprint" data-undo="${esc(id)}">Take back</button>` : ""}</div>`;
+  ${!t.void ? `<button class="undo noprint" data-rcpt="${esc(id)}" title="Print a receipt for the player">Receipt</button>` : ""}${canUndo && !t.void ? `<button class="undo noprint" data-undo="${esc(id)}">Take back</button>` : ""}</div>`;
+/* Receipt: a small printable slip for the player (casino, player and card, in or out, amount, where, time, cashier;
+   account moves also show the account balance). Opens in its own window and prints. */
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-rcpt]"); if (!b) return;
+  const t = (data.tx || {})[b.dataset.rcpt]; if (!t) return;
+  const kind = t.acct ? (t.acct === "wd" ? "Account withdrawal" : "Account deposit") : t.k === "out" ? "Cash out" : "Buy-in";
+  const row = (k, v) => `<tr><td>${k}</td><td style="text-align:right"><b>${v}</b></td></tr>`;
+  const w = window.open("", "_blank", "width=380,height=600"); if (!w) { alert("Allow pop-ups to print receipts."); return; }
+  w.document.write(`<!doctype html><title>Receipt</title><style>@page{size:80mm auto;margin:0}html,body{margin:0}body{width:72mm;padding:3mm 4mm;box-sizing:border-box;font:12px/1.35 system-ui,sans-serif;color:#000}td{padding:1px 0}hr{border:0;border-top:1px dashed #000}</style><body>   <!-- 80 mm thermal receipt paper -->
+    <div style="text-align:center"><b style="font-size:15px">${esc(CASINO_NAME)}</b><br>Cage receipt</div><hr>
+    <table style="width:100%;border-collapse:collapse">${row("Player", esc(t.n || nameOf(t.c)))}${row("Card", "#" + esc(t.c))}${row("Type", kind)}${row("Amount", usd(t.a))}
+    ${row("Where", whereOf(t))}${row("Date", new Date(t.at).toLocaleDateString("en-US"))}${row("Time", timeLabel(t.at))}${t.who ? row("Cashier", esc(t.who)) : ""}
+    ${t.acct ? row("Account balance", usd(balOf(t.c))) : ""}</table><hr><div style="text-align:center;font-size:12px">Receipt # ${esc(b.dataset.rcpt)}<br>Thank you</div>
+    <script>window.onload = () => { window.print(); }<\/script></body>`);
+  w.document.close();
+});
 
 /* ---- Cage tab ---- */
 function drawCage(T) {
