@@ -304,6 +304,10 @@ export const RUNNERS = {
 };
 /* 9 test floor managers. One works each shift (the first three are on the schedule, five shifts a week each; the dual
    rates above cover their days off). */
+/* Test shift managers (scheduled on the Dealer Schedule page, Shift managers tab): one a shift, the whole shift. */
+export const SHIFTMGR = { "M301": "Shift Boss Shelly", "M302": "Comp Queen Quinn", "M303": "Night Owl Nate", "M304": "Clipboard Cleo", "M305": "Walkie Talkie Walt" };
+/* General manager: on salary, not on the shift schedule (counted on the Labor page). */
+export const GM = { "G401": "Big Boss Barbara" };
 export const FLOOR = {
   "F201": "Boss Man Bennett", "F202": "Pit Boss Paula", "F203": "Comp Card Carl", "F204": "Floor Call Fiona", "F205": "Seat Open Sean",
   "F206": "Ruling Rachel",    "F207": "Table Change Tom", "F208": "Must Move Mia", "F209": "Final Say Frank"

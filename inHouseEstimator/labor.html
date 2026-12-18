@@ -45,27 +45,27 @@ tr.sub td{color:var(--gold);font-weight:700;background:rgba(227,182,74,.06)}
   <div class="bar"><button class="btn ghost sm" id="prev">&lsaquo; Week</button><span class="wk" id="wk"></span><button class="btn ghost sm" id="next">Week &rsaquo;</button>
     <a class="btn ghost sm" data-p="dealer-schedule.html" href="./dealer-schedule.html">Dealer Schedule &rsaquo;</a></div>
   <div class="big" id="big"></div>
-  <div class="rates">Pay per hour: <label>Dealers $<input id="rDealer" inputmode="decimal"></label><label>Floor $<input id="rFloor" inputmode="decimal"></label><label>Chip runners $<input id="rRunner" inputmode="decimal"></label>
+  <div class="rates">Pay per hour: <label>Dealers $<input id="rDealer" inputmode="decimal"></label><label>Floor $<input id="rFloor" inputmode="decimal"></label><label>Chip runners $<input id="rRunner" inputmode="decimal"></label><label>Shift managers $<input id="rShift" inputmode="decimal"></label><label>GM salary $<input id="rGm" inputmode="decimal"></label>
     <button class="btn sm" id="rSave">Save</button><span id="rMsg" class="note" style="margin:0"></span></div>
-  <div class="chips" id="roles"><button class="chip on" data-r="">Everyone</button><button class="chip" data-r="dealer">Dealers</button><button class="chip" data-r="floor">Floor</button><button class="chip" data-r="runner">Chip runners</button></div>
+  <div class="chips" id="roles"><button class="chip on" data-r="">Everyone</button><button class="chip" data-r="dealer">Dealers</button><button class="chip" data-r="floor">Floor</button><button class="chip" data-r="runner">Chip runners</button><button class="chip" data-r="shift">Shift managers</button><button class="chip" data-r="gm">GM</button></div>
   <div id="out"><div class="note">Loading…</div></div>
   <p class="note">From the Dealer Schedule (scheduled shifts). Overtime is time and a half: over 8 hours in a day or over 40 in a week. Dealers' tips aren't included. Tap anyone's rate to give them their own.</p>
 </div>
 <script type="module">
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
-import { DEALERS, RUNNERS, FLOOR, casinoDoc } from "./pt-people.js";
+import { DEALERS, RUNNERS, FLOOR, SHIFTMGR, GM, casinoDoc } from "./pt-people.js";
 import { db, setDoc, onSnapshot, esc, $ } from "./tourney.js";
 const doc = casinoDoc(fsDoc), SREF = doc(db, "playerTracker", "dealerSched"), LREF = doc(db, "playerTracker", "labor");
-const DEF = { dealer: 16.90, floor: 28, runner: 17.50 };   // starting rates (California minimum wage for dealers and runners)
-const ROLE = { dealer: "Dealer", floor: "Floor", runner: "Chip runner" };
+const DEF = { dealer: 16.90, floor: 28, runner: 17.50, shift: 35 }, GM_SALARY = 150000;   // starting rates (California minimum wage for dealers and runners)
+const ROLE = { dealer: "Dealer", floor: "Floor", runner: "Chip runner", shift: "Shift manager", gm: "General manager" }, ORDER = ["gm", "shift", "floor", "dealer", "runner"];
 let sched = {}, labor = {}, role = "";
 const iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 const mondayOf = d => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
 let monday = mondayOf(new Date());
 const money = v => "$" + (+v || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const hrs = h => (Math.round(h * 100) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
-const nameOf = n => DEALERS[n] || FLOOR[n] || RUNNERS[n] || n;
+const nameOf = n => DEALERS[n] || FLOOR[n] || RUNNERS[n] || SHIFTMGR[n] || GM[n] || n;
 const rateOf = (n, r) => +((labor.people || {})[n] || (labor.rates || {})[r] || DEF[r]);
 const len = sh => { const [a, b] = sh.start.split(":").map(Number), [c, d] = sh.end.split(":").map(Number); let m = c * 60 + d - (a * 60 + b); if (m <= 0) m += 1440; return m / 60; };
 
@@ -73,7 +73,8 @@ function draw() {
   const sun = new Date(monday); sun.setDate(sun.getDate() + 6);
   $("wk").textContent = monday.toLocaleDateString([], { month: "short", day: "numeric" }) + " – " + sun.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
   const R = { ...DEF, ...(labor.rates || {}) };
-  ["Dealer", "Floor", "Runner"].forEach(k => { const el = $("r" + k); if (document.activeElement !== el) el.value = R[k.toLowerCase()].toFixed(2); });
+  ["Dealer", "Floor", "Runner", "Shift"].forEach(k => { const el = $("r" + k); if (document.activeElement !== el) el.value = R[k.toLowerCase()].toFixed(2); });
+  { const el = $("rGm"); if (document.activeElement !== el) el.value = String(+labor.gmSalary || GM_SALARY); }
   const wk = (sched.weeks || {})[iso(monday)] || {}, SH = sched.shifts || {}, rows = [];
   for (const [num, days] of Object.entries(wk)) {
     if (!days) continue;
@@ -90,7 +91,10 @@ function draw() {
     }
     for (const [r, b] of Object.entries(by)) rows.push({ num, r, name: nameOf(num), rate: rateOf(num, r), own: !!(labor.people || {})[num], ...b });
   }
-  const show = rows.filter(x => !role || x.r === role).sort((a, b) => ["dealer", "floor", "runner"].indexOf(a.r) - ["dealer", "floor", "runner"].indexOf(b.r) || a.name.localeCompare(b.name));
+  /* General manager: salary, not on the shift schedule. One week's pay = salary / 52. */
+  const sal = +labor.gmSalary || GM_SALARY;
+  for (const [num, nm] of Object.entries(GM)) rows.push({ num, r: "gm", name: nm, rate: sal, own: false, shifts: 0, reg: 0, ot: 0, pay: sal / 52, salary: true });
+  const show = rows.filter(x => !role || x.r === role).sort((a, b) => ORDER.indexOf(a.r) - ORDER.indexOf(b.r) || a.name.localeCompare(b.name));
   const sum = L => L.reduce((t, x) => ({ shifts: t.shifts + x.shifts, reg: t.reg + x.reg, ot: t.ot + x.ot, pay: t.pay + x.pay }), { shifts: 0, reg: 0, ot: 0, pay: 0 });
   const all = sum(show);
   $("big").innerHTML = `<div><span>Labor this week</span><b>${money(all.pay)}</b></div><div><span>Hours</span><b>${hrs(all.reg + all.ot)}</b></div><div><span>Overtime hours</span><b class="${all.ot ? "ot" : ""}">${hrs(all.ot)}</b></div><div><span>People</span><b>${new Set(show.map(x => x.num)).size}</b></div>`;
@@ -99,7 +103,7 @@ function draw() {
   for (const x of show) {
     if (!role && x.r !== cur) { if (cur) { const s = sum(show.filter(y => y.r === cur)); h += `<tr class="sub"><td>${ROLE[cur]}s</td><td></td><td>${s.shifts}</td><td>${hrs(s.reg + s.ot)}</td><td>${hrs(s.ot)}</td><td></td><td>${money(s.pay)}</td></tr>`; } cur = x.r; }
     h += `<tr><td>${esc(x.name)}</td><td class="role">${ROLE[x.r]}</td><td>${x.shifts}</td><td>${hrs(x.reg + x.ot)}</td><td class="${x.ot ? "ot" : ""}">${x.ot ? hrs(x.ot) : "—"}</td>
-      <td><span class="rate" data-num="${esc(x.num)}" data-r="${x.r}" title="Tap to give ${esc(x.name)} their own rate">${money(x.rate)}${x.own ? " *" : ""}</span></td><td>${money(x.pay)}</td></tr>`;
+      <td>${x.salary ? `<span class="rate" data-gm="1" title="Tap to change the general manager's salary">$${Math.round(x.rate).toLocaleString("en-US")}/yr</span>` : `<span class="rate" data-num="${esc(x.num)}" data-r="${x.r}" title="Tap to give ${esc(x.name)} their own rate">${money(x.rate)}${x.own ? " *" : ""}</span>`}</td><td>${money(x.pay)}</td></tr>`;
   }
   if (!role && cur) { const s = sum(show.filter(y => y.r === cur)); h += `<tr class="sub"><td>${ROLE[cur]}s</td><td></td><td>${s.shifts}</td><td>${hrs(s.reg + s.ot)}</td><td>${hrs(s.ot)}</td><td></td><td>${money(s.pay)}</td></tr>`; }
   h += `<tr class="tot"><td>Total</td><td></td><td>${all.shifts}</td><td>${hrs(all.reg + all.ot)}</td><td>${hrs(all.ot)}</td><td></td><td>${money(all.pay)}</td></tr></table>`;
@@ -110,11 +114,14 @@ $("next").onclick = () => { monday.setDate(monday.getDate() + 7); draw(); };
 $("roles").onclick = e => { const b = e.target.closest("[data-r]"); if (!b) return; role = b.dataset.r; document.querySelectorAll("#roles .chip").forEach(c => c.classList.toggle("on", c === b)); draw(); };
 $("rSave").onclick = () => {
   const v = k => +String($("r" + k).value).replace(/[^\d.]/g, "");
-  const rates = { dealer: v("Dealer"), floor: v("Floor"), runner: v("Runner") };
-  if (Object.values(rates).some(x => !(x > 0))) { $("rMsg").textContent = "Enter all three rates."; return; }
-  setDoc(LREF, { rates }, { merge: true }).then(() => { $("rMsg").textContent = "Saved."; }, () => { $("rMsg").textContent = "Couldn't save."; });
+  const rates = { dealer: v("Dealer"), floor: v("Floor"), runner: v("Runner"), shift: v("Shift") }, gmSalary = v("Gm");
+  if (Object.values(rates).some(x => !(x > 0)) || !(gmSalary > 0)) { $("rMsg").textContent = "Enter every rate and the GM salary."; return; }
+  setDoc(LREF, { rates, gmSalary }, { merge: true }).then(() => { $("rMsg").textContent = "Saved."; }, () => { $("rMsg").textContent = "Couldn't save."; });
 };
 document.addEventListener("click", e => {
+  const g = e.target.closest(".rate[data-gm]");
+  if (g) { const v = prompt("General manager's yearly salary:", String(+labor.gmSalary || GM_SALARY)); if (v === null) return; const x = +String(v).replace(/[^\d.]/g, "");
+    if (x > 0) setDoc(LREF, { gmSalary: x }, { merge: true }).catch(() => alert("Couldn't save.")); return; }
   const t = e.target.closest(".rate[data-num]"); if (!t) return;
   const n = t.dataset.num, cur = (labor.people || {})[n];
   const v = prompt("Pay per hour for " + nameOf(n) + " (leave empty to use the " + ROLE[t.dataset.r].toLowerCase() + " rate):", cur ? cur : ""); if (v === null) return;

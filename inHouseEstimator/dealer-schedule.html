@@ -47,7 +47,7 @@ tr.cnt td.ok b{color:var(--ok)}
 <div class="wrap" style="max-width:1400px">
   <a class="back" data-p="player-tracker-hub.html" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a>
   <div class="top"><h1>Dealer Schedule</h1></div>
-  <div class="chips" id="roles" style="margin-bottom:12px"><button class="chip on" data-role="dealer">Dealers</button><button class="chip" data-role="runner">Chip runners</button><button class="chip" data-role="floor">Floor managers</button></div>
+  <div class="chips" id="roles" style="margin-bottom:12px"><button class="chip on" data-role="dealer">Dealers</button><button class="chip" data-role="runner">Chip runners</button><button class="chip" data-role="floor">Floor managers</button><button class="chip" data-role="shift">Shift managers</button></div>
   <div class="box" style="margin-bottom:14px">
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><div class="lbl" style="flex:1">Shifts</div><button class="btn sm" id="shAdd">+ New shift</button></div>
     <div class="shifts" id="shifts"></div>
@@ -63,7 +63,7 @@ tr.cnt td.ok b{color:var(--ok)}
 <script type="module">
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
-import { CASINO, DEALERS, RUNNERS, FLOOR, DUAL, casinoDoc } from "./pt-people.js";
+import { CASINO, DEALERS, RUNNERS, FLOOR, DUAL, SHIFTMGR, casinoDoc } from "./pt-people.js";
 import { db, setDoc, deleteField, sub, esc, $ } from "./tourney.js";
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
 const SREF = casinoDoc(fsDoc)(db, "playerTracker", "dealerSched");
@@ -89,12 +89,16 @@ const START = {
   /* floor managers: 1 a shift, the whole shift */
   fgrave: { role: "floor", name: "Floor Graveyard", start: "00:00", end: "08:00", color: "#c084fc", at: 31, need: 1 },
   fday:   { role: "floor", name: "Floor Day", start: "08:00", end: "16:00", color: "#E3B64A", at: 32, need: 1 },
-  fswing: { role: "floor", name: "Floor Swing", start: "16:00", end: "00:00", color: "#7dd3fc", at: 33, need: 1 } };
+  fswing: { role: "floor", name: "Floor Swing", start: "16:00", end: "00:00", color: "#7dd3fc", at: 33, need: 1 },
+  /* shift managers: 1 a shift, the whole shift */
+  mgrave: { role: "shift", name: "Shift Mgr Graveyard", start: "00:00", end: "08:00", color: "#c084fc", at: 41, need: 1 },
+  mday:   { role: "shift", name: "Shift Mgr Day", start: "08:00", end: "16:00", color: "#E3B64A", at: 42, need: 1 },
+  mswing: { role: "shift", name: "Shift Mgr Swing", start: "16:00", end: "00:00", color: "#7dd3fc", at: 43, need: 1 } };
 /* Tabs: Dealers / Chip runners. Each has its own people and its own shifts (shift.role). */
 let role = "dealer";
 /* Dual rates (dealers who also run the floor) are on both the Dealers and the Floor managers lists. */
 const dualName = d => DEALERS[d] + " (dual rate)";
-const PEOPLE = () => role === "runner" ? RUNNERS : role === "floor" ? { ...FLOOR, ...Object.fromEntries(DUAL.filter(d => DEALERS[d]).map(d => [d, dualName(d)])) }
+const PEOPLE = () => role === "runner" ? RUNNERS : role === "shift" ? SHIFTMGR : role === "floor" ? { ...FLOOR, ...Object.fromEntries(DUAL.filter(d => DEALERS[d]).map(d => [d, dualName(d)])) }
   : Object.fromEntries(Object.entries(DEALERS).map(([d, n]) => [d, DUAL.includes(d) ? dualName(d) : n]));
 let data = {}, monday = mondayOf(new Date());
 const shifts = () => data.shifts || START;
@@ -124,7 +128,7 @@ function drawGrid() {
   const opts = sel => `<option value="">Off</option>` + S.map(([id, s]) => `<option value="${esc(id)}"${id === sel ? " selected" : ""}>${esc(s.name)}</option>`).join("")
     + (sel && shifts()[sel] && !S.some(([id]) => id === sel) ? `<option value="${esc(sel)}" selected>${esc(shifts()[sel].name)}</option>` : "");   // a dual rate's shift on the other list (dealing / floor)
   const D = Object.entries(PEOPLE()).sort((a, b) => a[1].localeCompare(b[1]));
-  let h = `<tr><th class="nm">${role === "runner" ? "Chip runner" : role === "floor" ? "Floor manager" : "Dealer"}</th>${days.map(d => `<th class="${iso(d) === today ? "today" : ""}">${d.toLocaleDateString([], { weekday: "short" })}<br>${d.getMonth() + 1}/${d.getDate()}</th>`).join("")}</tr>`;
+  let h = `<tr><th class="nm">${role === "runner" ? "Chip runner" : role === "floor" ? "Floor manager" : role === "shift" ? "Shift manager" : "Dealer"}</th>${days.map(d => `<th class="${iso(d) === today ? "today" : ""}">${d.toLocaleDateString([], { weekday: "short" })}<br>${d.getMonth() + 1}/${d.getDate()}</th>`).join("")}</tr>`;
   h += D.map(([num, name]) => `<tr><td class="nm">${esc(name)} <span class="hint">#${num}</span></td>${days.map((_, i) => {
       const v = (wk[num] || {})[i] || "", s = shifts()[v];
       return `<td><select data-d="${num}" data-i="${i}" class="${v ? "" : "off"}" style="${s ? "border-color:" + esc(s.color) + ";box-shadow:inset 4px 0 0 " + esc(s.color) : ""}">${opts(v)}</select></td>`; }).join("")}</tr>`).join("");
@@ -219,6 +223,23 @@ function floorPlan(weeks, sh) {   // changes weeks in place; returns the same ro
   }
   return patch;
 }
+/* Shift managers: their three shifts (added if missing), and their rows filled in for this week and the next three
+   wherever none of them is on yet (5 days each, every shift covered every day). Runs when the page opens. */
+function fillShiftMgr() {
+  ensureShifts(); const sp = {}, patch = {}, ids = ["mgrave", "mday", "mswing"], M = Object.keys(SHIFTMGR);
+  ids.forEach(id => { if (!data.shifts[id]) { data.shifts[id] = { ...START[id] }; sp[id] = data.shifts[id]; } });
+  data.weeks = data.weeks || {};
+  for (let w = 0; w < 4; w++) {
+    const m = new Date(mondayOf(new Date())); m.setDate(m.getDate() + 7 * w); const k = iso(m), wk = data.weeks[k] = data.weeks[k] || {};
+    if (M.some(n => wk[n] && Object.keys(wk[n]).length)) continue;
+    const worked = {}; M.forEach(n => { worked[n] = 0; wk[n] = {}; });
+    for (let i = 0; i < 7; i++) ids.forEach((id, j) => {   // each day, each shift: whoever has worked the fewest days, rotating so days off move around
+      const free = M.filter(n => worked[n] < 5 && !Object.prototype.hasOwnProperty.call(wk[n], i)).sort((a, b) => worked[a] - worked[b] || ((M.indexOf(a) + w + i + j) % M.length) - ((M.indexOf(b) + w + i + j) % M.length));
+      if (free[0]) { wk[free[0]][i] = id; worked[free[0]]++; } });
+    patch[k] = {}; M.forEach(n => { patch[k][n] = wk[n]; });
+  }
+  if (Object.keys(sp).length || Object.keys(patch).length) { save({ ...(Object.keys(sp).length ? { shifts: sp } : {}), weeks: patch }); draw(); }
+}
 function seedFloor() {
   ensureShifts(); const sp = {};
   ["fgrave", "fday", "fswing"].forEach(id => { const s = { ...(data.shifts[id] || START[id]), need: 1 }; delete s.needs; data.shifts[id] = s; sp[id] = { ...s, needs: deleteField() }; });
@@ -272,7 +293,7 @@ $("rot").addEventListener("input", () => { const v = parseInt($("rot").value); i
 draw();
 let first = true;
 let subbed = false; onAuthStateChanged(getAuth(), () => { if (subbed) return; subbed = true;   // sign-in first, or the server refuses the read
-sub(SREF, v => { data = v; draw(); drawRot(); if (first) { first = false; if ((data.seedV || 0) < 9) seedSchedule(); else if ((data.floorV || 0) < 1) seedFloor(); fillEmptyWeeks(); } }, fail);
+sub(SREF, v => { data = v; draw(); drawRot(); if (first) { first = false; if ((data.seedV || 0) < 9) seedSchedule(); else if ((data.floorV || 0) < 1) seedFloor(); fillEmptyWeeks(); fillShiftMgr(); } }, fail);
 });   // test schedule v2 (staggered shifts) replaces the first test one
 </script>
 <script src="pt-logo.js"></script>
