@@ -100,3 +100,18 @@ export const sub = (ref, set, fail) => onSnapshot(ref, s => set(s.exists() ? s.d
 /* Tournament entry receipts: layout and drawing live in pt-receipt.js (the customer app uses it too). */
 export { RECEIPT_FIELDS, receiptHTML } from "./pt-receipt.js";
 export const RECEIPTREF = doc(db, "playerTracker", "tourneyReceipt");
+
+/* Level-change beep for the clock screens (Tournament Clock, Dealer Screen). Turned on/off from Live Tournament
+   Control (tclock doc: beep[tournament key], on unless set to false). Browsers only allow sound after a tap on the
+   page, so the first tap anywhere turns sound on for that screen. get() -> { level, on } for the tournament shown. */
+export function levelBeep(get) {
+  let ac = null, last = null;
+  const unlock = () => { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === "suspended") ac.resume(); } catch (e) {} };
+  document.addEventListener("pointerdown", unlock); document.addEventListener("keydown", unlock);
+  const beep = () => { if (!ac) return;
+    [0, .35, .7].forEach(d => { const o = ac.createOscillator(), g = ac.createGain(), t0 = ac.currentTime + d;
+      o.type = "square"; o.frequency.value = 880; g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(.3, t0 + .02); g.gain.exponentialRampToValueAtTime(.0001, t0 + .25);
+      o.connect(g).connect(ac.destination); o.start(t0); o.stop(t0 + .3); }); };
+  setInterval(() => { const s = get(); if (!s || s.level == null) { last = null; return; }
+    if (last !== null && s.level !== last && s.on) beep(); last = s.level; }, 500);
+}

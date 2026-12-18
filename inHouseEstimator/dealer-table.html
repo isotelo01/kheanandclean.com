@@ -1018,6 +1018,47 @@ onAuthStateChanged(getAuth(app), async u => {
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
 });
+
+/* ---- Tournament seating light: Live Tournament Control (auto seating on) asks the dealer at a full table to move one
+   player to a short table. The dealer moves them like in real life, then taps the light and picks who moved, or
+   "No one moved" to cancel. ---- */
+{
+  let mvs = [], tours = {};
+  const TCLK = doc(db, "playerTracker", "tclock"), TTOUR = doc(db, "playerTracker", "tournaments");
+  const light = document.createElement("button");
+  light.id = "seatLight"; light.hidden = true;
+  light.style.cssText = "position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:60;background:#f59e0b;color:#000;border:0;border-radius:999px;padding:12px 20px;font:800 16px system-ui;box-shadow:0 0 0 0 rgba(245,158,11,.7);animation:seatPulse 1.4s infinite";
+  const st = document.createElement("style"); st.textContent = "@keyframes seatPulse{0%{box-shadow:0 0 0 0 rgba(245,158,11,.7)}70%{box-shadow:0 0 0 18px rgba(245,158,11,0)}100%{box-shadow:0 0 0 0 rgba(245,158,11,0)}}";
+  document.head.appendChild(st); document.body.appendChild(light);
+  const mine = () => mvs.find(m => +m.fromT === +T);
+  const runPlayers = k => { const [id, date] = String(k || "").split("|"), t = tours[id]; if (!t) return {};
+    return t.repeat && t.repeat.type && t.repeat.type !== "once" ? (((t.runs || {})[date] || {}).players || {}) : (t.players || {}); };
+  const drawLight = () => { const m = mine(); light.hidden = !m; if (m) light.textContent = "Move a player to Table " + m.toT; };
+  onSnapshot(TCLK, s => { mvs = (s.exists() && s.data().seatMoves) || []; drawLight(); }, () => {});
+  onSnapshot(TTOUR, s => { tours = s.exists() ? s.data() : {}; }, () => {});
+  light.onclick = () => {
+    const m = mine(); if (!m) return;
+    const P = Object.entries(runPlayers(m.key)).filter(([, p]) => p && !p.out && String(p.seat || "").startsWith("Table " + T + ", seat "))
+      .sort((a, b) => +a[1].seat.split("seat ")[1] - +b[1].seat.split("seat ")[1]);
+    const ov = document.createElement("div");
+    ov.style.cssText = "position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:16px";
+    ov.innerHTML = `<div style="background:#172239;border-radius:16px;padding:18px;max-width:420px;width:100%;color:#fff;font:15px system-ui">
+      <b style="font-size:18px">Move one player to ${esc(m.to)}</b><div style="opacity:.75;margin:6px 0 12px">${esc(m.why || "")}. Move them, then tap who moved.</div>
+      <div style="display:flex;flex-direction:column;gap:8px;max-height:50vh;overflow:auto">${P.map(([c, p]) => `<button data-who="${esc(c)}" style="text-align:left;padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:${p.name === m.name ? "#1d4e9e" : "transparent"};color:#fff;font:600 15px system-ui">Seat ${esc(p.seat.split("seat ")[1])} &middot; ${esc(p.name || c)}</button>`).join("") || `<div style="opacity:.7">No tournament players at this table.</div>`}</div>
+      <div style="display:flex;gap:8px;margin-top:14px"><button data-x="cancel" style="flex:1;padding:12px;border-radius:10px;border:0;background:#7f1d1d;color:#fff;font:700 15px system-ui">No one moved</button><button data-x="close" style="flex:1;padding:12px;border-radius:10px;border:0;background:#374151;color:#fff;font:700 15px system-ui">Back</button></div></div>`;
+    document.body.appendChild(ov);
+    ov.onclick = e => {
+      const b = e.target.closest("button"); if (!b) { if (e.target === ov) ov.remove(); return; }
+      if (b.dataset.x === "close") return ov.remove();
+      if (b.dataset.x === "cancel") { setDoc(TCLK, { seatCancel: { [m.id]: Date.now() }, seatMoves: [] }, { merge: true }).catch(() => {}); return ov.remove(); }
+      const c = b.dataset.who; if (!c) return;
+      const [id, date] = String(m.key).split("|"), t = tours[id] || {}, rep = t.repeat && t.repeat.type && t.repeat.type !== "once";
+      setDoc(TTOUR, rep ? { [id]: { runs: { [date]: { players: { [c]: { seat: m.to } } } } } } : { [id]: { players: { [c]: { seat: m.to } } } }, { merge: true }).catch(() => alert("Not syncing with the server."));
+      setDoc(TCLK, { seatMoves: [] }, { merge: true }).catch(() => {});
+      ov.remove();
+    };
+  };
+}
 </script>
 </body>
 </html>

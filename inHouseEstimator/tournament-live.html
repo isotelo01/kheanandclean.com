@@ -55,7 +55,7 @@ import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebas
 import { db, TREF, CLOCKREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, chips, entries, left, pool, avgStack, rebuys, addons, houseTake, chipsInPlay,
   occurrences, pickDefault, view, playerPatch, keyLabel, levelsOf, levelNo, anteText, levelMs, timeLeft, fmtClock, $ } from "./tourney.js";
 import { payoutMoney, placesPaid, ord } from "./structures.js";
-import { tourTables } from "./pt-tourtables.js";
+import { tourTables, isTT } from "./pt-tourtables.js";
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
 const qs = new URLSearchParams(location.search), today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 let tours = {}, clocks = {}, roster = {}, profiles = {}, q = "", key = qs.get("t") ? qs.get("t") + "|" + (qs.get("d") || "") : "";   // key = "id|date"
@@ -86,7 +86,7 @@ const shift = d => { const c = clk(), ms = Math.max(1000, timeLeft(c, T()) + d);
 
 /* ---- page ---- */
 /* ---- Tournament tables (under the clock): shared picker, see pt-tourtables.js ---- */
-const { draw: drawTT } = tourTables(T, { fail, savePlayer: (c, v, patch) => savePlayer(c, v, patch) });
+const TTB = tourTables(T, { fail, savePlayer: (c, v, patch) => savePlayer(c, v, patch) }), drawTT = TTB.draw;
 
 function draw() {
   const a = document.activeElement; if (a && (a.id === "rin" || a.id === "q") && a.value) { drawList(); return; }
@@ -97,12 +97,14 @@ function draw() {
   if ($("players").childElementCount !== pl.length) $("players").innerHTML = pl.map(n => `<option value="${esc(n)}">`).join("");
   const t = T();
   if (!t) { $("main").innerHTML = `<p class="hint">Make a tournament in the Tournament Creator first.</p>`; return; }
-  setTimeout(drawTT, 0);   // the Tournament tables box is redrawn with the page
+  setTimeout(() => { drawTT(); drawSeating(); }, 0);   // the Tournament tables and Seating boxes are redrawn with the page
   $("main").innerHTML = `<div class="lay" style="margin-top:14px"><div>
       <div class="box"><div class="clk" id="clk"></div>
         <div class="ctl"><button class="btn ghost" data-c="lvDown">&lsaquo; Level</button><button class="btn ghost" data-c="minDown">&minus;1 min</button><button class="btn" id="go">Start</button>
-          <button class="btn ghost" data-c="minUp">+1 min</button><button class="btn ghost" data-c="lvUp">Level &rsaquo;</button></div></div>
+          <button class="btn ghost" data-c="minUp">+1 min</button><button class="btn ghost" data-c="lvUp">Level &rsaquo;</button></div>
+        <div style="text-align:center;margin-top:8px"><button class="btn sm ghost" id="beepBtn">${(clocks.beep || {})[key] === false ? "Level beep: Off" : "Level beep: On"}</button> <span class="hint">on the Clock and Dealer screens</span></div></div>
       <div class="box" style="margin-top:14px"><div class="lbl" style="margin-bottom:6px">Tournament tables</div><div id="ttbl"></div></div>
+      <div class="box" style="margin-top:14px" id="seating"></div>
       <div class="box" style="margin-top:14px"><div class="lbl" style="margin-bottom:6px">Simulate tournament</div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><input id="simN" type="range" min="40" max="100" value="${simN}" style="flex:1;min-width:140px;height:auto"><b id="simV" style="min-width:90px">${simN} players</b>
           <button class="btn ok" id="simGo">${sim ? "Running…" : "Simulate"}</button><button class="btn ghost" id="simStop">Stop</button><button class="btn ghost" id="simClr">Clear sim players</button></div>
@@ -186,6 +188,14 @@ function simBulk(players) {   // one write for many players on this date
 function simStop(msg) { if (sim) clearInterval(sim.timer); sim = null; if ($("simGo")) $("simGo").textContent = "Simulate"; if (msg) simMsg(msg); }
 function simStart() {
   const t = T(); if (!t || sim) return;
+  const signed = Object.entries(t.players || {}).filter(([, p]) => !p.out);
+  if (signed.length >= 2) {   // players already signed up: play them out in real time
+    const tabs = ttList(); if (!tabs.length) { alert("Pick the tournament tables first."); return; }
+    const c = clk(); if (!c.running) setClock({ level: c.level || 0, running: true, endsAt: Date.now() + timeLeft(c, t) });
+    sim = { real: true, hands: 0, ti: 0, addons: false, rebuyLv: +t.regLevel || 3, timer: setInterval(handStep, HAND_MS / tabs.length) };
+    autoSeat(true); drawSeating();
+    $("simGo").textContent = "Running…"; simMsg(signed.length + " players. Clock running, a hand every 3 minutes at each table. Keep this page open."); return;
+  }
   const have = Object.keys(t.players || {}).filter(c => !c.startsWith("sim"));
   const n = Math.min(simN, t.max ? Math.max(0, t.max - have.length) : simN);
   if (!n) { alert("This tournament is full."); return; }
@@ -200,12 +210,7 @@ function simStart() {
 function simStep() {
   const t = T(); if (!t) return simStop();
   const alive = Object.entries(t.players || {}).filter(([c, p]) => !p.out);
-  if (alive.length <= 1) { const w = alive[0]; setClock({ level: clk().level, running: false, left: timeLeft(clk(), t) }); 
-    /* Who got paid: each paid place, the player and the money (same payouts as the Payouts box). */
-    const n = entries(t), pp = pool(t), rows = t.payout && n && pp ? payoutMoney(n, t.payout, pp) : [], who = {};
-    Object.values(t.players || {}).forEach(p => { if (p.place) who[p.place] = p.name; }); if (w) who[1] = w[1].name;
-    const paid = []; rows.forEach(r => { for (let k = r.from; k <= r.to; k++) paid.push(ord(k) + " " + (who[k] || "?") + " $" + r.amt.toLocaleString()); });
-    return simStop((w ? "Done. " + w[1].name + " wins. " : "Done. ") + (paid.length ? "Paid: " + paid.join(" · ") : "No payout set on this tournament.")); }
+  if (alive.length <= 1) return simDone(t, alive);
   const inRebuy = levelNo(t, clk().level) <= sim.rebuyLv;
   if (t.addon && !inRebuy && !sim.addons) {   // add-ons once, when the rebuy period ends
     sim.addons = true; const up = {};
@@ -219,6 +224,149 @@ function simStep() {
   const place = alive.length; savePlayer(c, { ...p, out: Date.now(), place }, { out: Date.now(), place });
   simMsg(p.name + " busts in " + ord(place) + ". " + (place - 1) + " left.");
   if (++sim.busts % sim.every === 0) toLevel(clk().level + 1);
+}
+function simDone(t, alive) {
+  { const w = alive[0]; setClock({ level: clk().level, running: false, left: timeLeft(clk(), t) }); 
+    /* Who got paid: each paid place, the player and the money (same payouts as the Payouts box). */
+    const n = entries(t), pp = pool(t), rows = t.payout && n && pp ? payoutMoney(n, t.payout, pp) : [], who = {};
+    Object.values(t.players || {}).forEach(p => { if (p.place) who[p.place] = p.name; }); if (w) who[1] = w[1].name;
+    const paid = []; rows.forEach(r => { for (let k = r.from; k <= r.to; k++) paid.push(ord(k) + " " + (who[k] || "?") + " $" + r.amt.toLocaleString()); });
+    return simStop((w ? "Done. " + w[1].name + " wins. " : "Done. ") + (paid.length ? "Paid: " + paid.join(" · ") : "No payout set on this tournament.")); }
+}
+/* ---- Play out the players already signed up, in real time: one hand every 3 minutes at each tournament table.
+   Busts are rare while the blinds are low and come faster as the levels go up. In the rebuy period a busted player
+   rebuys: 70% take a first rebuy, 30% of those a second, then fewer each time. Seating follows the plan below
+   (alternates fill open seats, the floor never opens another table, short tables break, tables balanced). ---- */
+const HAND_MS = 180000;
+const seatOf = s => { const m = /Table (\d+), seat (\d+)/.exec(s || ""); return m ? [+m[1], +m[2]] : null; };
+const ttList = () => Object.entries(TTB.list()).filter(([, x]) => x && !x.deleted && isTT(x)).map(([n, x]) => ({ n: +n, seats: (x.seats || []).filter(st => !(x.tBlocked || []).includes(st)) })).sort((a, b) => a.n - b.n);
+function openSeats(alive, tabs) {   // free seats on the tournament tables, dealt around (seat 1 of each table, then seat 2 ...)
+  const taken = new Set(alive.map(([, p]) => p.seat)), out = [], mx = Math.max(0, ...tabs.map(T => Math.max(0, ...T.seats)));
+  for (let i = 1; i <= mx; i++) for (const T of tabs) if (T.seats.includes(i) && !taken.has("Table " + T.n + ", seat " + i)) out.push("Table " + T.n + ", seat " + i);
+  return out;
+}
+/* Seating (deterministic, so two open pages agree):
+   - alternates (in sign-up order) take open seats; with auto seating on that happens by itself;
+   - break: when everyone left fits on the other tables, it suggests breaking the shortest table (the floor taps Break);
+   - balance: when a table is 2 or more players shorter than the fullest, a player has to move from the fullest to it.
+     With auto seating on, the dealer at the full table gets a light on Dealer Control, moves a player like in real
+     life, then picks who moved (or cancels). Down to the last two tables the floor does it: no lights. */
+const nmOf = ([c, p]) => p.name || nameOf(c);
+function seatState(t) {
+  const tabs = ttList(), alive = Object.entries(t.players || {}).filter(([, p]) => !p.out), by = {};
+  alive.forEach(e => { const s = seatOf(e[1].seat); if (s && tabs.some(T => T.n === s[0])) (by[s[0]] = by[s[0]] || []).push(e); });
+  return { tabs, alive, by, used: tabs.filter(T => (by[T.n] || []).length) };
+}
+function altMoves(t) {
+  const { tabs, alive } = seatState(t); if (!tabs.length) return [];
+  const free = openSeats(alive, tabs), alt = alive.filter(([, p]) => !seatOf(p.seat)).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
+  return alt.slice(0, free.length).map((e, i) => ({ c: e[0], name: nmOf(e), from: "alternate", to: free[i], why: "Alternate" }));
+}
+/* Breaking a table: possible once everyone left fits on the other tables. Suggested: the shortest table; the floor can
+   pick any table that can break. Its players are drawn into the open seats at random. */
+function canBreak(t, n) {
+  const { alive, by, used } = seatState(t); if (used.length < 2 || !(by[n] || []).length) return false;
+  return alive.length <= used.filter(T => T.n !== n).reduce((a, T) => a + T.seats.length, 0);
+}
+function breakPlan(t, n) {   // { n, moves } for table n (default: the shortest table that can break)
+  const { alive, by, used } = seatState(t); if (used.length < 2) return null;
+  if (n == null) { const small = used.slice().sort((a, b) => by[a.n].length - by[b.n].length || b.n - a.n)[0]; n = small.n; }
+  if (!canBreak(t, n)) return null;
+  /* Spread them so the tables come out even (about the same open seats at each): each player goes to whichever table
+     is shortest right then, into one of its open seats drawn at random. */
+  const rest = used.filter(T => T.n !== n), others = alive.filter(([, p]) => { const s = seatOf(p.seat); return s && s[0] !== n; });
+  const cnt = {}, open = {}; rest.forEach(T => { cnt[T.n] = (by[T.n] || []).length; open[T.n] = openSeats(others, [T]); });
+  const moves = [], who = by[n].slice().sort(() => Math.random() - .5);
+  for (const e of who) {
+    const tgt = rest.filter(T => open[T.n].length).sort((a, b) => cnt[a.n] - cnt[b.n] || Math.random() - .5)[0]; if (!tgt) break;
+    const k = Math.floor(Math.random() * open[tgt.n].length), to = open[tgt.n].splice(k, 1)[0]; cnt[tgt.n]++;
+    moves.push({ c: e[0], name: nmOf(e), from: e[1].seat, to, why: "Table " + n + " breaks" });
+  }
+  return { n, moves };
+}
+function balancePlan(t) {   // one move from the fullest table to the shortest, when they're 2 or more apart
+  const { alive, by, used } = seatState(t); if (used.length < 2) return null;
+  const srt = used.slice().sort((a, b) => by[b.n].length - by[a.n].length || a.n - b.n), big = srt[0], low = srt[srt.length - 1];
+  if (by[big.n].length - by[low.n].length < 2) return null;
+  const to = openSeats(alive, [low])[0], mover = by[big.n].slice().sort((a, b) => seatOf(b[1].seat)[1] - seatOf(a[1].seat)[1])[0];
+  return to && mover ? { fromT: big.n, toT: low.n, to, last2: used.length <= 2, c: mover[0], name: nmOf(mover), from: mover[1].seat,
+    why: "Balance (" + by[big.n].length + " vs " + by[low.n].length + ")", id: to + "|" + alive.length } : null;
+}
+let seatLog = [];
+function applyMoves(moves) {
+  const t = T(); if (!t) return;
+  moves.forEach(m => { const p = (t.players || {})[m.c]; if (!p || p.out) return; savePlayer(m.c, { ...p, seat: m.to }, { seat: m.to });
+    seatLog.unshift(new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + " · " + m.name + ": " + m.from + " → " + m.to + " (" + m.why + ")"); });
+  seatLog = seatLog.slice(0, 8);
+}
+const autoOn = () => !!((clocks.seatAuto || {})[key]);
+function autoSeat(force) {   // alternates into open seats; force (the sim's floor person): breaks and balance moves too
+  for (let i = 0; i < 30; i++) { const t = T(); if (!t) return;
+    const a = altMoves(t); if (a.length) { applyMoves(a); continue; }
+    if (!force) return;
+    const b = breakPlan(t); if (b && b.moves.length) { applyMoves(b.moves); continue; }
+    const m = balancePlan(t); if (m) { applyMoves([m]); continue; }
+    return; }
+}
+/* The light for Dealer Control: the balance move waiting, unless cancelled or down to the last two tables. */
+let pubJ = "";
+function publishMoves(m) {
+  const v = m ? [{ id: m.id, key, fromT: m.fromT, toT: m.toT, to: m.to, name: m.name, why: m.why }] : [], j = JSON.stringify(v);
+  if (j === pubJ && j === JSON.stringify(clocks.seatMoves || [])) return; pubJ = j; clocks.seatMoves = v; setDoc(CLOCKREF, { seatMoves: v }, { merge: true }).catch(() => {});
+}
+function drawSeating() {
+  const el = $("seating"); if (!el) return; const t = T(); if (!t) return;
+  const on = autoOn(); if (on) autoSeat();
+  const alt = altMoves(t), br = breakPlan(t), bal = balancePlan(t), cancelled = bal && (clocks.seatCancel || {})[bal.id];
+  publishMoves(on && bal && !bal.last2 && !cancelled ? bal : null);
+  const row = (title, sub, btn) => `<div class="row"><div class="nm"><b>${title}</b><div class="hint">${sub}</div></div>${btn}</div>`;
+  let body = "";
+  if (alt.length) body += row(alt.length + (alt.length === 1 ? " alternate" : " alternates") + " to seat", alt.map(m => esc(m.name) + " → " + esc(m.to)).join("<br>"), `<button class="btn sm" data-sq="alt">Seat</button>`);
+  if (br) { const can = seatState(t).used.filter(T => canBreak(t, T.n)).map(T => T.n);
+    body += row("A table can break", "Suggested: Table " + br.n + " (shortest). Its players are drawn into open seats at random. Or pick another table:",
+      `<div style="display:flex;gap:6px;flex-wrap:wrap">${can.map(n => `<button class="btn sm${n === br.n ? "" : " ghost"}" data-brk="${n}">Break ${n}</button>`).join("")}</div>`); }
+  if (bal) body += row("Move a player: Table " + bal.fromT + " → Table " + bal.toT, esc(bal.why) + " &middot; open seat " + esc(bal.to) + (on && !bal.last2 ? (cancelled ? " &middot; dealer cancelled" : " &middot; light on at Table " + bal.fromT + "'s Dealer Control") : " &middot; suggested: " + esc(bal.name)), `<button class="btn sm" data-sq="bal">Move ${esc(bal.name.split(/\s+/)[0])}</button>`);
+  el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><div class="lbl" style="flex:1">Seating</div>
+      <button class="btn sm ${on ? "ok" : "ghost"}" id="autoSeat">Auto seating: ${on ? "On" : "Off"}</button></div>
+    ${body || `<div class="hint">Tables are balanced.</div>`}
+    <div class="hint" style="margin-top:6px">${on ? "On: alternates take open seats by themselves; when a table gets 2 short, the dealer at the full table gets a light to move a player (the last two tables are the floor's)." : "Off: moves are only suggested here."}</div>
+    ${seatLog.length ? `<div class="hint" style="margin-top:8px">${seatLog.map(esc).join("<br>")}</div>` : ""}`;
+}
+document.addEventListener("click", e => {
+  if (e.target.id === "beepBtn") { const on = (clocks.beep || {})[key] === false; clocks.beep = { ...(clocks.beep || {}), [key]: on };
+    setDoc(CLOCKREF, { beep: { [key]: on } }, { merge: true }).catch(fail); e.target.textContent = "Level beep: " + (on ? "On" : "Off"); return; }
+  if (e.target.id === "autoSeat") { const on = !autoOn(); clocks.seatAuto = { ...(clocks.seatAuto || {}), [key]: on };
+    setDoc(CLOCKREF, { seatAuto: { [key]: on } }, { merge: true }).catch(fail); drawSeating(); return; }
+  const bk = e.target.closest("[data-brk]");
+  if (bk) { const t = T(), b = t && breakPlan(t, +bk.dataset.brk); if (b && confirm("Break Table " + b.n + "? Its " + b.moves.length + " players get new seats drawn at random.")) { applyMoves(b.moves); simMsg && simMsg("Table " + b.n + " broke: " + b.moves.map(m => m.name + " → " + m.to).join(", ")); } drawSeating(); return; }
+  const q = e.target.closest("[data-sq]"); if (!q) return; const t = T(); if (!t) return;
+  if (q.dataset.sq === "alt") applyMoves(altMoves(t));
+
+  if (q.dataset.sq === "bal") { const m = balancePlan(t); if (m) applyMoves([m]); }
+  drawSeating();
+});
+function handStep() {
+  const t = T(); if (!t) return simStop();
+  const alive = Object.entries(t.players || {}).filter(([, p]) => !p.out);
+  if (alive.length <= 1) return simDone(t, alive);
+  const lv = levelNo(t, clk().level), inRebuy = lv <= sim.rebuyLv;
+  if (t.addon && !inRebuy && !sim.addons) { sim.addons = true; const up = {};
+    alive.forEach(([c, p]) => { if (Math.random() < .6) up[c] = { ...p, a: (p.a || 0) + 1 }; }); simBulk(up); simMsg("Add-ons taken: " + Object.keys(up).length); }
+  const tabs = ttList(), by = {};
+  alive.forEach(e => { const s = seatOf(e[1].seat); if (s) (by[s[0]] = by[s[0]] || []).push(e); });
+  const live = tabs.filter(T => (by[T.n] || []).length >= 2);
+  if (!live.length) { autoSeat(true); drawSeating(); return; }
+  const T0 = live[sim.ti++ % live.length], at = by[T0.n]; sim.hands++;
+  /* Bust chance this hand: low while the blinds are small, climbing about 30% a level; fewer players, fewer busts. */
+  const pBust = Math.min(.6, .02 * Math.pow(1.3, Math.max(0, lv - 1))) * (at.length / 9);
+  if (Math.random() >= pBust) { simMsg("Hand " + sim.hands + " at Table " + T0.n + ", level " + lv + ". " + alive.length + " left."); return; }
+  const [c, p] = at[Math.floor(Math.random() * at.length)], r = p.r || 0;
+  const want = r === 0 ? .7 : r === 1 ? .3 : .3 * Math.pow(.5, r - 1);   // 70% first rebuy, 30% of those a second, then tapering
+  if (t.rebuy && inRebuy && Math.random() < want && !(+t.rebuyMax > 0 && r >= +t.rebuyMax)) {
+    savePlayer(c, { ...p, r: r + 1 }, { r: r + 1 }); simMsg(p.name + " busts and rebuys (" + (r + 1) + (r ? " rebuys" : " rebuy") + ")."); return; }
+  const place = alive.length; savePlayer(c, { ...p, out: Date.now(), place }, { out: Date.now(), place });
+  simMsg(p.name + " busts in " + ord(place) + " at Table " + T0.n + ". " + (place - 1) + " left.");
+  setTimeout(() => { autoSeat(true); drawSeating(); }, 50);   // the sim's floor person seats and moves players
 }
 document.addEventListener("click", e => {
   if (e.target.id === "simGo") simStart();
@@ -234,7 +382,7 @@ document.addEventListener("click", e => {
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "rin") signup(); });
 $("pick").onchange = () => { simStop(); key = $("pick").value; q = ""; draw(); };
 draw();
-sub(TREF, v => { tours = v; draw(); }, fail); sub(CLOCKREF, v => { clocks = v; drawClock(); });
+sub(TREF, v => { tours = v; draw(); }, fail); sub(CLOCKREF, v => { clocks = v; drawClock(); drawSeating(); });
 sub(ROSTREF, v => { roster = v; }); sub(PROFREF, v => { profiles = v; });
 </script>
 </body>
