@@ -24,7 +24,7 @@ const PLAN_AT = n => ({ 1: { x: 40, y: 30 }, 2: { x: 350, y: 30 }, 3: { x: 660, 
 
 /* getT: the tournament being shown (or null). onSeat(n, seat): a seat on a tournament table was tapped.
    seatInfo(n, seat) -> { name, sel }: what to show in a seat. onList: called with the raw table list on each change. */
-export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, seatInfo, savePlayer, breakOrder, fail = () => alert("Not syncing with the server.") } = {}) {
+export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, seatInfo, savePlayer, breakOrder, dcLink, fail = () => alert("Not syncing with the server.") } = {}) {
   let tlist = {}, plan = {}, tabs = {}, poc = {}, flashT = [], more = false, bom = false, shut = false, blkN = 5;   // bom: Break order switch on
   /* Who's in a seat, from the tournament's sign-ups (Live Control uses this; Sign-ups passes its own). */
   if (!seatInfo) seatInfo = (n, st) => { const t = getT(), want = "Table " + n + ", seat " + st;
@@ -78,6 +78,8 @@ export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, se
     /* Small badge in the table's bottom-right corner; it flashes when this table is about to break (breakOrder.soon()). */
     const [bx, by] = halfMoon(x) ? [146, 66] : [160, 80], soonN = breakOrder && breakOrder.soon ? breakOrder.soon() : null;
     if (bo >= 0) s += `<g pointer-events="none"${+soonN === +n ? ' class="ttSoon"' : ""}><circle cx="${bx}" cy="${by}" r="12" fill="#f97316" stroke="#000" stroke-width="1.5"/><text x="${bx}" y="${by + 5}" font-size="14" font-weight="900" text-anchor="middle" fill="#000">${bo + 1}</text></g>`;
+    /* Dealer Control button on each tournament table (Live Control): opens that table's Dealer Control. */
+    if (dcLink && tt) { const [dx, dy] = halfMoon(x) ? [22, 4] : [18, 10]; s += `<a href="${dcLink(n)}" data-ttdc="${n}"><rect x="${dx}" y="${dy}" width="40" height="22" rx="6" fill="#0b1220" stroke="#facc15" stroke-width="1.5"/><text x="${dx + 20}" y="${dy + 15.5}" font-size="12" font-weight="800" text-anchor="middle" fill="#facc15">DC</text></a>`; }
     return `<g class="${fl}" transform="translate(${pos.x} ${pos.y}) translate(100 91) rotate(${pos.rot || 0}) scale(${pos.scale || 1}) translate(-100 -91)"${busy ? ' opacity=".55"' : ""}>${s}</g>`;
   }
   function draw() {
@@ -136,6 +138,7 @@ export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, se
   });
   document.addEventListener("pointercancel", () => { if (drag && drag.ghost) drag.ghost.remove(); drag = null; });
   document.addEventListener("click", e => {
+    if (e.target.closest && e.target.closest("[data-ttdc]")) return;   // the DC button is a plain link
     if (Date.now() - justDragged < 400 && e.target.closest("[data-tseat]")) return;   // the drop isn't a tap
     if (e.target.closest("[data-ttmore]")) { more = !more; draw(); return; }
     const ba = e.target.closest("[data-ttblkall]");
