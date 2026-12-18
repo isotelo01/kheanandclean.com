@@ -162,6 +162,23 @@ a.bub{text-decoration:none;display:inline-block}
 #lyBar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 body:not(.lyMode) #lyBar .lyOnly{display:none!important}   /* layout picking lives on the Floor Layout Creator (hub), not on the everyday page */
 #lyBar select{padding:5px 8px;font-size:14px}
+/* Free layouts (made on the Floor Layout Creator): every widget sits where it was put, at the size it was given. */
+body.free .wrap{position:relative}
+body.free .hdr{display:contents}
+body.free .fw{position:absolute!important;min-height:0!important;margin:0!important;contain:none!important;box-sizing:border-box}
+body.free .fw.board{transform:none}body.free .fw.board>.wdg{transform:none}
+body.free .hl.fw{overflow:auto}
+.lyChrome{position:absolute;z-index:40;border:2px dashed var(--gold);border-radius:12px;pointer-events:none;box-sizing:border-box}
+.lyChrome .grip{pointer-events:auto;position:absolute;left:0;right:0;top:0;height:30px;background:rgba(227,182,74,.92);color:#000;font:700 14px system-ui,sans-serif;
+  display:flex;align-items:center;gap:8px;padding:0 6px 0 10px;border-radius:9px 9px 0 0;cursor:move;touch-action:none}
+.lyChrome .grip b{flex:1}.lyChrome .grip button{background:#000;color:#fff;border:0;border-radius:6px;width:26px;height:24px;font-size:16px;cursor:pointer}
+.lyChrome .rsz{pointer-events:auto;position:absolute;right:-2px;bottom:-2px;width:26px;height:26px;background:var(--gold);border-radius:6px 0 10px 0;cursor:nwse-resize;touch-action:none}
+body.lyDrag iframe{pointer-events:none}
+body.lyMode.free .fw{padding-top:36px!important}   /* room for the gold bar while laying out */
+body.free .wdg[data-w="floor"].rot iframe{position:absolute;flex:none;transform-origin:center}   /* turned floor plan (Rotate on its bar) */
+#lyTop{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#lyTop[hidden]{display:none}
+#lyEmpty{color:rgba(255,255,255,.55);font-size:18px;padding:60px 0;text-align:center}
 #lyModal{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px}
 #lyModal[hidden]{display:none}
 #lyModal .in{background:#0b1220;border:1px solid var(--gold);border-radius:14px;padding:16px;width:min(420px,94vw);display:grid;gap:10px}
@@ -190,7 +207,8 @@ body:not(.lyMode) #lyBar .lyOnly{display:none!important}   /* layout picking liv
 <div class="wrap">
   <!-- Layout: which widgets this screen shows. Each floor person can make their own and name it. -->
   <div id="lyBar"><span class="lyOnly" style="display:contents"><span class="wlbl" style="margin:0">Layout</span><select id="lySel" aria-label="Layout"></select>
-    <button class="btn ghost sm" id="lyEdit" type="button">Edit</button><button class="btn ghost sm" id="lyNew" type="button">+ New layout</button></span>
+    <button class="btn ghost sm" id="lyEdit" type="button">Edit</button><button class="btn ghost sm" id="lyNew" type="button">+ New layout</button>
+    <span id="lyTop" hidden><span class="wlbl" style="margin:0 0 0 10px">Add</span><span id="lyAdds" style="display:contents"></span><button class="btn ghost sm" id="lyDelF" type="button" style="color:var(--bad);border-color:var(--bad)">Delete layout</button></span></span>
     <a class="btn ghost sm" id="alBub" href="./floor-alerts.html" style="position:relative;text-decoration:none">Alerts<span id="alCount" hidden style="position:absolute;top:-8px;right:-8px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#ef4444;color:#fff;font:700 13px/22px Arial,Helvetica,sans-serif;text-align:center"></span></a></div>
   <div id="lyModal" hidden><div class="in"><b id="lyTitle" style="color:var(--gold);font-size:18px"></b><div id="lyBody" style="display:grid;gap:10px"></div></div></div>
   <!-- Header area: title, favorites and the add-a-name form on the left; the floor plan in the top-right corner of the page. -->
@@ -242,6 +260,7 @@ body:not(.lyMode) #lyBar .lyOnly{display:none!important}   /* layout picking liv
   </div>
   <div class="wdg" data-w="floor"><div class="fopen"><a class="btn ghost sm" href="./floor.html" target="_blank">Open &rsaquo;</a></div><iframe id="floorFrame" title="Floor plan"></iframe></div>
   </div>
+  <div id="lyEmpty" hidden>Blank layout. Add widgets from the menu at the top.</div>
   <div id="pgBox" hidden></div>   <!-- the Games menu (pg-menu.js, same as the Floor page) -->
   <!-- The game lists, underneath. -->
   <div class="board" id="board"></div>
@@ -966,7 +985,86 @@ function applyLayout(){
   const shown = order.filter(k => w.has(k));
   hdr.style.display = shown.length ? "" : "none";
   hdr.style.gridTemplateColumns = shown.length === 4 ? "" : shown.map(k => COLS[k]).join(" ");   // the widgets left spread out to fill the row
+  if (layOf(layId).free) { $("lyEdit").hidden = true; hdr.style.display = ""; $("board").style.display = w.has("board") ? "" : "none"; }
+  placeFree();
 }
+/* ---- Free layouts: { name, free: 1, w: [ids], box: { id: { x, y, w, h } } } in page pixels (1600 wide). On the
+   Floor Layout Creator each widget gets a gold bar to drag it, a corner to size it and an X to take it off; the Add menu
+   at the top puts widgets on. Other screens show it the same way, without the bars. ---- */
+const FREE_DEF = { form: [0, 0, 380, 560], dealers: [390, 0, 380, 560], promos: [780, 0, 380, 560], floor: [1170, 0, 430, 560], board: [0, 570, 1600, 420] };
+const freeEl = k => k === "form" ? document.querySelector(".hdr .hl") : k === "board" ? $("board") : document.querySelector(`.hdr > .wdg[data-w="${k}"]`);
+let lyDragging = false;
+function placeFree() {
+  const l = layOf(layId), free = !!(l && l.free), edit = free && document.body.classList.contains("lyMode");
+  document.body.classList.toggle("free", free);
+  document.querySelectorAll(".lyChrome").forEach(c => c.remove());
+  WIDGETS.forEach(([k]) => { const el = freeEl(k); if (!el) return; el.classList.toggle("fw", free); if (!free) { ["left", "top", "width", "height"].forEach(p => el.style[p] = ""); } });
+  $("lyTop").hidden = !edit; $("lyEmpty").hidden = !(edit && !(l.w || []).length);
+  if (!free) { const fe = freeEl("floor"); if (fe) turnFloor(fe, 0); return; }
+  const top = $("lyBar").offsetTop + $("lyBar").offsetHeight + 10 + (edit && !(l.w || []).length ? 0 : 0);
+  let bottom = 0;
+  WIDGETS.forEach(([k, nm]) => {
+    const el = freeEl(k); if (!el) return;
+    const on = (l.w || []).includes(k); el.style.display = on ? "" : "none"; if (!on) return;
+    const b = (l.box || {})[k] || { x: FREE_DEF[k][0], y: FREE_DEF[k][1], w: FREE_DEF[k][2], h: FREE_DEF[k][3] };
+    Object.assign(el.style, { left: b.x + "px", top: top + b.y + "px", width: b.w + "px", height: b.h + "px" });
+    bottom = Math.max(bottom, b.y + b.h);
+    if (k === "floor") turnFloor(el, b.rot || 0);
+    if (!edit) return;
+    const c = document.createElement("div"); c.className = "lyChrome"; c.dataset.k = k;
+    Object.assign(c.style, { left: b.x + "px", top: top + b.y + "px", width: b.w + "px", height: b.h + "px" });
+    c.innerHTML = `<div class="grip"><b>&#10303; ${esc(nm)}</b><span class="hint" style="color:#000">${b.w} &times; ${b.h}</span>${k === "floor" ? `<button type="button" data-lyrot="1" title="Turn the floor plan" style="width:auto;padding:0 8px;font-size:13px">&#10227; ${b.rot || 0}&deg;</button>` : ""}<button type="button" data-lyx="${k}" title="Take it off">&times;</button></div><div class="rsz" title="Drag to size"></div>`;
+    document.querySelector(".wrap").appendChild(c);
+  });
+  document.querySelector(".wrap").style.minHeight = top + bottom + 20 + "px";
+  if (edit) $("lyAdds").innerHTML = WIDGETS.filter(([k]) => k !== "form" && !(l.w || []).includes(k)).map(([k, nm]) => [k, k === "board" ? "Wait list" : k === "promos" ? "Active players" : k === "dealers" ? "Rotation" : nm]).map(([k, nm]) => `<button class="btn sm" type="button" data-lyadd="${k}">+ ${esc(nm)}</button>`).join("") || '<span class="hint">All widgets are on.</span>';
+}
+/* Floor plan turned 90/180/270 degrees: the frame is laid out the other way round and turned to fill the box. */
+function turnFloor(el, rot) {
+  const f = $("floorFrame"); el.classList.toggle("rot", !!rot);
+  if (!rot) { ["width", "height", "left", "top", "transform"].forEach(p => f.style[p] = ""); return; }
+  const cs = getComputedStyle(el), W = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), H = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  const side = rot % 180 !== 0, fw = side ? H : W, fh = side ? W : H;
+  Object.assign(f.style, { width: fw + "px", height: fh + "px", left: parseFloat(cs.paddingLeft) + (W - fw) / 2 + "px", top: parseFloat(cs.paddingTop) + (H - fh) / 2 + "px", transform: `rotate(${rot}deg)` });
+}
+function saveFree(id) { const l = layouts[id]; if (l) setDoc(LAYREF, { [id]: { name: l.name, free: 1, w: l.w || [], box: l.box || {} } }, { merge: true }).catch(fail); }
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-lyadd]"), x = e.target.closest("[data-lyx]"), rt = e.target.closest("[data-lyrot]"), l = layouts[layId];
+  if (!l || !l.free || (!a && !x && !rt)) return;
+  if (rt) { const d = FREE_DEF.floor, b = { ...((l.box || {}).floor || { x: d[0], y: d[1], w: d[2], h: d[3] }) }; b.rot = ((b.rot || 0) + 90) % 360;
+    l.box = { ...(l.box || {}), floor: b }; saveFree(layId); applyLayout(); return; }
+  if (a) {   // goes under what's already on the page
+    const k = a.dataset.lyadd, d = FREE_DEF[k], low = Math.max(0, ...(l.w || []).map(j => { const b = (l.box || {})[j]; return b ? b.y + b.h + 10 : 0; }));
+    if (k === "board") {   // the Wait list comes with its Add to wait list box, side by side
+      l.w = [...(l.w || []).filter(j => j !== "form" && j !== "board"), "form", "board"];
+      l.box = { ...(l.box || {}), form: { x: 0, y: low, w: 380, h: 560 }, board: { x: 390, y: low, w: 1210, h: 560 } };
+    } else { l.w = [...(l.w || []), k]; l.box = { ...(l.box || {}), [k]: { x: 0, y: low, w: d[2], h: d[3] } }; }
+  } else { const j0 = x.dataset.lyx, pair = j0 === "form" || j0 === "board" ? ["form", "board"] : [j0]; l.w = (l.w || []).filter(j => !pair.includes(j)); }   // X on either takes off both
+  saveFree(layId); applyLayout();
+});
+document.addEventListener("pointerdown", e => {
+  const g = e.target.closest(".lyChrome .grip"), rz = e.target.closest(".lyChrome .rsz");
+  if ((!g && !rz) || e.target.closest("[data-lyx],[data-lyrot]")) return;
+  const c = e.target.closest(".lyChrome"), k = c.dataset.k, l = layouts[layId]; if (!l) return;
+  e.preventDefault(); lyDragging = true; document.body.classList.add("lyDrag");
+  const z = parseFloat(document.body.style.zoom) || 1, sx = e.clientX, sy = e.clientY;
+  const b0 = { ...((l.box || {})[k] || { x: FREE_DEF[k][0], y: FREE_DEF[k][1], w: FREE_DEF[k][2], h: FREE_DEF[k][3] }) }, el = freeEl(k), top = parseFloat(c.style.top) - b0.y;
+  const snap = v => Math.round(v / 10) * 10;
+  const mv = ev => {
+    const dx = (ev.clientX - sx) / z, dy = (ev.clientY - sy) / z, b = { ...b0 };
+    if (g) { b.x = Math.max(0, Math.min(1600 - b.w, snap(b0.x + dx))); b.y = Math.max(0, snap(b0.y + dy)); }
+    else { b.w = Math.max(200, Math.min(1600 - b.x, snap(b0.w + dx))); b.h = Math.max(150, snap(b0.h + dy)); }
+    l.box = { ...(l.box || {}), [k]: b };
+    [el, c].forEach(n => Object.assign(n.style, { left: b.x + "px", top: top + b.y + "px", width: b.w + "px", height: b.h + "px" }));
+    const sz = c.querySelector(".hint"); if (sz) sz.innerHTML = b.w + " &times; " + b.h;
+    if (k === "floor" && b.rot) turnFloor(el, b.rot);
+  };
+  const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+    lyDragging = false; document.body.classList.remove("lyDrag"); saveFree(layId); applyLayout(); };
+  addEventListener("pointermove", mv); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+});
+$("lyDelF").onclick = () => { const l = layouts[layId]; if (!l || !confirm("Delete the layout \"" + l.name + "\"?")) return;
+  const id = layId; delete layouts[id]; pickLayout("all"); setDoc(LAYREF, { [id]: deleteField() }, { merge: true }).catch(fail); };
 function pickLayout(id){ layId = id; try { localStorage.setItem("ptLayout", id); } catch (e) {} applyLayout(); }
 function editLayout(id){
   const l = id ? layOf(id) : { name: "", w: WIDGETS.map(x => x[0]) };
@@ -989,7 +1087,17 @@ function editLayout(id){
 }
 $("lySel").onchange = e => pickLayout(e.target.value);
 $("lyEdit").onclick = () => editLayout(layId);
-$("lyNew").onclick = () => editLayout(null);
+$("lyNew").onclick = () => {   // a new layout starts as a blank page: name it (Save 1, Save 2...), Enter, then add widgets from the top menu
+  let k = 1; while (Object.values(layouts).some(l => l && l.name === "Save " + k)) k++;
+  $("lyTitle").textContent = "New layout";
+  $("lyBody").innerHTML = `<input type="text" id="lyName" maxlength="40" value="Save ${k}" autocomplete="off"><div class="hint" id="lyErr" style="color:var(--bad)"></div>
+    <div style="display:flex;gap:8px"><button class="btn sm" id="lySave" type="button">Start</button><button class="btn ghost sm" id="lyCancel" type="button">Cancel</button></div>`;
+  $("lyModal").hidden = false; const inp = $("lyName"); inp.focus(); inp.select();
+  const go = () => { const name = inp.value.trim(); if (!name) { $("lyErr").textContent = "Give it a name."; return; }
+    const key = "L" + Date.now().toString(36); layouts[key] = { name, free: 1, w: [], box: {} }; $("lyModal").hidden = true; saveFree(key); pickLayout(key); };
+  $("lySave").onclick = go; inp.onkeydown = e => { if (e.key === "Enter") go(); };
+  $("lyCancel").onclick = () => { $("lyModal").hidden = true; };
+};
 if (new URLSearchParams(location.search).has("layout")) document.body.classList.add("lyMode");   // Floor Layout Creator (from the hub)
 applyLayout();
 
@@ -1012,7 +1120,7 @@ onAuthStateChanged(getAuth(app), u => {
   on(REF, v => state = v); on(doc(db, "playerTracker", "guests"), v => guests = v); on(ROTREF, v => rot = Array.isArray(v.order) ? v.order.filter(d => DEALERS[d]) : []); on(GIVEREF, v => given = v); on(AVAILREF, v => avail = v); on(PROMREF, v => promos = v); on(WAITREF, v => wait = v); on(GAMESREF, v => games = v); on(TBLREF, v => tables = v); on(LISTREF, v => tlist = v); on(PGREF, setPg);
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
-  onSnapshot(LAYREF, snap => { layouts = snap.exists() ? snap.data() : {}; applyLayout(); }, () => {});   // the casino's saved layouts
+  onSnapshot(LAYREF, snap => { if (lyDragging) return; layouts = snap.exists() ? snap.data() : {}; applyLayout(); }, () => {});   // the casino's saved layouts
   setInterval(draw, 30000);   // keep the wait times ticking
   /* Must move pop-ups: newest on top, three at a time; the X clears it. */
   onSnapshot(MMREF, snap => {
