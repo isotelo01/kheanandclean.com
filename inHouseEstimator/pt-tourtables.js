@@ -24,8 +24,8 @@ const PLAN_AT = n => ({ 1: { x: 40, y: 30 }, 2: { x: 350, y: 30 }, 3: { x: 660, 
 
 /* getT: the tournament being shown (or null). onSeat(n, seat): a seat on a tournament table was tapped.
    seatInfo(n, seat) -> { name, sel }: what to show in a seat. onList: called with the raw table list on each change. */
-export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, seatInfo, savePlayer, fail = () => alert("Not syncing with the server.") } = {}) {
-  let tlist = {}, plan = {}, tabs = {}, poc = {}, flashT = [], more = false, shut = false, blkN = 5;
+export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, seatInfo, savePlayer, breakOrder, fail = () => alert("Not syncing with the server.") } = {}) {
+  let tlist = {}, plan = {}, tabs = {}, poc = {}, flashT = [], more = false, bom = false,   // bom: Break order switch on shut = false, blkN = 5;
   /* Who's in a seat, from the tournament's sign-ups (Live Control uses this; Sign-ups passes its own). */
   if (!seatInfo) seatInfo = (n, st) => { const t = getT(), want = "Table " + n + ", seat " + st;
     const e = t && Object.values(t.players || {}).find(v => v && !v.out && v.seat === want);
@@ -70,6 +70,12 @@ export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, se
       s += dSeat(100, 0);   // dealer behind the flat rail
     }
     const fl = flashT.includes(+n) ? (flashT[1] === +n ? "ttShort" : "ttFrom") : "";   // balance: the short table flashes, and the one to move from
+    /* Break order: a big numbered badge (1, 2, 3 ...) on the tables in the order they'll break. */
+    const bo = breakOrder ? breakOrder.get().map(Number).indexOf(+n) : -1;
+    /* The next table to break (first on the list still a tournament table) glows orange, pulsing. */
+    const nextB = breakOrder ? breakOrder.get().map(Number).find(k => isTT(merged()[k] || {})) : null;
+    if (nextB === +n) s = `<rect class="ttNext" x="-6" y="${halfMoon(x) ? -14 : 0}" width="212" height="${halfMoon(x) ? 132 : 124}" rx="40" fill="none" stroke="#f97316" stroke-width="7"/>` + s;
+    if (bo >= 0) s += `<g pointer-events="none"><circle cx="170" cy="20" r="22" fill="#f97316" stroke="#000" stroke-width="2"/><text x="170" y="29" font-size="26" font-weight="900" text-anchor="middle" fill="#000">${bo + 1}</text></g>`;
     return `<g class="${fl}" transform="translate(${pos.x} ${pos.y}) translate(100 91) rotate(${pos.rot || 0}) scale(${pos.scale || 1}) translate(-100 -91)"${busy ? ' opacity=".55"' : ""}>${s}</g>`;
   }
   function draw() {
@@ -87,9 +93,9 @@ export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, se
     const sum = on.length ? on.length + (on.length === 1 ? " table" : " tables") + ", " + seats + " seats" + (t ? " &middot; " + entries(t) + " signed up" : "") : "No tournament tables yet";
     if (shut) { el.innerHTML = `<div style="display:flex;align-items:center;gap:8px"><span class="hint" style="flex:1">${sum}${on.length ? " &middot; Tables " + on.map(([n]) => n).join(", ") : ""}</span><button class="btn ghost sm" data-ttshut>Show tables</button></div>`; return; }
     if (!document.getElementById("ttFlashCss")) { const st = document.createElement("style"); st.id = "ttFlashCss";
-      st.textContent = "@keyframes ttF{0%,100%{opacity:1}50%{opacity:.25}} .ttShort > g:first-of-type rect:nth-child(2),.ttShort > g:first-of-type path:nth-child(2){animation:ttF 1s infinite} .ttFrom > g:first-of-type rect:nth-child(2),.ttFrom > g:first-of-type path:nth-child(2){animation:ttF 1s infinite .5s}";
+      st.textContent = "@keyframes ttN{0%,100%{opacity:.25}50%{opacity:1}} .ttNext{animation:ttN 1.6s ease-in-out infinite;filter:drop-shadow(0 0 8px #f97316)} @keyframes ttF{0%,100%{opacity:1}50%{opacity:.25}} .ttShort > g:first-of-type rect:nth-child(2),.ttShort > g:first-of-type path:nth-child(2){animation:ttF 1s infinite} .ttFrom > g:first-of-type rect:nth-child(2),.ttFrom > g:first-of-type path:nth-child(2){animation:ttF 1s infinite .5s}";
       document.head.appendChild(st); }
-    el.innerHTML = P.length ? `<div style="display:flex;justify-content:flex-end;margin-bottom:6px"><button class="btn ghost sm" data-ttshut>Hide tables</button></div><div style="position:relative"><svg viewBox="${vb}" style="width:100%;max-height:70vh;display:block;background:rgba(255,255,255,.03);border-radius:12px">${P.map(([n, x]) => tableSVG(n, x)).join("")}</svg>
+    el.innerHTML = P.length ? `<div style="display:flex;justify-content:flex-end;gap:6px;margin-bottom:6px">${breakOrder ? `<button class="btn sm ${bom ? "ok" : "ghost"}" data-ttbom>Break order: ${bom ? "On" : "Off"}</button>` : ""}<button class="btn ghost sm" data-ttshut>Hide tables</button></div>${bom ? `<div class="hint" style="margin-bottom:6px">Tap the tournament tables in the order they'll break (1, 2, 3...). Tap one again to take it off. Turn the switch off when done.</div>` : ""}<div style="position:relative"><svg viewBox="${vb}" style="width:100%;max-height:70vh;display:block;background:rgba(255,255,255,.03);border-radius:12px">${P.map(([n, x]) => tableSVG(n, x)).join("")}</svg>
       ${half.length ? `<button class="btn ghost sm" data-ttmore style="position:absolute;top:8px;right:8px" title="${more ? "Hide half-moon tables" : "Show half-moon tables (7 seats max)"}">${more ? "&minus;" : "+"}</button>` : ""}</div>
       ${on.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px"><span class="hint">Every table:</span><select data-ttblkn>${Array.from({ length: Math.max(...on.map(([, x]) => (x.seats || []).length || 9)) }, (_, i) => `<option value="${i + 1}"${blkN === i + 1 ? " selected" : ""}>Seat ${i + 1}</option>`).join("")}</select>
         <button class="btn sm ghost" data-ttblkall="1">Close</button><button class="btn sm ghost" data-ttblkall="0">Open</button></div>` : ""}
@@ -140,6 +146,7 @@ export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, se
       draw(); if (onList) onList(tlist);
       if (busy.length) alert("Seat " + blkN + " has someone in it at " + busy.join(", ") + ": left open there.");
       return; }
+    if (e.target.closest("[data-ttbom]")) { bom = !bom; draw(); return; }
     if (e.target.closest("[data-ttshut]")) { shut = !shut; try { localStorage.setItem("ptTTshut", shut ? "1" : "0"); } catch (x) {} draw(); return; }
     /* A seat: someone in it -> the page's seat tools; empty -> one tap closes it (red), another opens it.
        (Sign-ups: with a name typed in, tapping an open seat signs them up into it.) */
@@ -152,6 +159,8 @@ export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, se
       tlist = { ...tlist, [n]: { ...(tlist[n] || {}), tBlocked: nb } }; draw(); if (onList) onList(tlist);
       setDoc(LISTDOC, { [n]: { tBlocked: nb } }, { merge: true }).catch(fail); return; }
     const b = e.target.closest("[data-tt]"); if (!b) return;
+    if (bom && breakOrder) { const n0 = +b.dataset.tt; if (!isTT(merged()[n0] || {})) return;   // break order mode: tap = add / take off the list
+      const cur = breakOrder.get().map(Number); breakOrder.set(cur.includes(n0) ? cur.filter(k => k !== n0) : [...cur, n0]); draw(); return; }
     const n = b.dataset.tt, x = merged()[n] || {}, tg = halfMoon(x) && x.game !== "Poker";
     if (!isTT(x) && tabs[n] && tabs[n].open) { alert("Table " + n + " is running a game. Close it on Floor Control first, then make it a tournament table."); return; }
     const v = isTT(x) ? { tourney: deleteField(), simTourney: deleteField(), variant: x.prevVariant || "", stakes: x.prevStakes || "", prevVariant: deleteField(), prevStakes: deleteField(),

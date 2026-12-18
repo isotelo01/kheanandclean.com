@@ -1166,6 +1166,18 @@ onAuthStateChanged(getAuth(app), async u => {
 import("./pt-swipe.js").then(({ swipeTo }) => swipeTo({ dir: -1,
   skip: () => !$("modal").hidden,   // not while a seat menu is open
   url: () => TB && (TB.tourney || /tournament/i.test(TB.variant || "")) ? "./tournament-dealer.html?back=" + T + "&casino=" + encodeURIComponent(CASINO) : "" }));
+
+/* Table break alert: big screen with where each player goes when Live Control breaks this table. */
+import("./pt-breakalert.js").then(({ breakAlert }) => breakAlert({
+  watch: cb => onSnapshot(doc(db, "playerTracker", "tclock"), s => cb(s.exists() ? s.data() : {}), () => {}),
+  table: () => T,
+  nameOf: (c, k) => (brkP(k)[c] || {}).name || nameOf(c),
+  isOut: (c, k) => !!(brkP(k)[c] || {}).out,
+  bust: (c, k) => { const [id, d] = String(k).split("|"), t = tours[id] || {}, rep = !!(t.repeat && t.repeat.type && t.repeat.type !== "once"), P = brkP(k);
+    if (!P[c] || P[c].out) return; const place = Object.values(P).filter(x => x && !x.out).length, v = { out: Date.now(), place, bt: T };
+    P[c] = { ...P[c], ...v };   // keep the local copy in step
+    setDoc(doc(db, "playerTracker", "tournaments"), rep ? { [id]: { runs: { [d]: { players: { [c]: v } } } } } : { [id]: { players: { [c]: v } } }, { merge: true }).catch(fail); } }));
+function brkP(k) { const [id, d] = String(k).split("|"), t = tours[id] || {}; return t.repeat && t.repeat.type && t.repeat.type !== "once" ? (((t.runs || {})[d] || {}).players || {}) : (t.players || {}); }
 </script>
 </body>
 </html>
