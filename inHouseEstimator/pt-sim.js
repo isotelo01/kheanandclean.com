@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121722;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121723;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -774,6 +774,16 @@ export function startSim(dbIn, onStatus) {
         if (order.length > need + 1 && now - (rot.lastEO || 0) > 20 * MIN && !Object.keys(T).some(n => T[n].tourney)) {
           const pick = order.filter(dn => times[dn] && !(state[dn] && state[dn].status === "seated" && players(state[dn].table || 1).length && Math.random() < .5)).sort((a, b) => times[a].st - times[b].st || Math.random() - .5)[0];   // came in at the same time: a random one goes
           if (pick) { offD(pick, "EO"); rot.lastEO = now; setDoc(R("rotation"), { lastEO: now }, { merge: true }).catch(fail); } }
+        /* The floor sets the rotation so dealers get a break every 3 tables: down the list it goes table, table, table,
+           break (each push moves everyone one spot down). Only redone when some dealer would deal more than 3 tables
+           in a row and there are break dealers to put in between. */
+        { const sp = dn => { const q = state[dn] || {}; return q.status === "seated" && isOpen(q.table || 1) ? "T" : q.status === "break" && !q.redBrk ? "B" : ""; };
+          const live = order.filter(dn => sp(dn)), seq = live.map(sp).join("");
+          if (live.length > 3 && seq.includes("B") && /TTTT/.test(seq + seq)) {
+            const Ts = live.filter(dn => sp(dn) === "T"), Bs = live.filter(dn => sp(dn) === "B"), rest = order.filter(dn => !sp(dn)), out = [];
+            while (Ts.length) { out.push(...Ts.splice(0, 3)); if (Bs.length) out.push(Bs.shift()); }
+            order.length = 0; order.push(...out, ...Bs, ...rest);
+          } }
         if (order.join() !== (rot.order || []).join()) { rot = { ...rot, order }; setDoc(R("rotation"), { order }, { merge: true }).catch(fail); } }
 
       /* Rotation (Waitlist page Dealers box): the dealers on the tables in table order, then on-shift dealers on break.
