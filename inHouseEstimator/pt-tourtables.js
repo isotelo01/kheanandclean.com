@@ -25,7 +25,7 @@ const PLAN_AT = n => ({ 1: { x: 40, y: 30 }, 2: { x: 350, y: 30 }, 3: { x: 660, 
 /* getT: the tournament being shown (or null). onSeat(n, seat): a seat on a tournament table was tapped.
    seatInfo(n, seat) -> { name, sel }: what to show in a seat. onList: called with the raw table list on each change. */
 export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, seatInfo, savePlayer, breakOrder, fail = () => alert("Not syncing with the server.") } = {}) {
-  let tlist = {}, plan = {}, tabs = {}, poc = {}, flashT = [], more = false, bom = false,   // bom: Break order switch on shut = false, blkN = 5;
+  let tlist = {}, plan = {}, tabs = {}, poc = {}, flashT = [], more = false, bom = false, shut = false, blkN = 5;   // bom: Break order switch on
   /* Who's in a seat, from the tournament's sign-ups (Live Control uses this; Sign-ups passes its own). */
   if (!seatInfo) seatInfo = (n, st) => { const t = getT(), want = "Table " + n + ", seat " + st;
     const e = t && Object.values(t.players || {}).find(v => v && !v.out && v.seat === want);
