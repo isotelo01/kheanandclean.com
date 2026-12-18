@@ -14,8 +14,10 @@ export const TABLE_GAMES = { tg_bj: "Blackjack", tg_bac: "Baccarat", tg_3cp: "Th
 const LIMIT_IDS = ["lhe", "lo", "o8"];
 export const STAKES_NL = ["1/2", "1/3", "2/3", "2/5", "5/10"];
 const STAKES_LIMIT = ["1/3", "4/8", "6/12", "12/24"];
-export const pg = { fav: {}, custom: {}, stakes: {}, hide: {} };   // stakes: { gameId: ["1/2/5/10", ...] } your own blinds; hide: built-in stakes removed
-export const setPg = v => { pg.fav = v.fav || {}; pg.custom = v.custom || {}; pg.stakes = v.stakes || {}; pg.hide = v.hide || {}; };
+export const pg = { fav: {}, custom: {}, stakes: {}, hide: {}, tcustom: {} };   // tcustom: this casino's own table games { id: { name, at } }   // stakes: { gameId: ["1/2/5/10", ...] } your own blinds; hide: built-in stakes removed
+export const setPg = v => { pg.fav = v.fav || {}; pg.custom = v.custom || {}; pg.stakes = v.stakes || {}; pg.hide = v.hide || {}; pg.tcustom = v.tcustom || {}; };
+/* Table games: the stock ones (in the package, every casino) plus this casino's own (casino exclusive, e.g. Blackjack X). */
+export const tableGames = () => ({ ...TABLE_GAMES, ...Object.fromEntries(Object.entries(pg.tcustom || {}).filter(([, v]) => v && v.name).map(([id, v]) => [id, v.name])) });
 export const pgName = id => POKER_GAMES[id] || (pg.custom[id] && pg.custom[id].name) || "";
 const isLimit = id => LIMIT_IDS.includes(id) || (!POKER_GAMES[id] && /\blimit\b/i.test(pgName(id)) && !/(no|pot)[- ]limit/i.test(pgName(id)));
 export const stakesFor = id => [...(isLimit(id) ? STAKES_LIMIT : STAKES_NL).filter(x => !(pg.hide[id] || []).includes(x)), ...(pg.stakes[id] || [])];
@@ -44,7 +46,8 @@ export function mountPgMenu(box, { PGREF, GAMESREF, games, listFor, fail, after,
     <div data-pane="poker"><div class="lbl">Favorites</div><div data-pgfav></div>
       <div class="lbl">All poker games</div><div data-pgall></div>
       <div style="display:flex;gap:8px;margin:10px 0 0"><input data-pgnew placeholder="Write in your own poker game" autocomplete="off" style="flex:1;min-width:0"><button class="btn sm" data-pgadd>Add</button></div></div>
-    <div data-pane="table" hidden><div data-tgall></div></div>`;
+    <div data-pane="table" hidden><div data-tgall></div>
+      <div style="display:flex;gap:8px;margin:10px 0 0"><input data-tgnew placeholder="Write in your own table game (e.g. Blackjack X)" autocomplete="off" style="flex:1;min-width:0"><button class="btn sm" data-tgadd>Add</button></div></div>`;
   const q = s => box.querySelector(s);
   let stakeFor = "";   // game whose "+" (add your own blinds) box is open
   const startList = (name, table) => {   // started by hand: shows even with no table open
@@ -77,8 +80,9 @@ export function mountPgMenu(box, { PGREF, GAMESREF, games, listFor, fail, after,
     q("[data-pgfav]").innerHTML = favs.length ? favs.map(row).join("") : `<div class="hint" style="margin:4px 0">Tap a star to add a favorite.</div>`;
     q("[data-pgall]").innerHTML = all.map(row).join("");
     if (stakeFor && pg.fav[stakeFor]) q("[data-pgfav]").querySelectorAll("[data-stkin]").forEach(el => el.closest("span").remove());   // one box (the full list)
-    q("[data-tgall]").innerHTML = Object.entries(TABLE_GAMES).map(([id, nm]) => `<div class="pg">${star(id)}<span>${esc(nm)}</span>
-      <div class="bubs"><button class="bub${listFor(nm) ? " on" : ""}" data-tgstart="${esc(id)}">${listFor(nm) ? "List open" : "Start list"}</button></div></div>`).join("");
+    q("[data-tgall]").innerHTML = Object.entries(tableGames()).map(([id, nm]) => `<div class="pg">${star(id)}<span>${esc(nm)}${TABLE_GAMES[id] ? "" : ` <span class="hint" style="font-size:11px">(this casino)</span>`}</span>
+      <div class="bubs"><button class="bub${listFor(nm) ? " on" : ""}" data-tgstart="${esc(id)}">${listFor(nm) ? "List open" : "Start list"}</button></div>
+      ${TABLE_GAMES[id] ? "" : `<button class="x" data-tgdel="${esc(id)}" title="Remove">&times;</button>`}</div>`).join("");
     const si = q("[data-stkin]"); if (si) { si.value = typed; if (hadFocus || !typed) si.focus(); si.onkeydown = e => { if (e.key === "Enter") addStake(stakeFor); if (e.key === "Escape") { stakeFor = ""; draw(); } }; }
   }
   /* "+" on a game's row: type your own blinds, 2 to 4 numbers like 1/2 or 1/2/5/10. It becomes a bubble. */
@@ -102,6 +106,10 @@ export function mountPgMenu(box, { PGREF, GAMESREF, games, listFor, fail, after,
     if (tab) { box.querySelectorAll("[data-pgtab]").forEach(b => b.classList.toggle("on", b === tab));
       box.querySelectorAll("[data-pane]").forEach(p => p.hidden = p.dataset.pane !== tab.dataset.pgtab); return; }
     if (t.closest("[data-pgadd]")) { addPgGame(); return; }
+    if (t.closest("[data-tgadd]")) { addTgGame(); return; }
+    const tgd = t.closest("[data-tgdel]");
+    if (tgd) { const id = tgd.dataset.tgdel, nm = (pg.tcustom[id] || {}).name || ""; if (!confirm("Remove " + nm + " from this casino's table games?")) return;
+      delete pg.tcustom[id]; delete pg.fav[id]; setDoc(PGREF, { tcustom: { [id]: deleteField() }, fav: { [id]: deleteField() } }, { merge: true }).catch(fail); draw(); return; }
     const st = t.closest("[data-star]"), go = t.closest("[data-pgstart]"), del = t.closest("[data-pgdel]"), tg = t.closest("[data-tgstart]");
     const so = t.closest("[data-stkopen]"), sa = t.closest("[data-stkadd]"), sd = t.closest("[data-stkdel]");
     if (so) { stakeFor = so.dataset.stkopen; draw(); return; }
@@ -112,7 +120,7 @@ export function mountPgMenu(box, { PGREF, GAMESREF, games, listFor, fail, after,
       if (on) pg.fav[id] = true; else delete pg.fav[id];
       setDoc(PGREF, { fav: { [id]: on ? true : deleteField() } }, { merge: true }).catch(fail);
     } else if (go) toggleList(go.dataset.stake + " " + pgName(go.dataset.pgstart));   // e.g. "1/2 No-Limit Hold'em"
-    else if (tg) toggleList(TABLE_GAMES[tg.dataset.tgstart], true);
+    else if (tg) toggleList(tableGames()[tg.dataset.tgstart], true);
     else if (del) {
       const id = del.dataset.pgdel; delete pg.custom[id]; delete pg.fav[id];
       setDoc(PGREF, { custom: { [id]: deleteField() }, fav: { [id]: deleteField() } }, { merge: true }).catch(fail);
@@ -146,6 +154,14 @@ export function mountPgMenu(box, { PGREF, GAMESREF, games, listFor, fail, after,
     inp.value = ""; draw();
   };
   q("[data-pgnew]").onkeydown = e => { if (e.key === "Enter") addPgGame(); };
+  /* Your own table game: this casino only (saved with this casino's games). */
+  const addTgGame = () => {
+    const inp = q("[data-tgnew]"), name = inp.value.trim().slice(0, 40); if (!name) { inp.focus(); return; }
+    if (Object.values(tableGames()).some(n => n.toLowerCase() === name.toLowerCase())) { inp.value = ""; return; }
+    const id = "tgc" + Date.now(); pg.tcustom[id] = { name, at: Date.now() };
+    setDoc(PGREF, { tcustom: { [id]: pg.tcustom[id] } }, { merge: true }).catch(fail); inp.value = ""; draw();
+  };
+  q("[data-tgnew]").onkeydown = e => { if (e.key === "Enter") addTgGame(); };
   return { draw, toggle: () => { box.hidden = !box.hidden; draw(); } };
 }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
