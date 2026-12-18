@@ -1,6 +1,6 @@
 /* Player Tracker test people, shared by every Player Tracker page (player-tracker, players, dealers,
    dealer-table, floor, waitlist). All made up.
-   - 300 test players, card numbers 100001-100300 (100201-100300 added Dec 2026, mostly Park West and Capitol regulars), each with a full profile (fake 555-01xx phone,
+   - 1,300 test players, card numbers 100001-101300 (100201-100300 added Dec 2026, mostly Park West and Capitol regulars; 100301-101300 added Dec 18 2026), each with a full profile (fake 555-01xx phone,
      example.com email, birthday, notes). The first 10 are the original test players.
    - 10 test dealers. Each dealer's four-digit number is their ID and what they enter on the
      Dealers page keypad to log in. */
@@ -27,14 +27,15 @@ const NOTES = ["Likes seat 1.", "Prefers end seats.", "Regular on weekends.", "U
 const pad = (n, w) => String(n).padStart(w, "0");
 
 export const ROSTER = {}, TEST_PHONES = {}, TEST_INFO = {};
-export const TEST_COUNT = 300;
+export const TEST_COUNT = 1300;   // 100301-101300 added Dec 18 2026 (1,000 more)
 for (let i = 1; i <= TEST_COUNT; i++) {
   const c = String(100000 + i);
   let name;
   if (i <= 10) name = FIRST10[i - 1];
   else { const k = i - 11; name = FIRSTS[k % FIRSTS.length] + " " + LASTS[(k * 7 + Math.floor(k / FIRSTS.length)) % LASTS.length]; }
   ROSTER[c] = name;
-  TEST_PHONES[c] = i <= 10 ? PHONES10[i - 1] : (i <= 100 ? "530" : i <= 200 ? "707" : "559") + "55501" + pad(i % 100, 2);
+  TEST_PHONES[c] = i <= 10 ? PHONES10[i - 1] : i <= 300 ? (i <= 100 ? "530" : i <= 200 ? "707" : "559") + "55501" + pad(i % 100, 2)
+    : ["916", "279", "209", "925", "510", "408", "415", "650", "661", "760"][Math.floor((i - 301) / 100)] + "55501" + pad(i % 100, 2);   // the 1,000 added: their own area codes, so no phone repeats
   const [f, ...l] = name.toLowerCase().replace(/[^a-z ]/g, "").split(" ");
   TEST_INFO[c] = {
     email: f + "." + (l.join("") || "player") + i + "@example.com",

@@ -148,7 +148,7 @@ body:not(.moving) .ptbl:not(.floorc):not(.chips):not(.svc):hover{filter:drop-sha
 </head>
 <body style="visibility:hidden">
 <div class="wrap">
-  <div class="top"><a class="btn ghost sm" href="./player-tracker-hub.html">&lsaquo; Back</a><h1>Floor Plan</h1>
+  <div class="top"><a class="btn ghost sm" href="./player-tracker-hub.html">&lsaquo; Back</a><h1 id="fpTitle">Floor Plan</h1>
     <button class="btn ghost" id="addTG" style="margin-left:auto">Add table game to wait list</button>
     <a class="btn" href="./waitlist.html" target="_blank">Open Waitlist &rsaquo;</a></div>
   <!-- A wait list for a table game (poker lists build off the open tables; table games are added here). -->
@@ -157,11 +157,12 @@ body:not(.moving) .ptbl:not(.floorc):not(.chips):not(.svc):hover{filter:drop-sha
     <datalist id="tgGames"><option>Blackjack</option><option>Baccarat</option><option>Three Card Poker</option><option>Ultimate Texas Hold'em</option><option>Pai Gow</option></datalist>
     <button class="btn" id="tgAdd">Add list</button></div>
   <div class="warn" id="warn">Not syncing with the server.</div>
+  <div id="roomBar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0"></div>
   <div class="cols">
     <main>
       <h2>Floor plan</h2>
       <p class="hint">Tap a table's felt to open or close it; tap its number for its details. To move tables, tap Edit table position on floor.
-        <a href="./measure.html?building=1" class="btn ghost sm" style="margin-left:6px">Edit building shape</a>
+        <a href="./measure.html?building=1" id="bldLink" class="btn ghost sm" style="margin-left:6px">Edit building shape</a>
         <button class="btn ghost sm" id="moveMode" style="margin-left:4px">Edit table position on floor</button>
         <button class="btn sm" id="addTbl" style="margin-left:4px">+ Add a table</button>
         <button class="btn sm" id="addPg" style="margin-left:4px">+ Add a poker game</button></p>
@@ -196,6 +197,10 @@ import { pg, setPg, pgName, pgAll, stakesFor, STAKES_NL, mountPgMenu } from "./p
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 /* Inside the Waitlist page (?embed). PLAN_ROT turns the whole plan (0 = as drawn; 90 = a quarter turn clockwise). */
 const EMBED = new URLSearchParams(location.search).has("embed"), PLAN_ROT = 0;
+/* Rooms: each room (or floor) of the casino has its own Floor Plan window, floor.html?room=<id>; "main" is the main floor.
+   A table's room is tablelist[n].room (blank = main). Rooms: playerTracker/rooms { id: { name, at } }. */
+const ROOM = (new URLSearchParams(location.search).get("room") || "main").replace(/[^a-z0-9_-]/gi, "").slice(0, 30) || "main";
+const inRoom = tb => ((tb && tb.room) || "main") === ROOM;
 const BASE_W = 1600;   // big-screen layout width: a smaller screen shrinks the whole page, same proportions
 function fitTurn() {   // upright screen: turn the Floor page sideways so it's always landscape (not inside the Waitlist)
   if (EMBED || window.self !== window.top) return;   // inside Floor Control: never turn sideways
@@ -229,7 +234,8 @@ const PGREF = doc(db, "playerTracker", "pokergames");    // poker games list: { 
 const makingList = new Set();   // lists being made for open tables (so a redraw doesn't make two)
 /* What a table is called: a poker table with a game picked shows stakes + game, e.g. "1/2 No-Limit Hold'em". */
 const tblLabel = tb => tb.tourney ? "Tournament" : tb.variant ? (tb.stakes ? tb.stakes + " " : "") + tb.variant : tb.game;
-const BLDREF = doc(db, "playerTracker", "building");      // building outline drawn with the room measurer's sketch tool (feet)
+const BLDREF = doc(db, "playerTracker", ROOM === "main" ? "building" : "building_" + ROOM), ROOMSREF = doc(db, "playerTracker", "rooms");
+let rooms = {};      // building outline drawn with the room measurer's sketch tool (feet)
 const FT_PX = 16;   // floor plan units per foot (a table with its chairs is about 12 ft across)
 
 /* Same tables, test roster and dealers as the other Player Tracker pages. */
@@ -247,7 +253,7 @@ function buildTables() {   // tables 1-5, changed by the floor's edits, plus add
     if (!t) continue;
     if (t.deleted) { delete T[n]; continue; }
     const b = BASE_TABLES[n] || {}, seats = Array.isArray(t.seats) ? t.seats : b.seats;
-    if ((t.game || b.game) && seats) T[n] = { game: t.game || b.game, seats, shape: t.shape || b.shape || "half", variant: t.variant || "", stakes: t.stakes || "", mustMove: !!t.mustMove, mmInto: t.mmInto || "", mainGame: !!t.mainGame, tourney: !!t.tourney, label: t.label || "" };
+    if ((t.game || b.game) && seats) T[n] = { game: t.game || b.game, seats, shape: t.shape || b.shape || "half", variant: t.variant || "", stakes: t.stakes || "", mustMove: !!t.mustMove, mmInto: t.mmInto || "", mainGame: !!t.mainGame, tourney: !!t.tourney, label: t.label || "", room: t.room || "" };
   }
   TABLES = T;
 }
@@ -373,6 +379,24 @@ function tSeated(n) {
     for (const p of Object.values(P)) { const m = p && !p.out && re.exec(p.seat || ""); if (m && +m[1] === +n) out[+m[2]] = { name: p.name, tourney: true }; } }
   return out;
 }
+/* Rooms bar: this window's room, a button to open each other room in its own window, and + Add room. */
+function drawRooms() {
+  const R = [["main", "Main floor"], ...Object.entries(rooms).filter(([, r]) => r && r.name).sort((a, b) => (a[1].at || 0) - (b[1].at || 0)).map(([id, r]) => [id, r.name])];
+  const cur = (R.find(x => x[0] === ROOM) || [ROOM, ROOM])[1];
+  $("fpTitle").textContent = ROOM === "main" ? "Floor Plan" : "Floor Plan · " + cur; if (ROOM !== "main") document.title = cur + " · Floor Plan";
+  $("bldLink").href = "./measure.html?building=1" + (ROOM === "main" ? "" : "&room=" + encodeURIComponent(ROOM));
+  if (EMBED) return;
+  $("roomBar").innerHTML = `<span class="hint">Rooms:</span>` + R.map(([id, nm]) => id === ROOM ? `<span class="btn sm" style="pointer-events:none">${esc(nm)}</span>`
+      : `<a class="btn sm ghost" href="./floor.html?room=${encodeURIComponent(id)}" target="fp_${esc(id)}">${esc(nm)} &#8599;</a>`).join("") + `<button class="btn sm ghost" id="addRoom">+ Add room</button>`;
+}
+document.addEventListener("click", e => {
+  if (e.target.id !== "addRoom") return;
+  const nm = (prompt("Name the room or floor (e.g. Poker Room, High Limit, 2nd floor):") || "").trim().slice(0, 30); if (!nm) return;
+  const id = nm.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "room" + Date.now();
+  if (id === "main" || rooms[id]) { alert("There's already a room called that."); return; }
+  rooms[id] = { name: nm, at: Date.now() }; setDoc(ROOMSREF, { [id]: rooms[id] }, { merge: true }).catch(fail); drawRooms();
+  window.open("./floor.html?room=" + encodeURIComponent(id), "fp_" + id);   // the new room opens in its own window
+});
 function draw() {
   if (loaded.size < NEED) return;
   try { drawPromos(); } catch (e) { console.error("promos", e); }   // a promo problem never stops the floor (or a table pop-up closing)
@@ -390,9 +414,9 @@ function draw() {
               return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="rgba(227,182,74,.7)" stroke-width="4" stroke-linecap="round"/>`; }).join("");
     vbW = Math.max(vbW, (Math.max(...xs) - mx) * FT_PX + 40); vbH = Math.max(vbH, (Math.max(...ys) - my) * FT_PX + 40);
   }
-  for (const n of Object.keys(TABLES)) { const q = plan[n] || PLAN_DEFAULT[n]; vbW = Math.max(vbW, q.x + 230); vbH = Math.max(vbH, q.y + 210); }
+  for (const n of Object.keys(TABLES).filter(k => inRoom(TABLES[k]))) { const q = plan[n] || PLAN_DEFAULT[n]; vbW = Math.max(vbW, q.x + 230); vbH = Math.max(vbH, q.y + 210); }
   if (!planDrag) $("plan").setAttribute("viewBox", PLAN_ROT ? `0 0 ${Math.round(vbH)} ${Math.round(vbW)}` : `0 0 ${Math.round(vbW)} ${Math.round(vbH)}`);
-  if (!planDrag) $("plan").innerHTML = (PLAN_ROT ? `<g transform="translate(${Math.round(vbH)} 0) rotate(90)">` : "<g>") + bld + Object.entries(TABLES).map(([n, tb]) => {
+  if (!planDrag) $("plan").innerHTML = (PLAN_ROT ? `<g transform="translate(${Math.round(vbH)} 0) rotate(90)">` : "<g>") + bld + Object.entries(TABLES).filter(([, tb]) => inRoom(tb)).map(([n, tb]) => {   // this room's tables only
     n = +n;
     const on = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && (p.table || 1) === n);
     const dealer = on.find(([c]) => DEALERS[c]);
@@ -467,6 +491,7 @@ function draw() {
       panelFor = n;
       $("tpEdit").innerHTML = `<div class="sec" id="tpForm" hidden>
           <div class="lbl">Table label</div><input id="eLabel" maxlength="16" value="${esc(tb.label || "")}" placeholder="${n}"><input id="eNum" type="hidden" value="${n}">
+          <div class="lbl">Room</div><select id="eRoom">${[["main", "Main floor"], ...Object.entries(rooms).filter(([, r]) => r && r.name).map(([id, r]) => [id, r.name])].map(([id, nm]) => `<option value="${esc(id)}"${(tb.room || "main") === id ? " selected" : ""}>${esc(nm)}</option>`).join("")}</select>
           <div class="lbl">Game</div><select id="eGame">${[...new Set(["Poker", "Blackjack", "Baccarat", "Three Card Poker", "Ultimate Texas Hold'em", "Pai Gow", tb.game].filter(Boolean))].map(g => `<option${g === tb.game ? " selected" : ""}>${esc(g)}</option>`).join("")}</select>
           <div class="lbl">Seats</div><select id="eSeats">${[5, 6, 7, 8, 9, 10].map(k => `<option${k === tb.seats.length ? " selected" : ""}>${k}</option>`).join("")}</select>
           <div class="btns" style="display:flex"><button class="btn ghost" data-ta="del" style="color:var(--bad);border-color:var(--bad)">Delete table</button>
@@ -713,7 +738,7 @@ function saveTableEdit(n) {
   const lost = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && (p.table || 1) === n && p.seat && !seats.includes(p.seat));
   if (lost.length) { say("Seat " + lost.map(([, p]) => p.seat).join(", ") + " is taken. Move " + (lost.length > 1 ? "them" : "that player") + " first."); return; }
   const label = (($("eLabel") || {}).value || "").trim().slice(0, 16);   // blank = just its number
-  const t = { ...TABLES[n], game, seats, deleted: false, label }, w = {};
+  const room = (($("eRoom") || {}).value || "main"), t = { ...TABLES[n], game, seats, deleted: false, label, room: room === "main" ? "" : room }, w = {};
   /* A table game (Baccarat, Blackjack ...): it goes back to being just that game, with no poker game, stakes or must move left on it. */
   const STRIP = ["variant", "stakes", "mustMove", "mmInto", "mainGame"], strip = !ovalGame(game);
   if (strip) STRIP.forEach(k => delete t[k]);
@@ -746,7 +771,7 @@ $("tGame").oninput = () => { const o = ovalGame($("tGame").value); $("tShape").v
 $("tCreate").onclick = () => {
   const game = $("tGame").value.trim(); if (!game) { $("tGame").focus(); return; }
   const n = Math.max(0, ...Object.keys(TABLES).map(Number)) + 1, count = +$("tSeats").value;
-  const t = { game: game.slice(0, 40), seats: Array.from({ length: count }, (_, i) => i + 1), shape: $("tShape").value, deleted: false };
+  const t = { game: game.slice(0, 40), seats: Array.from({ length: count }, (_, i) => i + 1), shape: $("tShape").value, deleted: false, ...(ROOM !== "main" ? { room: ROOM } : {}) };   // added to this room
   list[n] = t; buildTables();
   setDoc(LISTREF, { [n]: t }, { merge: true }).catch(fail);
   $("tGame").value = ""; $("addTblBox").hidden = true; selT = n; draw();
@@ -838,6 +863,7 @@ onAuthStateChanged(getAuth(app), u => {
   on(LISTREF, v => { list = v; buildTables(); if (selT && !TABLES[selT]) selT = 0; });
   on(PGREF, setPg);
   on(BLDREF, v => { try { building = v.sketch ? JSON.parse(v.sketch) : null; } catch (e) { building = null; } });
+  on(ROOMSREF, v => { rooms = v || {}; drawRooms(); });
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(doc(db, "playerTracker", "tournaments"), snap => { tourSeats = snap.exists() ? snap.data() : {}; draw(); }, () => {});   // tournament seating
   onSnapshot(doc(db, "playerTracker", "tclock"), snap => { const v = (snap.exists() && snap.data().shortT) || {}; shortTs = new Set(Object.values(v).filter(Boolean).map(Number)); draw(); }, () => {});
