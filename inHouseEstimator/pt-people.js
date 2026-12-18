@@ -306,6 +306,11 @@ export const RUNNERS = {
    rates above cover their days off). */
 /* Test shift managers (scheduled on the Dealer Schedule page, Shift managers tab): one a shift, the whole shift. */
 export const SHIFTMGR = { "M301": "Shift Boss Shelly", "M302": "Comp Queen Quinn", "M303": "Night Owl Nate", "M304": "Clipboard Cleo", "M305": "Walkie Talkie Walt" };
+/* Test servers (food and drinks; Dealer Schedule page, Servers tab): 2 on day and swing, 1 on graveyard. */
+export const SERVERS = { "S501": "Tray Table Tina", "S502": "Refill Rick", "S503": "Napkin Nora", "S504": "Club Soda Cody",
+  "S505": "Fresh Pot Pam", "S506": "Side Order Sid", "S507": "Ice Bucket Ivy", "S508": "Late Night Lou" };
+/* Test tournament directors (Dealer Schedule page, Tournament tab): one a day, in at 10 AM for the daily tournament. */
+export const TDS = { "T601": "Shuffle Up Shawn", "T602": "Blinds Up Bree" };
 /* General manager: on salary, not on the shift schedule (counted on the Labor page). */
 export const GM = { "G401": "Big Boss Barbara" };
 export const FLOOR = {

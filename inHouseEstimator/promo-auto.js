@@ -11,7 +11,7 @@ const lastWrite = {};
 /* Hourly money earned today by player c on promo v (0 if their table isn't running one of its games). */
 export function hourlyAmt(p, v, gameOf) {
   if (!p || !(v.games || []).includes(gameOf(p.table || 1))) return 0;
-  return Math.floor(liveMs(p) / 3600000 * (+v.amount || 0) * 100) / 100;
+  return Math.floor(liveMs(p) / 3600000) * (+v.amount || 0);   // only full hours count: no partial dollars
 }
 
 /* Save hourly money as given. Returns true if anything was written. */
