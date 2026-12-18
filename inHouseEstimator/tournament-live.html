@@ -55,6 +55,7 @@ import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebas
 import { db, TREF, CLOCKREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, chips, entries, left, pool, avgStack, rebuys, addons, houseTake, chipsInPlay,
   occurrences, pickDefault, view, playerPatch, keyLabel, levelsOf, levelNo, anteText, levelMs, timeLeft, fmtClock, $ } from "./tourney.js";
 import { payoutMoney, placesPaid, ord } from "./structures.js";
+import { tourTables } from "./pt-tourtables.js";
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
 const qs = new URLSearchParams(location.search), today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 let tours = {}, clocks = {}, roster = {}, profiles = {}, q = "", key = qs.get("t") ? qs.get("t") + "|" + (qs.get("d") || "") : "";   // key = "id|date"
@@ -84,46 +85,8 @@ const toLevel = n => { const c = clk(), t = T(); n = Math.max(0, Math.min(levels
 const shift = d => { const c = clk(), ms = Math.max(1000, timeLeft(c, T()) + d); setClock(c.running ? { ...c, endsAt: Date.now() + ms } : { level: c.level, running: false, left: ms }); };
 
 /* ---- page ---- */
-/* ---- Tournament tables (under the clock): tap a poker table to make it a tournament table, tap again to give it back.
-   Its game is set aside and comes back when it's given back. Receipts (Sign-ups) wait until there are tournament tables. ---- */
-const LISTDOC = casinoDoc(fsDoc)(db, "playerTracker", "tablelist");
-let tlist = {};
-const isTT = x => !!(x && (x.tourney || x.simTourney || /tournament/i.test(x.variant || "")));
-/* How many a table can seat for the tournament: the players per table set in the Tournament Creator (9 if blank), but a
-   half-moon / table-game table (blackjack and the like) never more than 7. */
-const capOf = x => { const t = T(), per = (t && +t.perTable) || 9, own = (x.prevSeats || x.seats || []).length || 9, tg = (x.shape && x.shape !== "oval") || ((x.prevGame || x.game) && (x.prevGame || x.game) !== "Poker");   // half-moon or table-game table
-  return tg ? Math.min(per, 7, own) : per; };
-/* Players per table changed in the Tournament Creator: the tournament tables take that many seats (their own seats come
-   back when they're given back). */
-function syncSeats() {
-  const upd = {};
-  for (const [n, x] of Object.entries(tlist)) if (x && !x.deleted && isTT(x) && (x.seats || []).length !== capOf(x))
-    upd[n] = { seats: Array.from({ length: capOf(x) }, (_, i) => i + 1), ...(x.prevSeats ? {} : { prevSeats: x.seats || Array.from({ length: 9 }, (_, i) => i + 1) }) };
-  if (Object.keys(upd).length) setDoc(LISTDOC, upd, { merge: true }).catch(fail);
-}
-function drawTT() {
-  const el = $("ttbl"); if (!el) return; syncSeats();
-  const all = Object.entries(tlist).filter(([, x]) => x && !x.deleted).sort((a, b) => a[0] - b[0]);
-  const isPk = x => x.shape === "oval" || (x.prevGame || x.game) === "Poker" || (!x.shape && !x.game);   // oval / poker tables
-  const half = all.filter(([, x]) => !isPk(x));   // half-moon tables wait behind the + button (unless already in use)
-  const P = [...all.filter(([, x]) => isPk(x)), ...half.filter(([, x]) => ttMore || isTT(x))];
-  const on = P.filter(([, x]) => isTT(x)), t = T(), seats = on.reduce((a, [, x]) => a + ((x.seats || []).length || 9), 0);
-  el.innerHTML = P.length ? `<div style="display:flex;flex-wrap:wrap;gap:8px">${P.map(([n, x]) => `<button class="btn${isTT(x) ? "" : " ghost"}" data-tt="${esc(n)}" title="${isTT(x) ? "Tournament table: tap to give it back" : "Tap to make it a tournament table"}">Table ${esc(n)}</button>`).join("")}${half.length ? `<button class="btn ghost" id="ttMore" title="${ttMore ? "Hide half-moon tables" : "Show half-moon tables (7 seats max)"}">${ttMore ? "&minus;" : "+"}</button>` : ""}</div>
-    <div class="hint" style="margin-top:8px">${on.length ? on.length + (on.length === 1 ? " table" : " tables") + ", " + seats + " seats" + (t ? " &middot; " + entries(t) + " signed up" : "") : "No tournament tables yet: receipts wait until there are some."}</div>` : `<span class="hint">No poker tables on the floor plan yet.</span>`;
-}
-let ttMore = false;
-document.addEventListener("click", e => {
-  if (e.target.closest("#ttMore")) { ttMore = !ttMore; drawTT(); return; }
-  const b = e.target.closest("[data-tt]"); if (!b) return;
-  const n = b.dataset.tt, x = tlist[n] || {};
-  const seatsOf = k => Array.from({ length: k }, (_, i) => i + 1), tg = x.game && x.game !== "Poker" && x.shape !== "oval";
-  const v = isTT(x) ? { tourney: deleteField(), simTourney: deleteField(), variant: x.prevVariant || "", stakes: x.prevStakes || "", prevVariant: deleteField(), prevStakes: deleteField(),
-        ...(x.prevSeats ? { seats: x.prevSeats, prevSeats: deleteField() } : {}), ...(x.prevGame ? { game: x.prevGame, prevGame: deleteField() } : {}) }   // given back: its own game and seats again
-    : { tourney: true, variant: "Tournament", stakes: "", prevVariant: x.variant || "", prevStakes: x.stakes || "", mustMove: false, mmInto: "",
-        seats: seatsOf(capOf(x)), prevSeats: x.seats || seatsOf(9), ...(tg ? { game: "Poker", prevGame: x.game } : {}) };   // poker for the tournament; seats = players per table (a blackjack table: 7 at most)
-  setDoc(LISTDOC, { [n]: v }, { merge: true }).catch(fail);
-});
-sub(LISTDOC, v => { tlist = v || {}; drawTT(); });
+/* ---- Tournament tables (under the clock): shared picker, see pt-tourtables.js ---- */
+const { draw: drawTT } = tourTables(T, { fail });
 
 function draw() {
   const a = document.activeElement; if (a && (a.id === "rin" || a.id === "q") && a.value) { drawList(); return; }
