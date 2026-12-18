@@ -24,7 +24,7 @@ const PLAN_AT = n => ({ 1: { x: 40, y: 30 }, 2: { x: 350, y: 30 }, 3: { x: 660, 
 /* getT: the tournament being shown (or null). onSeat(n, seat): a seat on a tournament table was tapped.
    seatInfo(n, seat) -> { name, sel }: what to show in a seat. onList: called with the raw table list on each change. */
 export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, seatInfo, savePlayer, fail = () => alert("Not syncing with the server.") } = {}) {
-  let tlist = {}, plan = {}, tabs = {}, more = false, shut = false, blkN = 5;
+  let tlist = {}, plan = {}, tabs = {}, flashT = [], more = false, shut = false, blkN = 5;
   /* Who's in a seat, from the tournament's sign-ups (Live Control uses this; Sign-ups passes its own). */
   if (!seatInfo) seatInfo = (n, st) => { const t = getT(), want = "Table " + n + ", seat " + st;
     const e = t && Object.values(t.players || {}).find(v => v && !v.out && v.seat === want);
@@ -61,7 +61,8 @@ export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, se
         + `<text x="100" y="56" fill="#fff" font-size="26" font-weight="700" text-anchor="middle">${n}</text>${busy ? `<text x="100" y="72" fill="#facc15" font-size="11" font-weight="800" text-anchor="middle">IN USE</text>` : ""}</g>`;
       x.seats.forEach((st, k) => { const a = Math.PI * ((k + 1) / (x.seats.length + 1)); s += seat(100 + Math.cos(a) * 94, 16 + Math.sin(a) * 94, st); });
     }
-    return `<g transform="translate(${pos.x} ${pos.y}) translate(100 91) rotate(${pos.rot || 0}) scale(${pos.scale || 1}) translate(-100 -91)"${busy ? ' opacity=".55"' : ""}>${s}</g>`;
+    const fl = flashT.includes(+n) ? (flashT[1] === +n ? "ttShort" : "ttFrom") : "";   // balance: the short table flashes, and the one to move from
+    return `<g class="${fl}" transform="translate(${pos.x} ${pos.y}) translate(100 91) rotate(${pos.rot || 0}) scale(${pos.scale || 1}) translate(-100 -91)"${busy ? ' opacity=".55"' : ""}>${s}</g>`;
   }
   function draw() {
     const el = document.getElementById(elId); if (!el) return;
@@ -77,6 +78,9 @@ export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, se
     const vb = P.length ? `${x0.toFixed(0)} ${y0.toFixed(0)} ${(x1 - x0).toFixed(0)} ${(y1 - y0).toFixed(0)}` : "0 0 1 1";
     const sum = on.length ? on.length + (on.length === 1 ? " table" : " tables") + ", " + seats + " seats" + (t ? " &middot; " + entries(t) + " signed up" : "") : "No tournament tables yet";
     if (shut) { el.innerHTML = `<div style="display:flex;align-items:center;gap:8px"><span class="hint" style="flex:1">${sum}${on.length ? " &middot; Tables " + on.map(([n]) => n).join(", ") : ""}</span><button class="btn ghost sm" data-ttshut>Show tables</button></div>`; return; }
+    if (!document.getElementById("ttFlashCss")) { const st = document.createElement("style"); st.id = "ttFlashCss";
+      st.textContent = "@keyframes ttF{0%,100%{opacity:1}50%{opacity:.25}} .ttShort > g:first-of-type rect:nth-child(2),.ttShort > g:first-of-type path:nth-child(2){animation:ttF 1s infinite} .ttFrom > g:first-of-type rect:nth-child(2),.ttFrom > g:first-of-type path:nth-child(2){animation:ttF 1s infinite .5s}";
+      document.head.appendChild(st); }
     el.innerHTML = P.length ? `<div style="display:flex;justify-content:flex-end;margin-bottom:6px"><button class="btn ghost sm" data-ttshut>Hide tables</button></div><div style="position:relative"><svg viewBox="${vb}" style="width:100%;max-height:70vh;display:block;background:rgba(255,255,255,.03);border-radius:12px">${P.map(([n, x]) => tableSVG(n, x)).join("")}</svg>
       ${half.length ? `<button class="btn ghost sm" data-ttmore style="position:absolute;top:8px;right:8px" title="${more ? "Hide half-moon tables" : "Show half-moon tables (7 seats max)"}">${more ? "&minus;" : "+"}</button>` : ""}</div>
       ${on.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px"><span class="hint">Every table:</span><select data-ttblkn>${Array.from({ length: Math.max(...on.map(([, x]) => (x.seats || []).length || 9)) }, (_, i) => `<option value="${i + 1}"${blkN === i + 1 ? " selected" : ""}>Seat ${i + 1}</option>`).join("")}</select>
@@ -165,5 +169,6 @@ export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, se
     setDoc(LISTDOC, { [n]: { tourney: true, variant: "Tournament", stakes: "", prevVariant: x.variant || "", prevStakes: x.stakes || "", mustMove: false, mmInto: "",
       seats: seatsOf(capOf(x)), prevSeats: x.seats || seatsOf(9), ...(tg ? { game: "Poker", prevGame: x.game } : {}) } }, { merge: true }).catch(fail);
     setOpen(n, true); }
-  return { draw, list: () => tlist, ref: LISTDOC, release, retake };
+  const flash = a => { const v = (a || []).map(Number); if (JSON.stringify(v) === JSON.stringify(flashT)) return; flashT = v; draw(); };
+  return { draw, list: () => tlist, ref: LISTDOC, release, retake, flash };
 }

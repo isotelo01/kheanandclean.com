@@ -373,7 +373,7 @@ function autoSeat(force) {   // alternates into open seats; force (the sim's flo
 /* The light for Dealer Control: the balance move waiting, unless cancelled or down to the last two tables. */
 let pubJ = "";
 function publishMoves(m) {
-  const v = m ? [{ id: m.id, key, fromT: m.fromT, toT: m.toT, to: m.to, name: m.name, why: m.why }] : [], j = JSON.stringify(v);
+  const v = m ? [{ id: m.id, key, fromT: m.fromT, toT: m.toT, to: m.to, why: m.why }] : [], j = JSON.stringify(v);   // no name: the dealer picks who moves
   if (j === pubJ && j === JSON.stringify(clocks.seatMoves || [])) return; pubJ = j; clocks.seatMoves = v; setDoc(CLOCKREF, { seatMoves: v }, { merge: true }).catch(() => {});
 }
 function drawSeating() {
@@ -381,13 +381,17 @@ function drawSeating() {
   const on = autoOn(); if (on) autoSeat();
   const alt = altMoves(t), br = breakPlan(t), bal = balancePlan(t), cancelled = bal && (clocks.seatCancel || {})[bal.id];
   publishMoves(on && bal && !bal.last2 && !cancelled ? bal : null);
+  TTB.flash(bal ? [bal.fromT, bal.toT] : []);   // the tournament tables plan flashes the short table and the one to move from
   const row = (title, sub, btn) => `<div class="row"><div class="nm"><b>${title}</b><div class="hint">${sub}</div></div>${btn}</div>`;
   let body = "";
   if (alt.length) body += row(alt.length + (alt.length === 1 ? " alternate" : " alternates") + " to seat", alt.map(m => esc(m.name) + " → " + esc(m.to)).join("<br>"), `<button class="btn sm" data-sq="alt">Seat</button>`);
   if (br) { const can = seatState(t).used.filter(T => canBreak(t, T.n)).map(T => T.n);
     body += row("A table can break", "Suggested: Table " + br.n + " (shortest). Its players are drawn into open seats at random. Or pick another table:",
       `<div style="display:flex;gap:6px;flex-wrap:wrap">${can.map(n => `<button class="btn sm${n === br.n ? "" : " ghost"}" data-brk="${n}">Break ${n}</button>`).join("")}</div>`); }
-  if (bal) body += row("Move a player: Table " + bal.fromT + " → Table " + bal.toT, esc(bal.why) + " &middot; open seat " + esc(bal.to) + (on && !bal.last2 ? (cancelled ? " &middot; dealer cancelled" : " &middot; light on at Table " + bal.fromT + "'s Dealer Control") : " &middot; suggested: " + esc(bal.name)), `<button class="btn sm" data-sq="bal">Move ${esc(bal.name.split(/\s+/)[0])}</button>`);
+  /* Balance: which table a player moves from (the floor or dealer picks who), and the open seat they go to. */
+  if (bal) { const at = seatState(t).by[bal.fromT] || [];
+    body += row("Move a player from Table " + bal.fromT + " to Table " + bal.toT, esc(bal.why) + " &middot; open seat " + esc(bal.to) + (on && !bal.last2 ? (cancelled ? " &middot; dealer cancelled" : " &middot; light on at Table " + bal.fromT + "'s Dealer Control") : ""),
+      `<select id="balWho"><option value="">Who moved?</option>${at.slice().sort((a, b) => seatOf(a[1].seat)[1] - seatOf(b[1].seat)[1]).map(([c, p]) => `<option value="${esc(c)}">Seat ${seatOf(p.seat)[1]} &middot; ${esc(p.name || nameOf(c))}</option>`).join("")}</select>`); }
   el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><div class="lbl" style="flex:1">Seating</div>
       <button class="btn sm ${on ? "ok" : "ghost"}" id="autoSeat">Auto seating: ${on ? "On" : "Off"}</button></div>
     ${body || `<div class="hint">Tables are balanced.</div>`}
@@ -395,6 +399,10 @@ function drawSeating() {
     <div class="hint" style="margin-top:6px">${on ? "On: alternates take open seats by themselves; when a table gets 2 short, the dealer at the full table gets a light to move a player (the last two tables are the floor's)." : "Off: moves are only suggested here."}</div>
     ${seatLog.length ? `<div class="hint" style="margin-top:8px">${seatLog.map(esc).join("<br>")}</div>` : ""}`;
 }
+document.addEventListener("change", e => {   // the floor picks who moved for a balance move
+  if (e.target.id !== "balWho" || !e.target.value) return; const t = T(), m = t && balancePlan(t), c = e.target.value, p = t && t.players[c];
+  if (m && p) applyMoves([{ c, name: p.name || nameOf(c), from: p.seat, to: m.to, why: m.why }]); drawSeating();
+});
 document.addEventListener("click", e => {
   if (e.target.id === "beepBtn") { const on = (clocks.beep || {})[key] === false; clocks.beep = { ...(clocks.beep || {}), [key]: on };
     setDoc(CLOCKREF, { beep: { [key]: on } }, { merge: true }).catch(fail); e.target.textContent = "Level beep: " + (on ? "On" : "Off"); return; }
@@ -406,7 +414,7 @@ document.addEventListener("click", e => {
   const q = e.target.closest("[data-sq]"); if (!q) return; const t = T(); if (!t) return;
   if (q.dataset.sq === "alt") applyMoves(altMoves(t));
 
-  if (q.dataset.sq === "bal") { const m = balancePlan(t); if (m) applyMoves([m]); }
+
   drawSeating();
 });
 function handStep() {
