@@ -68,7 +68,7 @@ export function mountPgMenu(box, { PGREF, GAMESREF, games, listFor, fail, after,
     const star = id => `<button class="star${pg.fav[id] ? " on" : ""}" data-star="${esc(id)}" aria-label="Favorite">${pg.fav[id] ? "&#9733;" : "&#9734;"}</button>`;
     const row = id => `<div class="pg">${star(id)}
       <span>${esc(pgName(id))}</span><div class="bubs">${stakesFor(id).map(st => `<button class="bub${listFor(st + " " + pgName(id)) ? " on" : ""}" data-pgstart="${esc(id)}" data-stake="${st}"
-        title="${listFor(st + " " + pgName(id)) ? "List open (tap to close)" : "Start a " + st + " list"} (right-click to delete)">${st}${ownStake(id, st) ? ` <b data-stkdel="${esc(id)}" data-st="${st}" title="Remove" style="opacity:.6">&times;</b>` : ""}</button>`).join("")}
+        title="${listFor(st + " " + pgName(id)) ? "List open (tap to close)" : "Start a " + st + " list"} (right-click to delete)">${st} <b data-stkdel="${esc(id)}" data-st="${st}" title="Remove" style="opacity:.6">&times;</b></button>`).join("")}
         ${stakeFor === id ? `<span style="display:inline-flex;gap:6px;min-width:0;flex:none"><input data-stkin placeholder="e.g. 1/2/5/10" inputmode="decimal" style="width:120px;padding:4px 8px">
           <button class="btn sm" data-stkadd="${esc(id)}">Add</button></span>` : `<button class="bub" data-stkopen="${esc(id)}" title="Add your own blinds (up to 4)">+</button>`}</div>
       ${pg.custom[id] ? `<button class="x" data-pgdel="${esc(id)}" title="Remove">&times;</button>` : ""}</div>`;
@@ -106,11 +106,7 @@ export function mountPgMenu(box, { PGREF, GAMESREF, games, listFor, fail, after,
     const so = t.closest("[data-stkopen]"), sa = t.closest("[data-stkadd]"), sd = t.closest("[data-stkdel]");
     if (so) { stakeFor = so.dataset.stkopen; draw(); return; }
     if (sa) { addStake(sa.dataset.stkadd); return; }
-    if (sd) {   // remove one of your own blind structures
-      const id = sd.dataset.stkdel; pg.stakes[id] = (pg.stakes[id] || []).filter(x => x !== sd.dataset.st);
-      setDoc(PGREF, { stakes: { [id]: pg.stakes[id] } }, { merge: true }).catch(fail);
-      draw(); return;
-    }
+    if (sd) { if (confirm("Remove " + sd.dataset.st + " " + pgName(sd.dataset.stkdel) + "? The + adds it back.")) delStake(sd.dataset.stkdel, sd.dataset.st); return; }   // the X: remove that limit (built-in or your own)
     if (st) {
       const id = st.dataset.star, on = !pg.fav[id];
       if (on) pg.fav[id] = true; else delete pg.fav[id];
