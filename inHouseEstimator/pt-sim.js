@@ -14,7 +14,7 @@
    Turn it off: Casino Simulator page (playerTracker/simlock { off: true }). */
 import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { POKER_GAMES } from "./pg-menu.js";
-import { SIM_PERSONA, ROSTER, DEALERS, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday } from "./pt-people.js";
+import { SIM_PERSONA, ROSTER, DEALERS, CAGE, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
 import { cashSettings, gameDay, cashDocName, newId, SAR_MIN, DEALER_MAX } from "./pt-cash.js";
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";   // dealers' trays (est. cash since the last pickup)   // cash record for Title 31 (Cage page)
@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121719;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121720;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -200,6 +200,25 @@ export function startSim(dbIn, onStatus) {
       accts[c] = { ...(accts[c] || {}), [id]: e }; setDoc(R("accounts"), { [c]: { [id]: e } }, { merge: true }).catch(fail);
       setDoc(cashRef(), { tx: { [id]: { c, n: ROSTER[c] || c, k: k === "wd" ? "out" : "in", a: Math.round(a), at, by: "cage", acct: k, sim: true, ...(w || {}) } } }, { merge: true }).catch(fail);
       log(c, "Cage: " + (k === "wd" ? "withdrew $" + Math.round(a).toLocaleString("en-US") + " from their account" : "deposited $" + Math.round(a).toLocaleString("en-US") + " to their account")); };
+    let ccounts = {}, ccLoaded = false;
+    const CHIP_MIX = [[5000, .1], [1000, .2], [500, .2], [100, .25], [25, .15], [5, .08]], BILL_MIX = [[100, .7], [50, .1], [20, .15], [10, .03], [5, .015]];
+    const breakDown = (total, mix) => { const o = {}; let left = Math.max(0, Math.round(total)); for (const [v, sh] of mix) { const n = Math.floor(total * sh / v); if (n > 0 && n * v <= left) { o[v] = n; left -= n * v; } } if (left > 0) o[1] = left; return o; };
+    function cageCount() {
+      if (!ccLoaded) return;
+      const now = new Date(), h = now.getHours(), sh = h < 8 ? "grave" : h < 16 ? "day" : "swing", d = isoOf(now);
+      if ((ccounts[d] || {})[sh]) return;   // this shift is counted
+      const order = ["grave", "day", "swing"], i = order.indexOf(sh), y = new Date(now); y.setDate(y.getDate() - 1);
+      const pd = i ? d : isoOf(y), psh = order[(i + 2) % 3], prev = (ccounts[pd] || {})[psh];
+      let chips = 250000, cashT = 60000;
+      if (prev) {   // last count, then this past shift's cage cash
+        const st = new Date(pd + "T" + ["00:00", "08:00", "16:00"][order.indexOf(psh)]).getTime(), en = st + 8 * 3600000;
+        let inn = 0, out = 0; for (const t of Object.values(trayTx || {})) if (t && !t.void && t.at >= st && t.at < en) { if (t.k === "out") out += +t.a || 0; else if (t.by === "cage") inn += +t.a || 0; }
+        chips = Math.max(0, (prev.chipTotal || 0) - inn + out); cashT = Math.max(0, (prev.cashTotal || 0) + inn - out);
+      }
+      const cashier = Object.values(CAGE)[Math.floor(Math.random() * Math.max(1, Object.keys(CAGE).length))] || "Cage";
+      const rec = { chips: breakDown(chips, CHIP_MIX), cash: breakDown(cashT, BILL_MIX), chipTotal: Math.round(chips), cashTotal: Math.round(cashT), at: Date.now(), by: cashier, sim: true };
+      ccounts[d] = { ...(ccounts[d] || {}), [sh]: rec }; setDoc(R("cageCounts"), { [d]: { [sh]: rec } }, { merge: true }).catch(fail);
+    }
     function sit(c, n, s, t) {
       const p = state[c] || { status: "out", totalMs: 0 }, T = typeOf(c), now = Date.now();
       const money = moneyIn(c, T, t);
@@ -516,6 +535,12 @@ export function startSim(dbIn, onStatus) {
         }
       }
 
+      /* Cage counts (Cage page, Counts tab): the cage has a bankroll, chips and a cash drawer. At each shift change
+         (12 AM, 8 AM, 4 PM) the cashier counts: last count, plus the cash that came in at the cage this shift (buy-ins
+         there, account deposits), minus the cash paid out (cash-outs, withdrawals); chips go the other way. The first
+         count ever starts the bankroll: $250,000 in chips, $60,000 in the drawer. Broken down by chip color and bill. */
+      cageCount();
+
       /* Third man up (poker, full game): only two players can be away from the table at once; when a third gets up,
          the first one who left has their seat picked up. */
       for (const [n, t] of Object.entries(T)) {
@@ -715,7 +740,7 @@ export function startSim(dbIn, onStatus) {
     }
 
     on("poc", v => state = v); on("tables", v => open = v); on("tablelist", v => tablelist = v); on("waitgames", v => games = v);
-    on("accounts", v => { accts = v; seedAccounts(); }); on("waitlist", v => wait = v); on("dealerSched", v => sched = v); on("cash", v => cashSet = v); on("simlock", v => lock = v); watchAlerts({ db: D, doc, onSnapshot, nameOf: c => ROSTER[c] || c, cb: (l, d2) => { trayTx = d2.tx || {}; trayAl = d2.alerts || {}; } }); on("guests", v => guests = v); on("rotation", v => rot = v);
+    on("accounts", v => { accts = v; seedAccounts(); }); on("cageCounts", v => { ccounts = v; ccLoaded = true; }); on("waitlist", v => wait = v); on("dealerSched", v => sched = v); on("cash", v => cashSet = v); on("simlock", v => lock = v); watchAlerts({ db: D, doc, onSnapshot, nameOf: c => ROSTER[c] || c, cb: (l, d2) => { trayTx = d2.tx || {}; trayAl = d2.alerts || {}; } }); on("guests", v => guests = v); on("rotation", v => rot = v);
     on("heat", v => heatDoc = v); on("tournaments", v => tours = v); on("tclock", v => clocks = v);
     on("simPersonas", v => personaEdits = v); on("gameProfiles", v => profiles = v); on("pokerHands", v => hands = v);
     setTimeout(() => { tick(); timer = setInterval(tick, TICK); }, 4000);   // give the listeners a moment to load
