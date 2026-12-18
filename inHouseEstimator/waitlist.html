@@ -538,9 +538,12 @@ function drawDealers() {
     return `<button class="mini brk${brk(d) ? " on" : ""}${red ? " red" : ""}" data-dbrk="${esc(d)}" data-tip="${red ? "Out of the rotation: tap to end the break" : brk(d) ? "End break" : "Break"}">B</button>`; };
   const where = d => dTable(d) ? (tables[dTable(d)] && tables[dTable(d)].open ? "Table " + dTable(d) : `<span style="color:rgba(255,255,255,.35)" title="Table closed: no dealer needed. Tap Seat to move them, x to take them off, or they go to break on the next push">Table ${dTable(d)} closed</span>`) : brk(d) ? ((state[d] || {}).redBrk ? `<span style="color:#f87171" title="Table closed: out of the rotation until the floor puts them back (Seat, or B to end the break)">Red break ${ago(brk(d))}</span>` : `<span class="onbrk">Break ${ago(brk(d))}</span>`) : "Off";
   $("dCount").textContent = rot.length + (rot.length === 1 ? " dealer" : " dealers");
+  const _now = Date.now(), _miss = {};   // a dealer in the rotation with no start time: start their clock now, so the button always shows time
+  rot.forEach(d => { const p = state[d] || {}; if (!p.inAt || _now - p.inAt > 16 * 3600000) { state[d] = { ...p, inAt: _now }; _miss[d] = { inAt: _now }; } });
+  if (Object.keys(_miss).length) setDoc(REF, _miss, { merge: true }).catch(fail);
   const longest = rot.filter(d => hereTxt(d)).sort((a, b) => (state[a].inAt - state[b].inAt) || (a < b ? -1 : 1))[0];   // here the longest (orange): next to go home
   const rotH = rot.length ? rot.map((d, i) => `<div class="drow" data-id="${esc(d)}"><span class="grip" title="Drag to move">&#10303;</span><b>${fn(dName(d))}</b><span class="dw">${where(d)}</span><span class="dc">${cashBtn(d)}</span>
-      ${bBtn(d)}<button class="mini" data-dseat="${esc(d)}" data-tip="Put on a table">Seat</button><button class="mini hrs${d === longest ? " long" : ""}" data-drm="${i}" data-tip="Here ${hereTxt(d) || "today"}: tap to send home">${hereTxt(d) || "&times;"}</button></div>`).join("")
+      ${bBtn(d)}<button class="mini" data-dseat="${esc(d)}" data-tip="Put on a table">Seat</button><button class="mini hrs${d === longest ? " long" : ""}" data-drm="${i}" data-tip="Here ${hereTxt(d)}: tap to send home">${hereTxt(d) || "0:00"}</button></div>`).join("")
     : `<div class="empty">Add dealers below to build the rotation.</div>`;
   if ($("dRot")._h !== rotH) { $("dRot")._h = rotH; $("dRot").innerHTML = rotH; }   // only redraw when something changed (a redraw under the mouse made the buttons jump)
   fitNames();
