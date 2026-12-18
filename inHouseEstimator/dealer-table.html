@@ -501,16 +501,14 @@ function tableDeco(d) {
     const dlr = `<rect x="150" y="${dy}" width="100" height="22" rx="6" fill="#222" stroke="var(--gold)"/>`
       + `<text x="200" y="${dy + 15}" fill="var(--gold)" font-size="${d && nameOf(d).length > 14 ? 9 : 11}" font-weight="700" text-anchor="middle">${esc(d ? nameOf(d) : "NO DEALER")}</text>`;
     return dlr
-      + (TB.tourney ? "" : `<image href="../images/edh-casino-logo.png" x="172" y="${2 * FY - OY - 28}" width="56" height="44" opacity=".9"/>`)   // tournament: the clock takes the felt
-      + `<text x="200" y="${TB.tourney ? 2 * FY - OY - 58 : 2 * FY - OY + 30}" fill="rgba(255,255,255,.8)" font-size="${gm.length > 26 ? 8 : lg ? 10 : 12}" font-weight="700" letter-spacing="${gm.length > 26 ? 1 : lg ? 1.5 : 3}" text-anchor="middle">${esc(gm)}</text>`
+      + `<image href="../images/edh-casino-logo.png" x="172" y="${2 * FY - OY - 28}" width="56" height="44" opacity=".9"/>`
+      + `<text x="200" y="${2 * FY - OY + 30}" fill="rgba(255,255,255,.8)" font-size="${gm.length > 26 ? 8 : lg ? 10 : 12}" font-weight="700" letter-spacing="${gm.length > 26 ? 1 : lg ? 1.5 : 3}" text-anchor="middle">${esc(gm)}</text>`
       + (stakes ? `<text x="200" y="${2 * FY - OY + 54}" fill="var(--gold)" font-size="24" font-weight="800" text-anchor="middle" filter="url(#numSh)">${esc(stakes)}</text>` : "")
-      /* Tournament: the clock on the felt under the name, big (filled in every second by the clock bar code below). */
-      + (TB.tourney ? (() => { const y0 = 2 * FY - OY - 58;   // under the tournament name, filling the felt
-          return `<text id="tcLvl" x="200" y="${y0 + 20}" fill="#93c5fd" font-size="13" font-weight="800" letter-spacing="2" text-anchor="middle"></text>`
-            + `<text id="tcBl" x="200" y="${y0 + 54}" fill="#fff" font-size="32" font-weight="800" text-anchor="middle" filter="url(#numSh)"></text>`
-            + `<text id="tcAn" x="200" y="${y0 + 71}" fill="rgba(255,255,255,.8)" font-size="11" font-weight="700" text-anchor="middle"></text>`
-            + `<text id="tcTm" x="200" y="${y0 + 112}" fill="#facc15" font-size="42" font-weight="800" text-anchor="middle" filter="url(#numSh)" style="font-variant-numeric:tabular-nums"></text>`
-            + `<text id="tcNx" x="200" y="${y0 + 130}" fill="rgba(255,255,255,.7)" font-size="11" font-weight="700" text-anchor="middle"></text>`; })() : "")
+      /* Tournament: the little clock (level, blinds, time left, next) in a box on the felt under the name, filled in every second below. */
+      + (TB.tourney ? (() => { const y0 = 2 * FY - OY + 36;
+          return `<rect id="tcBox" x="70" y="${y0}" width="260" height="44" rx="12" fill="rgba(11,18,32,.88)" stroke="#1d4e9e" stroke-width="1.5"/>`
+            + `<text id="tcMain" x="200" y="${y0 + 21}" font-size="15" font-weight="800" text-anchor="middle" fill="#fff"></text>`
+            + `<text id="tcNx" x="200" y="${y0 + 36}" fill="rgba(255,255,255,.7)" font-size="10.5" font-weight="700" text-anchor="middle"></text>`; })() : "")
       + (TB.tourney ? "" : (() => { const gi = gameInfo(); let y = 2 * FY - OY + (stakes ? 70 : 46); let t = "";   // buy-ins, then the drop, small and centered under the stakes
           for (const line of [gi.buy, gi.tiers ? "" : gi.drop]) if (line) { t += `<text x="200" y="${y}" fill="rgba(255,255,255,.85)" font-size="${line.length > 30 ? 8 : 10}" font-weight="700" text-anchor="middle">${esc(line)}</text>`; y += 11; }
           /* Drop by players (DROP (4 $1) ... and the jackpot line) not shown on the felt: just the Suggested drop. */
@@ -679,6 +677,9 @@ function openSeat(n) {
     const P = (rep ? (((t.runs || {})[date] || {}).players) : t.players) || {}, place = Object.values(P).filter(x => x && !x.out).length || 1, me = P[c] || {};
     const ord = k => k + (["th", "st", "nd", "rd"][(k % 100 - 20) % 10] || ["th", "st", "nd", "rd"][k % 100] || "th");
     const tSave = v => setDoc(doc(db, "playerTracker", "tournaments"), rep ? { [id]: { runs: { [date]: { players: { [c]: v } } } } } : { [id]: { players: { [c]: v } } }, { merge: true }).catch(fail);
+    /* Sales log (Live Control's Dealer report): every sale and undo, with the dealer who did it. */
+    const tLog = (what, undo, n2) => { const dd = dealerOn(), at = Date.now();
+      setDoc(doc(db, "playerTracker", "tLog"), { [key]: { ["s" + at + Math.random().toString(36).slice(2, 5)]: { k: "sale", what, undo: !!undo, n: n2 || 1, c, name: shortName(c), d: dd ? nameOf(dd) : "No dealer", t: T, at } } }, { merge: true }).catch(() => {}); };
     const usd = v => "$" + (+v || 0).toLocaleString(), maxR = t.rebuyMax === "unlimited" ? Infinity : +t.rebuyMax || Infinity;
     /* Items this tournament sells (set on the Tournament Creator): only the ones it has show. Tap a checked one to undo it.
        Rebuys: a set number (e.g. 2) -> Rebuy 1, Rebuy 2 in order; unlimited -> a Rebuy button with a counter and a minus. */
@@ -708,14 +709,14 @@ function openSeat(n) {
     $("tItems").onclick = e => {
       const b = e.target.closest("button"); if (!b || b.disabled) return; const nm = shortName(c);
       if (b.dataset.rb) { const k = +b.dataset.rb;
-        if ((me.r || 0) === k - 1) { me.r = k; tSave({ r: k }); return redraw(nm + ": rebuy " + k + "."); }
-        if ((me.r || 0) === k && confirm("Undo rebuy " + k + " for " + nm + "?")) { me.r = k - 1; tSave({ r: me.r }); return redraw("Rebuy " + k + " undone."); } return; }
+        if ((me.r || 0) === k - 1) { me.r = k; tSave({ r: k }); tLog("rebuy"); return redraw(nm + ": rebuy " + k + "."); }
+        if ((me.r || 0) === k && confirm("Undo rebuy " + k + " for " + nm + "?")) { me.r = k - 1; tSave({ r: me.r }); tLog("rebuy", true); return redraw("Rebuy " + k + " undone."); } return; }
       if (b.dataset.rbu) { const d = +b.dataset.rbu;
         if (d < 0 && !confirm("Undo a rebuy for " + nm + "?")) return;
-        me.r = Math.max(0, (me.r || 0) + d); tSave({ r: me.r }); return redraw(d > 0 ? nm + " rebuys (" + me.r + ")." : "Rebuy undone (" + me.r + ")."); }
+        me.r = Math.max(0, (me.r || 0) + d); tSave({ r: me.r }); tLog("rebuy", d < 0); return redraw(d > 0 ? nm + " rebuys (" + me.r + ")." : "Rebuy undone (" + me.r + ")."); }
       const f = b.dataset.it; if (!f) return; const label = f === "a" ? "the add-on" : "dealer appreciation";
-      if (me[f]) { if (!confirm("Undo " + label + " for " + nm + "?")) return; me[f] = f === "a" ? 0 : false; tSave({ [f]: deleteField() }); return redraw(label[0].toUpperCase() + label.slice(1) + " undone."); }
-      me[f] = f === "a" ? 1 : true; tSave({ [f]: me[f] }); redraw(nm + (f === "a" ? " took the add-on." : " got dealer appreciation."));
+      if (me[f]) { if (!confirm("Undo " + label + " for " + nm + "?")) return; me[f] = f === "a" ? 0 : false; tSave({ [f]: deleteField() }); tLog(f === "a" ? "addon" : "dealer", true); return redraw(label[0].toUpperCase() + label.slice(1) + " undone."); }
+      me[f] = f === "a" ? 1 : true; tSave({ [f]: me[f] }); tLog(f === "a" ? "addon" : "dealer"); redraw(nm + (f === "a" ? " took the add-on." : " got dealer appreciation."));
     };
     $("tBust").onclick = () => {
       if (!confirm("Bust " + shortName(c) + "? They finish " + ord(place) + ".")) return;
@@ -1142,15 +1143,13 @@ onAuthStateChanged(getAuth(app), async u => {
   function tick() {
     const on = TB && (TB.tourney || /tournament/i.test(TB.variant || "")), p = on && pick();
     const [, t, c] = p || [], LV = p ? lvls(t) : [], i = p ? Math.min(c.level || 0, LV.length - 1) : 0, L = LV[i], nx = LV[i + 1];
-    const no = LV.slice(0, i + 1).filter(l => !l.brk).length, felt = document.getElementById("tcTm");
-    if (felt) {   // the clock on the felt (poker table): no floating bar
-      bar.hidden = true; const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-      if (!p) { ["tcLvl", "tcBl", "tcAn", "tcTm", "tcNx"].forEach(id => set(id, "")); return; }
-      set("tcLvl", (L && L.brk ? "BREAK" : "LEVEL " + no) + (c.running ? "" : " · PAUSED"));
-      set("tcBl", L && !L.brk ? n(L.sb) + " / " + n(L.bb) : "");
-      set("tcAn", L && L.ante ? (t.ante === "classic" ? "Ante " : "Big blind ante ") + n(L.ante) : "");
-      set("tcTm", fmt(left(c, t)));
-      set("tcNx", nx ? "Next: " + (nx.brk ? "Break" : n(nx.sb) + " / " + n(nx.bb) + (nx.ante ? " · ante " + n(nx.ante) : "")) : "");
+    const no = LV.slice(0, i + 1).filter(l => !l.brk).length, felt = document.getElementById("tcMain");
+    if (felt) {   // the little clock on the felt (poker table): no floating bar
+      bar.hidden = true; const box = document.getElementById("tcBox"), nxe = document.getElementById("tcNx");
+      if (box) box.style.display = p ? "" : "none";
+      if (!p) { felt.innerHTML = ""; if (nxe) nxe.textContent = ""; return; }
+      felt.innerHTML = `<tspan fill="#93c5fd">${L && L.brk ? "Break" : "Level " + no}</tspan>  ${L && !L.brk ? blinds(t, L).replace(/ · .*/, "") : ""}  <tspan fill="#facc15">${fmt(left(c, t))}</tspan>${c.running ? "" : ` <tspan fill="#f87171" font-size="12">paused</tspan>`}`;
+      if (nxe) nxe.textContent = (L && L.ante ? (t.ante === "classic" ? "Ante " : "BB ante ") + n(L.ante) + " · " : "") + (nx ? "Next: " + blinds(t, nx) : "");
       return;
     }
     bar.hidden = !p; if (!p) return;

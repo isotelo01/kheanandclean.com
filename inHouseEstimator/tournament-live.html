@@ -50,7 +50,7 @@
   <datalist id="players"></datalist>
 </div>
 <script type="module">
-import { CASINO, casinoDoc } from "./pt-people.js";
+import { CASINO, casinoDoc, DEALERS } from "./pt-people.js";
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { db, TREF, CLOCKREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, chips, entries, left, pool, avgStack, rebuys, addons, houseTake, chipsInPlay, dealerTake, dealerApps,
   occurrences, pickDefault, view, playerPatch, keyLabel, levelsOf, levelNo, anteText, levelMs, timeLeft, fmtClock, $ } from "./tourney.js";
@@ -97,7 +97,7 @@ function draw() {
   if ($("players").childElementCount !== pl.length) $("players").innerHTML = pl.map(n => `<option value="${esc(n)}">`).join("");
   const t = T();
   if (!t) { $("main").innerHTML = `<p class="hint">Make a tournament in the Tournament Creator first.</p>`; return; }
-  setTimeout(() => { drawTT(); drawSeating(); drawDC(); }, 0);   // the Tournament tables and Seating boxes are redrawn with the page
+  setTimeout(() => { drawTT(); drawSeating(); drawDC(); drawReport(); }, 0);   // the Tournament tables and Seating boxes are redrawn with the page
   $("main").innerHTML = `<div class="lay" style="margin-top:14px"><div>
       <div class="box"><div class="clk" id="clk"></div>
         <div class="ctl"><button class="btn ghost" data-c="lvDown">&lsaquo; Level</button><button class="btn ghost" data-c="minDown">&minus;1 min</button><button class="btn" id="go">Start</button>
@@ -106,6 +106,7 @@ function draw() {
       <div class="box" style="margin-top:14px"><div class="lbl" style="margin-bottom:6px">Tournament tables</div><div id="ttbl"></div></div>
       <div class="box" style="margin-top:14px" id="seating"></div>
       <div class="box" style="margin-top:14px" id="dcLinks"></div>
+      <div class="box" style="margin-top:14px" id="dReport"></div>
       <div class="box" style="margin-top:14px"><div class="lbl" style="margin-bottom:6px">Simulate tournament</div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><input id="simN" type="range" min="40" max="100" value="${simN}" style="flex:1;min-width:140px;height:auto"><b id="simV" style="min-width:90px">${simN} players</b>
           <button class="btn ok" id="simGo">${sim ? "Running…" : "Simulate"}</button><button class="btn ghost" id="simStop">Stop</button><button class="btn ghost" id="simClr">Clear sim players</button></div>
@@ -166,11 +167,11 @@ document.addEventListener("click", e => {
   if (e.target.id === "rgo") return signup();
   const dl = e.target.closest("[data-dl]");
   if (dl) { const c = dl.dataset.dl, p = t.players[c]; if (p.dealer && !confirm("Undo dealer appreciation for " + (p.name || c) + "?")) return;
-    savePlayer(c, { ...p, dealer: !p.dealer }, { dealer: p.dealer ? deleteField() : true }); return; }
+    savePlayer(c, { ...p, dealer: !p.dealer }, { dealer: p.dealer ? deleteField() : true }); floorLog("dealer", !!p.dealer, c, p); return; }
   const r = e.target.closest("[data-r]"), a = e.target.closest("[data-a]"), b = e.target.closest("[data-bust]"), k = e.target.closest("[data-back]");
   if (r || a) { const el = r || a, f = r ? "r" : "a", c = el.dataset[f], p = t.players[c], n = Math.max(0, (p[f] || 0) + +el.dataset.d);
     if (f === "r" && +t.rebuyMax > 0 && n > +t.rebuyMax) return;   // rebuys allowed (a number, or "unlimited")
-    savePlayer(c, { ...p, [f]: n }, { [f]: n }); return; }
+    if (n === (p[f] || 0)) return; savePlayer(c, { ...p, [f]: n }, { [f]: n }); floorLog(f === "r" ? "rebuy" : "addon", n < (p[f] || 0), c, p); return; }
   if (b) { const c = b.dataset.bust, p = t.players[c], place = left(t); if (!confirm("Bust " + p.name + "? They finish " + ord(place) + ".")) return;
     savePlayer(c, { ...p, out: Date.now(), place }, { out: Date.now(), place }); return; }
   if (k) { const c = k.dataset.back, { out, place, ...p } = t.players[c]; savePlayer(c, p, { out: deleteField(), place: deleteField() }); }
@@ -304,6 +305,43 @@ function drawDC() {
   const el = $("dcLinks"); if (!el) return; const tabs = ttList();
   el.innerHTML = `<div class="lbl" style="margin-bottom:6px">Dealer Control</div>` + (tabs.length ? `<div style="display:flex;flex-wrap:wrap;gap:8px">${tabs.map(T => `<a class="btn ghost sm" href="./dealer-table.html?t=${T.n}&casino=${encodeURIComponent(CASINO)}">Table ${T.n}</a>`).join("")}</div><div class="hint" style="margin-top:6px">Each shows the poker table with the blinds, level and time left.</div>` : `<div class="hint">Pick the tournament tables first.</div>`);
 }
+/* ---- Dealer report: per dealer, the downs they dealt at tournament tables and what they sold (and undid), from
+   playerTracker/tLog { key: { id: { k: "sale"|"down", what, undo, d (dealer), t (table), c, name, at } } }.
+   Dealer Control logs each sale; the floor's R / A / D buttons here log as "Floor". Downs: this page logs a down each
+   time a dealer sits down at a tournament table (from the dealers' logins), so keep it open during the tournament. ---- */
+const TLOGREF = casinoDoc(fsDoc)(db, "playerTracker", "tLog"), POCREF = casinoDoc(fsDoc)(db, "playerTracker", "poc");
+let tlog = {}, poc = {};
+const tl = () => tlog[key] || {};
+function floorLog(what, undo, c, p) {
+  const at = Date.now(), id = "f" + at + Math.random().toString(36).slice(2, 5);
+  setDoc(TLOGREF, { [key]: { [id]: { k: "sale", what, undo: !!undo, c, name: p.name || nameOf(c), d: "Floor", t: (seatOf(p.seat) || [""])[0], at } } }, { merge: true }).catch(() => {});
+}
+function logDowns() {
+  const t = T(); if (!t || !clocks[key]) return;   // the tournament has a clock: it's on
+  const tabs = new Set(ttList().map(T0 => T0.n)), have = tl(), add = {};
+  for (const [d, p] of Object.entries(poc)) {
+    if (!DEALERS[d] || !p || p.status !== "seated" || !tabs.has(+(p.table || 1))) continue;
+    const id = "dn_" + (p.table || 1) + "_" + d + "_" + (p.since || p.inAt || "x");
+    if (!have[id]) add[id] = { k: "down", d: DEALERS[d] || nameOf(d), t: +(p.table || 1), at: p.since || p.inAt || Date.now() };
+  }
+  if (Object.keys(add).length) { tlog[key] = { ...have, ...add }; setDoc(TLOGREF, { [key]: add }, { merge: true }).catch(() => {}); }
+}
+function drawReport() {
+  const el = $("dReport"); if (!el) return;
+  const L = Object.values(tl()).sort((a, b) => (b.at || 0) - (a.at || 0)), by = {};
+  const row = d => by[d] = by[d] || { downs: 0, rebuy: 0, addon: 0, dealer: 0, undo: 0 };
+  L.forEach(x => { const r = row(x.d || "?"); if (x.k === "down") r.downs++; else if (x.undo) { r.undo++; r[x.what] = (r[x.what] || 0) - 1; } else r[x.what] = (r[x.what] || 0) + 1; });
+  const th = "text-align:left;padding:4px 6px;color:var(--muted);font-size:12px", td = "padding:4px 6px;border-top:1px solid rgba(255,255,255,.08)";
+  const tm = ms => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const W = { rebuy: "Rebuy", addon: "Add-on", dealer: "Dealer appreciation" };
+  el.innerHTML = `<div class="lbl" style="margin-bottom:6px">Dealer report</div>` + (L.length ? `<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:14px">
+      <tr><th style="${th}">Dealer</th><th style="${th}">Downs</th><th style="${th}">Rebuys</th><th style="${th}">Add-ons</th><th style="${th}">Dealer app.</th><th style="${th}">Undos</th></tr>
+      ${Object.entries(by).sort((a, b) => b[1].downs - a[1].downs || a[0].localeCompare(b[0])).map(([d, r]) => `<tr><td style="${td}"><b>${esc(d)}</b></td><td style="${td}">${r.downs}</td><td style="${td}">${r.rebuy}</td><td style="${td}">${r.addon}</td><td style="${td}">${r.dealer}</td><td style="${td}">${r.undo}</td></tr>`).join("")}</table></div>
+    <details style="margin-top:8px"><summary class="hint" style="cursor:pointer">Sales log (${L.filter(x => x.k === "sale").length})</summary><div style="overflow:auto;max-height:320px"><table style="width:100%;border-collapse:collapse;font-size:13px">
+      <tr><th style="${th}">Time</th><th style="${th}">Table</th><th style="${th}">Dealer</th><th style="${th}">Player</th><th style="${th}">Item</th><th style="${th}"></th></tr>
+      ${L.filter(x => x.k === "sale").map(x => `<tr><td style="${td}">${tm(x.at)}</td><td style="${td}">${esc(x.t || "")}</td><td style="${td}">${esc(x.d || "")}</td><td style="${td}">${esc(x.name || "")}</td><td style="${td}">${W[x.what] || esc(x.what)}</td><td style="${td};color:${x.undo ? "#f87171" : "var(--ok)"}">${x.undo ? "Undone" : "Sold"}</td></tr>`).join("")}</table></div></details>`
+    : `<div class="hint">Downs and sales show here once the tournament starts (keep this page open: it logs the dealers' downs).</div>`);
+}
 let seatLog = [];
 function applyMoves(moves) {
   const t = T(); if (!t) return;
@@ -395,6 +433,7 @@ document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id
 $("pick").onchange = () => { simStop(); key = $("pick").value; q = ""; draw(); };
 draw();
 sub(TREF, v => { tours = v; draw(); }, fail); sub(CLOCKREF, v => { clocks = v; drawClock(); drawSeating(); });
+sub(TLOGREF, v => { tlog = v || {}; drawReport(); }); sub(POCREF, v => { poc = v || {}; logDowns(); });
 sub(ROSTREF, v => { roster = v; }); sub(PROFREF, v => { profiles = v; });
 </script>
 </body>
