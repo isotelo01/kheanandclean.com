@@ -121,6 +121,8 @@ body.moving #plan{outline:2px dashed var(--gold);outline-offset:-2px}
 /* Hover the words on a table (its name like BACCARAT, number, seats): they get bigger so they're easy to read */
 body:not(.moving) .ptbl text{transform-box:fill-box;transform-origin:center;transition:transform .12s}
 body:not(.moving) .ptbl text:hover{transform:scale(1.5);paint-order:stroke;stroke:#000;stroke-width:3px}
+#restoreBar{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 16px);transform:translateX(-50%);z-index:95;display:flex;align-items:center;gap:10px;background:#0b1220;border:1px solid var(--gold);border-radius:14px;padding:8px 10px 8px 16px;box-shadow:0 8px 24px rgba(0,0,0,.6);font-weight:700}
+#restoreBar[hidden]{display:none}#restoreBar .x{background:none;border:0;color:rgba(255,255,255,.7);font-size:22px;cursor:pointer}
 #hoverTip{position:fixed;z-index:90;pointer-events:none;background:#E3B64A;color:#000;font:700 13px system-ui,sans-serif;padding:4px 10px;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.5);white-space:nowrap}
 #hoverTip[hidden]{display:none}
 /* Hover: the table menu's buttons (Dealer Control, Open table, ...) grow a little and light up, so they're easier to hit */
@@ -428,7 +430,7 @@ function draw() {
     { const h = `<div class="tph"><h3>Table ${n} &middot; ${esc(tblLabel(tb))}${tb.mustMove ? ` &middot; Must move${tb.mmInto && TABLES[tb.mmInto] ? " &rarr; Table " + esc(tb.mmInto) : ""}` : ""}</h3>
         <span class="tag" style="${open ? "background:var(--ok);color:#000" : "background:#5a1d1d"}">${open ? "Open" : "Closed"}</span>
         <button class="x" data-ta="x" aria-label="Close" title="Close">&times;</button></div>
-      <div class="sec btns"><button class="btn ${open ? "" : "ok"}" data-ta="open">${open ? "Close table" : "Open table"}</button>
+      <div class="sec btns"><button class="btn ${open ? "" : "ok"}" data-ta="open">${open ? "Close table" : "Open table"}</button>${!open && closeSnap[n] && Date.now() - closeSnap[n].at < 40 * 60000 ? `<button class="btn" data-restore="${n}">Restore</button>` : ""}
         ${callsAt(n, "floor").length ? `<button class="btn ok" data-calldone="${n}" data-kind="floor">Floor done</button>` : ""}
         ${callsAt(n, "chips").length ? `<button class="btn ok" data-calldone="${n}" data-kind="chips">Chips delivered</button>` : ""}
         <a class="btn ghost" href="./dealer-table.html?t=${n}&floor=1">Dealer Control &rsaquo;</a>
@@ -522,8 +524,42 @@ document.addEventListener("click", e => {
 });
 /* Open or close a table. Hours only count at an open table: closing stops the clock for everyone seated there
    (their time so far is kept), opening starts it again (not for anyone on break). */
+/* Restore a table closed by accident: reopens it and puts back everyone who was there (players, dealer, guests).
+   Offered for 40 minutes after the close (one push): a bar at the bottom of the screen, and a Restore button in the table's menu. */
+const closeSnap = {};
+function showRestore(n) {
+  let bar = $("restoreBar"); if (!bar) { bar = document.createElement("div"); bar.id = "restoreBar"; document.body.appendChild(bar); }
+  bar.innerHTML = `Table ${n} closed <button class="btn sm" data-restore="${n}">Restore</button><button class="x" data-rclose="1" aria-label="Dismiss">&times;</button>`;
+  bar.hidden = false; clearTimeout(bar._t); bar._t = setTimeout(() => { bar.hidden = true; }, 60000);
+}
+function restoreTable(n) {
+  const S = closeSnap[n]; if (!S || Date.now() - S.at > 40 * 60000) { alert("It's been over 40 minutes: too late to restore this one."); return; }
+  const now = Date.now(), upd = {}, gu = {};
+  tables[n] = { ...(tables[n] || {}), open: true }; setDoc(TBLREF, { [n]: { open: true } }, { merge: true }).catch(fail);
+  for (const [c, p] of Object.entries(S.players)) {
+    const cur = state[c] || {}; if (cur.status === "seated" && (cur.table || 1) !== n) continue;   // they already sat somewhere else: leave them
+    upd[c] = { ...p, totalMs: cur.totalMs ?? p.totalMs, since: p.since ? now : p.since, sessionMs: p.sessionMs || 0, redBrk: null };
+    setDoc(doc(db, "playerTracker", "log"), { events: arrayUnion({ c, a: "Restored to table " + n + " (closed by mistake)", t: now }) }, { merge: true }).catch(fail);
+  }
+  for (const [id, g] of Object.entries(S.guests)) gu[id] = { ...g, end: null };
+  if (Object.keys(upd).length) { Object.assign(state, upd); setDoc(REF, upd, { merge: true }).catch(fail); }
+  if (Object.keys(gu).length) { Object.assign(guests, gu); setDoc(doc(db, "playerTracker", "guests"), gu, { merge: true }).catch(fail); }
+  delete closeSnap[n]; if ($("restoreBar")) $("restoreBar").hidden = true; draw();
+}
+document.addEventListener("click", e => {
+  const r = e.target.closest("[data-restore]"); if (r) { restoreTable(+r.dataset.restore); return; }
+  if (e.target.closest("[data-rclose]")) $("restoreBar").hidden = true;
+});
 function toggleOpen(n) {
   const open = !(tables[n] && tables[n].open), now = Date.now(), upd = {};
+  if (!open) {   // closing: ask first, and keep a copy so it can be restored
+    if (!confirm("Close Table " + n + "?")) return;
+    const snapP = {}, snapG = {};
+    for (const [c, p] of Object.entries(state)) if (p && p.status === "seated" && (p.table || 1) === n) snapP[c] = { ...p };
+    for (const [id, g] of Object.entries(guests)) if (g && !g.end && +g.t === +n) snapG[id] = { ...g };
+    closeSnap[n] = { at: now, players: snapP, guests: snapG };
+    setTimeout(() => showRestore(n), 0);
+  }
   tables[n] = { ...(tables[n] || {}), open };
   setDoc(TBLREF, { [n]: { open } }, { merge: true }).catch(fail);
   for (const [c, p] of Object.entries(state)) {
@@ -532,10 +568,14 @@ function toggleOpen(n) {
       setDoc(doc(db, "playerTracker", "log"), { events: arrayUnion({ c, a: "Red break (table " + n + " closed)", t: now }) }, { merge: true }).catch(fail);
       setDoc(doc(db, "playerTracker", "floorAlerts"), { ["dclr_" + DEALERS[c]]: now }, { merge: true }).catch(fail); continue; }   // on break: tray starts over
     if (!p || p.status !== "seated" || (p.table || 1) !== n || !isPlayer(c)) continue;
-    if (!open && p.since) upd[c] = { ...p, totalMs: (p.totalMs || 0) + now - p.since, sessionMs: (p.sessionMs || 0) + now - p.since, since: null };
+    if (!open) {   // table closed: its players are logged out (their time so far is kept)
+      upd[c] = { ...p, status: "out", seat: null, chair: null, breakAt: null, waitAt: null, since: null, totalMs: (p.totalMs || 0) + (p.since ? now - p.since : 0), sessionMs: 0 };
+      setDoc(doc(db, "playerTracker", "log"), { events: arrayUnion({ c, a: "Logged out (table " + n + " closed)", t: now }) }, { merge: true }).catch(fail); continue; }
     if (open && !p.since && !p.breakAt) upd[c] = { ...p, since: now };
   }
   if (Object.keys(upd).length) { Object.assign(state, upd); setDoc(REF, upd, { merge: true }).catch(fail); }
+  if (!open) { const gu = {}; for (const [id, g] of Object.entries(guests)) if (g && !g.end && +g.t === +n) gu[id] = { ...g, end: now };   // guests' time ends too
+    if (Object.keys(gu).length) { Object.assign(guests, gu); setDoc(doc(db, "playerTracker", "guests"), gu, { merge: true }).catch(fail); } }
   draw();
 }
 /* Add a name to a game's list. */
