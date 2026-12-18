@@ -50,7 +50,7 @@ body{background:#000}
 import { CASINO, TEST_ALIAS, casinoDoc } from "./pt-people.js";
 import { payoutMoney, placesPaid, ord } from "./structures.js";
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { levelBeep, TREF, CLOCKREF, setDoc, sub, esc, money, chips, entries, left, pool, avgStack, occurrences, pickDefault, view, keyLabel, playerPatch, ROSTREF, PROFREF, db, deleteField, rebuys, addons, levelsOf, levelNo, anteText, timeLeft, fmtClock, $ } from "./tourney.js";
+import { withCounts, shownLeft, shownCount, levelBeep, TREF, CLOCKREF, setDoc, sub, esc, money, chips, entries, left, pool, avgStack, occurrences, pickDefault, view, keyLabel, playerPatch, ROSTREF, PROFREF, db, deleteField, rebuys, addons, levelsOf, levelNo, anteText, timeLeft, fmtClock, $ } from "./tourney.js";
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
 const qs = new URLSearchParams(location.search);
 let roster = {}, profiles = {}, tours = {}, clocks = {}, tid = qs.get("t") ? qs.get("t") + "|" + (qs.get("d") || "") : "", q = "";   // tid = "id|date"
@@ -96,15 +96,15 @@ function draw() {
   const listHtml = inP.map(([c, p]) => `<div class="row"><div class="nm">${TBL && seatN(p) ? `<span style="color:var(--gold);font-weight:800;margin-right:8px">${seatN(p)[1]}</span>` : ""}${esc(aliasOf(c) || shortNm(p.name))}</div><div class="acts">${acts(c, p)}</div></div>`).join("") || `<div class="hint">${q ? "No match." : "No players left."}</div>`;
   if (typing && $("list")) { $("list").innerHTML = listHtml; return; }
   $("main").innerHTML = `<div class="lay"><div><div class="box big" id="clk"></div>
-      <div class="mini"><div class="box"><div class="hint">Players</div><b>${left(t)} / ${entries(t)}</b></div>
-        <div class="box"><div class="hint">Avg stack</div><b>${chips(avgStack(t))}</b></div>
-        <div class="box"><div class="hint">Prize pool</div><b style="color:var(--ok)">${money(pool(t))}</b></div>
-        ${t.rebuy ? `<div class="box"><div class="hint">Rebuys</div><b>${rebuys(t)}</b></div>` : ""}${t.addon ? `<div class="box"><div class="hint">Add-ons</div><b>${addons(t)}</b></div>` : ""}</div>
+      <div class="mini"><div class="box"><div class="hint">Players</div><b>${shownLeft(t, clocks, tid)} / ${entries(t)}</b></div>
+        <div class="box"><div class="hint">Avg stack</div><b>${chips(avgStack(withCounts(t, clocks, tid)))}</b></div>
+        <div class="box"><div class="hint">Prize pool</div><b style="color:var(--ok)">${money(pool(withCounts(t, clocks, tid)))}</b></div>
+        ${t.rebuy ? `<div class="box"><div class="hint">Rebuys</div><b>${shownCount("rebuy", t, clocks, tid)}</b></div>` : ""}${t.addon ? `<div class="box"><div class="hint">Add-ons</div><b>${shownCount("addon", t, clocks, tid)}</b></div>` : ""}</div>
       ${(() => {   /* Alternates waiting for a seat, in sign-up order (above the payouts) */
         const A = Object.entries(t.players || {}).filter(([, p]) => p && !p.out && !/^Table \d+, seat \d+$/.test(p.seat || "")).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
         return A.length ? `<div class="box" style="margin-top:14px"><div class="lbl" style="margin-bottom:6px">Alternates &middot; ${A.length}</div><div style="max-height:22vh;overflow:auto;font-size:17px">${A.map(([c, p], i) => `<div style="display:flex;gap:10px;padding:4px 2px;border-top:1px solid rgba(255,255,255,.08)"><span style="color:var(--gold);font-weight:800;min-width:22px">${i + 1}</span><span>${esc(aliasOf(c) || shortNm(p.name))}</span></div>`).join("")}</div></div>` : ""; })()}
       ${(() => {   /* Current payouts: places paid for the entries so far and what each gets from the pool right now */
-        const n = entries(t), pp = pool(t), rows = t.payout && n && pp ? payoutMoney(n, t.payout, pp) : [];
+        const n = entries(t), pp = pool(withCounts(t, clocks, tid)), rows = t.payout && n && pp ? payoutMoney(n, t.payout, pp) : [];
         if (!rows.length) return "";
         const L = []; rows.forEach(r0 => { for (let k = r0.from; k <= r0.to; k++) L.push(`<div style="display:flex;justify-content:space-between;padding:4px 2px;border-top:1px solid rgba(255,255,255,.08)"><span>${ord(k)}</span><b>$${r0.amt.toLocaleString()}</b></div>`); });
         if ((clocks.payHide || {})[tid]) return "";   // hidden from Live Control (Hide payouts)
@@ -152,7 +152,7 @@ document.addEventListener("contextmenu", e => { if (e.target.closest("[data-hold
 $("pick").onchange = () => { tid = $("pick").value; q = ""; draw(); };
 setInterval(drawClock, 1000);
 draw();
-sub(TREF, v => { tours = v; draw(); }); sub(CLOCKREF, v => { const ph = JSON.stringify((clocks.payHide || {})[tid] || 0); clocks = v; if (ph !== JSON.stringify((clocks.payHide || {})[tid] || 0)) draw(); else drawClock(); });
+sub(TREF, v => { tours = v; draw(); }); sub(CLOCKREF, v => { const sig = c => JSON.stringify([(c.payHide || {})[tid], ...["left", "rebuy", "addon", "dealer"].flatMap(k => [(c[k + "Mode"] || {})[tid], (c[k + "Manual"] || {})[tid]])]), ph = sig(clocks); clocks = v; if (ph !== sig(clocks)) draw(); else drawClock(); });   // redraw when payouts or the players count change
 levelBeep(() => clocks[tid] ? { level: clocks[tid].level, on: (clocks.beep || {})[tid] !== false } : null);   // beep on a new level (Live Control turns it on/off)
 
 /* Came from Dealer Control (swipe): swipe the whole screen right to go back to that table. */

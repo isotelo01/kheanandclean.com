@@ -52,7 +52,7 @@
 <script type="module">
 import { CASINO, casinoDoc, DEALERS } from "./pt-people.js";
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { db, TREF, CLOCKREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, chips, entries, left, pool, avgStack, rebuys, addons, houseTake, chipsInPlay, dealerTake, dealerApps,
+import { db, TREF, CLOCKREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, chips, entries, left, shownLeft, withCounts, pool, avgStack, rebuys, addons, houseTake, chipsInPlay, dealerTake, dealerApps,
   occurrences, pickDefault, view, playerPatch, keyLabel, levelsOf, levelNo, anteText, levelMs, timeLeft, fmtClock, $ } from "./tourney.js";
 import { payoutMoney, placesPaid, ord } from "./structures.js";
 import { tourTables, isTT } from "./pt-tourtables.js";
@@ -128,14 +128,22 @@ function drawList() {
       ${t.addon ? `<span class="cnt"><span class="tag">A</span><button data-a="${esc(c)}" data-d="-1">&minus;</button><b>${p.a || 0}</b><button data-a="${esc(c)}" data-d="1">+</button></span>` : "<span></span>"}
       ${t.dealer ? `<button class="btn sm ${p.dealer ? "ok" : "ghost"}" data-dl="${esc(c)}" title="Dealer appreciation">${p.dealer ? "&#10003; D" : "D"}</button>` : ""}
       ${p.out ? `<button class="btn sm ghost" data-back="${esc(c)}">Back in</button>` : `<button class="btn sm bad" data-bust="${esc(c)}">Bust</button>`}</div>`).join("") || `<div class="hint">${q ? "No match." : "No one signed up yet."}</div>`;
-  const n = entries(t), pp = pool(t);
-  $("stats").innerHTML = `<div class="box"><div class="hint">Players left</div><b>${left(t)} / ${n}</b></div>
+  const tc = withCounts(t, clocks, key), n = entries(t), pp = pool(tc);   // money follows the main counts (dealers' or the TD's)
+    /* Players left, rebuys, add-ons: the dealers' count and the TD's own count side by side; tap the one to show on the screens. */
+  const bub = `<span style="position:absolute;top:-9px;right:6px;background:var(--gold);color:#000;font-size:11px;font-weight:800;border-radius:999px;padding:1px 8px">&#10003; In use</span>`;   // the main one
+  const pick = (kind, label, auto, full) => { const lm = (clocks[kind + "Mode"] || {})[key] === "manual", man = (clocks[kind + "Manual"] || {})[key] != null ? +(clocks[kind + "Manual"] || {})[key] : auto, of = kind === "left" ? " / " + n : "";
+    return `<div class="box" style="${full ? "grid-column:1/-1" : "grid-column:span 1"}"><div class="hint" style="margin-bottom:6px">${label}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn ${lm ? "ghost" : "ok"}" data-lmode="auto" data-k="${kind}" style="flex:1;min-width:100px;height:auto;padding:6px;position:relative">${lm ? "" : bub}Dealer count<br><b style="font-size:20px">${auto}${of}</b></button>
+        <div class="btn ${lm ? "ok" : "ghost"}" data-lmode="manual" data-k="${kind}" style="flex:1;min-width:140px;height:auto;padding:6px;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;position:relative">${lm ? bub : ""}
+          <button class="btn sm ghost" data-lman="-1" data-k="${kind}">&minus;</button><span>Manual<br><b style="font-size:20px">${man}${of}</b></span><button class="btn sm ghost" data-lman="1" data-k="${kind}">+</button></div></div></div>`; };
+  $("stats").innerHTML = pick("left", "Players left &middot; tap the one to show on the screens", left(t), true)
+    + (t.rebuy ? pick("rebuy", "Rebuys", rebuys(t), true) : "") + (t.addon ? pick("addon", "Add-ons", addons(t), true) : "")
+    + (t.dealer ? pick("dealer", "Dealer appreciation &middot; " + money(dealerTake(tc)), dealerApps(t), true) : "") + `
     <div class="box"><div class="hint">Prize pool</div><b style="color:var(--ok)">${money(pp)}</b></div>
-    <div class="box"><div class="hint">Avg stack</div><b>${chips(avgStack(t))}</b></div>
-    <div class="box"><div class="hint">Rebuys / add-ons</div><b>${rebuys(t)} / ${addons(t)}</b></div>
-    <div class="box"><div class="hint">Chips in play</div><b>${chips(chipsInPlay(t))}</b></div>
-    <div class="box"><div class="hint">House take</div><b>${money(houseTake(t))}</b></div>${t.dealer ? `
-    <div class="box"><div class="hint">Dealer appreciation</div><b>${money(dealerTake(t))}</b><div class="hint">${dealerApps(t)} of ${n}</div></div>` : ""}`;
+    <div class="box"><div class="hint">Avg stack</div><b>${chips(avgStack(tc))}</b></div>
+    <div class="box"><div class="hint">Chips in play</div><b>${chips(chipsInPlay(tc))}</b></div>
+    <div class="box"><div class="hint">House take</div><b>${money(houseTake(tc))}</b></div>`;
   /* Payouts: places paid for this many entries; who finished there. */
   const rows = t.payout && n && pp ? payoutMoney(n, t.payout, pp) : [];
   const byPlace = {}; P.forEach(([, p]) => { if (p.place) byPlace[p.place] = p.name; });
@@ -236,7 +244,7 @@ function simStep() {
 function simDone(t, alive) {
   { const w = alive[0]; setClock({ level: clk().level, running: false, left: timeLeft(clk(), t) }); 
     /* Who got paid: each paid place, the player and the money (same payouts as the Payouts box). */
-    const n = entries(t), pp = pool(t), rows = t.payout && n && pp ? payoutMoney(n, t.payout, pp) : [], who = {};
+    const n = entries(t), pp = pool(withCounts(t, clocks, key)), rows = t.payout && n && pp ? payoutMoney(n, t.payout, pp) : [], who = {};
     Object.values(t.players || {}).forEach(p => { if (p.place) who[p.place] = p.name; }); if (w) who[1] = w[1].name;
     const paid = []; rows.forEach(r => { for (let k = r.from; k <= r.to; k++) paid.push(ord(k) + " " + (who[k] || "?") + " $" + r.amt.toLocaleString()); });
     return simStop((w ? "Done. " + w[1].name + " wins. " : "Done. ") + (paid.length ? "Paid: " + paid.join(" · ") : "No payout set on this tournament.")); }
@@ -404,6 +412,15 @@ document.addEventListener("change", e => {   // the floor picks who moved for a 
   if (m && p) applyMoves([{ c, name: p.name || nameOf(c), from: p.seat, to: m.to, why: m.why }]); drawSeating();
 });
 document.addEventListener("click", e => {
+  const lmb = e.target.closest("[data-lman]");
+  if (lmb) { const t = T(); if (!t) return; const k = lmb.dataset.k, M = k + "Manual", O = k + "Mode";   // the TD's own count: - / +
+    const auto = k === "left" ? left(t) : k === "rebuy" ? rebuys(t) : k === "dealer" ? dealerApps(t) : addons(t);
+    const cur = (clocks[M] || {})[key] != null ? +(clocks[M] || {})[key] : auto, v = Math.max(0, cur + +lmb.dataset.lman);
+    clocks[M] = { ...(clocks[M] || {}), [key]: v }; clocks[O] = { ...(clocks[O] || {}), [key]: "manual" };
+    setDoc(CLOCKREF, { [M]: { [key]: v }, [O]: { [key]: "manual" } }, { merge: true }).catch(fail); drawList(); return; }
+  const lmo = e.target.closest("[data-lmode]");
+  if (lmo) { const k = lmo.dataset.k, O = k + "Mode", m = lmo.dataset.lmode; clocks[O] = { ...(clocks[O] || {}), [key]: m };   // which count shows on the screens
+    setDoc(CLOCKREF, { [O]: { [key]: m } }, { merge: true }).catch(fail); drawList(); return; }
   if (e.target.id === "payHide") { const on = !(clocks.payHide || {})[key]; clocks.payHide = { ...(clocks.payHide || {}), [key]: on };   // hide / show payouts on the Dealer Screens (and the clock)
     setDoc(CLOCKREF, { payHide: { [key]: on } }, { merge: true }).catch(fail); e.target.textContent = on ? "Show payouts" : "Hide payouts"; return; }
   if (e.target.id === "beepBtn") { const on = (clocks.beep || {})[key] === false; clocks.beep = { ...(clocks.beep || {}), [key]: on };

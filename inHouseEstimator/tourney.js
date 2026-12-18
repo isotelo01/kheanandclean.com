@@ -75,9 +75,24 @@ export const keyLabel = (t, date) => t.name + " — " + new Date(date + "T" + (t
 /* Players in / out, prize pool, average stack (pass a view(), or a one-time tournament). */
 export const entries = t => Object.keys(t.players || {}).length;
 export const left = t => Object.values(t.players || {}).filter(p => !p.out).length;
+/* Players left as shown on the screens: the dealers' count (from busts) or the TD's own count, whichever Live Control picked. */
+export const shownLeft = (t, clocks, key) => shownCount("left", t, clocks, key);
+/* Same for rebuys and add-ons: kind "left" | "rebuy" | "addon", picked on Live Control (clocks[kind + "Mode"][key], clocks[kind + "Manual"][key]). */
+export function shownCount(kind, t, clocks, key) {
+  t = t && t._ov ? { ...t, _ov: null } : t;   // the dealers' count
+  const auto = kind === "left" ? left(t) : kind === "rebuy" ? rebuys(t) : kind === "dealer" ? dealerApps(t) : addons(t), m = (clocks || {})[kind + "Manual"] || {};
+  return ((clocks || {})[kind + "Mode"] || {})[key] === "manual" && m[key] != null ? +m[key] : auto;
+}
 /* Rebuys / add-ons taken: each player's record has r (rebuys) and a (add-ons). */
-export const rebuys = t => Object.values(t.players || {}).reduce((x, p) => x + (p.r || 0), 0);
-export const addons = t => Object.values(t.players || {}).reduce((x, p) => x + (p.a || 0), 0);
+export const rebuys = t => t._ov && t._ov.rebuy != null ? t._ov.rebuy : Object.values(t.players || {}).reduce((x, p) => x + (p.r || 0), 0);
+export const addons = t => t._ov && t._ov.addon != null ? t._ov.addon : Object.values(t.players || {}).reduce((x, p) => x + (p.a || 0), 0);
+/* The tournament with the TD's manual counts (Live Control "Manual", picked as main) standing in for the dealers' counts
+   of rebuys / add-ons / dealer appreciation, so the prize pool, payouts, chips and house take follow the fixed numbers. */
+export function withCounts(t, clocks, key) {
+  if (!t) return t; const ov = {};
+  for (const k of ["rebuy", "addon", "dealer"]) if (((clocks || {})[k + "Mode"] || {})[key] === "manual" && ((clocks || {})[k + "Manual"] || {})[key] != null) ov[k] = +clocks[k + "Manual"][key];
+  return Object.keys(ov).length ? { ...t, _ov: ov } : t;
+}
 /* Prize pool: buy-ins + rebuys + add-ons (their prize-pool part) + added money; never less than the guarantee. */
 export const pool = t => Math.max(t.gtd || 0, (t.buyIn || 0) * entries(t) + (t.rebuy || 0) * rebuys(t) + (t.addon || 0) * addons(t) + (t.added || 0));
 /* What the house keeps: house fees and extra fees on each buy-in, rebuy and add-on. */
@@ -87,7 +102,7 @@ export const houseTake = t => ((t.fee || 0) + extra(t.buyFees)) * entries(t) + (
 export const startOf = t => t.startStack || ((t.stack || 0) + (t.dealerChips || 0) + (t.feeChips || 0));
 /* Dealer appreciation: optional, checked off per player (p.dealer) on Dealer Control / Live Control. It adds its
    chips (dealerChips) to that player's stack and its money goes to the dealers, not the prize pool. */
-export const dealerApps = t => t.dealer ? Object.values(t.players || {}).filter(p => p && p.dealer).length : 0;
+export const dealerApps = t => !t.dealer ? 0 : t._ov && t._ov.dealer != null ? t._ov.dealer : Object.values(t.players || {}).filter(p => p && p.dealer).length;
 export const dealerTake = t => (+t.dealer || 0) * dealerApps(t);
 export const chipsInPlay = t => (startOf(t) - (t.dealer ? (t.dealerChips || 0) : 0)) * entries(t) + (t.dealer ? (t.dealerChips || 0) * dealerApps(t) : 0)
   + (t.rebuyChips || 0) * rebuys(t) + (t.addonChips || 0) * addons(t);
