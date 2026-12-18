@@ -110,10 +110,17 @@ export function bubbleRows(rows, b) {
     let taken = 0;
     P.forEach(p => { const c = b.cuts[p.place] || {}, want = +c.pct ? Math.round(p.amt * c.pct / 100) : Math.round(+c.amt || 0), cut = Math.min(p.amt, Math.max(0, want)); p.amt -= cut; taken += cut; });
     const n0 = P.length, B = [], fixed = b.bamt || {};
+    /* Bubble places with a $ typed in need more than the cuts took: the rest comes off the paid places evenly (the ones
+       with no cut typed; all of them if every place has one). Odd dollars come off 1st. */
+    let fx = 0; for (let i = 1; i <= x; i++) fx += Math.round(+fixed[n0 + i] || 0);
+    if (fx > taken) { let need = fx - taken; const C = P.filter(p => !b.cuts[p.place] || !(+b.cuts[p.place].pct || +b.cuts[p.place].amt)), G = C.length ? C : P;
+      for (let pass = 0; pass < 3 && need > 0; pass++) { const live = G.filter(p => p.amt > 0); if (!live.length) break; const each = Math.floor(need / live.length);
+        live.forEach(p => { const cut = Math.min(p.amt, each); p.amt -= cut; taken += cut; need -= cut; }); }
+      if (need > 0) for (const p of P) { const cut = Math.min(p.amt, need); p.amt -= cut; taken += cut; need -= cut; if (!need) break; } }
     for (let i = 1; i <= x; i++) B.push({ place: n0 + i, amt: 0, bubble: true });
     let left = taken; B.filter(q => +fixed[q.place] > 0).forEach(q => { q.amt = Math.min(left, Math.round(+fixed[q.place])); left -= q.amt; });
     const free = B.filter(q => !(+fixed[q.place] > 0)); if (free.length) { const each = Math.floor(left / free.length); free.forEach(q => q.amt = each); left -= each * free.length; }
-    P[0].amt += left; return P.concat(B);
+    P[0].amt += left; const R = P.concat(B); R.taken = taken; return R;
   }
   const sel = b.sel && b.sel.length ? new Set(b.sel.map(Number)) : null, C = P.filter(p => !sel || sel.has(p.place)); if (!C.length) return P;
   let taken = 0;
