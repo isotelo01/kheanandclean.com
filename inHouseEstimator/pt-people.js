@@ -274,8 +274,13 @@ export function chairForSeat(layout, s, seats = 7) {
   return best || s;
 }
 
+/* ===== Staff: every casino has its own people (they don't share employees). EDH's test crew is below; the other
+   casinos (Capitol, Park West) start blank for now: no staff until they're added.
+   Roles: dealers (some dual rate: also floor), chip runners, floor managers, shift managers, cage cashiers, servers,
+   tournament directors and a general manager. Everything that lists staff (schedule, rotation, Labor, GM page,
+   simulation, Cage) uses only the casino you're in. ===== */
 /* 10 test dealers: four-digit number -> name. */
-export const DEALERS = {
+const EDH_DEALERS = {
   "4821": "Ace in the Hole",  "7350": "Shuffle Off Home", "1946": "Chip Stackhouse", "6083": "River Turner",
   "3517": "Flop Martinez",    "8264": "Dee Ling",         "5172": "Cutter Deck",     "2690": "Penny Ante",
   "9438": "Hank Pair",        "1305": "Lucky Seven",
@@ -294,10 +299,10 @@ export const DEALERS = {
 };
 /* Dual rates: dealers who also run the floor. On the schedule each covers one shift's floor manager on that manager's two
    days off, and deals three days. */
-export const DUAL = ["1129", "2740", "3955"];
+const EDH_DUAL = ["1129", "2740", "3955"];
 
 /* 10 test chip runners: number -> name (scheduled on the Dealer Schedule page, Chip runners tab). */
-export const RUNNERS = {
+const EDH_RUNNERS = {
   "R101": "Rack Rodriguez", "R102": "Stack Stevens", "R103": "Chip Carter",  "R104": "Penny Nickels", "R105": "Tray Thompson",
   "R106": "Rollie Bankroll", "R107": "Marker Mike",  "R108": "Cash Cassidy", "R109": "Token Tina",    "R110": "Sweep Sullivan",
   "R111": "Color Up Connie", "R112": "Fill Slip Phil", "R113": "Dual Duty Dana (runner / dealer)"
@@ -305,18 +310,26 @@ export const RUNNERS = {
 /* 9 test floor managers. One works each shift (the first three are on the schedule, five shifts a week each; the dual
    rates above cover their days off). */
 /* Test shift managers (scheduled on the Dealer Schedule page, Shift managers tab): one a shift, the whole shift. */
-export const SHIFTMGR = { "M301": "Shift Boss Shelly", "M302": "Comp Queen Quinn", "M303": "Night Owl Nate", "M304": "Clipboard Cleo", "M305": "Walkie Talkie Walt" };
+const EDH_SHIFTMGR = { "M301": "Shift Boss Shelly", "M302": "Comp Queen Quinn", "M303": "Night Owl Nate", "M304": "Clipboard Cleo", "M305": "Walkie Talkie Walt" };
 /* Test servers (food and drinks; Dealer Schedule page, Servers tab): 2 on day and swing, 1 on graveyard. */
-export const SERVERS = { "S501": "Tray Table Tina", "S502": "Refill Rick", "S503": "Napkin Nora", "S504": "Club Soda Cody",
+const EDH_SERVERS = { "S501": "Tray Table Tina", "S502": "Refill Rick", "S503": "Napkin Nora", "S504": "Club Soda Cody",
   "S505": "Fresh Pot Pam", "S506": "Side Order Sid", "S507": "Ice Bucket Ivy", "S508": "Late Night Lou" };
 /* Test tournament directors (Dealer Schedule page, Tournament tab): one a day, in at 10 AM for the daily tournament. */
-export const TDS = { "T601": "Shuffle Up Shawn", "T602": "Blinds Up Bree" };
+const EDH_TDS = { "T601": "Shuffle Up Shawn", "T602": "Blinds Up Bree" };
 /* General manager: on salary, not on the shift schedule (counted on the Labor page). */
-export const GM = { "G401": "Big Boss Barbara" };
-export const FLOOR = {
+const EDH_GM = { "G401": "Big Boss Barbara" };
+const EDH_FLOOR = {
   "F201": "Boss Man Bennett", "F202": "Pit Boss Paula", "F203": "Comp Card Carl", "F204": "Floor Call Fiona", "F205": "Seat Open Sean",
   "F206": "Ruling Rachel",    "F207": "Table Change Tom", "F208": "Must Move Mia", "F209": "Final Say Frank"
 };
+
+const EDH_CAGE = { "C701": "Counter Carla", "C702": "Fill Slip Fred", "C703": "Window Wendy", "C704": "Bank Roll Bill",
+  "C705": "Cash Drawer Dora", "C706": "Rack Count Rex", "C707": "Marker Marge", "C708": "Teller Ted" };   // cage cashiers: 2 on day and swing, 1 on graveyard
+
+const STAFF = CASINO === "edh" ? { dealers: EDH_DEALERS, dual: EDH_DUAL, runners: EDH_RUNNERS, floor: EDH_FLOOR, shiftmgr: EDH_SHIFTMGR, cage: EDH_CAGE, servers: EDH_SERVERS, tds: EDH_TDS, gm: EDH_GM } 
+  : { dealers: {}, dual: [], runners: {}, floor: {}, shiftmgr: {}, cage: {}, servers: {}, tds: {}, gm: {} };   // other casinos start blank: no staff until they hire
+export const DEALERS = STAFF.dealers, DUAL = STAFF.dual, RUNNERS = STAFF.runners, FLOOR = STAFF.floor, SHIFTMGR = STAFF.shiftmgr,
+  CAGE = STAFF.cage, SERVERS = STAFF.servers, TDS = STAFF.tds, GM = STAFF.gm;
 
 /* Phone boxes (+ New player, a player's profile): format as you type, e.g. (310) 261-4809. Saving still takes
    just the digits. A leading 1 is dropped. */
