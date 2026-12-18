@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Tournament Report</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Tournament Report: one tournament on one date (?t=id&d=date), opened from the Casino Calendar.
+   Everyone who signed up (when, seat, rebuys, add-ons, dealer appreciation, finish, payout), the money,
+   and the dealer report (downs and sales from playerTracker/tLog). Read-only. */
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.facts .box{padding:10px}.facts b{font-size:20px}
+table.r{width:100%;border-collapse:collapse;font-size:14px}
+table.r th{text-align:left;padding:5px 6px;color:var(--muted);font-size:12px;white-space:nowrap}
+table.r td{padding:5px 6px;border-top:1px solid rgba(255,255,255,.08);white-space:nowrap}
+.sc{overflow:auto}
+@media print{ .back,.noprint{display:none} body{background:#fff;color:#000} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" data-p="tournament-calendar.html" href="./tournament-calendar.html">&lsaquo; Casino Calendar</a>
+  <div class="top"><h1 id="ttl">Tournament Report</h1><button class="btn ghost noprint" onclick="print()">Print</button></div>
+  <div id="main"><p class="hint">Loading...</p></div>
+</div>
+<script type="module">
+import { CASINO, casinoDoc } from "./pt-people.js";
+import { payoutMoney, ord } from "./structures.js";
+import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { db, TREF, CLOCKREF, ROSTREF, PROFREF, ROSTER, sub, esc, money, entries, left, pool, houseTake, rebuys, addons, dealerApps, dealerTake, withCounts, bubbleRows, view, $ } from "./tourney.js";
+document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
+const qs = new URLSearchParams(location.search), key = (qs.get("t") || "") + "|" + (qs.get("d") || "");
+const TLOGREF = casinoDoc(fsDoc)(db, "playerTracker", "tLog");
+let tours = {}, clocks = {}, tlog = {}, roster = {}, profiles = {};
+const nameOf = (c, p) => (p && p.name) || (profiles[c] && profiles[c].name) || (roster[c] && roster[c].name) || ROSTER[c] || c;
+const when = ms => ms ? new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+const tm = ms => ms ? new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+function draw() {
+  const t0 = view(tours, key); if (!t0) { $("main").innerHTML = `<p class="hint">Tournament not found.</p>`; return; }
+  const t = withCounts(t0, clocks, key), d = key.split("|")[1];
+  $("ttl").textContent = t.name; document.title = t.name + " report";
+  const n = entries(t), pp = pool(t), rows = t.payout && n && pp ? payoutMoney(n, t.payout, pp) : [];
+  const PL = bubbleRows(rows, (clocks.bubble || {})[key]), payOf = pl => (PL.find(x => x.place === pl) || {}).amt || 0;
+  const box = (h, v, c) => `<div class="box"><div class="hint">${h}</div><b${c ? ` style="color:${c}"` : ""}>${v}</b></div>`;
+  /* Players: everyone who signed up for this date, in sign-up order. */
+  const P = Object.entries(t.players || {}).map(([c, p]) => ({ c, ...p, nm: nameOf(c, p) })).sort((a, b) => (a.at || 0) - (b.at || 0));
+  const fin = P.filter(p => p.place).sort((a, b) => a.place - b.place);
+  /* Dealer report: downs and sales per dealer. */
+  const L = Object.values(tlog[key] || {}).sort((a, b) => (a.at || 0) - (b.at || 0)), by = {};
+  L.forEach(x => { const r = by[x.d || "?"] = by[x.d || "?"] || { downs: 0, rebuy: 0, addon: 0, dealer: 0, undo: 0 };
+    if (x.k === "down") r.downs++; else if (x.undo) { r.undo++; r[x.what] = (r[x.what] || 0) - 1; } else r[x.what] = (r[x.what] || 0) + 1; });
+  const W = { rebuy: "Rebuy", addon: "Add-on", dealer: "Dealer appreciation" };
+  $("main").innerHTML = `<p class="hint" style="margin:-4px 0 12px">${esc(new Date(d + "T" + (t.time || "12:00")).toLocaleString([], { weekday: "long", month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }))} &middot; ${esc(t.game || "")} &middot; ${money(t.buyIn)} buy-in</p>
+    <div class="facts">${box("Entries", n)}${box("Still in", left(t))}${t.rebuy ? box("Rebuys", rebuys(t)) : ""}${t.addon ? box("Add-ons", addons(t)) : ""}${t.dealer ? box("Dealer appreciation", dealerApps(t) + " &middot; " + money(dealerTake(t))) : ""}
+      ${box("Prize pool", money(pp), "var(--ok)")}${box("House take", money(houseTake(t)))}${box("Places paid", PL.length)}</div>
+    <div class="box" style="margin-top:14px"><div class="lbl" style="margin-bottom:6px">Finish and payouts</div>
+      ${fin.length || PL.length ? `<div class="sc"><table class="r"><tr><th>Place</th><th>Player</th><th>Payout</th><th>Out at</th></tr>
+        ${(PL.length ? PL.map(x => x.place) : []).concat(fin.map(p => p.place).filter(pl => !PL.some(x => x.place === pl))).sort((a, b) => a - b).map(pl => { const p = fin.find(f => f.place === pl);
+          return `<tr><td>${ord(pl)}${(PL.find(x => x.place === pl) || {}).bubble ? " (bubble)" : ""}</td><td>${p ? esc(p.nm) : `<span class="hint">—</span>`}</td><td>${payOf(pl) ? money(payOf(pl)) : ""}</td><td>${p ? tm(p.bt) : ""}</td></tr>`; }).join("")}</table></div>`
+        : `<div class="hint">No payouts or finishes yet.</div>`}</div>
+    <div class="box" style="margin-top:14px"><div class="lbl" style="margin-bottom:6px">Players (${P.length})</div>
+      ${P.length ? `<div class="sc"><table class="r"><tr><th>#</th><th>Player</th><th>Signed up</th><th>Seat</th>${t.rebuy ? "<th>Rebuys</th>" : ""}${t.addon ? "<th>Add-on</th>" : ""}${t.dealer ? "<th>Dealer app.</th>" : ""}<th>Finish</th></tr>
+        ${P.map((p, i) => `<tr><td>${i + 1}</td><td><b>${esc(p.nm)}</b></td><td>${when(p.at)}</td><td>${esc(p.seat || "")}</td>${t.rebuy ? `<td>${p.r || 0}</td>` : ""}${t.addon ? `<td>${p.a ? "Yes" : ""}</td>` : ""}${t.dealer ? `<td>${p.dealer ? "Yes" : ""}</td>` : ""}<td>${p.place ? ord(p.place) : p.out ? "Out" : "Still in"}</td></tr>`).join("")}</table></div>`
+        : `<div class="hint">Nobody signed up for this date.</div>`}</div>
+    <div class="box" style="margin-top:14px"><div class="lbl" style="margin-bottom:6px">Dealer report</div>
+      ${L.length ? `<div class="sc"><table class="r"><tr><th>Dealer</th><th>Downs</th><th>Rebuys</th><th>Add-ons</th><th>Dealer app.</th><th>Undos</th></tr>
+        ${Object.entries(by).sort((a, b) => b[1].downs - a[1].downs || a[0].localeCompare(b[0])).map(([dn, r]) => `<tr><td><b>${esc(dn)}</b></td><td>${r.downs}</td><td>${r.rebuy}</td><td>${r.addon}</td><td>${r.dealer}</td><td>${r.undo}</td></tr>`).join("")}</table></div>
+        <details style="margin-top:8px"><summary class="hint" style="cursor:pointer">Sales log (${L.filter(x => x.k === "sale").length})</summary><div class="sc"><table class="r"><tr><th>Time</th><th>Table</th><th>Dealer</th><th>Player</th><th>Item</th><th></th></tr>
+          ${L.filter(x => x.k === "sale").map(x => `<tr><td>${tm(x.at)}</td><td>${esc(x.t || "")}</td><td>${esc(x.d || "")}</td><td>${esc(x.name || "")}</td><td>${W[x.what] || esc(x.what)}</td><td style="color:${x.undo ? "#f87171" : "var(--ok)"}">${x.undo ? "Undone" : "Sold"}</td></tr>`).join("")}</table></div></details>`
+        : `<div class="hint">No dealer downs or sales logged for this date.</div>`}</div>`;
+}
+sub(TREF, v => { tours = v; draw(); }); sub(CLOCKREF, v => { clocks = v; draw(); }); sub(TLOGREF, v => { tlog = v || {}; draw(); });
+sub(ROSTREF, v => { roster = v; draw(); }); sub(PROFREF, v => { profiles = v; draw(); });
+</script>
+</body>
+</html>
