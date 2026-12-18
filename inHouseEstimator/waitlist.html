@@ -324,6 +324,16 @@ function fitNames() {
   document.querySelectorAll(".fn").forEach(f => { const b = f.closest("b"); f.textContent = f.dataset.full; if (b && b.scrollWidth > b.clientWidth + 1) f.textContent = shortNm(f.dataset.full); });
 }
 addEventListener("resize", () => fitNames());
+/* Must move lists: each open must-move table, the people sitting there in the order they sat down (first in = first to
+   move to the main game). Players with a card by name; people without an account stay on it as guests (their name if the
+   floor gave one). */
+const mmLists = () => Object.entries(tlist || {}).filter(([n, t]) => t && t.mustMove && !t.deleted && tables[n] && tables[n].open).map(([n, t]) => {
+  const label = (t.stakes ? t.stakes + " " : "") + (t.variant || "Poker");
+  const P = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && String(p.table || 1) === String(n) && p.seat && isPlayer(c))
+    .map(([c, p]) => ({ name: nameOf(c), card: c, at: p.simSeatAt || p.since || p.breakAt || 0, seat: p.seat }));
+  const G = Object.values(guests || {}).filter(g => g && !g.end && String(g.t) === String(n)).map(g => ({ name: g.n || "Guest", guest: true, at: g.start || 0, seat: g.s }));
+  return { n, into: t.mmInto, label, list: [...P, ...G].sort((a, b) => a.at - b.at) };
+});
 /* Page: the player's name flashes green on the lists and the Waitlist Display until you tap Page again or seat them. */
 const paged = w => !!w.page;
 function draw() {
@@ -346,6 +356,14 @@ function draw() {
   const phones = Object.entries(state).filter(([c, p]) => isPlayer(c) && p && p.status === "wait")
     .map(([c, p]) => ({ id: c, name: nameOf(c), at: p.waitAt || Date.now(), src: "app", page: p.page || 0 })).sort((a, b) => a.at - b.at);
   if (phones.length) items.unshift(box("phones", "From phones", phones));   // phones first, then the game lists
+  /* Must move columns: right after their main game's list. */
+  for (const M of mmLists()) {
+    const html = `<div class="gh"><b>${esc(M.label)} &middot; Must move</b><span class="tag on">Must move</span><span class="cnt">${M.list.length} to move</span></div>
+      <div class="tbls"><span class="tb">Table ${esc(M.n)}${M.into ? " &rarr; Table " + esc(M.into) : ""}</span></div>
+      ${M.list.length ? M.list.map((w, i) => `<div class="row"><div class="nm"><b>${i + 1}. ${esc(w.name)}${w.guest ? ` <span style="font-size:11px;color:var(--muted)">guest</span>` : ""}</b><span>Seat ${esc(w.seat || "?")}</span></div></div>`).join("") : `<div class="empty">Nobody at the must-move table.</div>`}`;
+    const at = items.findIndex(it => games[it.id] && games[it.id].name === M.label);
+    items.splice(at >= 0 ? at + 1 : items.length, 0, { id: "mm_" + M.n, html, mt: !M.list.length });
+  }
   const other = names.filter(w => !games[w.game]).sort((a, b) => a.k - b.k);
   if (other.length) items.push(box("other", "Other", other));
   /* + Add to wait list: every list as a bubble (tap one or more), and every player's name for the pop-up. */

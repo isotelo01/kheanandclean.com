@@ -86,7 +86,7 @@ const TBLREF = doc(db, "playerTracker", "tables"), LISTREF = doc(db, "playerTrac
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const fail = () => { $("warn").style.display = "block"; };
-let state = {}, roster = {}, profiles = {}, wait = {}, games = {}, tables = {}, tlist = {};
+let state = {}, roster = {}, profiles = {}, wait = {}, games = {}, tables = {}, tlist = {}, guests = {};
 const nameOf = c => (profiles[c] && profiles[c].name) || (roster[c] && roster[c].name) || ROSTER[c] || c;
 const isPlayer = c => !!(ROSTER[c] || roster[c]);
 /* On a public screen: first name and last initial ("Angela S."). */
@@ -133,6 +133,18 @@ function drawRot() {
   $("rot").innerHTML = parts.length ? `<span class="lbl">Rotation</span><span class="seq">${parts.map(x => `<b class="${x === "B" ? "brk" : ""}"${x === "RB" ? ' style="color:#f87171"' : ""}>${x === "RB" ? "B" : esc(x)}</b>`).join('<span class="dash">-</span>')}</span><span class="lbl" style="margin-left:14px">Push in</span><span class="seq" id="pushIn" style="font-size:22px"></span>` : "";
   tickPush();
 }
+/* Must move lists: each open must-move table, the people sitting there in the order they sat down (first in = first to
+   move to the main game). Players with a card by name; people without an account stay on it as guests (their name if the
+   floor gave one). */
+const mmLists = () => Object.entries(tlist || {}).filter(([n, t]) => t && t.mustMove && !t.deleted && tables[n] && tables[n].open).map(([n, t]) => {
+  const label = (t.stakes ? t.stakes + " " : "") + (t.variant || "Poker");
+  const P = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && String(p.table || 1) === String(n) && p.seat && isPlayer(c))
+    .map(([c, p]) => ({ name: nameOf(c), card: c, at: p.simSeatAt || p.since || p.breakAt || 0, seat: p.seat }));
+  const G = Object.values(guests || {}).filter(g => g && !g.end && String(g.t) === String(n)).map(g => ({ name: g.n || "Guest", guest: true, at: g.start || 0, seat: g.s }));
+  return { n, into: t.mmInto, label, list: [...P, ...G].sort((a, b) => a.at - b.at) };
+});
+const mmCol = M => `<div class="col live"><div class="gh"><b>${esc(M.label)} &middot; Must move</b><span class="tag on">Must move</span></div><div class="tbls"><span class="tb">Table ${esc(M.n)}${M.into ? " &rarr; Table " + esc(M.into) : ""}</span></div>
+      <div class="cnt">${M.list.length} to move</div>${M.list.length ? `<ol>${M.list.map((w, i) => `<li><span class="n">${i + 1}.</span><span class="nm">${esc((w.card && ((roster[w.card] && roster[w.card].alias) || TEST_ALIAS[w.card])) || shortName(w.name))}${w.guest ? ' <small style="opacity:.6">guest</small>' : ""}</span></li>`).join("")}</ol>` : ""}</div>`;
 function draw() {
   drawRot();
   const col = (title, list, cls, tag, tbls) => `<div class="col ${cls}"><div class="gh"><b>${esc(title)}</b>${tag || ""}</div>${tbls || ""}
@@ -142,12 +154,14 @@ function draw() {
   let html = "";
   const phones = Object.entries(state).filter(([c, p]) => isPlayer(c) && p && p.status === "wait").map(([c, p]) => ({ name: nameOf(c), at: p.waitAt || 0, page: p.page || 0 })).sort((a, b) => a.at - b.at);
   if (phones.length) html += col("From phones", phones, "", "");
+  const MM = mmLists();
   html += liveLists(games, wait, tables, tlist).filter(L => L.open || L.count).sort(byGame).map(L => {
     const T = L.open ? tablesFor(L.name) : [];
     return col(L.name, names.filter(w => w.game === L.gid).sort((a, b) => a.k - b.k), L.open ? "live" : "",
       L.open ? `<span class="tag on">Open</span>` : `<span class="tag">Interest</span>`,
-      T.length ? `<div class="tbls">${T.map(t => `<span class="tb${t.open ? "" : " full"}">Table ${esc(t.n)} &middot; ${t.open ? t.open + " open" : "Full"}</span>`).join("")}</div>` : "");
-  }).join("");
+      T.length ? `<div class="tbls">${T.map(t => `<span class="tb${t.open ? "" : " full"}">Table ${esc(t.n)} &middot; ${t.open ? t.open + " open" : "Full"}</span>`).join("")}</div>` : "")
+      + MM.filter(M => M.label === L.name).map(mmCol).join("");   // its must-move list right after it
+  }).join("") + MM.filter(M => !liveLists(games, wait, tables, tlist).some(L => (L.open || L.count) && L.name === M.label)).map(mmCol).join("");
   /* More than five lists: a second copy follows the first, so the row can keep sliding right and loop around. */
   const n = (html.match(/class="col /g) || []).length, b = $("board"), keep = b.scrollLeft;
   b.innerHTML = html ? (n > 5 ? html + html.replace(/class="col /g, 'class="col dup ') : html) : `<div class="empty" style="font-size:24px">No wait lists right now.</div>`;
@@ -167,7 +181,7 @@ onAuthStateChanged(getAuth(app), u => {
   document.body.style.visibility = "visible";
   draw();
   const on = (ref, set) => onSnapshot(ref, snap => { $("warn").style.display = "none"; set(snap.exists() ? snap.data() : {}); draw(); }, fail);
-  on(REF, v => state = v); on(ROTREF, v => rot = Array.isArray(v.order) ? v.order.filter(d => DEALERS[d]) : []); on(WAITREF, v => wait = v); on(GAMESREF, v => games = v); on(TBLREF, v => tables = v); on(LISTREF, v => tlist = v); on(PGREF, setPg);
+  on(REF, v => state = v); on(doc(db, "playerTracker", "guests"), v => guests = v); on(ROTREF, v => rot = Array.isArray(v.order) ? v.order.filter(d => DEALERS[d]) : []); on(WAITREF, v => wait = v); on(GAMESREF, v => games = v); on(TBLREF, v => tables = v); on(LISTREF, v => tlist = v); on(PGREF, setPg);
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   setInterval(draw, 60000);

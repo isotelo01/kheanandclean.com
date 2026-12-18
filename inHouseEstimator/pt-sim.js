@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121717;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121718;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -559,14 +559,24 @@ export function startSim(dbIn, onStatus) {
         if (!isOpen(n) && open[n] && open[n].simAt) { delete open[n].simAt; setDoc(R("tables"), { [n]: { simAt: deleteField() } }, { merge: true }).catch(fail); }
         /* Seat from the list: walk-ins (and callers who showed up), top of the list first. */
         /* Must move: when the main game drops below 8 players (7 left), the must-move player who's been there longest moves in (first in, first out). */
-        const feeder = Object.keys(T).find(k => T[k].mustMove && +T[k].mmInto === +n && isOpen(k) && players(k).length);
+        const mmGuests = k => Object.entries(guests).filter(([, g]) => g && !g.end && +g.t === +k);   // guests (no account) ride the must move too
+        const feeder = Object.keys(T).find(k => T[k].mustMove && +T[k].mmInto === +n && isOpen(k) && (players(k).length || mmGuests(k).length));
         if (isOpen(n) && feeder) for (const s of freeSeats(n, t)) {
           /* The main game never goes below 8: at 7 the must move sends one over, always.
              Once the list is gone, the games balance too: the main game also takes one whenever the must move has more players. */
           const listGone = !listOf(gid).some(([, v]) => !v.call), mainN = players(n).length;
-          if (!(mainN < t.seats.length || (listGone && mainN < players(feeder).length))) break;   // the main game fills every seat from the must move
-          const mm = players(feeder).filter(([, p]) => p.sim).sort((a, b) => (a[1].simPlayed || 0) - (b[1].simPlayed || 0))[0]; if (!mm) break;
-          const [c, p] = mm; heatSet(feeder, p.seat, false); save(c, { ...p, table: +n, seat: s, simPlayed: Date.now() }); heatSet(n, s, true);
+          if (!(mainN < t.seats.length || (listGone && mainN < players(feeder).length + mmGuests(feeder).length))) break;   // the main game fills every seat from the must move
+          /* First in, first out: players and guests together, by when they sat down at the must move. */
+          const cands = [...players(feeder).filter(([, p]) => p.sim).map(([c, p]) => ({ c, p, at: p.simSeatAt || p.since || 0 })), ...mmGuests(feeder).map(([gid, g]) => ({ gid, g, at: g.start || 0 }))].sort((a, b) => a.at - b.at);
+          const first = cands[0]; if (!first) break;
+          if (first.gid) {   // a guest: their guest time moves with them to the main game (same record, new table and seat)
+            const g = first.g; heatSet(feeder, g.s, false); guests[first.gid] = { ...g, t: +n, s, chair: +n === 1 ? s : n * 100 + s }; setDoc(R("guests"), { [first.gid]: guests[first.gid] }, { merge: true }).catch(fail); heatSet(n, s, true);
+            log("guest", (g.n || "Guest") + " (guest) moved from must move (Table " + feeder + ") to the main game, Table " + n + " seat " + s, { tb: +n, sn: s });
+            const gaid = "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+            setDoc(R("mmalerts"), { [gaid]: { name: (g.n || "Guest") + " (guest)", from: +feeder, fromSeat: g.s, to: +n, toSeat: s, at: Date.now(), sim: true } }, { merge: true }).catch(fail);
+            continue;
+          }
+          const { c, p } = first; heatSet(feeder, p.seat, false); save(c, { ...p, table: +n, seat: s, simPlayed: Date.now() }); heatSet(n, s, true);
           log(c, "Moved from must move (Table " + feeder + ") to the main game, Table " + n + " seat " + s, { tb: +n, sn: s });
           const aid = "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);   // "Move a player" pop-up on the Waitlist board (floor clears it with the X)
           setDoc(R("mmalerts"), { [aid]: { name: ROSTER[c] || c, card: c, from: +feeder, fromSeat: p.seat, to: +n, toSeat: s, at: Date.now(), sim: true } }, { merge: true }).catch(fail);
