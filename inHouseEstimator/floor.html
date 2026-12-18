@@ -178,8 +178,8 @@ body:not(.moving) .ptbl:not(.floorc):not(.chips):not(.svc):hover{filter:drop-sha
       <div id="pgBox" hidden></div>   <!-- the Games menu (pg-menu.js) -->
       <div id="tbar" hidden><div id="tpLive"></div><div id="tpEdit"></div></div>
       <div id="wallBar" hidden style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:#0b1220;border:1px solid var(--gold);border-radius:12px;padding:8px 10px;margin:6px 0">
-        <b style="color:var(--gold)">Walls</b><span class="hint">Drag on the floor plan to draw a wall. It snaps straight, joins the ends of other walls and lines up with them (blue guide lines) so corners come out square. Tap a wall to delete it.</span>
-        <button class="btn sm ghost" id="wallUndo" style="margin-left:auto">Undo</button><button class="btn sm ghost" id="wallClear">Clear all</button><button class="btn sm" id="wallDone">Done</button></div>
+        <b style="color:var(--gold)">Walls</b><span class="hint">Drag on the floor plan to draw a wall. It snaps straight, joins the ends of other walls and lines up with them (blue guide lines) so corners come out square. Tap a wall to grab it (it turns red): drag its white ends to shorten it, Trim to corner cuts off what sticks out past a crossing wall, or Delete wall.</span>
+        <button class="btn sm" id="wallTrim" hidden style="margin-left:auto">Trim to corner</button><button class="btn sm bad" id="wallDel" hidden>Delete wall</button><button class="btn sm ghost" id="wallUndo">Undo</button><button class="btn sm ghost" id="wallClear">Clear all</button><button class="btn sm" id="wallDone">Done</button></div>
       <svg id="plan" viewBox="0 0 900 560"></svg>
       <div id="promoBox"><h2>Promotions (logged in)</h2>
         <div class="box" id="promoList"><div class="empty">Loading...</div></div>
@@ -239,7 +239,7 @@ const makingList = new Set();   // lists being made for open tables (so a redraw
 /* What a table is called: a poker table with a game picked shows stakes + game, e.g. "1/2 No-Limit Hold'em". */
 const tblLabel = tb => tb.tourney ? "Tournament" : tb.variant ? (tb.stakes ? tb.stakes + " " : "") + tb.variant : tb.game;
 const WALLREF = doc(db, "playerTracker", ROOM === "main" ? "walls" : "walls_" + ROOM);   // reference walls/lines drawn on the plan: { lines: [{ x1, y1, x2, y2 }] }
-let walls = [], wallMode = false, wallDraw = null;
+let walls = [], wallMode = false, wallDraw = null, wallSel = -1;   // wallSel: the wall grabbed (red) to delete
 const BLDREF = doc(db, "playerTracker", ROOM === "main" ? "building" : "building_" + ROOM), ROOMSREF = doc(db, "playerTracker", "rooms");
 let rooms = {}, fset = {};   // fset: playerTracker/floorSettings { maxOpen }: the most tables the casino can have open at once (all rooms)
 const FSETREF = doc(db, "playerTracker", "floorSettings");
@@ -443,7 +443,9 @@ function draw() {
     const x0 = Math.min(...xs) - 20, y0 = Math.min(...ys) - 20, w0 = Math.max(...xs) + 20 - x0, h0 = Math.max(...ys) + 20 - y0;
     $("plan").setAttribute("viewBox", `${Math.round(x0)} ${Math.round(y0)} ${Math.round(w0)} ${Math.round(h0)}`);
   }
-  if (!planDrag) $("plan").innerHTML = (PLAN_ROT ? `<g transform="translate(${Math.round(vbH)} 0) rotate(90)">` : "<g>") + bld + walls.map((w, i) => `<line ${wallMode ? `data-wall="${i}" style="cursor:pointer"` : 'pointer-events="none"'} x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="#E3B64A" stroke-width="${wallMode ? 8 : 5}" stroke-linecap="round" opacity=".8"/>`).join("")
+  if (!planDrag) $("plan").innerHTML = (PLAN_ROT ? `<g transform="translate(${Math.round(vbH)} 0) rotate(90)">` : "<g>") + bld + walls.map((w, i) => `<line pointer-events="none" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="${wallMode && wallSel === i ? "#ef4444" : "#E3B64A"}" stroke-width="${wallMode ? 8 : 5}" stroke-linecap="round" opacity="${wallMode && wallSel === i ? 1 : .8}"/>`
+      + (wallMode ? `<line data-wall="${i}" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="transparent" stroke-width="28" stroke-linecap="round" style="cursor:pointer"/>` : "")
+      + (wallMode && wallSel === i ? [[w.x1, w.y1, 0], [w.x2, w.y2, 1]].map(([x, y, k]) => `<circle data-wend="${i}|${k}" cx="${x}" cy="${y}" r="13" fill="#fff" stroke="#ef4444" stroke-width="4" style="cursor:grab"/>`).join("") : "")).join("")   // the grabbed wall's ends: drag one to shorten or lengthen it   // a wide invisible grab area over each wall
     + `<line id="wallPrev" x1="0" y1="0" x2="0" y2="0" stroke="#facc15" stroke-width="6" stroke-dasharray="10 6" stroke-linecap="round" pointer-events="none" visibility="hidden"/>`
     + Object.entries(TABLES).filter(([, tb]) => inRoom(tb)).map(([n, tb]) => {   // this room's tables only
     n = +n;
@@ -839,22 +841,51 @@ function showGuides() {   // dashed reference lines across the plan
   }
 }
 const saveWalls = () => setDoc(WALLREF, { lines: walls }).catch(fail);
-$("bldLink").onclick = () => { wallMode = !wallMode; $("wallBar").hidden = !wallMode; $("bldLink").textContent = wallMode ? "Done with walls" : "Add walls"; draw(); };
+$("bldLink").onclick = () => { wallMode = !wallMode; wallSel = -1; wallSelUI(); $("wallBar").hidden = !wallMode; $("bldLink").textContent = wallMode ? "Done with walls" : "Add walls"; draw(); };
 $("wallDone").onclick = () => $("bldLink").click();
+function wallSelUI() { $("wallDel").hidden = wallSel < 0; $("wallTrim").hidden = wallSel < 0; }
+/* Trim to corner: an end that runs past a wall it crosses is cut back to where they meet (the piece sticking out goes). */
+function segX(a, b) {   // where two walls cross (point on both), or null
+  const d = (a.x2 - a.x1) * (b.y2 - b.y1) - (a.y2 - a.y1) * (b.x2 - b.x1); if (Math.abs(d) < 1e-9) return null;
+  const t = ((b.x1 - a.x1) * (b.y2 - b.y1) - (b.y1 - a.y1) * (b.x2 - b.x1)) / d, u = ((b.x1 - a.x1) * (a.y2 - a.y1) - (b.y1 - a.y1) * (a.x2 - a.x1)) / d;
+  return t >= -.001 && t <= 1.001 && u >= -.02 && u <= 1.02 ? { t, x: a.x1 + t * (a.x2 - a.x1), y: a.y1 + t * (a.y2 - a.y1) } : null;
+}
+function trimWall(i) {
+  const w = { ...walls[i] }, X = walls.map((o, k) => k === i ? null : segX(w, o)).filter(Boolean);
+  if (!X.length) { alert("This wall doesn't cross another wall, so there's nothing to trim."); return; }
+  const lo = X.filter(q => q.t < .5).sort((a, b) => a.t - b.t).pop(), hi = X.filter(q => q.t >= .5).sort((a, b) => a.t - b.t)[0];   // nearest crossing to each end
+  const n = { ...w }; if (lo && lo.t > .001) { n.x1 = Math.round(lo.x); n.y1 = Math.round(lo.y); } if (hi && hi.t < .999) { n.x2 = Math.round(hi.x); n.y2 = Math.round(hi.y); }
+  if (n.x1 === w.x1 && n.y1 === w.y1 && n.x2 === w.x2 && n.y2 === w.y2) { alert("Nothing sticks out past a corner on this wall."); return; }
+  walls = walls.map((o, k) => k === i ? n : o); saveWalls(); draw();
+}
+$("wallTrim").onclick = () => { if (wallSel >= 0) trimWall(wallSel); };
+let wallEndDrag = null;   // { i, k }: dragging one end of the grabbed wall
+$("wallDel").onclick = () => { if (wallSel < 0) return; walls = walls.filter((_, k) => k !== wallSel); wallSel = -1; wallSelUI(); saveWalls(); draw(); };
+document.addEventListener("keydown", e => { if (wallMode && wallSel >= 0 && (e.key === "Delete" || e.key === "Backspace") && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $("wallDel").click(); } });
 $("wallUndo").onclick = () => { if (!walls.length) return; walls = walls.slice(0, -1); saveWalls(); draw(); };
 $("wallClear").onclick = () => { if (!walls.length || !confirm("Delete all the walls in this room?")) return; walls = []; saveWalls(); draw(); };
 $("plan").addEventListener("pointerdown", e => {
   if (!wallMode) return; e.stopImmediatePropagation(); e.preventDefault();
+  const he = e.target.closest && e.target.closest("[data-wend]");
+  if (he) { const [i, k] = he.dataset.wend.split("|").map(Number); wallEndDrag = { i, k }; try { $("plan").setPointerCapture(e.pointerId); } catch (er) {} return; }
   const hit = e.target.closest && e.target.closest("[data-wall]");
-  if (hit) { const i = +hit.dataset.wall; if (confirm("Delete this wall?")) { walls = walls.filter((_, k) => k !== i); saveWalls(); draw(); } return; }
+  if (hit) { const i = +hit.dataset.wall; wallSel = wallSel === i ? -1 : i; wallSelUI(); draw(); return; }   // grab a wall: it turns red, Delete wall removes it
+  if (wallSel >= 0) { wallSel = -1; wallSelUI(); draw(); }
   const p = wallPt(e); if (!p) return; const sp = snapPt(p); wallDraw = { a: { x: sp.x, y: sp.y } };   // starts on another wall's end when close try { $("plan").setPointerCapture(e.pointerId); } catch (er) {}
 }, true);
 $("plan").addEventListener("pointermove", e => {
-  if (!wallMode) return; e.stopImmediatePropagation(); if (!wallDraw) return;
+  if (!wallMode) return; e.stopImmediatePropagation();
+  if (wallEndDrag) { const p = wallPt(e); if (!p) return; const { i, k } = wallEndDrag, w = walls[i]; if (!w) return;
+    const other = k ? { x: w.x1, y: w.y1 } : { x: w.x2, y: w.y2 }, sp = snapPt(p), b = sp.hit && !(sp.x === other.x && sp.y === other.y) ? { x: sp.x, y: sp.y } : wallEnd(other, p);
+    walls = walls.map((o, j) => j !== i ? o : k ? { ...o, x2: b.x, y2: b.y } : { ...o, x1: b.x, y1: b.y }); showGuides();
+    const ln = $("plan").querySelectorAll(`[data-wall="${i}"]`); draw(); return; }
+  if (!wallDraw) return;
   const p = wallPt(e), l = $("wallPrev"); if (!p || !l) return; const sp = snapPt(p), b = sp.hit ? (wallGuide = { gx: null, gy: null }, { x: sp.x, y: sp.y }) : wallEnd(wallDraw.a, p); wallDraw.b = b; showGuides();
   l.setAttribute("x1", wallDraw.a.x); l.setAttribute("y1", wallDraw.a.y); l.setAttribute("x2", b.x); l.setAttribute("y2", b.y); l.setAttribute("visibility", "visible");
 }, true);
-const wallUp = e => { if (!wallMode) return; e.stopImmediatePropagation(); const w = wallDraw; wallDraw = null; wallGuide = { gx: null, gy: null }; showGuides(); const l = $("wallPrev"); if (l) l.setAttribute("visibility", "hidden");
+const wallUp = e => { if (!wallMode) return; e.stopImmediatePropagation();
+  if (wallEndDrag) { wallEndDrag = null; wallGuide = { gx: null, gy: null }; showGuides(); saveWalls(); draw(); return; }
+  const w = wallDraw; wallDraw = null; wallGuide = { gx: null, gy: null }; showGuides(); const l = $("wallPrev"); if (l) l.setAttribute("visibility", "hidden");
   if (w && w.b && Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) >= 20) { walls = [...walls, { x1: w.a.x, y1: w.a.y, x2: w.b.x, y2: w.b.y }]; saveWalls(); draw(); } };
 $("plan").addEventListener("pointerup", wallUp, true); $("plan").addEventListener("pointercancel", wallUp, true);
 $("plan").addEventListener("click", e => { if (wallMode) e.stopImmediatePropagation(); }, true);
