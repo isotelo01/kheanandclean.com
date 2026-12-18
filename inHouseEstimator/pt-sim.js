@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121804;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121805;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -137,6 +137,7 @@ export function startSim(dbIn, onStatus) {
       for (const t2 of Object.values(t)) { t2.poker = isPokerName(t2.game) || !!t2.variant; t2.gname = t2.variant ? (t2.stakes ? t2.stakes + " " : "") + t2.variant : t2.game; }
       return t; };
     const isOpen = n => !!(open[n] && open[n].open);
+    const handShut = n => !!(open[n] && !open[n].open && open[n].handShut);   // the floor closed it by hand: the simulation doesn't reopen it
     const seated = (n, s) => Object.entries(state).find(([c, p]) => p && p.status === "seated" && (p.table || 1) === +n && p.seat === s);
     const players = n => Object.entries(state).filter(([c, p]) => p && p.status === "seated" && (p.table || 1) === +n && p.seat && !DEALERS[c]);
     const freeSeats = (n, t) => t.seats.filter(s => !seated(n, s) && !Object.values(guests).some(g => g && !g.end && +g.t === +n && g.s === s));
@@ -379,7 +380,7 @@ export function startSim(dbIn, onStatus) {
       if (now < st - 60 * MIN) { held.forEach(giveBack); return; }
       const lateEnd = st + 60 * MIN, cash1 = Object.keys(T).find(n => !T[n].poker && !T[n].tourney);   // one table game stays for cash
       const realPoker = n => isPokerName(T[n].game) || (T[n].poker && !T[n].tourney && T[n].variant);   // a real poker table (not one the tournament borrowed)
-      const cand = [...Object.keys(T).filter(realPoker), ...Object.keys(T).filter(n => !realPoker(n) && n !== cash1)];   // poker table(s) first, so the final table is on poker
+      const cand = [...Object.keys(T).filter(realPoker), ...Object.keys(T).filter(n => !realPoker(n) && n !== cash1)].filter(n => !handShut(n) || T[n].tourney);   // not a table the floor closed by hand   // poker table(s) first, so the final table is on poker
       const capacity = [...new Set(cand)].reduce((a, n) => a + T[n].seats.length, 0), cap = Math.min(+t.max || capacity, capacity);
       let x2 = +iso.replace(/-/g, ""); const field = 18 + (x2 * 7919) % 20;   // how many show up today (18-37)
       /* Registration closes after the tournament's "registration through level" (else an hour after the start): no new players after that. */
@@ -615,7 +616,7 @@ export function startSim(dbIn, onStatus) {
       /* 2. Tables: table games open to fit the crowd (one always open); close extra ones the sim opened once empty. */
       const tg = Object.entries(T).filter(([, t]) => !t.poker), openTg = tg.filter(([n]) => isOpen(n));
       const need = Math.max(1, Math.ceil(target * .7 / 5));
-      if (openTg.length < need) { const nx = tg.find(([n]) => !isOpen(n)); if (nx) { open[nx[0]] = { ...(open[nx[0]] || {}), open: true, sim: true }; setDoc(R("tables"), { [nx[0]]: open[nx[0]] }, { merge: true }).catch(fail); } }
+      if (openTg.length < need) { const nx = tg.find(([n]) => !isOpen(n) && !handShut(n)); if (nx) { open[nx[0]] = { ...(open[nx[0]] || {}), open: true, sim: true }; setDoc(R("tables"), { [nx[0]]: open[nx[0]] }, { merge: true }).catch(fail); } }
       else if (openTg.length > need + 1) { const cl = openTg.slice().reverse().find(([n]) => open[n].sim && !players(n).some(([, p]) => !p.sim)); if (cl) {
         players(cl[0]).forEach(([c]) => leave(c, "table closed")); open[cl[0]] = { ...open[cl[0]], open: false }; setDoc(R("tables"), { [cl[0]]: open[cl[0]] }, { merge: true }).catch(fail); } }
 
@@ -633,7 +634,7 @@ export function startSim(dbIn, onStatus) {
             tablelist[n] = { ...(tablelist[n] || {}), ...v }; setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail); t.variant = v.variant; t.stakes = v.stakes; t.gname = go; }
         }
         const gid = gidFor(t.gname), L = listOf(gid).filter(([, v]) => !v.call), pl = players(n);
-        if (!isOpen(n) && L.length >= POKER_OPEN) { open[n] = { ...(open[n] || {}), open: true, sim: true }; setDoc(R("tables"), { [n]: open[n] }, { merge: true }).catch(fail);
+        if (!isOpen(n) && !handShut(n) && L.length >= POKER_OPEN) { open[n] = { ...(open[n] || {}), open: true, sim: true }; setDoc(R("tables"), { [n]: open[n] }, { merge: true }).catch(fail);
           /* Must move: a second table opening for a game that's already running becomes its must-move game, feeding the main game. */
           const main = Object.keys(T).filter(k => +k !== +n && T[k].poker && T[k].gname === t.gname && isOpen(k) && !T[k].mustMove)
             .sort((a, b) => !!(tablelist[b] || {}).mainGame - !!(tablelist[a] || {}).mainGame || ((open[a].openAt || open[a].simAt || 0) - (open[b].openAt || open[b].simAt || 0)))[0];   // the main game: marked, else the one running longest
