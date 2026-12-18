@@ -14,11 +14,11 @@ export const TABLE_GAMES = { tg_bj: "Blackjack", tg_bac: "Baccarat", tg_3cp: "Th
 const LIMIT_IDS = ["lhe", "lo", "o8"];
 export const STAKES_NL = ["1/2", "1/3", "2/3", "2/5", "5/10"];
 const STAKES_LIMIT = ["1/3", "4/8", "6/12", "12/24"];
-export const pg = { fav: {}, custom: {}, stakes: {}, hide: {}, tcustom: {} };   // tcustom: this casino's own table games { id: { name, at } }   // stakes: { gameId: ["1/2/5/10", ...] } your own blinds; hide: built-in stakes removed
-export const setPg = v => { pg.fav = v.fav || {}; pg.custom = v.custom || {}; pg.stakes = v.stakes || {}; pg.hide = v.hide || {}; pg.tcustom = v.tcustom || {}; };
+export const pg = { fav: {}, custom: {}, stakes: {}, hide: {}, tcustom: {}, rename: {} };   // rename: this casino's names for stock games { id: name }   // tcustom: this casino's own table games { id: { name, at } }   // stakes: { gameId: ["1/2/5/10", ...] } your own blinds; hide: built-in stakes removed
+export const setPg = v => { pg.fav = v.fav || {}; pg.custom = v.custom || {}; pg.stakes = v.stakes || {}; pg.hide = v.hide || {}; pg.tcustom = v.tcustom || {}; pg.rename = v.rename || {}; };
 /* Table games: the stock ones (in the package, every casino) plus this casino's own (casino exclusive, e.g. Blackjack X). */
-export const tableGames = () => ({ ...TABLE_GAMES, ...Object.fromEntries(Object.entries(pg.tcustom || {}).filter(([, v]) => v && v.name).map(([id, v]) => [id, v.name])) });
-export const pgName = id => POKER_GAMES[id] || (pg.custom[id] && pg.custom[id].name) || "";
+export const tableGames = () => ({ ...Object.fromEntries(Object.entries(TABLE_GAMES).map(([id, nm]) => [id, pg.rename[id] || nm])), ...Object.fromEntries(Object.entries(pg.tcustom || {}).filter(([, v]) => v && v.name).map(([id, v]) => [id, v.name])) });
+export const pgName = id => pg.rename[id] || POKER_GAMES[id] || (pg.custom[id] && pg.custom[id].name) || "";
 const isLimit = id => LIMIT_IDS.includes(id) || (!POKER_GAMES[id] && /\blimit\b/i.test(pgName(id)) && !/(no|pot)[- ]limit/i.test(pgName(id)));
 export const stakesFor = id => [...(isLimit(id) ? STAKES_LIMIT : STAKES_NL).filter(x => !(pg.hide[id] || []).includes(x)), ...(pg.stakes[id] || [])];
 const ownStake = (id, st) => (pg.stakes[id] || []).includes(st);
@@ -70,7 +70,7 @@ export function mountPgMenu(box, { PGREF, GAMESREF, games, listFor, fail, after,
     if (box.hidden) return;
     const star = id => `<button class="star${pg.fav[id] ? " on" : ""}" data-star="${esc(id)}" aria-label="Favorite">${pg.fav[id] ? "&#9733;" : "&#9734;"}</button>`;
     const row = id => `<div class="pg">${star(id)}
-      <span>${esc(pgName(id))}</span><div class="bubs">${stakesFor(id).map(st => `<button class="bub${listFor(st + " " + pgName(id)) ? " on" : ""}" data-pgstart="${esc(id)}" data-stake="${st}"
+      <span>${esc(pgName(id))} <button class="x" data-pgren="${esc(id)}" title="Rename" style="font-size:13px;opacity:.7">&#9998;</button></span><div class="bubs">${stakesFor(id).map(st => `<button class="bub${listFor(st + " " + pgName(id)) ? " on" : ""}" data-pgstart="${esc(id)}" data-stake="${st}"
         title="${listFor(st + " " + pgName(id)) ? "List open (tap to close)" : "Start a " + st + " list"} (right-click to delete)">${st} <b data-stkdel="${esc(id)}" data-st="${st}" title="Remove" style="opacity:.6">&times;</b></button>`).join("")}
         ${stakeFor === id ? `<span style="display:inline-flex;gap:6px;min-width:0;flex:none"><input data-stkin placeholder="e.g. 1/2/5/10" inputmode="decimal" style="width:120px;padding:4px 8px">
           <button class="btn sm" data-stkadd="${esc(id)}">Add</button></span>` : `<button class="bub" data-stkopen="${esc(id)}" title="Add your own blinds (up to 4)">+</button>`}</div>
@@ -80,7 +80,7 @@ export function mountPgMenu(box, { PGREF, GAMESREF, games, listFor, fail, after,
     q("[data-pgfav]").innerHTML = favs.length ? favs.map(row).join("") : `<div class="hint" style="margin:4px 0">Tap a star to add a favorite.</div>`;
     q("[data-pgall]").innerHTML = all.map(row).join("");
     if (stakeFor && pg.fav[stakeFor]) q("[data-pgfav]").querySelectorAll("[data-stkin]").forEach(el => el.closest("span").remove());   // one box (the full list)
-    q("[data-tgall]").innerHTML = Object.entries(tableGames()).map(([id, nm]) => `<div class="pg">${star(id)}<span>${esc(nm)}${TABLE_GAMES[id] ? "" : ` <span class="hint" style="font-size:11px">(this casino)</span>`}</span>
+    q("[data-tgall]").innerHTML = Object.entries(tableGames()).map(([id, nm]) => `<div class="pg">${star(id)}<span>${esc(nm)} <button class="x" data-pgren="${esc(id)}" title="Rename" style="font-size:13px;opacity:.7">&#9998;</button>${TABLE_GAMES[id] ? "" : ` <span class="hint" style="font-size:11px">(this casino)</span>`}</span>
       <div class="bubs"><button class="bub${listFor(nm) ? " on" : ""}" data-tgstart="${esc(id)}">${listFor(nm) ? "List open" : "Start list"}</button></div>
       ${TABLE_GAMES[id] ? "" : `<button class="x" data-tgdel="${esc(id)}" title="Remove">&times;</button>`}</div>`).join("");
     const si = q("[data-stkin]"); if (si) { si.value = typed; if (hadFocus || !typed) si.focus(); si.onkeydown = e => { if (e.key === "Enter") addStake(stakeFor); if (e.key === "Escape") { stakeFor = ""; draw(); } }; }
@@ -107,6 +107,16 @@ export function mountPgMenu(box, { PGREF, GAMESREF, games, listFor, fail, after,
       box.querySelectorAll("[data-pane]").forEach(p => p.hidden = p.dataset.pane !== tab.dataset.pgtab); return; }
     if (t.closest("[data-pgadd]")) { addPgGame(); return; }
     if (t.closest("[data-tgadd]")) { addTgGame(); return; }
+    const ren = t.closest("[data-pgren]");
+    if (ren) {   /* Rename a game for this casino (blank = back to the stock name). Lists already open keep their old name. */
+      const id = ren.dataset.pgren, stock = POKER_GAMES[id] || TABLE_GAMES[id], cur = stock ? (pg.rename[id] || stock) : ((pg.custom[id] || pg.tcustom[id] || {}).name || "");
+      const v = prompt("Rename " + cur + (stock ? " (leave blank for " + stock + ")" : "") + ":", cur); if (v == null) return;
+      const nm = v.trim().slice(0, 40);
+      if (stock) { if (!nm || nm === stock) { delete pg.rename[id]; setDoc(PGREF, { rename: { [id]: deleteField() } }, { merge: true }).catch(fail); }
+        else { pg.rename[id] = nm; setDoc(PGREF, { rename: { [id]: nm } }, { merge: true }).catch(fail); } }
+      else if (nm) { const k = pg.custom[id] ? "custom" : "tcustom"; pg[k][id] = { ...pg[k][id], name: nm }; setDoc(PGREF, { [k]: { [id]: pg[k][id] } }, { merge: true }).catch(fail); }
+      draw(); return;
+    }
     const tgd = t.closest("[data-tgdel]");
     if (tgd) { const id = tgd.dataset.tgdel, nm = (pg.tcustom[id] || {}).name || ""; if (!confirm("Remove " + nm + " from this casino's table games?")) return;
       delete pg.tcustom[id]; delete pg.fav[id]; setDoc(PGREF, { tcustom: { [id]: deleteField() }, fav: { [id]: deleteField() } }, { merge: true }).catch(fail); draw(); return; }
