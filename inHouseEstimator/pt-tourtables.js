@@ -22,8 +22,13 @@ const PLAN_AT = n => ({ 1: { x: 40, y: 30 }, 2: { x: 350, y: 30 }, 3: { x: 660, 
 
 /* getT: the tournament being shown (or null). onSeat(n, seat): a seat on a tournament table was tapped.
    seatInfo(n, seat) -> { name, sel }: what to show in a seat. onList: called with the raw table list on each change. */
-export function tourTables(getT, { elId = "ttbl", onList, onSeat, seatInfo, fail = () => alert("Not syncing with the server.") } = {}) {
-  let tlist = {}, plan = {}, more = false;
+export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, seatInfo, savePlayer, fail = () => alert("Not syncing with the server.") } = {}) {
+  let tlist = {}, plan = {}, more = false, shut = false, blkN = 5;
+  /* Who's in a seat, from the tournament's sign-ups (Live Control uses this; Sign-ups passes its own). */
+  if (!seatInfo) seatInfo = (n, st) => { const t = getT(), want = "Table " + n + ", seat " + st;
+    const e = t && Object.values(t.players || {}).find(v => v && !v.out && v.seat === want);
+    return { name: e ? String(e.name || "").split(/\s+/)[0] || "Seated" : "" }; };
+  try { shut = localStorage.getItem("ptTTshut") === "1"; } catch (e) {}   // collapsed stays collapsed on this device
   const seatsOf = k => Array.from({ length: k }, (_, i) => i + 1);
   const merged = () => { const T = {};   // tables 1-5 with the floor's edits, plus added tables, minus deleted ones
     for (const n of new Set([...Object.keys(BASE), ...Object.keys(tlist)])) { const b = BASE[n] || {}, x = tlist[n] || {};
@@ -41,9 +46,9 @@ export function tourTables(getT, { elId = "ttbl", onList, onSeat, seatInfo, fail
   function tableSVG(n, x) {
     const tt = isTT(x), felt = tt ? "#1d4e9e" : "#3a3f4b", pos = plan[n] || PLAN_AT(n), blocked = x.tBlocked || [];
     const seat = (sx, sy, s) => { const inf = (tt && seatInfo && seatInfo(n, s)) || {}, bl = tt && blocked.includes(s);
-      const f = inf.name ? "#E3B64A" : bl ? "#4b5563" : "#0b1220";
-      return `<g ${tt && onSeat ? `data-tseat="${n}|${s}" style="cursor:pointer"` : ""}><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="13" fill="${f}" stroke="${inf.sel ? "#facc15" : "rgba(255,255,255,.6)"}" stroke-width="${inf.sel ? 3.5 : 1.3}"/>`
-        + `<text x="${sx.toFixed(1)}" y="${(sy + 4.5).toFixed(1)}" font-size="13" font-weight="800" text-anchor="middle" fill="${inf.name ? "#000" : "#fff"}" pointer-events="none">${bl ? "&#215;" : s}</text>`
+      const f = inf.name ? "#16a34a" : bl ? "#b91c1c" : "#0b1220";   // green = seated, red = closed
+      return `<g ${tt ? `data-tseat="${n}|${s}" style="cursor:${inf.name && savePlayer ? "grab" : "pointer"};touch-action:none"` : ""}><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="13" fill="${f}" stroke="${inf.sel ? "#facc15" : "rgba(255,255,255,.6)"}" stroke-width="${inf.sel ? 3.5 : 1.3}"/>`
+        + `<text x="${sx.toFixed(1)}" y="${(sy + 4.5).toFixed(1)}" font-size="13" font-weight="800" text-anchor="middle" fill="#fff" pointer-events="none">${bl ? "&#215;" : s}</text>`
         + (inf.name ? `<text x="${sx.toFixed(1)}" y="${(sy + 26).toFixed(1)}" font-size="10" font-weight="700" text-anchor="middle" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" pointer-events="none">${esc(inf.name)}</text>` : "") + `</g>`; };
     let s = "";
     if (!halfMoon(x)) {
@@ -69,14 +74,70 @@ export function tourTables(getT, { elId = "ttbl", onList, onSeat, seatInfo, fail
     for (const [n] of P) { const p = plan[n] || PLAN_AT(n), r = 140 * (p.scale || 1);
       x0 = Math.min(x0, p.x + 100 - r); y0 = Math.min(y0, p.y + 91 - r); x1 = Math.max(x1, p.x + 100 + r); y1 = Math.max(y1, p.y + 91 + r); }
     const vb = P.length ? `${x0.toFixed(0)} ${y0.toFixed(0)} ${(x1 - x0).toFixed(0)} ${(y1 - y0).toFixed(0)}` : "0 0 1 1";
-    el.innerHTML = P.length ? `<div style="position:relative"><svg viewBox="${vb}" style="width:100%;max-height:70vh;display:block;background:rgba(255,255,255,.03);border-radius:12px">${P.map(([n, x]) => tableSVG(n, x)).join("")}</svg>
+    const sum = on.length ? on.length + (on.length === 1 ? " table" : " tables") + ", " + seats + " seats" + (t ? " &middot; " + entries(t) + " signed up" : "") : "No tournament tables yet";
+    if (shut) { el.innerHTML = `<div style="display:flex;align-items:center;gap:8px"><span class="hint" style="flex:1">${sum}${on.length ? " &middot; Tables " + on.map(([n]) => n).join(", ") : ""}</span><button class="btn ghost sm" data-ttshut>Show tables</button></div>`; return; }
+    el.innerHTML = P.length ? `<div style="display:flex;justify-content:flex-end;margin-bottom:6px"><button class="btn ghost sm" data-ttshut>Hide tables</button></div><div style="position:relative"><svg viewBox="${vb}" style="width:100%;max-height:70vh;display:block;background:rgba(255,255,255,.03);border-radius:12px">${P.map(([n, x]) => tableSVG(n, x)).join("")}</svg>
       ${half.length ? `<button class="btn ghost sm" data-ttmore style="position:absolute;top:8px;right:8px" title="${more ? "Hide half-moon tables" : "Show half-moon tables (7 seats max)"}">${more ? "&minus;" : "+"}</button>` : ""}</div>
-      <div class="hint" style="margin-top:8px">${on.length ? on.length + (on.length === 1 ? " table" : " tables") + ", " + seats + " seats" + (t ? " &middot; " + entries(t) + " signed up" : "") + (onSeat ? " &middot; tap a seat to seat a player or block it" : "") : "Tap a table to make it a tournament table. Receipts wait until there are some."}</div>`
+      ${on.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px"><span class="hint">Every table:</span><select data-ttblkn>${Array.from({ length: Math.max(...on.map(([, x]) => (x.seats || []).length || 9)) }, (_, i) => `<option value="${i + 1}"${blkN === i + 1 ? " selected" : ""}>Seat ${i + 1}</option>`).join("")}</select>
+        <button class="btn sm ghost" data-ttblkall="1">Close</button><button class="btn sm ghost" data-ttblkall="0">Open</button></div>` : ""}
+      <div class="hint" style="margin-top:8px">${on.length ? on.length + (on.length === 1 ? " table" : " tables") + ", " + seats + " seats" + (t ? " &middot; " + entries(t) + " signed up" : "") + " &middot; tap a seat to close it (red), tap again to open it" : "Tap a table to make it a tournament table. Receipts wait until there are some."}</div>`
       : `<span class="hint">No poker tables on the floor plan yet.</span>`;
   }
+  /* Drag a seated (green) seat onto another seat: open -> they move there; seated -> the two swap. Not onto a closed seat. */
+  let drag = null, justDragged = 0;
+  const seatStr = (n, st) => "Table " + n + ", seat " + st;
+  document.addEventListener("pointerdown", e => {
+    const g = e.target.closest && e.target.closest("[data-tseat]"); if (!g || !savePlayer) return;
+    const [n, st] = g.dataset.tseat.split("|"); if (!(seatInfo(n, +st) || {}).name) return;
+    drag = { n, st: +st, x: e.clientX, y: e.clientY, on: false, ghost: null };
+  });
+  document.addEventListener("pointermove", e => {
+    if (!drag) return;
+    if (!drag.on && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
+    if (!drag.on) { drag.on = true; const gh = document.createElement("div");
+      gh.textContent = (seatInfo(drag.n, drag.st) || {}).name || "";
+      gh.style.cssText = "position:fixed;z-index:9999;pointer-events:none;background:#16a34a;color:#fff;font:700 13px system-ui;padding:6px 10px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.5);transform:translate(-50%,-140%)";
+      document.body.appendChild(gh); drag.ghost = gh; }
+    drag.ghost.style.left = e.clientX + "px"; drag.ghost.style.top = e.clientY + "px"; e.preventDefault();
+  }, { passive: false });
+  document.addEventListener("pointerup", e => {
+    const d = drag; drag = null; if (!d || !d.on) return;
+    if (d.ghost) d.ghost.remove(); justDragged = Date.now();
+    const tg = document.elementFromPoint(e.clientX, e.clientY), g = tg && tg.closest && tg.closest("[data-tseat]"); if (!g) return;
+    const [n2, s2] = g.dataset.tseat.split("|"); if (n2 === d.n && +s2 === d.st) return;
+    if (((tlist[n2] || {}).tBlocked || []).includes(+s2)) { alert("That seat is closed. Open it first."); return; }
+    const t = getT(); if (!t) return;
+    const P = Object.entries(t.players || {}).filter(([, v]) => v && !v.out), from = seatStr(d.n, d.st), to = seatStr(n2, +s2);
+    const a = P.find(([, v]) => v.seat === from), b = P.find(([, v]) => v.seat === to); if (!a) return;
+    savePlayer(a[0], { ...a[1], seat: to }, { seat: to });
+    if (b) savePlayer(b[0], { ...b[1], seat: from }, { seat: from });   // swap
+    draw();
+  });
+  document.addEventListener("pointercancel", () => { if (drag && drag.ghost) drag.ghost.remove(); drag = null; });
   document.addEventListener("click", e => {
+    if (Date.now() - justDragged < 400 && e.target.closest("[data-tseat]")) return;   // the drop isn't a tap
     if (e.target.closest("[data-ttmore]")) { more = !more; draw(); return; }
-    const st = e.target.closest("[data-tseat]"); if (st && onSeat) { const [n, s] = st.dataset.tseat.split("|"); onSeat(n, +s); return; }
+    const ba = e.target.closest("[data-ttblkall]");
+    if (ba) { const close = ba.dataset.ttblkall === "1", upd = {}, busy = [];   // close / open this seat number on every tournament table
+      for (const [n, x] of Object.entries(merged())) { if (!isTT(x) || !(x.seats || []).includes(blkN)) continue;
+        if (close && seatInfo && (seatInfo(n, blkN) || {}).name) { busy.push("Table " + n); continue; }
+        const cur = x.tBlocked || [], nb = close ? [...new Set([...cur, blkN])].sort((a, b) => a - b) : cur.filter(v => v !== blkN);
+        upd[n] = { tBlocked: nb }; tlist = { ...tlist, [n]: { ...(tlist[n] || {}), tBlocked: nb } }; }
+      if (Object.keys(upd).length) setDoc(LISTDOC, upd, { merge: true }).catch(fail);
+      draw(); if (onList) onList(tlist);
+      if (busy.length) alert("Seat " + blkN + " has someone in it at " + busy.join(", ") + ": left open there.");
+      return; }
+    if (e.target.closest("[data-ttshut]")) { shut = !shut; try { localStorage.setItem("ptTTshut", shut ? "1" : "0"); } catch (x) {} draw(); return; }
+    /* A seat: someone in it -> the page's seat tools; empty -> one tap closes it (red), another opens it.
+       (Sign-ups: with a name typed in, tapping an open seat signs them up into it.) */
+    const st = e.target.closest("[data-tseat]");
+    if (st) { const [n, s] = st.dataset.tseat.split("|"), sn = +s, inf = (seatInfo && seatInfo(n, sn)) || {};
+      if (inf.name) { if (onSeat) onSeat(n, sn); return; }
+      const cur = (tlist[n] || {}).tBlocked || [], on = cur.includes(sn);
+      if (!on && onOpenSeat && onOpenSeat(n, sn)) return;
+      const nb = on ? cur.filter(x => x !== sn) : [...cur, sn].sort((a, b) => a - b);
+      tlist = { ...tlist, [n]: { ...(tlist[n] || {}), tBlocked: nb } }; draw(); if (onList) onList(tlist);
+      setDoc(LISTDOC, { [n]: { tBlocked: nb } }, { merge: true }).catch(fail); return; }
     const b = e.target.closest("[data-tt]"); if (!b) return;
     const n = b.dataset.tt, x = merged()[n] || {}, tg = halfMoon(x) && x.game !== "Poker";
     const v = isTT(x) ? { tourney: deleteField(), simTourney: deleteField(), variant: x.prevVariant || "", stakes: x.prevStakes || "", prevVariant: deleteField(), prevStakes: deleteField(),
@@ -85,6 +146,7 @@ export function tourTables(getT, { elId = "ttbl", onList, onSeat, seatInfo, fail
           seats: seatsOf(capOf(x)), prevSeats: x.seats || seatsOf(9), ...(tg ? { game: "Poker", prevGame: x.game } : {}) };
     setDoc(LISTDOC, { [n]: v }, { merge: true }).catch(fail);
   });
+  document.addEventListener("change", e => { if (e.target.matches && e.target.matches("[data-ttblkn]")) blkN = +e.target.value; });
   sub(LISTDOC, v => { tlist = v || {}; draw(); if (onList) onList(tlist); });
   sub(PLANREF, v => { plan = v || {}; draw(); });
   return { draw, list: () => tlist, ref: LISTDOC };
