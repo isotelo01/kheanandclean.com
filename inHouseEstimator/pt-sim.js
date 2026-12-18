@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121708;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121709;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -133,6 +133,7 @@ export function startSim(dbIn, onStatus) {
         if (who && held + step > max) { const t = Date.now() - 1; trayAl = { ...trayAl, ["dclr_" + who]: t }; setDoc(R(ALERTS_DOC), { ["dclr_" + who]: t }, { merge: true }).catch(fail);
           log("dealer", "Floor picked up " + who + "'s cash (tray at the $" + max.toLocaleString() + " max)", { tb: w && w.tb }); held = 0; }
         put(step); held += step; trayTx = { ...trayTx, ["l" + Date.now() + left]: { k: "in", a: step, at: Date.now(), by: "dealer", who } }; left -= step; } };
+    let heatDoc = {};   // the seat sensors as they read now
     let trayTx = {}, trayAl = {};   // kept current by watchAlerts (below)
     const trayHeld = who => (dealerCash(trayTx, trayAl)[who] || {}).amt || 0;
     const trayPickup = (who, tb) => { const t = Date.now() - 1; trayAl = { ...trayAl, ["dclr_" + who]: t }; setDoc(R(ALERTS_DOC), { ["dclr_" + who]: t }, { merge: true }).catch(fail);
@@ -370,6 +371,15 @@ export function startSim(dbIn, onStatus) {
         log(c, "Seated by hand: stays at least an hour (simulation)", { tb: p.table, sn: p.seat });
       }
       { const mx = cashSettings(cashSet).trayMax; for (const [who, d] of Object.entries(dealerCash(trayTx, trayAl))) if (d.amt > mx || d.amt % 500) trayPickup(who); }   // nobody's tray over the total; odd amounts left from before the $500 steps get cleared
+      /* Seat sensors match who's really in the seat: warm for anyone sitting there (player or guest, logged in by hand or not),
+         cold when they're on break or the seat's empty. Only real changes are written. */
+      { const want = {};
+        for (const [c, p] of Object.entries(state)) if (p && p.status === "seated" && p.seat && !p.breakAt && !p.simSit && !DEALERS[c]) want[(p.table || 1) + "_" + p.seat] = true;
+        for (const g of Object.values(guests)) if (g && !g.end) want[g.t + "_" + g.s] = true;
+        const upd = {};
+        for (const k of Object.keys(want)) if (!(heatDoc[k] && heatDoc[k].warm)) upd[k] = { warm: true, at: now, sim: true };
+        for (const [k, v] of Object.entries(heatDoc)) if (v && v.warm && !want[k] && v.sim !== false) upd[k] = { warm: false, at: now, sim: true };
+        if (Object.keys(upd).length) { Object.assign(heatDoc, upd); setDoc(fsDoc(D, "playerTracker", "heat"), upd, { merge: true }).catch(fail); } }
       const simSeated = Object.entries(state).filter(([c, p]) => p && p.sim && p.status === "seated" && !DEALERS[c] && !p.tourney);
       tourneyTick(now, T);   // the day-shift tournament (below): takes over tables while it runs
       for (const k of Object.keys(T)) if (T[k].tourney) delete T[k];   // the cash game logic leaves tournament tables alone
@@ -608,7 +618,7 @@ export function startSim(dbIn, onStatus) {
 
     on("poc", v => state = v); on("tables", v => open = v); on("tablelist", v => tablelist = v); on("waitgames", v => games = v);
     on("waitlist", v => wait = v); on("dealerSched", v => sched = v); on("cash", v => cashSet = v); on("simlock", v => lock = v); watchAlerts({ db: D, doc, onSnapshot, nameOf: c => ROSTER[c] || c, cb: (l, d2) => { trayTx = d2.tx || {}; trayAl = d2.alerts || {}; } }); on("guests", v => guests = v); on("rotation", v => rot = v);
-    on("tournaments", v => tours = v); on("tclock", v => clocks = v);
+    on("heat", v => heatDoc = v); on("tournaments", v => tours = v); on("tclock", v => clocks = v);
     on("simPersonas", v => personaEdits = v); on("gameProfiles", v => profiles = v); on("pokerHands", v => hands = v);
     setTimeout(() => { tick(); timer = setInterval(tick, TICK); }, 4000);   // give the listeners a moment to load
     return { stop: () => clearInterval(timer), setOff: off => { lock.off = off; setDoc(R("simlock"), { off }, { merge: true }).catch(fail); } };
