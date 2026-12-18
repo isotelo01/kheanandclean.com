@@ -79,7 +79,7 @@ export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, se
     const [bx, by] = halfMoon(x) ? [146, 66] : [160, 80], soonN = breakOrder && breakOrder.soon ? breakOrder.soon() : null;
     if (bo >= 0) s += `<g pointer-events="none"${+soonN === +n ? ' class="ttSoon"' : ""}><circle cx="${bx}" cy="${by}" r="12" fill="#f97316" stroke="#000" stroke-width="1.5"/><text x="${bx}" y="${by + 5}" font-size="14" font-weight="900" text-anchor="middle" fill="#000">${bo + 1}</text></g>`;
     /* Dealer Control button on each tournament table (Live Control): opens that table's Dealer Control. */
-    if (dcLink && tt) { const [dx, dy] = halfMoon(x) ? [22, 4] : [18, 10]; s += `<a href="${dcLink(n)}" data-ttdc="${n}"><rect x="${dx}" y="${dy}" width="40" height="22" rx="6" fill="#0b1220" stroke="#facc15" stroke-width="1.5"/><text x="${dx + 20}" y="${dy + 15.5}" font-size="12" font-weight="800" text-anchor="middle" fill="#facc15">DC</text></a>`; }
+    if (dcLink && tt) { const [dx, dy] = halfMoon(x) ? [34, 55] : [22, 68]; /* bottom-left of the felt (the break badge is bottom-right) */ s += `<a href="${dcLink(n)}" data-ttdc="${n}"><rect x="${dx}" y="${dy}" width="40" height="22" rx="6" fill="#0b1220" stroke="#facc15" stroke-width="1.5"/><text x="${dx + 20}" y="${dy + 15.5}" font-size="12" font-weight="800" text-anchor="middle" fill="#facc15">DC</text></a>`; }
     return `<g class="${fl}" transform="translate(${pos.x} ${pos.y}) translate(100 91) rotate(${pos.rot || 0}) scale(${pos.scale || 1}) translate(-100 -91)"${busy ? ' opacity=".55"' : ""}>${s}</g>`;
   }
   function draw() {

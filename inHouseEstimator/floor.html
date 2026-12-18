@@ -712,9 +712,13 @@ function saveTableEdit(n) {
   const lost = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && (p.table || 1) === n && p.seat && !seats.includes(p.seat));
   if (lost.length) { say("Seat " + lost.map(([, p]) => p.seat).join(", ") + " is taken. Move " + (lost.length > 1 ? "them" : "that player") + " first."); return; }
   const t = { ...TABLES[n], game, seats, deleted: false }, w = {};
-  if (m === n) w[n] = t;
+  /* A table game (Baccarat, Blackjack ...): it goes back to being just that game, with no poker game, stakes or must move left on it. */
+  const STRIP = ["variant", "stakes", "mustMove", "mmInto", "mainGame"], strip = !ovalGame(game);
+  if (strip) STRIP.forEach(k => delete t[k]);
+  const tw = strip ? { ...t, ...Object.fromEntries(STRIP.map(k => [k, deleteField()])) } : t;   // what's saved (clears them in the database too)
+  if (m === n) w[n] = tw;
   else {
-    w[m] = t; w[n] = BASE_TABLES[n] ? { deleted: true } : deleteField();
+    w[m] = tw; w[n] = BASE_TABLES[n] ? { deleted: true } : deleteField();
     const pv = plan[n], tv = tables[n];   // read these before anything is written
     if (pv) { plan[m] = pv; delete plan[n]; setDoc(PLANREF, { [m]: pv, [n]: deleteField() }, { merge: true }).catch(fail); }
     if (tv) { tables[m] = tv; delete tables[n]; setDoc(TBLREF, { [m]: tv, [n]: deleteField() }, { merge: true }).catch(fail); }
