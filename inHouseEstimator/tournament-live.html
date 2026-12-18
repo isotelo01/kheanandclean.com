@@ -50,8 +50,9 @@
   <datalist id="players"></datalist>
 </div>
 <script type="module">
-import { CASINO } from "./pt-people.js";
-import { TREF, CLOCKREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, chips, entries, left, pool, avgStack, rebuys, addons, houseTake, chipsInPlay,
+import { CASINO, casinoDoc } from "./pt-people.js";
+import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { db, TREF, CLOCKREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, chips, entries, left, pool, avgStack, rebuys, addons, houseTake, chipsInPlay,
   occurrences, pickDefault, view, playerPatch, keyLabel, levelsOf, levelNo, anteText, levelMs, timeLeft, fmtClock, $ } from "./tourney.js";
 import { payoutMoney, placesPaid, ord } from "./structures.js";
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
@@ -83,6 +84,27 @@ const toLevel = n => { const c = clk(), t = T(); n = Math.max(0, Math.min(levels
 const shift = d => { const c = clk(), ms = Math.max(1000, timeLeft(c, T()) + d); setClock(c.running ? { ...c, endsAt: Date.now() + ms } : { level: c.level, running: false, left: ms }); };
 
 /* ---- page ---- */
+/* ---- Tournament tables (under the clock): tap a poker table to make it a tournament table, tap again to give it back.
+   Its game is set aside and comes back when it's given back. Receipts (Sign-ups) wait until there are tournament tables. ---- */
+const LISTDOC = casinoDoc(fsDoc)(db, "playerTracker", "tablelist");
+let tlist = {};
+const isTT = x => !!(x && (x.tourney || x.simTourney || /tournament/i.test(x.variant || "")));
+function drawTT() {
+  const el = $("ttbl"); if (!el) return;
+  const P = Object.entries(tlist).filter(([, x]) => x && !x.deleted && (x.game === "Poker" || x.shape === "oval" || isTT(x))).sort((a, b) => a[0] - b[0]);
+  const on = P.filter(([, x]) => isTT(x)), seats = on.reduce((a, [, x]) => a + ((x.seats || []).length || 9), 0), t = T();
+  el.innerHTML = P.length ? `<div style="display:flex;flex-wrap:wrap;gap:8px">${P.map(([n, x]) => `<button class="btn${isTT(x) ? "" : " ghost"}" data-tt="${esc(n)}" title="${isTT(x) ? "Tournament table: tap to give it back" : "Tap to make it a tournament table"}">Table ${esc(n)}${isTT(x) ? "" : `<span style="font-weight:500;opacity:.7"> &middot; ${esc(((x.stakes ? x.stakes + " " : "") + (x.variant || "")).trim() || "open")}</span>`}</button>`).join("")}</div>
+    <div class="hint" style="margin-top:8px">${on.length ? on.length + (on.length === 1 ? " table" : " tables") + ", " + seats + " seats" + (t ? " &middot; " + entries(t) + " signed up" : "") : "No tournament tables yet: receipts wait until there are some."}</div>` : `<span class="hint">No poker tables on the floor plan yet.</span>`;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-tt]"); if (!b) return;
+  const n = b.dataset.tt, x = tlist[n] || {};
+  const v = isTT(x) ? { tourney: deleteField(), simTourney: deleteField(), variant: x.prevVariant || "", stakes: x.prevStakes || "", prevVariant: deleteField(), prevStakes: deleteField() }
+    : { tourney: true, variant: "Tournament", stakes: "", prevVariant: x.variant || "", prevStakes: x.stakes || "", mustMove: false, mmInto: "" };
+  setDoc(LISTDOC, { [n]: v }, { merge: true }).catch(fail);
+});
+sub(LISTDOC, v => { tlist = v || {}; drawTT(); });
+
 function draw() {
   const a = document.activeElement; if (a && (a.id === "rin" || a.id === "q") && a.value) { drawList(); return; }
   const O = occurrences(tours);
@@ -92,10 +114,12 @@ function draw() {
   if ($("players").childElementCount !== pl.length) $("players").innerHTML = pl.map(n => `<option value="${esc(n)}">`).join("");
   const t = T();
   if (!t) { $("main").innerHTML = `<p class="hint">Make a tournament in the Tournament Creator first.</p>`; return; }
+  setTimeout(drawTT, 0);   // the Tournament tables box is redrawn with the page
   $("main").innerHTML = `<div class="lay" style="margin-top:14px"><div>
       <div class="box"><div class="clk" id="clk"></div>
         <div class="ctl"><button class="btn ghost" data-c="lvDown">&lsaquo; Level</button><button class="btn ghost" data-c="minDown">&minus;1 min</button><button class="btn" id="go">Start</button>
           <button class="btn ghost" data-c="minUp">+1 min</button><button class="btn ghost" data-c="lvUp">Level &rsaquo;</button></div></div>
+      <div class="box" style="margin-top:14px"><div class="lbl" style="margin-bottom:6px">Tournament tables</div><div id="ttbl"></div></div>
       <div class="box" style="margin-top:14px"><div class="lbl" style="margin-bottom:6px">Simulate tournament</div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><input id="simN" type="range" min="40" max="100" value="${simN}" style="flex:1;min-width:140px;height:auto"><b id="simV" style="min-width:90px">${simN} players</b>
           <button class="btn ok" id="simGo">${sim ? "Running…" : "Simulate"}</button><button class="btn ghost" id="simStop">Stop</button><button class="btn ghost" id="simClr">Clear sim players</button></div>
