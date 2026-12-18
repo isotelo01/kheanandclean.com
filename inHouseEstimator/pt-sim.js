@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121723;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121724;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -362,8 +362,8 @@ export function startSim(dbIn, onStatus) {
       T[n].tourney = true;
     }
     function giveBack(n) {   // the tournament is done with this table: back to its own game
-      const x = tablelist[n] || {}, v = { variant: x.prevVariant || deleteField(), stakes: x.prevStakes || deleteField(), simTourney: deleteField(), prevVariant: deleteField(), prevStakes: deleteField() };
-      tablelist[n] = { ...x, variant: x.prevVariant || "", stakes: x.prevStakes || "" }; delete tablelist[n].simTourney;
+      const x = tablelist[n] || {}, v = { variant: x.prevVariant || deleteField(), stakes: x.prevStakes || deleteField(), simTourney: deleteField(), ...(x.prevSeats ? { seats: x.prevSeats, prevSeats: deleteField() } : {}), prevVariant: deleteField(), prevStakes: deleteField() };
+      tablelist[n] = { ...x, variant: x.prevVariant || "", stakes: x.prevStakes || "", ...(x.prevSeats ? { seats: x.prevSeats } : {}) }; delete tablelist[n].simTourney; delete tablelist[n].prevSeats;   // its own seats back
       setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail);
       open[n] = { ...(open[n] || {}), open: false }; setDoc(R("tables"), { [n]: open[n] }, { merge: true }).catch(fail);
     }

@@ -89,18 +89,33 @@ const shift = d => { const c = clk(), ms = Math.max(1000, timeLeft(c, T()) + d);
 const LISTDOC = casinoDoc(fsDoc)(db, "playerTracker", "tablelist");
 let tlist = {};
 const isTT = x => !!(x && (x.tourney || x.simTourney || /tournament/i.test(x.variant || "")));
+/* How many a table can seat for the tournament: the players per table set in the Tournament Creator (9 if blank), but a
+   half-moon / table-game table (blackjack and the like) never more than 7. */
+const capOf = x => { const t = T(), per = (t && +t.perTable) || 9, own = (x.prevSeats || x.seats || []).length || 9, tg = (x.shape && x.shape !== "oval") || ((x.prevGame || x.game) && (x.prevGame || x.game) !== "Poker");   // half-moon or table-game table
+  return tg ? Math.min(per, 7, own) : per; };
+/* Players per table changed in the Tournament Creator: the tournament tables take that many seats (their own seats come
+   back when they're given back). */
+function syncSeats() {
+  const upd = {};
+  for (const [n, x] of Object.entries(tlist)) if (x && !x.deleted && isTT(x) && (x.seats || []).length !== capOf(x))
+    upd[n] = { seats: Array.from({ length: capOf(x) }, (_, i) => i + 1), ...(x.prevSeats ? {} : { prevSeats: x.seats || Array.from({ length: 9 }, (_, i) => i + 1) }) };
+  if (Object.keys(upd).length) setDoc(LISTDOC, upd, { merge: true }).catch(fail);
+}
 function drawTT() {
-  const el = $("ttbl"); if (!el) return;
-  const P = Object.entries(tlist).filter(([, x]) => x && !x.deleted && (x.game === "Poker" || x.shape === "oval" || isTT(x))).sort((a, b) => a[0] - b[0]);
-  const on = P.filter(([, x]) => isTT(x)), seats = on.reduce((a, [, x]) => a + ((x.seats || []).length || 9), 0), t = T();
-  el.innerHTML = P.length ? `<div style="display:flex;flex-wrap:wrap;gap:8px">${P.map(([n, x]) => `<button class="btn${isTT(x) ? "" : " ghost"}" data-tt="${esc(n)}" title="${isTT(x) ? "Tournament table: tap to give it back" : "Tap to make it a tournament table"}">Table ${esc(n)}${isTT(x) ? "" : `<span style="font-weight:500;opacity:.7"> &middot; ${esc(((x.stakes ? x.stakes + " " : "") + (x.variant || "")).trim() || "open")}</span>`}</button>`).join("")}</div>
+  const el = $("ttbl"); if (!el) return; syncSeats();
+  const P = Object.entries(tlist).filter(([, x]) => x && !x.deleted).sort((a, b) => a[0] - b[0]);   // any table can be a tournament table
+  const on = P.filter(([, x]) => isTT(x)), t = T(), seats = on.reduce((a, [, x]) => a + ((x.seats || []).length || 9), 0);
+  el.innerHTML = P.length ? `<div style="display:flex;flex-wrap:wrap;gap:8px">${P.map(([n, x]) => `<button class="btn${isTT(x) ? "" : " ghost"}" data-tt="${esc(n)}" title="${isTT(x) ? "Tournament table: tap to give it back" : "Tap to make it a tournament table"}">Table ${esc(n)}${isTT(x) ? "" : `<span style="font-weight:500;opacity:.7"> &middot; ${esc(((x.stakes ? x.stakes + " " : "") + (x.variant || "")).trim() || x.game || "open")}</span>`}</button>`).join("")}</div>
     <div class="hint" style="margin-top:8px">${on.length ? on.length + (on.length === 1 ? " table" : " tables") + ", " + seats + " seats" + (t ? " &middot; " + entries(t) + " signed up" : "") : "No tournament tables yet: receipts wait until there are some."}</div>` : `<span class="hint">No poker tables on the floor plan yet.</span>`;
 }
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-tt]"); if (!b) return;
   const n = b.dataset.tt, x = tlist[n] || {};
-  const v = isTT(x) ? { tourney: deleteField(), simTourney: deleteField(), variant: x.prevVariant || "", stakes: x.prevStakes || "", prevVariant: deleteField(), prevStakes: deleteField() }
-    : { tourney: true, variant: "Tournament", stakes: "", prevVariant: x.variant || "", prevStakes: x.stakes || "", mustMove: false, mmInto: "" };
+  const seatsOf = k => Array.from({ length: k }, (_, i) => i + 1), tg = x.game && x.game !== "Poker" && x.shape !== "oval";
+  const v = isTT(x) ? { tourney: deleteField(), simTourney: deleteField(), variant: x.prevVariant || "", stakes: x.prevStakes || "", prevVariant: deleteField(), prevStakes: deleteField(),
+        ...(x.prevSeats ? { seats: x.prevSeats, prevSeats: deleteField() } : {}), ...(x.prevGame ? { game: x.prevGame, prevGame: deleteField() } : {}) }   // given back: its own game and seats again
+    : { tourney: true, variant: "Tournament", stakes: "", prevVariant: x.variant || "", prevStakes: x.stakes || "", mustMove: false, mmInto: "",
+        seats: seatsOf(capOf(x)), prevSeats: x.seats || seatsOf(9), ...(tg ? { game: "Poker", prevGame: x.game } : {}) };   // poker for the tournament; seats = players per table (a blackjack table: 7 at most)
   setDoc(LISTDOC, { [n]: v }, { merge: true }).catch(fail);
 });
 sub(LISTDOC, v => { tlist = v || {}; drawTT(); });
