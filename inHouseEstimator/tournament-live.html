@@ -88,7 +88,8 @@ const shift = d => { const c = clk(), ms = Math.max(1000, timeLeft(c, T()) + d);
 /* ---- page ---- */
 /* ---- Tournament tables (under the clock): shared picker, see pt-tourtables.js ---- */
 const TTB = tourTables(T, { fail, savePlayer: (c, v, patch) => savePlayer(c, v, patch),
-  breakOrder: { get: () => (clocks.breakOrder || {})[key] || [],   // the floor's break order, set on the tables plan (Break order switch)
+  breakOrder: { get: () => (clocks.breakOrder || {})[key] || [],
+    soon: () => { const t = T(); if (!t) return null; const br = breakPlan(t); return br ? br.n : soonBreak(t, 2); },   // within 2 busts   // can break now, or one bust away: its badge flashes   // the floor's break order, set on the tables plan (Break order switch)
     set: v => { clocks.breakOrder = { ...(clocks.breakOrder || {}), [key]: v }; setDoc(CLOCKREF, { breakOrder: { [key]: v } }, { merge: true }).catch(fail); drawSeating(); } } }), drawTT = TTB.draw;
 
 let plOpen = false;   // the Players list is a drop-down, closed until tapped
@@ -491,9 +492,9 @@ function publishMoves(m) {
 /* The TD's pop-up (Live Control only): a player to move, a table that can break now, and a table one bust away
    from breaking. The X hides that one until it changes. */
 const popHid = new Set();
-function soonBreak(t) {   // the table that breaks after one more bust (break order first, else the shortest)
+function soonBreak(t, k = 1) {   // the table that breaks after k more busts or fewer (break order first, else the shortest)
   const { alive, by, used } = seatState(t); if (used.length < 2) return null;
-  const fits = n => alive.length - 1 <= used.filter(T => T.n !== n).reduce((a, T) => a + T.seats.length, 0);
+  const fits = n => alive.length - k <= used.filter(T => T.n !== n).reduce((a, T) => a + T.seats.length, 0);
   const ord0 = ((clocks.breakOrder || {})[key] || []).map(Number), nxt = ord0.find(k => used.some(T => T.n === k) && fits(k));
   return nxt != null ? nxt : (used.slice().sort((a, b) => by[a.n].length - by[b.n].length || b.n - a.n).find(T => fits(T.n)) || {}).n || null;
 }
@@ -501,7 +502,7 @@ function drawPop(t, br, bal) {
   const el = $("tdPop"); if (!el) return; const it = [];
   if (bal) it.push(["bal|" + bal.id, "#f97316", "Move a player", "Table " + bal.fromT + " → Table " + bal.toT + " (open seat " + esc(bal.to) + ")"]);
   if (br) it.push(["brk|" + br.n + "|" + seatState(t).alive.length, "#ef4444", "Table can break", "Table " + br.n + " can break now"]);
-  else { const sb = soonBreak(t); if (sb) it.push(["soon|" + sb + "|" + seatState(t).alive.length, "#eab308", "Breaking soon", "Table " + sb + " is one player away from breaking"]); }
+  else { const s1 = soonBreak(t, 1), sb = s1 || soonBreak(t, 2); if (sb) it.push(["soon|" + sb + "|" + seatState(t).alive.length, "#eab308", "Breaking soon", "Table " + sb + " is " + (s1 ? "one player" : "two players") + " away from breaking"]); }
   const show = it.filter(x => !popHid.has(x[0]));
   el.innerHTML = show.map(([id, c, h, b]) => `<div style="display:flex;align-items:center;gap:10px;background:#0b1220;border:2px solid ${c};border-radius:12px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.5)">
       <div style="flex:1"><b style="color:${c}">${h}</b><div>${b}</div></div><button class="btn sm ghost" data-popgo>Seating</button><button class="btn sm ghost" data-pophide="${esc(id)}">&times;</button></div>`).join("");
