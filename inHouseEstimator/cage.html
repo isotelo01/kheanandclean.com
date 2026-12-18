@@ -121,7 +121,7 @@ h2{font-size:18px;margin:20px 0 8px;color:var(--gold)}
   <div class="warnline" id="warn" hidden>Not syncing with the server.</div>
   <div class="daybar"><button class="btn ghost sm" id="prev">&lsaquo;</button><b id="dayLbl"></b><button class="btn ghost sm" id="next">&rsaquo;</button><button class="btn sm" id="todayBtn" hidden>Today</button><span class="hint" id="dayHrs"></span></div>
   <div class="chips noprint" id="tabs"><button class="chip on" data-tab="cage">Cage</button><button class="chip" data-tab="acct">Player accounts</button><button class="chip" data-tab="sar">Suspicious activity</button><button class="chip" data-tab="report">Daily report</button><button class="chip" data-tab="set">Settings</button></div>
-  <div class="who noprint"><span class="lbl">Your name</span><input id="who" placeholder="Who is entering this" autocomplete="off" maxlength="40"></div>
+  <div class="who noprint"><span class="lbl">Cashier</span><b id="who" title="Whoever is on duty right now (later: the person signed in)">…</b></div>
 
   <!-- Cage: look a player up, enter cash in or cash out -->
   <section id="tab-cage">
@@ -195,7 +195,7 @@ h2{font-size:18px;margin:20px 0 8px;color:var(--gold)}
 </div>
 <script type="module">
 import { doc as fsDoc, arrayUnion } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { CASINO, CASINO_NAME, ROSTER, TEST_PHONES, TEST_TYPE, casinoDoc } from "./pt-people.js";
+import { CASINO, CASINO_NAME, ROSTER, TEST_PHONES, TEST_TYPE, SHIFTMGR, FLOOR, casinoDoc } from "./pt-people.js";
 import { db, setDoc, sub, esc, $, ROSTREF, PROFREF, TREF, occurrences, view, playerPatch, keyLabel, entries } from "./tourney.js";
 import { cashSettings, gameDay, dayBounds, shiftDay, cashDocName, newId, parseAmount, usd, hourLabel, dayLabel, timeLabel, cashTotals, cashLevel, playerLevel, onLog, LEVEL_TEXT, CTR } from "./pt-cash.js";
 
@@ -211,9 +211,27 @@ const today = () => gameDay(Date.now(), S.dayStart);
 const nameOf = c => (profiles[c] && profiles[c].name) || (roster[c] && roster[c].name) || ROSTER[c] || c;
 const phoneOf = c => digitsOf((profiles[c] && profiles[c].phone) || TEST_PHONES[c] || "");
 const allCards = () => Object.keys(ROSTER).concat(Object.keys(roster).filter(k => !ROSTER[k]));
-const who = () => $("who").value.trim().slice(0, 40);
-try { $("who").value = localStorage.getItem("ptCashWho") || ""; } catch (e) {}
-$("who").oninput = () => { try { localStorage.setItem("ptCashWho", who()); } catch (e) {} };
+/* Cashier: for now, whoever is on duty on the Dealer Schedule (the shift manager on now, else the floor manager on now).
+   Later it comes from the login. */
+let duty = "";
+const who = () => duty;
+function onDuty(sc) {
+  const now = new Date(), isoD = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), found = {};
+  for (const back of [0, 1]) {   // today's shifts, and yesterday's that run past midnight
+    const d = new Date(now); d.setDate(d.getDate() - back); const wd = (d.getDay() + 6) % 7, mon = new Date(d); mon.setDate(d.getDate() - wd);
+    for (const [num, row] of Object.entries((sc.weeks || {})[isoD(mon)] || {})) {
+      const sh = (sc.shifts || {})[row && row[wd]]; if (!sh || !sh.start || !sh.end) continue;
+      const [h1, m1] = sh.start.split(":").map(Number), [h2, m2] = sh.end.split(":").map(Number);
+      const st = new Date(d); st.setHours(h1, m1, 0, 0); const en = new Date(d); en.setHours(h2, m2, 0, 0); if (en <= st) en.setDate(en.getDate() + 1);
+      if (now >= st && now < en) { if (sh.role === "shift" && SHIFTMGR[num]) found.shift = found.shift || SHIFTMGR[num]; if (sh.role === "floor" && FLOOR[num]) found.floor = found.floor || FLOOR[num]; }
+    }
+  }
+  duty = found.shift || found.floor || "";
+  $("who").textContent = duty || "Nobody on duty on the schedule";
+}
+let schedNow = {};
+sub(R("dealerSched"), v => { schedNow = v; onDuty(v); });
+setInterval(() => onDuty(schedNow), 60000);   // shifts change over
 
 /* ---- which game day is on screen ---- */
 function setDay(d) {
