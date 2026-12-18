@@ -102,9 +102,36 @@ export const houseTake = t => ((t.fee || 0) + extra(t.buyFees)) * entries(t) + (
    b: { extra, mode, val, pay, sel } — sel: the places that chip in (all when empty);
    mode "pct": val % off each of them; "amt": $val off each; "split": the bubble places' total (pay x extra) split evenly
    over them. What's taken is split evenly over the new places (leftover dollars to 1st). Returns { place, amt, bubble }. */
+/* One bubble place: what each paid place gives. P [{ place, amt }], one { get, cuts }. Returns { get, takes: { place: $ } }. */
+export function bubTakes(P, one) {
+  const cuts = one.cuts || {}, isSet = p => { const c = cuts[p.place] || {}; return +c.pct > 0 || +c.amt > 0; };
+  const sumAmt = P.reduce((a, p) => a + (+(cuts[p.place] || {}).amt || 0), 0), get = Math.round(+one.get > 0 ? +one.get : sumAmt), takes = {};
+  let used = 0;
+  P.filter(isSet).forEach(p => { const c = cuts[p.place], v = Math.min(p.amt, Math.round(+c.pct > 0 ? get * c.pct / 100 : +c.amt)); takes[p.place] = v; used += v; });
+  const rest = P.filter(p => !isSet(p)), need = Math.max(0, get - used), each = rest.length ? Math.floor(need / rest.length) : 0;
+  let odd = need - each * rest.length;
+  rest.forEach(p => { const v = Math.min(p.amt, each + (odd > 0 ? odd : 0)); odd = 0; if (v) takes[p.place] = v; });
+  return { get, takes };
+}
 export function bubbleRows(rows, b) {
   const P = []; (rows || []).forEach(r => { for (let k = r.from; k <= r.to; k++) P.push({ place: k, amt: r.amt }); });
   const x = b && +b.extra; if (!x || !P.length) return P;
+  if (b.pcts) {   /* House bubble: the house payout structure paying more places. pcts [{ from, to, pct }] (saved when it was
+                     applied); the pool is today's, rounded down to whole dollars like the payouts, leftover to 1st. */
+    const pool = P.reduce((a, q) => a + q.amt, 0), n0 = P.length, out = [];
+    b.pcts.forEach(r => { for (let k = r.from; k <= r.to; k++) out.push({ place: k, amt: Math.floor(pool * r.pct / 100), ...(k > n0 ? { bubble: true } : {}) }); });
+    if (out.length) out[0].amt += pool - out.reduce((a, q) => a + q.amt, 0);
+    out.taken = 0; return out;
+  }
+  if (b.per) {   /* Step by step (Live Control's custom bubble): per [{ get, cuts: { place: { pct } | { amt } } }, ...], one for
+                    each bubble place. get = what that bubble place is paid. A % is that place's share of it, a $ is a set amount;
+                    whatever's left comes off the other paid places evenly (odd dollars off the first of them). */
+    const n0 = P.length, B = [];
+    for (let i = 0; i < x; i++) { const tk = bubTakes(P, b.per[i] || {}); let got = 0;
+      P.forEach(p => { const cut = Math.min(p.amt, tk.takes[p.place] || 0); p.amt -= cut; got += cut; });
+      B.push({ place: n0 + i + 1, amt: got, bubble: true }); }
+    const R = P.concat(B); R.taken = B.reduce((a, q) => a + q.amt, 0); return R;
+  }
   if (b.pcts) {   /* House bubble: the house payout structure paying more places. pcts [{ from, to, pct }] (saved when it was
                      applied); the pool is today's, rounded down to whole dollars like the payouts, leftover to 1st. */
     const pool = P.reduce((a, q) => a + q.amt, 0), n0 = P.length, out = [];

@@ -53,7 +53,7 @@
 <script type="module">
 import { CASINO, casinoDoc, DEALERS } from "./pt-people.js";
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { db, TREF, CLOCKREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, chips, entries, left, shownLeft, withCounts, bubbleRows, pool, avgStack, rebuys, addons, houseTake, chipsInPlay, dealerTake, dealerApps,
+import { db, TREF, CLOCKREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, chips, entries, left, shownLeft, withCounts, bubbleRows, bubTakes, pool, avgStack, rebuys, addons, houseTake, chipsInPlay, dealerTake, dealerApps,
   occurrences, pickDefault, view, playerPatch, keyLabel, levelsOf, levelNo, anteText, levelMs, timeLeft, fmtClock, $ } from "./tourney.js";
 import { payoutMoney, payoutTable, placesPaid, ord } from "./structures.js";
 import { tourTables, isTT } from "./pt-tourtables.js";
@@ -186,12 +186,12 @@ function drawBub(rows) {
       ${Object.keys(PR).length ? `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:12px"><span class="hint">Or use a preset</span><select id="bubPre"><option value="">Pick one...</option>${Object.keys(PR).sort().map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select></div>` : ""}`
       + foot(cur && cur.extra ? `<button class="btn bad" id="bubOff">Back to default payouts</button>` : "");
   } else if (bub.step !== "rev") {
-    const i = bub.step, cuts = (bub.per[i - 1] || {}).cuts || {};
+    const i = bub.step, one = bub.per[i - 1] || {}, cuts = one.cuts || {};
     h = head("bubble " + i + " of " + bub.extra) + `<div style="font-size:18px;font-weight:800;margin-bottom:8px">How do you pay bubble ${i} (${ord(n0 + i)})?</div>
-      <div class="hint" style="margin-bottom:8px">Two ways: <b>1)</b> type what ${ord(n0 + i)} gets in the gold box and it comes off every paid place evenly, or <b>2)</b> type a % or a $ off any paid place and the gold box adds it up. Typing a % clears that place's $, and the other way around.${i > 1 ? " Started from bubble " + (i - 1) + "'s numbers." : ""}</div>
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap"><b style="color:var(--gold)">${ord(n0 + i)} gets $</b><input id="bubGet" inputmode="decimal" placeholder="0" style="width:120px;font-size:18px;font-weight:800;border:2px solid var(--gold)"><span class="hint">(taken evenly from all paid places)</span></div>
+      <div class="hint" style="margin-bottom:8px">Type what ${ord(n0 + i)} gets in the gold box. It comes off the paid places evenly. To make a place pay more or less, type its share: a % of the bubble (50% = half of it) or a $ amount. Whatever's left is split evenly over the places you left blank.${i > 1 ? " Started from bubble " + (i - 1) + "'s numbers." : ""}</div>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap"><b style="color:var(--gold)">${ord(n0 + i)} gets $</b><input id="bubGet" inputmode="decimal" value="${one.get || ""}" placeholder="0" style="width:120px;font-size:18px;font-weight:800;border:2px solid var(--gold)"></div>
       <div style="display:grid;grid-template-columns:auto auto 1fr 1fr auto;gap:6px 8px;align-items:center;font-size:14px">
-        <span class="hint">Place</span><span class="hint">Payout</span><span class="hint">% off</span><span class="hint">or $ off</span><span class="hint">Takes</span>
+        <span class="hint">Place</span><span class="hint">Payout</span><span class="hint">% of bubble</span><span class="hint">or $</span><span class="hint">Gives</span>
         ${base.map(q => { const c = cuts[q.place] || {}; return `<b>${ord(q.place)}</b><span>$${q.amt.toLocaleString()}</span>
           <input data-bpct="${q.place}" inputmode="decimal" value="${c.pct || ""}" placeholder="%" style="${inp}"><input data-bamt="${q.place}" inputmode="decimal" value="${c.amt || ""}" placeholder="$" style="${inp}"><b id="bt${q.place}"></b>`; }).join("")}
       </div><div id="bubPrev" style="margin-top:10px;font-size:18px;font-weight:800;color:var(--gold)"></div>`
@@ -207,25 +207,19 @@ function drawBub(rows) {
 }
 function bubPreview(rows) {   // the bubble step: what each place gives and what this bubble place gets
   if (!bub || typeof bub.step !== "number" || !bub.step) return; rows = rows || bubRowsNow();
-  const base = bubbleRows(rows, null), cuts = (bub.per[bub.step - 1] || {}).cuts || {}; let tot = 0;
-  base.forEach(q => { const c = cuts[q.place] || {}, w = +c.pct ? Math.round(q.amt * c.pct / 100) : Math.round(+c.amt || 0), v = Math.min(q.amt, Math.max(0, w)); tot += v; const e = $("bt" + q.place); if (e) e.textContent = v ? "$" + v.toLocaleString() : ""; });
-  const el = $("bubPrev"); if (el) el.textContent = "Bubble " + bub.step + " (" + ord(base.length + bub.step) + ") gets $" + tot.toLocaleString();
-  const g = $("bubGet"); if (g && document.activeElement !== g) g.value = tot || "";
+  const base = bubbleRows(rows, null), one = bub.per[bub.step - 1] || {}, tk = bubTakes(base, one);
+  let tot = 0, pct = 0; base.forEach(q => { const v = tk.takes[q.place] || 0; tot += v; pct += +((one.cuts || {})[q.place] || {}).pct || 0; const e = $("bt" + q.place); if (e) e.textContent = v ? "$" + v.toLocaleString() : ""; });
+  const el = $("bubPrev"); if (el) el.innerHTML = "Bubble " + bub.step + " (" + ord(base.length + bub.step) + ") gets $" + tot.toLocaleString()
+    + (pct > 100 ? ` <span style="color:#f87171;font-size:14px">(the %s add up to ${pct}%: over 100)</span>` : tk.get && tot < tk.get ? ` <span style="color:#f87171;font-size:14px">($${(tk.get - tot).toLocaleString()} short: the places can't cover it)</span>` : "");
 }
 function bubRead() {   // this bubble step's boxes into bub.per
   if (!bub || typeof bub.step !== "number" || !bub.step) return; const cuts = {};
-  document.querySelectorAll("#bubCalc [data-bpct]").forEach(i => { const v = bubNum(i.value); if (v) cuts[i.dataset.bpct] = { pct: Math.min(100, v) }; });
+  document.querySelectorAll("#bubCalc [data-bpct]").forEach(i => { const v = bubNum(i.value); if (v) cuts[i.dataset.bpct] = { pct: v }; });
   document.querySelectorAll("#bubCalc [data-bamt]").forEach(i => { const v = bubNum(i.value); if (v && !cuts[i.dataset.bamt]) cuts[i.dataset.bamt] = { amt: v }; });
-  bub.per[bub.step - 1] = { cuts };
+  bub.per[bub.step - 1] = { get: bubNum(($("bubGet") || {}).value), cuts };
 }
 document.addEventListener("input", e => {
   if (!bub || !e.target.closest || !e.target.closest("#bubCalc") || e.target.id === "bubPreN") return;
-  if (e.target.id === "bubGet") {   /* the other way: what the bubble place gets, taken evenly from the paid places ($ each; odd dollars off 1st) */
-    const want = Math.round(bubNum(e.target.value)), base = bubbleRows(bubRowsNow(), null), k = base.length; if (!k) return;
-    const each = Math.floor(want / k), odd = want - each * k;
-    base.forEach((q, j) => { const v = each + (j === 0 ? odd : 0), a = document.querySelector(`#bubCalc [data-bamt="${q.place}"]`), pc = document.querySelector(`#bubCalc [data-bpct="${q.place}"]`);
-      if (pc) pc.value = ""; if (a) a.value = v ? Math.min(v, q.amt) : ""; });
-    bubRead(); bubPreview(); return; }
   if (e.target.dataset.bpct && e.target.value) { const o = document.querySelector(`#bubCalc [data-bamt="${e.target.dataset.bpct}"]`); if (o) o.value = ""; }   // % or $: typing one clears the other
   if (e.target.dataset.bamt && e.target.value) { const o = document.querySelector(`#bubCalc [data-bpct="${e.target.dataset.bamt}"]`); if (o) o.value = ""; }
   bubRead(); bubPreview();
