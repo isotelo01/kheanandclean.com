@@ -52,7 +52,7 @@
 <script type="module">
 import { CASINO, casinoDoc } from "./pt-people.js";
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { db, TREF, CLOCKREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, chips, entries, left, pool, avgStack, rebuys, addons, houseTake, chipsInPlay,
+import { db, TREF, CLOCKREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, chips, entries, left, pool, avgStack, rebuys, addons, houseTake, chipsInPlay, dealerTake, dealerApps,
   occurrences, pickDefault, view, playerPatch, keyLabel, levelsOf, levelNo, anteText, levelMs, timeLeft, fmtClock, $ } from "./tourney.js";
 import { payoutMoney, placesPaid, ord } from "./structures.js";
 import { tourTables, isTT } from "./pt-tourtables.js";
@@ -125,6 +125,7 @@ function drawList() {
   $("list").innerHTML = show.map(([c, p]) => `<div class="pl${p.out ? " out" : ""}"><div class="nm">${esc(p.name)}${p.guest || c[0] === "w" ? `<span class="gst">Guest</span>` : ""}${p.out ? ` <span class="hint">· ${p.place ? ord(p.place) : "out"}</span>` : ""}</div>
       ${t.rebuy ? `<span class="cnt"><span class="tag">R</span><button data-r="${esc(c)}" data-d="-1">&minus;</button><b>${p.r || 0}</b><button data-r="${esc(c)}" data-d="1"${+t.rebuyMax > 0 && (p.r || 0) >= +t.rebuyMax ? " disabled style=\"opacity:.3\"" : ""}>+</button></span>` : "<span></span>"}
       ${t.addon ? `<span class="cnt"><span class="tag">A</span><button data-a="${esc(c)}" data-d="-1">&minus;</button><b>${p.a || 0}</b><button data-a="${esc(c)}" data-d="1">+</button></span>` : "<span></span>"}
+      ${t.dealer ? `<button class="btn sm ${p.dealer ? "ok" : "ghost"}" data-dl="${esc(c)}" title="Dealer appreciation">${p.dealer ? "&#10003; D" : "D"}</button>` : ""}
       ${p.out ? `<button class="btn sm ghost" data-back="${esc(c)}">Back in</button>` : `<button class="btn sm bad" data-bust="${esc(c)}">Bust</button>`}</div>`).join("") || `<div class="hint">${q ? "No match." : "No one signed up yet."}</div>`;
   const n = entries(t), pp = pool(t);
   $("stats").innerHTML = `<div class="box"><div class="hint">Players left</div><b>${left(t)} / ${n}</b></div>
@@ -132,7 +133,8 @@ function drawList() {
     <div class="box"><div class="hint">Avg stack</div><b>${chips(avgStack(t))}</b></div>
     <div class="box"><div class="hint">Rebuys / add-ons</div><b>${rebuys(t)} / ${addons(t)}</b></div>
     <div class="box"><div class="hint">Chips in play</div><b>${chips(chipsInPlay(t))}</b></div>
-    <div class="box"><div class="hint">House take</div><b>${money(houseTake(t))}</b></div>`;
+    <div class="box"><div class="hint">House take</div><b>${money(houseTake(t))}</b></div>${t.dealer ? `
+    <div class="box"><div class="hint">Dealer appreciation</div><b>${money(dealerTake(t))}</b><div class="hint">${dealerApps(t)} of ${n}</div></div>` : ""}`;
   /* Payouts: places paid for this many entries; who finished there. */
   const rows = t.payout && n && pp ? payoutMoney(n, t.payout, pp) : [];
   const byPlace = {}; P.forEach(([, p]) => { if (p.place) byPlace[p.place] = p.name; });
@@ -162,6 +164,9 @@ document.addEventListener("click", e => {
   if (cb) { const c = clk(); ({ lvUp: () => toLevel(c.level + 1), lvDown: () => toLevel(c.level - 1), minUp: () => shift(60000), minDown: () => shift(-60000) })[cb.dataset.c](); return; }
   if (e.target.id === "go") { const c = clk(), ms = timeLeft(c, t); setClock(c.running ? { level: c.level, running: false, left: ms } : { level: c.level, running: true, endsAt: Date.now() + ms }); return; }
   if (e.target.id === "rgo") return signup();
+  const dl = e.target.closest("[data-dl]");
+  if (dl) { const c = dl.dataset.dl, p = t.players[c]; if (p.dealer && !confirm("Undo dealer appreciation for " + (p.name || c) + "?")) return;
+    savePlayer(c, { ...p, dealer: !p.dealer }, { dealer: p.dealer ? deleteField() : true }); return; }
   const r = e.target.closest("[data-r]"), a = e.target.closest("[data-a]"), b = e.target.closest("[data-bust]"), k = e.target.closest("[data-back]");
   if (r || a) { const el = r || a, f = r ? "r" : "a", c = el.dataset[f], p = t.players[c], n = Math.max(0, (p[f] || 0) + +el.dataset.d);
     if (f === "r" && +t.rebuyMax > 0 && n > +t.rebuyMax) return;   // rebuys allowed (a number, or "unlimited")
@@ -194,6 +199,7 @@ function simStart() {
     const tabs = ttList(); if (!tabs.length) { alert("Pick the tournament tables first."); return; }
     const c = clk(); if (!c.running) setClock({ level: c.level || 0, running: true, endsAt: Date.now() + timeLeft(c, t) });
     sim = { real: true, hands: 0, ti: 0, addons: false, rebuyLv: +t.regLevel || 3, timer: setInterval(handStep, HAND_MS / tabs.length) };
+    if (t.dealer) { const up = {}; signed.forEach(([c, p]) => { if (!p.dealer) up[c] = { ...p, dealer: true }; }); if (Object.keys(up).length) simBulk(up); }   // everyone takes dealer appreciation
     autoSeat(true); drawSeating();
     $("simGo").textContent = "Running…"; simMsg(signed.length + " players. Clock running, a hand every 3 minutes at each table. Keep this page open."); return;
   }

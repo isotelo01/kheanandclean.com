@@ -85,7 +85,12 @@ const extra = a => (a || []).reduce((x, f) => x + (f.amt || 0), 0);
 export const houseTake = t => ((t.fee || 0) + extra(t.buyFees)) * entries(t) + ((t.rebuyFee || 0) + extra(t.rebuyFees)) * rebuys(t) + ((t.addonFee || 0) + extra(t.addonFees)) * addons(t);
 /* Chips in play and the average stack (everyone gets the starting stack; rebuys and add-ons add theirs). */
 export const startOf = t => t.startStack || ((t.stack || 0) + (t.dealerChips || 0) + (t.feeChips || 0));
-export const chipsInPlay = t => startOf(t) * entries(t) + (t.rebuyChips || 0) * rebuys(t) + (t.addonChips || 0) * addons(t);
+/* Dealer appreciation: optional, checked off per player (p.dealer) on Dealer Control / Live Control. It adds its
+   chips (dealerChips) to that player's stack and its money goes to the dealers, not the prize pool. */
+export const dealerApps = t => t.dealer ? Object.values(t.players || {}).filter(p => p && p.dealer).length : 0;
+export const dealerTake = t => (+t.dealer || 0) * dealerApps(t);
+export const chipsInPlay = t => (startOf(t) - (t.dealer ? (t.dealerChips || 0) : 0)) * entries(t) + (t.dealer ? (t.dealerChips || 0) * dealerApps(t) : 0)
+  + (t.rebuyChips || 0) * rebuys(t) + (t.addonChips || 0) * addons(t);
 export const avgStack = t => left(t) ? chipsInPlay(t) / left(t) : 0;
 /* When it runs next (repeats: the next day it repeats; one-time: its date). */
 export const whenOf = t => { const d = isRepeat(t) ? nextRun(t) : t.date; return d ? new Date(d + "T" + (t.time || "00:00")) : null; };

@@ -196,12 +196,14 @@ const seatColor = p => !p ? "#000" : p.breakAt ? (Date.now() - p.breakAt > BREAK
 const numFill = p => !p ? "#04170c" : p.breakAt ? (Date.now() - p.breakAt > BREAK_LIMIT ? "url(#redN)" : Date.now() - p.breakAt > BREAK_WARN ? "#facc15" : "url(#blueN)") : "url(#goldN)";
 const whoIn = n => Object.keys(state).find(c => isPlayer(c) && onT(state[c]) && state[c].seat === n) || tSeatWho(n);
 /* Tournament table: who the tournament seated here (Sign-ups / Live Control seats, today's run), when no one is logged in there. */
-function tSeatWho(n) {
+function tSeatWho(n) { const x = tSeatRec(n); return x ? x.c : undefined; }
+function tSeatRec(n) {   // { c, id, date, rep, t, p } for the tournament player seated here today
   if (!TB || !(TB.tourney || /tournament/i.test(TB.variant || ""))) return undefined;
   const d = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10), want = "Table " + T + ", seat " + n;
-  for (const t of Object.values(tours || {})) { if (!t) continue;
-    const P = t.repeat && t.repeat.type && t.repeat.type !== "once" ? ((((t.runs || {})[d]) || {}).players || {}) : (t.date === d ? t.players || {} : {});
-    const e = Object.entries(P).find(([, p]) => p && !p.out && p.seat === want); if (e) return e[0]; }
+  for (const [id, t] of Object.entries(tours || {})) { if (!t) continue;
+    const rep = !!(t.repeat && t.repeat.type && t.repeat.type !== "once");
+    const P = rep ? ((((t.runs || {})[d]) || {}).players || {}) : (t.date === d ? t.players || {} : {});
+    const e = Object.entries(P).find(([, p]) => p && !p.out && p.seat === want); if (e) return { c: e[0], p: e[1], id, date: rep ? d : t.date, rep, t, P }; }
   return undefined;
 }
 /* Guests: someone sitting without logging in (playerTracker/guests, same as the Testing page). Their time can be given
@@ -499,15 +501,22 @@ function tableDeco(d) {
     const dlr = `<rect x="150" y="${dy}" width="100" height="22" rx="6" fill="#222" stroke="var(--gold)"/>`
       + `<text x="200" y="${dy + 15}" fill="var(--gold)" font-size="${d && nameOf(d).length > 14 ? 9 : 11}" font-weight="700" text-anchor="middle">${esc(d ? nameOf(d) : "NO DEALER")}</text>`;
     return dlr
-      + `<image href="../images/edh-casino-logo.png" x="172" y="${2 * FY - OY - 28}" width="56" height="44" opacity=".9"/>`
-      + `<text x="200" y="${2 * FY - OY + 30}" fill="rgba(255,255,255,.8)" font-size="${gm.length > 26 ? 8 : lg ? 10 : 12}" font-weight="700" letter-spacing="${gm.length > 26 ? 1 : lg ? 1.5 : 3}" text-anchor="middle">${esc(gm)}</text>`
+      + (TB.tourney ? "" : `<image href="../images/edh-casino-logo.png" x="172" y="${2 * FY - OY - 28}" width="56" height="44" opacity=".9"/>`)   // tournament: the clock takes the felt
+      + `<text x="200" y="${TB.tourney ? 2 * FY - OY - 58 : 2 * FY - OY + 30}" fill="rgba(255,255,255,.8)" font-size="${gm.length > 26 ? 8 : lg ? 10 : 12}" font-weight="700" letter-spacing="${gm.length > 26 ? 1 : lg ? 1.5 : 3}" text-anchor="middle">${esc(gm)}</text>`
       + (stakes ? `<text x="200" y="${2 * FY - OY + 54}" fill="var(--gold)" font-size="24" font-weight="800" text-anchor="middle" filter="url(#numSh)">${esc(stakes)}</text>` : "")
-      + (() => { const gi = gameInfo(); let y = 2 * FY - OY + (stakes ? 70 : 46); let t = "";   // buy-ins, then the drop, small and centered under the stakes
+      /* Tournament: the clock on the felt under the name, big (filled in every second by the clock bar code below). */
+      + (TB.tourney ? (() => { const y0 = 2 * FY - OY - 58;   // under the tournament name, filling the felt
+          return `<text id="tcLvl" x="200" y="${y0 + 20}" fill="#93c5fd" font-size="13" font-weight="800" letter-spacing="2" text-anchor="middle"></text>`
+            + `<text id="tcBl" x="200" y="${y0 + 54}" fill="#fff" font-size="32" font-weight="800" text-anchor="middle" filter="url(#numSh)"></text>`
+            + `<text id="tcAn" x="200" y="${y0 + 71}" fill="rgba(255,255,255,.8)" font-size="11" font-weight="700" text-anchor="middle"></text>`
+            + `<text id="tcTm" x="200" y="${y0 + 112}" fill="#facc15" font-size="42" font-weight="800" text-anchor="middle" filter="url(#numSh)" style="font-variant-numeric:tabular-nums"></text>`
+            + `<text id="tcNx" x="200" y="${y0 + 130}" fill="rgba(255,255,255,.7)" font-size="11" font-weight="700" text-anchor="middle"></text>`; })() : "")
+      + (TB.tourney ? "" : (() => { const gi = gameInfo(); let y = 2 * FY - OY + (stakes ? 70 : 46); let t = "";   // buy-ins, then the drop, small and centered under the stakes
           for (const line of [gi.buy, gi.tiers ? "" : gi.drop]) if (line) { t += `<text x="200" y="${y}" fill="rgba(255,255,255,.85)" font-size="${line.length > 30 ? 8 : 10}" font-weight="700" text-anchor="middle">${esc(line)}</text>`; y += 11; }
           /* Drop by players (DROP (4 $1) ... and the jackpot line) not shown on the felt: just the Suggested drop. */
           const sd = suggestedDrop(gi.tiers);   // what to drop right now, from the players seated
           if (sd) t += `<text x="200" y="${y + 6}" fill="var(--gold)" font-size="12" font-weight="800" text-anchor="middle">SD ${esc(sd)}</text>`;
-          return t; })();
+          return t; })());
   }
   return dealerBox(2 * FY - (cy - 24))
     + `<image href="../images/edh-casino-logo.png" x="${cx - 30}" y="${2 * FY - cy - 84}" width="60" height="47" opacity=".9"/>`
@@ -663,18 +672,56 @@ $("callBtn").onclick = () => {
 function openSeat(n) {
   closeModal(); menuSeat = n;
   const c = whoIn(n), gu = guestIn(n);
-  if (c && TB.tourney && get(c).tourney) {   // tournament table: the dealer's only job here is busting the player
-    const p = get(c), key = String(p.tourney), [id, date] = key.split("|"), t = tours[id] || {};
+  const tRec = c && TB.tourney && !get(c).tourney ? tSeatRec(n) : null;   // seated by the tournament (Sign-ups / Live Control), not logged in here
+  if (c && TB.tourney && (get(c).tourney || tRec)) {   // tournament table: what they buy (what this tournament offers) and Bust
+    const p = get(c), key = tRec ? tRec.id + "|" + tRec.date : String(p.tourney), [id, date] = key.split("|"), t = tours[id] || {};
     const rep = !!(t.repeat && t.repeat.type && t.repeat.type !== "once");
-    const P = (rep ? (((t.runs || {})[date] || {}).players) : t.players) || {}, place = Object.values(P).filter(x => x && !x.out).length || 1;
+    const P = (rep ? (((t.runs || {})[date] || {}).players) : t.players) || {}, place = Object.values(P).filter(x => x && !x.out).length || 1, me = P[c] || {};
     const ord = k => k + (["th", "st", "nd", "rd"][(k % 100 - 20) % 10] || ["th", "st", "nd", "rd"][k % 100] || "th");
+    const tSave = v => setDoc(doc(db, "playerTracker", "tournaments"), rep ? { [id]: { runs: { [date]: { players: { [c]: v } } } } } : { [id]: { players: { [c]: v } } }, { merge: true }).catch(fail);
+    const usd = v => "$" + (+v || 0).toLocaleString(), maxR = t.rebuyMax === "unlimited" ? Infinity : +t.rebuyMax || Infinity;
+    /* Items this tournament sells (set on the Tournament Creator): only the ones it has show. Tap a checked one to undo it.
+       Rebuys: a set number (e.g. 2) -> Rebuy 1, Rebuy 2 in order; unlimited -> a Rebuy button with a counter and a minus. */
+    const rbAmt = usd(+t.rebuy + (+t.rebuyFee || 0)), ck = "&#10003; ";
+    /* When they can buy: rebuys only while registration is open (through the "Registration closes after level" level);
+       the add-on only at add-on time: the break after the add-on level (or that level itself when no break follows). */
+    const LV = t.levels && t.levels.length ? t.levels : null, ck0 = (window.ptClocks || {})[key], li = ck0 ? ck0.level || 0 : 0;
+    const lvNo = i => LV ? LV.slice(0, i + 1).filter(l => !l.brk).length : i + 1, isBrk = i => !!(LV && LV[i] && LV[i].brk);
+    const curNo = lvNo(li), reg = +t.regLevel || 0, adL = +t.addonLevel || reg;
+    const regOpen = !reg || curNo <= reg && !(isBrk(li) && curNo === reg);
+    const addonOpen = !adL || (isBrk(li) ? curNo === adL : (curNo === adL && !isBrk(li + 1)));
+    const closedNote = (txt) => `<div class="note" style="text-align:center;opacity:.7">${txt}</div>`;
+    const itemsHTML = () => [
+      t.rebuy && !regOpen && !(me.r) ? closedNote("Rebuys closed (registration closed after level " + reg + ")") :
+      t.rebuy ? (isFinite(maxR) ? Array.from({ length: maxR }, (_, i) => { const done = (me.r || 0) > i, next = (me.r || 0) === i, last = (me.r || 0) === i + 1;
+          return `<button class="btn huge${done ? " ok" : ""}" data-rb="${i + 1}" ${(next && regOpen) || last ? "" : "disabled"}>${done ? ck : ""}Rebuy ${i + 1} ${rbAmt}</button>`; }).join("")
+        : `<div style="display:flex;gap:8px"><button class="btn huge" data-rbu="1" style="flex:1" ${regOpen ? "" : "disabled"}>Rebuy ${rbAmt} &middot; ${me.r || 0} so far</button><button class="btn ghost huge" data-rbu="-1" ${me.r ? "" : "disabled"} title="Undo a rebuy">&minus;</button></div>`) : "",
+      t.addon && !me.a && !addonOpen ? closedNote("Add-on: " + (adL && curNo < adL ? "available after level " + adL : "closed")) :
+      t.addon ? `<button class="btn huge${me.a ? " ok" : ""}" data-it="a">${me.a ? ck + "Add-on" : "Add-on " + usd(+t.addon + (+t.addonFee || 0))}</button>` : "",
+      t.dealer && !me.dealer && !regOpen ? closedNote("Dealer appreciation closed (registration closed)") :
+      t.dealer ? `<button class="btn huge${me.dealer ? " ok" : ""}" data-it="dealer">${me.dealer ? ck + "Got dealer appreciation" : "Dealer appreciation " + usd(t.dealer)}</button>` : ""
+    ].filter(Boolean).join("");
     showModal(`<div class="mt">Seat ${n}: ${esc(shortName(c))}</div><p class="note" style="margin:4px 0 14px">${esc(t.name || "Tournament")}</p>
+      <div id="tItems" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px">${itemsHTML()}</div>
       <button class="btn bad huge" id="tBust" style="width:100%">Bust &middot; finishes ${ord(place)}</button><p class="note" id="tMsg"></p>`);
+    const redraw = m => { $("tItems").innerHTML = itemsHTML(); if (m) $("tMsg").textContent = m; };
+    $("tItems").onclick = e => {
+      const b = e.target.closest("button"); if (!b || b.disabled) return; const nm = shortName(c);
+      if (b.dataset.rb) { const k = +b.dataset.rb;
+        if ((me.r || 0) === k - 1) { me.r = k; tSave({ r: k }); return redraw(nm + ": rebuy " + k + "."); }
+        if ((me.r || 0) === k && confirm("Undo rebuy " + k + " for " + nm + "?")) { me.r = k - 1; tSave({ r: me.r }); return redraw("Rebuy " + k + " undone."); } return; }
+      if (b.dataset.rbu) { const d = +b.dataset.rbu;
+        if (d < 0 && !confirm("Undo a rebuy for " + nm + "?")) return;
+        me.r = Math.max(0, (me.r || 0) + d); tSave({ r: me.r }); return redraw(d > 0 ? nm + " rebuys (" + me.r + ")." : "Rebuy undone (" + me.r + ")."); }
+      const f = b.dataset.it; if (!f) return; const label = f === "a" ? "the add-on" : "dealer appreciation";
+      if (me[f]) { if (!confirm("Undo " + label + " for " + nm + "?")) return; me[f] = f === "a" ? 0 : false; tSave({ [f]: deleteField() }); return redraw(label[0].toUpperCase() + label.slice(1) + " undone."); }
+      me[f] = f === "a" ? 1 : true; tSave({ [f]: me[f] }); redraw(nm + (f === "a" ? " took the add-on." : " got dealer appreciation."));
+    };
     $("tBust").onclick = () => {
       if (!confirm("Bust " + shortName(c) + "? They finish " + ord(place) + ".")) return;
       const v = { out: Date.now(), place, bt: T, bs: n };   // bt/bs: the table and seat they busted from (for Unbust)
       setDoc(doc(db, "playerTracker", "tournaments"), rep ? { [id]: { runs: { [date]: { players: { [c]: v } } } } } : { [id]: { players: { [c]: v } } }, { merge: true }).catch(fail);
-      save(c, { ...p, status: "out", seat: null, since: null, breakAt: null, tourney: null, sim: null }, "Busted from " + (t.name || "the tournament") + " in " + ord(place) + " (table " + T + ", seat " + n + ")");
+      if (!tRec) save(c, { ...p, status: "out", seat: null, since: null, breakAt: null, tourney: null, sim: null }, "Busted from " + (t.name || "the tournament") + " in " + ord(place) + " (table " + T + ", seat " + n + ")");
       closeModal();
     };
     return;
@@ -1084,7 +1131,7 @@ onAuthStateChanged(getAuth(app), async u => {
   const bar = document.createElement("div"); bar.id = "tClockBar"; bar.hidden = true;
   bar.style.cssText = "position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 60px);transform:translateX(-50%);z-index:29;background:rgba(11,18,32,.9);border:1px solid #1d4e9e;border-radius:14px;padding:6px 14px;color:#fff;font:700 15px system-ui;text-align:center;white-space:nowrap;pointer-events:none";
   document.body.appendChild(bar);
-  onSnapshot(doc(db, "playerTracker", "tclock"), s => { clocks = s.exists() ? s.data() : {}; tick(); }, () => {});
+  onSnapshot(doc(db, "playerTracker", "tclock"), s => { clocks = s.exists() ? s.data() : {}; window.ptClocks = clocks; tick(); }, () => {});
   const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
   function pick() {   // [key, tournament, clock]
     const keys = Object.keys(clocks).filter(k => k.includes("|") && clocks[k] && clocks[k].level != null && k.split("|")[1] === today());
@@ -1094,9 +1141,19 @@ onAuthStateChanged(getAuth(app), async u => {
   }
   function tick() {
     const on = TB && (TB.tourney || /tournament/i.test(TB.variant || "")), p = on && pick();
+    const [, t, c] = p || [], LV = p ? lvls(t) : [], i = p ? Math.min(c.level || 0, LV.length - 1) : 0, L = LV[i], nx = LV[i + 1];
+    const no = LV.slice(0, i + 1).filter(l => !l.brk).length, felt = document.getElementById("tcTm");
+    if (felt) {   // the clock on the felt (poker table): no floating bar
+      bar.hidden = true; const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+      if (!p) { ["tcLvl", "tcBl", "tcAn", "tcTm", "tcNx"].forEach(id => set(id, "")); return; }
+      set("tcLvl", (L && L.brk ? "BREAK" : "LEVEL " + no) + (c.running ? "" : " · PAUSED"));
+      set("tcBl", L && !L.brk ? n(L.sb) + " / " + n(L.bb) : "");
+      set("tcAn", L && L.ante ? (t.ante === "classic" ? "Ante " : "Big blind ante ") + n(L.ante) : "");
+      set("tcTm", fmt(left(c, t)));
+      set("tcNx", nx ? "Next: " + (nx.brk ? "Break" : n(nx.sb) + " / " + n(nx.bb) + (nx.ante ? " · ante " + n(nx.ante) : "")) : "");
+      return;
+    }
     bar.hidden = !p; if (!p) return;
-    const [, t, c] = p, LV = lvls(t), i = Math.min(c.level || 0, LV.length - 1), L = LV[i], nx = LV[i + 1];
-    const no = LV.slice(0, i + 1).filter(l => !l.brk).length;
     bar.innerHTML = `<span style="color:#93c5fd">${L && L.brk ? "Break" : "Level " + no}</span> &nbsp;${blinds(t, L)} &nbsp;<span style="color:#facc15;font-variant-numeric:tabular-nums">${fmt(left(c, t))}</span>${c.running ? "" : " <span style='color:#f87171'>paused</span>"}`
       + (nx ? `<div style="font-weight:500;font-size:12px;opacity:.75">Next: ${blinds(t, nx)}</div>` : "");
   }
