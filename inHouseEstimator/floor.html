@@ -392,15 +392,21 @@ function tSeated(n) {
 /* Rooms bar: this window's room, a button to open each other room in its own window, and + Add room. */
 /* Table max: how many tables can be open at once (some casinos have more tables than they can open). */
 function drawMax() {
-  if (EMBED || !$("maxBar")) return; const mx = +fset.maxOpen || 0, oc = openCount();
+  if (EMBED || !$("maxBar") || (document.activeElement || {}).id === "maxOpen") return;   // don't redraw under the cursor while the max is being typed
+  const mx = +fset.maxOpen || 0, oc = openCount();
   $("maxBar").innerHTML = `<span class="hint">Open tables:</span> <b style="color:${mx && oc >= mx ? "var(--bad)" : "#fff"}">${oc}${mx ? " / " + mx + " max" : ""}</b>
     <button class="btn sm ghost" id="maxGear" title="Table max" style="min-width:36px">&#9881;</button>
-    ${maxGear ? `<label class="hint" style="display:flex;align-items:center;gap:6px">Table max <input id="maxOpen" type="number" min="0" max="99" inputmode="numeric" value="${mx || ""}" placeholder="none" style="width:70px"></label>` : ""}`;
+    ${maxGear ? `<label class="hint" style="display:flex;align-items:center;gap:6px">Table max <input id="maxOpen" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" value="${mx || ""}" placeholder="none" style="width:60px"></label>
+      <button class="btn sm" id="maxDone">Done</button>` : ""}`;
 }
 let maxGear = false;   // the table max is set once and rarely changed: behind the gear
-document.addEventListener("click", e => { if (e.target.id === "maxGear") { maxGear = !maxGear; drawMax(); } });
-document.addEventListener("change", e => { if (e.target.id !== "maxOpen") return; maxGear = false; const v = Math.max(0, Math.min(99, parseInt(e.target.value, 10) || 0));
-  fset.maxOpen = v; setDoc(FSETREF, { maxOpen: v }, { merge: true }).catch(fail); drawMax(); });
+document.addEventListener("click", e => {
+  if (e.target.id === "maxGear" || e.target.id === "maxDone") { maxGear = !maxGear && e.target.id === "maxGear"; drawMax(); return; }
+});
+/* Type the number (no spinner); it saves as you type and the box stays open until Done (blank or 0 = no max). */
+document.addEventListener("input", e => { if (e.target.id !== "maxOpen") return; e.target.value = e.target.value.replace(/\D/g, "");
+  const v = Math.min(99, parseInt(e.target.value, 10) || 0); fset.maxOpen = v; setDoc(FSETREF, { maxOpen: v }, { merge: true }).catch(fail); });
+document.addEventListener("keydown", e => { if (e.target.id === "maxOpen" && e.key === "Enter") { maxGear = false; drawMax(); } });
 function drawRooms() {
   const R = [["main", "Main floor"], ...Object.entries(rooms).filter(([, r]) => r && r.name).sort((a, b) => (a[1].at || 0) - (b[1].at || 0)).map(([id, r]) => [id, r.name])];
   const cur = (R.find(x => x[0] === ROOM) || [ROOM, ROOM])[1];
