@@ -432,6 +432,12 @@ function carpetSvg() {
     + `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="url(#carpetPat)" pointer-events="none"/><rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="url(#carpetLt)" pointer-events="none"/>`
     + (pat ? `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="#120806" fill-opacity=".72" pointer-events="none"/>` : "");   // Park West: a dark veil so the busy carpet sits back and the players pop
 }
+/* The carpet is built once and kept: each redraw puts the same node back, so its picture never reloads (no flicker). */
+let carpetKey = null, carpetNode = null;
+function carpetSlot() { const m = carpetSvg(); if (m !== carpetKey) { carpetKey = m; carpetNode = null;
+    if (m) { carpetNode = document.createElementNS("http://www.w3.org/2000/svg", "g"); carpetNode.innerHTML = m; } }
+  return carpetNode ? '<g id="carpetSlot"></g>' : ""; }
+function putCarpet() { const s = document.getElementById("carpetSlot"); if (s && carpetNode) s.replaceWith(carpetNode); }
 function podSvg(id, p) {
   const fl = p.kind !== "runner", who = onShift(fl ? "floor" : "runner", fl ? FLOOR : RUNNERS), n = fl ? floorAlertN : runnerAlertN;
   const felt = fl ? "#0f6b3a" : "#1d4e9e", nm = who.length ? who.map(w => String(w).split(/\s+/)[0]).join(", ") : "Nobody on";
@@ -545,7 +551,7 @@ function draw() {
     const x0 = Math.min(...xs) - 3, y0 = Math.min(...ys) - 3, w0 = Math.max(...xs) + 3 - x0, h0 = Math.max(...ys) + 3 - y0;   // cropped right to the walls (3 = half a wall line)
     $("plan").setAttribute("viewBox", `${Math.round(x0)} ${Math.round(y0)} ${Math.round(w0)} ${Math.round(h0)}`);
   }
-  if (!planDrag && !podDrag) $("plan").innerHTML = (PLAN_ROT ? `<g transform="translate(${Math.round(vbH)} 0) rotate(90)">` : "<g>") + carpetSvg() + bld + walls.map((w, i) => `<line pointer-events="none" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="${wallMode && wallSel === i ? "#ef4444" : "#E3B64A"}" stroke-width="${wallMode ? 8 : 5}" stroke-linecap="round" opacity="${wallMode && wallSel === i ? 1 : .8}"/>`
+  if (!planDrag && !podDrag) $("plan").innerHTML = (PLAN_ROT ? `<g transform="translate(${Math.round(vbH)} 0) rotate(90)">` : "<g>") + carpetSlot() + bld + walls.map((w, i) => `<line pointer-events="none" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="${wallMode && wallSel === i ? "#ef4444" : "#E3B64A"}" stroke-width="${wallMode ? 8 : 5}" stroke-linecap="round" opacity="${wallMode && wallSel === i ? 1 : .8}"/>`
       + (wallMode ? `<line data-wall="${i}" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="transparent" stroke-width="28" stroke-linecap="round" style="cursor:pointer"/>` : "")
       + (wallMode && wallSel === i ? [[w.x1, w.y1, 0], [w.x2, w.y2, 1]].map(([x, y, k]) => `<circle data-wend="${i}|${k}" cx="${x}" cy="${y}" r="13" fill="#fff" stroke="#ef4444" stroke-width="4" style="cursor:grab"/>`).join("") : "")).join("")   // the grabbed wall's ends: drag one to shorten or lengthen it   // a wide invisible grab area over each wall
     + `<line id="wallPrev" x1="0" y1="0" x2="0" y2="0" stroke="#facc15" stroke-width="6" stroke-dasharray="10 6" stroke-linecap="round" pointer-events="none" visibility="hidden"/>`
@@ -561,6 +567,7 @@ function draw() {
     const gs = guestsAt(n).filter(g => !bySeat[g.s]); gs.forEach(g => { bySeat[g.s] = { guest: true }; });
     return planTable(n, tb, open || tn > 0, bySeat, dealer && dealer[0], players.length + gs.length + tn, brk, plan[n] || PLAN_DEFAULT[n]);
   }).join("") + Object.entries(pods).filter(([, p]) => p && p.kind && (p.room || "main") === (ROOM || "main")).map(([id, p]) => podSvg(id, p)).join("") + "</g>";
+  putCarpet();   // the same carpet node goes back in (no reloading it on every redraw: that made it flicker)
   /* Waitlist (embed): zoom to just the tables and inside walls, so the plan fills its spot instead of sitting small in empty floor. */
   if (EMBED && !planDrag) {
     const g = $("plan").firstElementChild; let bb = null; try { bb = g.getBBox(); } catch (e) {}
