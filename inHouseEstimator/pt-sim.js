@@ -116,6 +116,19 @@ function playOut(c, p, t, mins, n = 1) {   // n = players at the table
   if (last) p.simBet = last;   // the bet they're on now (shows as their wager)
   return bank - start;
 }
+/* Casino profile (Casino Simulator page, playerTracker simProfile): the simulation follows its hours and poker days.
+   Hours: "24 hours", or like "11 AM to 3 AM". Poker days: like "Poker runs Friday through Sunday" (in Games). */
+const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const h24 = (h, ap) => { h = +h % 12; return /p/i.test(ap || "") ? h + 12 : h; };
+export function profHours(txt) {   // null = open all day; else { o, c } in hours (c can be past midnight)
+  const t = String(txt || ""); if (!t.trim() || /24/.test(t)) return null;
+  const m = t.match(/(\d{1,2})(?::(\d\d))?\s*(am|pm|a|p)?\s*(?:to|-|until|till)\s*(\d{1,2})(?::(\d\d))?\s*(am|pm|a|p)?/i); if (!m) return null;
+  return { o: h24(m[1], m[3] || "am") + (+m[2] || 0) / 60, c: h24(m[4], m[6] || "am") + (+m[5] || 0) / 60 };
+}
+export function profPokerDays(txt) {   // null = every day; else a Set of weekdays (0 = Sunday)
+  const m = String(txt || "").match(/poker[^.]*?\b(sun|mon|tue|wed|thu|fri|sat)[a-z]*\s*(?:through|thru|to|-|and)\s*(sun|mon|tue|wed|thu|fri|sat)/i); if (!m) return null;
+  const a = DAYS.indexOf(m[1].toLowerCase()), b = DAYS.indexOf(m[2].toLowerCase()), S = new Set(); for (let i = a; ; i = (i + 1) % 7) { S.add(i); if (i === b) break; } return S;
+}
 const isPokerName = g => /poker$|hold'?em|omaha|plo|stud/i.test(g || "") && !/three card|ultimate/i.test(g || "");
 
 let started = null;
@@ -138,6 +151,7 @@ export function startSim(dbIn, onStatus) {
       return t; };
     const isOpen = n => !!(open[n] && open[n].open);
     let fset = {};   // floorSettings: maxOpen = the most tables open at once
+    let simProf = {};   // this casino's profile (hours, poker days...)
     const atMax = () => +fset.maxOpen > 0 && Object.keys(open).filter(n => open[n] && open[n].open).length >= +fset.maxOpen;
     const handShut = n => !!(open[n] && !open[n].open && open[n].handShut);   // the floor closed it by hand: the simulation doesn't reopen it
     const seated = (n, s) => Object.entries(state).find(([c, p]) => p && p.status === "seated" && (p.table || 1) === +n && p.seat === s);
@@ -478,14 +492,19 @@ export function startSim(dbIn, onStatus) {
       const bell = Math.sqrt(-2 * Math.log(rr(1) || .5)) * Math.cos(2 * Math.PI * rr(2));   // normal curve, middle = 0
       const dayMood = Math.min(1.8, Math.max(.5, 1 + .15 * bell + (rr(3) < .033 ? (rr(4) < .5 ? -.4 : .5) : 0)));
       const drift = 1 + .12 * Math.sin(d.getHours() / 3 + rr(5) * 6.28);
-      const target = Math.max(2, Math.round(4 * DAY_W[d.getDay()] * HOUR_W[d.getHours()] * dayMood * drift));
+      /* The casino profile: closed hours = nobody new comes in and the room empties; poker only on its days (a night past
+         midnight still counts as the day before, until 6 AM). */
+      const pH = profHours(simProf.hours), hf0 = d.getHours() + d.getMinutes() / 60;
+      const profClosed = !!pH && !(pH.o < pH.c ? hf0 >= pH.o && hf0 < pH.c : hf0 >= pH.o || hf0 < pH.c);
+      const pDays = profPokerDays(simProf.games), gDow = (d.getDay() + (hf0 < 6 ? 6 : 0)) % 7, pokerOffDay = !!pDays && !pDays.has(gDow);
+      const target = profClosed ? 0 : Math.max(2, Math.round(4 * DAY_W[d.getDay()] * HOUR_W[d.getHours()] * dayMood * drift));
       /* EDH poker: a smooth evening taper (no steps) that starts at a different time each day (about 5 to 8 PM) and fades
          toward a quarter of the daytime crowd; plus its own busy/slow day on a bell curve, so no two days look the same. */
       const hf = d.getHours() + d.getMinutes() / 60, hx = hf < 6 ? hf + 24 : hf, taperAt = 17 + rr(7) * 3;
       const pBell = Math.sqrt(-2 * Math.log(rr(8) || .5)) * Math.cos(2 * Math.PI * rr(9)), pokerDay = Math.min(1.5, Math.max(.6, 1 + .2 * pBell));
       /* Graveyard: poker dies down after midnight and the poker room closes completely from 3 AM until the daily tournament
          (registration opens at 11 AM). While the tournament runs, cash games build back up (busted players stay, others come in). */
-      const pokerShut = hf >= 3 && hf < 11, tRunning = Object.values(T).some(t => t.tourney);
+      const pokerShut = profClosed || pokerOffDay || (CASINO === "edh" && hf >= 3 && hf < 11), tRunning = Object.values(T).some(t => t.tourney);
       const pokerEve = pokerShut ? 0 : pokerDay * (hx < taperAt ? 1 : .25 + .75 * Math.exp(-(hx - taperAt) / 2)) * (hx >= 24 ? Math.max(0, (27 - hx) / 3) : 1) * (tRunning ? 1.6 : 1);   // slow room: about 2 to 10 players; fades to nothing by 3 AM
       /* Seated by hand (a dealer, the floor or the player, not the simulation): the simulation takes them over but leaves them
          in the seat for at least an hour (1 to 3 hours), then they get up and go home like everyone else. No cash in or out for them. */
@@ -843,7 +862,7 @@ export function startSim(dbIn, onStatus) {
     on("poc", v => state = v); on("tables", v => open = v); on("floorSettings", v => fset = v || {}); on("tablelist", v => tablelist = v); on("waitgames", v => games = v);
     on("accounts", v => { accts = v; seedAccounts(); }); on("cageCounts", v => { ccounts = v; ccLoaded = true; }); on("chipsOut", v => { if (!tppDirty) tpp = { ...(v && v.tpp || { bal: 0 }) }; tppLoaded = true; }); on("drop", v => { for (const [d, x] of Object.entries(v || {})) { dropDoc[d] = dropDoc[d] || {}; for (const [sh, S] of Object.entries(x || {})) if (!((dropDirty[d] || {})[sh])) dropDoc[d][sh] = S; } }); on("waitlist", v => wait = v); on("dealerSched", v => sched = v); on("cash", v => { cashSet = v; FEES = (v && v.fees) || {}; }); on("simlock", v => lock = v); watchAlerts({ db: D, doc, onSnapshot, nameOf: c => ROSTER[c] || c, cb: (l, d2) => { trayTx = d2.tx || {}; trayAl = d2.alerts || {}; } }); on("guests", v => guests = v); on("rotation", v => rot = v);
     on("mmalerts", v => mmAl = v); on("heat", v => heatDoc = v); on("tournaments", v => tours = v); on("tclock", v => clocks = v);
-    on("simPersonas", v => personaEdits = v); on("gameProfiles", v => profiles = v); on("pokerHands", v => hands = v);
+    on("simProfile", v => simProf = v || {}); on("simPersonas", v => personaEdits = v); on("gameProfiles", v => profiles = v); on("pokerHands", v => hands = v);
     setTimeout(() => { tick(); timer = setInterval(tick, TICK); }, 4000);   // give the listeners a moment to load
     return { stop: () => clearInterval(timer), setOff: off => { lock.off = off; setDoc(R("simlock"), { off }, { merge: true }).catch(fail); } };
   })();
