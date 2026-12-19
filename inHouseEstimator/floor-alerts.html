@@ -29,7 +29,7 @@
 <body>
 <div class="wrap">
   <a class="back" data-p="player-tracker-hub.html" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a>
-  <div class="top"><h1 id="ttl">Floor Alerts</h1><a class="btn sm" data-p="cage.html" href="./cage.html">Log a buy-in</a></div>
+  <div class="top"><h1 id="ttl">Floor Alerts</h1><span><button class="btn ghost sm" id="clrAll">Clear all</button> <a class="btn sm" data-p="cage.html" href="./cage.html">Log a buy-in</a></span></div>
   <div class="box" id="list"><div class="empty">Loading…</div></div>
   <div class="box" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px">Guests (no player's card) need a written description at
     <input id="gdIn" type="text" inputmode="numeric" style="width:100px" placeholder="$3,000"> or more <button class="btn sm" id="gdSave">Save</button><span id="gdMsg" class="tx"></span></div>
@@ -75,6 +75,14 @@ const CASHREF = doc(db, "playerTracker", "cash");
 onAuthStateChanged(getAuth(), u => { if (u) onSnapshot(CASHREF, sn => { const v = sn.exists() ? sn.data() : {}; if (document.activeElement !== $("gdIn")) $("gdIn").value = "$" + Number(v.guestDesc ?? 3000).toLocaleString(); }, () => {}); });
 $("gdSave").onclick = () => { const v = +String($("gdIn").value).replace(/[^\d]/g, ""); if (!v) { $("gdMsg").textContent = "Enter a dollar amount."; return; }
   setDoc(CASHREF, { guestDesc: v }, { merge: true }).then(() => { $("gdMsg").textContent = "Saved."; }, () => { $("gdMsg").textContent = "Couldn't save."; }); };
+/* Clear all: every alert on the list is marked done at once (fills aren't sent on to the cage). */
+$("clrAll").onclick = () => {
+  if (!cur.length) return; if (!confirm("Clear all " + cur.length + " alerts?")) return;
+  const now = Date.now(), up = {}, fills = {};
+  cur.forEach(a => { if (a.kind === "dcash") up["dclr_" + a.who] = now; else if (a.kind === "cage") fills[a.key] = { done: now, doneBy: ME }; else up["ack_" + a.key] = now; });
+  const jobs = [setDoc(A, up, { merge: true })]; if (Object.keys(fills).length) jobs.push(setDoc(FILLS, fills, { merge: true }));
+  Promise.all(jobs).catch(() => alert("Couldn't save. Check the connection."));
+};
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-done]"); if (!b) return;
   const key = b.dataset.done, a = cur.find(x => x.key === key); if (!a) return;
