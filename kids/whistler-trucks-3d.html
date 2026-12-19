@@ -79,6 +79,9 @@
   body.racing #raceRedo { display: flex; }
   #raceFollow { position: fixed; top: 76px; right: 206px; display: none; }
   body.racing #raceFollow { display: flex; }
+  #raceSnow { position: fixed; top: 76px; right: 270px; display: none; }
+  body.racing #raceSnow { display: flex; }
+  #raceSnow.on { background: #bfe6ff; }
   #followTag { position: fixed; top: 140px; right: 14px; background: rgba(255,255,255,.92); padding: 6px 14px; border-radius: 16px; font-weight: 900; font-size: 17px; opacity: 0; transition: opacity .3s; pointer-events: none; }
   #followTag.on { opacity: 1; }
   #racePick { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; z-index: 20; }
@@ -156,7 +159,7 @@
     #pick { bottom: 8px; grid-template-columns: repeat(6, auto); gap: 6px; }
     #pick button { font-size: 14px; padding: 6px 9px; border-width: 3px; border-radius: 12px; box-shadow: 0 3px 0 rgba(0,0,0,.35); }
     #hint { display: none; }
-    #raceX { top: 58px; } #raceCam { top: 58px; right: 62px; } #raceRedo { top: 58px; right: 110px; } #raceFollow { top: 58px; right: 158px; } #followTag { top: 110px; }
+    #raceX { top: 58px; } #raceCam { top: 58px; right: 62px; } #raceRedo { top: 58px; right: 110px; } #raceFollow { top: 58px; right: 158px; } #raceSnow { top: 58px; right: 206px; } #followTag { top: 110px; }
   }
   /* iPhone only (either way you hold it): no truck list — use the ◀ ▶ arrows; 3D picture always fills the whole screen */
   @media (max-height: 500px), (max-width: 500px) {
@@ -245,6 +248,7 @@ if (IS_PHONE) document.body.classList.add('phone');</script>
 <button class="round" id="raceCam" aria-label="Change camera">🎥</button>
 <button class="round" id="raceRedo" aria-label="Race again">🔁</button>
 <button class="round" id="raceFollow" aria-label="Watch a different truck">👀</button>
+<button class="round" id="raceSnow" aria-label="Snow on or off">❄️</button>
 <div id="followTag"></div>
 <div id="statsPanel"><div class="box"><button id="spX" aria-label="Close">✕</button><h2>📊 Truck stats</h2><div id="spTotal"></div><div id="spList"></div><div id="spSync"></div></div></div>
 <div id="racePick"><div class="box">
@@ -1226,7 +1230,7 @@ function treeKnock(r, amt) {
   r.truck.updateMatrixWorld(true);
   const m = tree.clone(); tree.getWorldPosition(m.position); tree.getWorldQuaternion(m.quaternion); scene.add(m);
   const yaw = r.truck.rotation.y, fx = Math.cos(yaw), fz = -Math.sin(yaw), sd = Math.random() < .5 ? -1 : 1;
-  race.loose.push({ m, vx: fx * r.v * .5 - fz * sd * 1.5, vz: fz * r.v * .5 + fx * sd * 1.5, vy: 4.5, life: Infinity, kind: 'tree', hitT: {},
+  race.loose.push({ m, vx: fx * r.v * .5 - fz * sd * 1.5, vz: fz * r.v * .5 + fx * sd * 1.5, vy: 4.5, life: 10, kind: 'tree', hitT: {},
     av: new THREE.Vector3((Math.random() - .5) * 6, (Math.random() - .5) * 4, sd * (3 + Math.random() * 3)) });   // it tumbles end over end
   tree.visible = false; thud(.6);
   const down = race.loose.filter(L => L.kind === 'tree'); if (down.length > 3) { const old = down[0]; scene.remove(old.m); race.loose.splice(race.loose.indexOf(old), 1); }   // at most 3 trees lying on the track
@@ -1252,7 +1256,7 @@ function popWheel(r, i) {
 function looseStep(dt) {
   for (let k = race.loose.length - 1; k >= 0; k--) {
     const L = race.loose[k], m = L.m; L.life -= dt;
-    if (L.kind === 'tree') { treeStep(L, dt); if (L.life <= 0) { scene.remove(m); race.loose.splice(k, 1); } continue; }
+    if (L.kind === 'tree') { treeStep(L, dt); if (L.life < .5) m.scale.setScalar(1.7 * Math.max(.01, L.life / .5)); if (L.life <= 0) { scene.remove(m); race.loose.splice(k, 1); } continue; }   // 10 seconds on the track, then it shrinks away
     L.vy -= G_RACE * dt; m.position.x += L.vx * dt; m.position.y += L.vy * dt; m.position.z += L.vz * dt;
     const rr = L.r || TIRE_R;
     if (m.position.y < rr) { m.position.y = rr; if (L.vy < -2) { L.vy = -L.vy * .45; thud(); } else L.vy = 0; L.vx *= .985; L.vz *= .985; }
@@ -1338,6 +1342,31 @@ function startRace(list) {
   const ban = document.getElementById('banner'); ban.style.fontSize = 'clamp(26px, 7vw, 64px)'; ban.classList.remove('show');
   document.body.classList.add('racing'); startEngine(); engineRev(50);
 }
+// snow: tap the ❄️ button in a race to make it snow over the stadium (tap again to stop)
+let snow = null;
+function makeSnow() {
+  const N = 2500, pos = new Float32Array(N * 3), spd = new Float32Array(N);
+  for (let i = 0; i < N; i++) { pos[i * 3] = (Math.random() - .5) * 100; pos[i * 3 + 1] = Math.random() * 30; pos[i * 3 + 2] = (Math.random() - .5) * 80; spd[i] = 2 + Math.random() * 2.5; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const cv = document.createElement('canvas'); cv.width = cv.height = 32; const c = cv.getContext('2d'), gr = c.createRadialGradient(16, 16, 0, 16, 16, 16);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.5, 'rgba(255,255,255,.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = gr; c.fillRect(0, 0, 32, 32);
+  const pts = new THREE.Points(g, new THREE.PointsMaterial({ size: .35, map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, sizeAttenuation: true }));
+  pts.frustumCulled = false; return { pts, spd, t: 0 };
+}
+function snowStep(dt) {
+  if (!snow || !snow.pts.parent) return;
+  snow.t += dt; const p = snow.pts.geometry.attributes.position, a = p.array;
+  for (let i = 0; i < snow.spd.length; i++) {
+    a[i * 3 + 1] -= snow.spd[i] * dt; a[i * 3] += Math.sin(snow.t * .8 + i) * .4 * dt; a[i * 3 + 2] += Math.cos(snow.t * .6 + i * .7) * .3 * dt;   // falls and drifts
+    if (a[i * 3 + 1] < 0) a[i * 3 + 1] += 30;
+  }
+  p.needsUpdate = true;
+}
+document.getElementById('raceSnow').onclick = () => {
+  snow = snow || makeSnow();
+  const on = !snow.pts.parent; if (on) scene.add(snow.pts); else scene.remove(snow.pts);
+  document.getElementById('raceSnow').classList.toggle('on', on);
+};
 function raceStep(dt) {
   const R0 = race, ban = document.getElementById('banner'), rs = R0.racers;
   R0.t += dt;
@@ -1513,7 +1542,7 @@ function raceStep(dt) {
     }
   }
   let lead = rs[0]; rs.forEach(r => { if (r.s > lead.s) lead = r; });
-  looseStep(dt); pyroStep(dt);
+  looseStep(dt); pyroStep(dt); snowStep(dt);
   if (going) engineRev(R0.winner && R0.winner.vic ? 95 : 55 + Math.min(45, lead.v * 2.2));
   if (R0.finished === rs.length && !R0.endAt) R0.endAt = Math.max(R0.t + 3, R0.winner.doneT + 10);   // let the winner finish the donuts
   if ((R0.endAt && R0.t > R0.endAt) || R0.t > 30 + R0.D / OV.P * 25) return endRace();
@@ -1684,7 +1713,7 @@ function endRace() {
   document.getElementById('trophy').classList.remove('show'); document.querySelectorAll('.confetti').forEach(c => c.remove());
   if (mud) mud.clear();
   race.parked.forEach(t => scene.remove(t));
-  race.loose.forEach(L => scene.remove(L.m)); pyroClear();
+  race.loose.forEach(L => scene.remove(L.m)); pyroClear(); if (snow) { scene.remove(snow.pts); document.getElementById('raceSnow').classList.remove('on'); }   // snow stops when the race ends
   Object.values(smokes).forEach(s => s.clear());   // race trucks' smoke/sparkles would otherwise hang in the air over the stands
   debris.forEach(d => scene.remove(d.m)); debris.length = 0;
   race.racers.forEach(r => { r.truck.visible = true; r.truck.userData.wheels.forEach(w => w.visible = true); r.treeHits = 0; if (r.truck.userData.xmasTree) r.truck.userData.xmasTree.visible = true; });
