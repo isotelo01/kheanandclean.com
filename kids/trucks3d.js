@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { makeKawaii, KAWAII_IDS } from "./kawaii-figures3d.js";
 import { makeFigure } from "./molly-figures3d.js";
+import { makeZayZay } from "./zay-zay3d.js?v=1";
 
 // Same four trucks as the 2D game.
 export const TRUCKS = [
@@ -1056,16 +1057,33 @@ function hotrodBody(truck, t) {
   const cx0 = -1.55, cx1 = -.15, cy = y0 + .3, ch = 1.18, cw = 1.12;
   const side = new THREE.Shape(); side.moveTo(cx0, 0); side.lineTo(cx1 + .05, 0); side.lineTo(cx1 + .05, ch - .06);
   side.quadraticCurveTo(cx1 + .05, ch, cx1 - .01, ch); side.lineTo(cx0 + .08, ch); side.quadraticCurveTo(cx0, ch, cx0, ch - .1); side.lineTo(cx0, 0);   // tall upright Model T coupe: flat roof, straight back
-  const cab = mesh(new THREE.ExtrudeGeometry(side, { depth: cw, bevelEnabled: true, bevelSize: .06, bevelThickness: .06, bevelSegments: 3 }), paint);
-  cab.position.set(0, cy, -cw / 2); truck.add(cab);
-  [[[cx0 + .62, .66], [cx1 - .12, .66], [cx1 - .12, 1.02], [cx0 + .62, 1.02]], [[cx0 + .25, .7], [cx0 + .5, .7], [cx0 + .5, .98], [cx0 + .25, .98]]].forEach(wp => {   // door window and little rear quarter window
-    const wm = mesh(new THREE.ExtrudeGeometry(new THREE.Shape(wp.map(([x, y]) => new THREE.Vector2(x, y))), { depth: cw + .14, bevelEnabled: false }), glass, false); wm.position.set(0, cy, -(cw + .14) / 2); truck.add(wm); });
+  // the cab is hollow with real window openings (clear glass), so you can see Zay Zay driving inside
+  const wins = [[[cx0 + .62, .66], [cx1 - .12, .66], [cx1 - .12, 1.02], [cx0 + .62, 1.02]], [[cx0 + .25, .7], [cx0 + .5, .7], [cx0 + .5, .98], [cx0 + .25, .98]]];   // door window and little rear quarter window
+  wins.forEach(wp => side.holes.push(new THREE.Path(wp.map(([x, y]) => new THREE.Vector2(x, y)))));
+  const clearGlass = new THREE.MeshStandardMaterial({ color: '#cdeeff', metalness: .3, roughness: .02, transparent: true, opacity: .16, depthWrite: false, side: THREE.DoubleSide });
+  [1, -1].forEach(sd => {
+    const wall = mesh(new THREE.ExtrudeGeometry(side, { depth: .07, bevelEnabled: true, bevelSize: .03, bevelThickness: .03, bevelSegments: 2 }), paint);
+    wall.position.set(0, cy, sd * (cw / 2 - .035) - .035); truck.add(wall);
+    wins.forEach(wp => { const g = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(wp.map(([x, y]) => new THREE.Vector2(x, y)))), clearGlass); g.position.set(0, cy, sd * (cw / 2 + .04)); g.renderOrder = 3; truck.add(g); });
+  });
+  box(.08, ch - .04, cw - .02, paint, cx0 + .04, cy + (ch - .04) / 2, 0);                       // back wall
+  box(cx1 - cx0 + .02, .08, cw + .02, paint, (cx0 + cx1) / 2 + .02, cy + ch - .04, 0);          // roof
+  box(.08, .66, cw - .02, paint, cx1 + .05, cy + .33, 0);                                        // front wall below the windshield
+  box(.08, ch - 1.02, cw - .02, paint, cx1 + .05, cy + 1.02 + (ch - 1.02) / 2, 0);                // header above it
+  [1, -1].forEach(sd => box(.08, .38, .06, paint, cx1 + .05, cy + .84, sd * (cw / 2 - .03)));    // windshield posts
+  box(.04, .1, cw - .1, std('#2a2a2a', { roughness: .8 }), cx1 - .08, cy + .62, 0);              // dashboard
+  { // Zay Zay at the wheel, in the middle seat, looking out the windshield
+    const z = makeZayZay({ detail: 'low', blink: false }).group, k = .31; z.scale.setScalar(k); z.rotation.y = Math.PI / 2;
+    z.position.set((cx0 + cx1) / 2 + .05, cy + .1, 0); truck.add(z);
+    const seat = mesh(new THREE.BoxGeometry(.18, .55, .5), std('#3a2a1c', { roughness: .8 })); seat.position.set((cx0 + cx1) / 2 - .22, cy + .45, 0); truck.add(seat);
+    const wheel = mesh(new THREE.TorusGeometry(.12, .022, 8, 20), std('#222')); wheel.position.set(cx1 - .22, cy + .72, 0); wheel.rotation.y = Math.PI / 2; wheel.rotation.x = .5; truck.add(wheel);
+  }
   [1, -1].forEach(sd => {   // door seam and a chrome door handle
     box(.018, .5, .01, black, cx0 + .58, cy + .3, sd * (cw / 2 + .065)); box(.018, .5, .01, black, cx1 - .05, cy + .3, sd * (cw / 2 + .065));
     box(.1, .025, .03, chrome, cx0 + .7, cy + .52, sd * (cw / 2 + .075)); });
   const cowl = new THREE.Shape([[0, 0], [.42, 0], [.42, .3], [0, .55]].map(([x, y]) => new THREE.Vector2(x, y)));   // cowl in front of the windshield, sloping down toward the engine
   const cm = mesh(new THREE.ExtrudeGeometry(cowl, { depth: cw - .1, bevelEnabled: true, bevelSize: .04, bevelThickness: .04, bevelSegments: 2 }), paint); cm.position.set(cx1 + .05, cy, -(cw - .1) / 2); truck.add(cm);
-  box(.03, .38, cw - .14, std('#1d2a38', { metalness: .7, roughness: .05, emissive: '#0c1a2a', emissiveIntensity: .4 }), cx1 + .125, cy + .84, 0);   // upright windshield: tinted glass sitting just proud of the cab's front (it was buried inside the paint)
+  { const ws = mesh(new THREE.BoxGeometry(.01, .38, cw - .14), clearGlass, false); ws.position.set(cx1 + .1, cy + .84, 0); ws.renderOrder = 3; truck.add(ws); }   // clear windshield
   box(.035, .03, cw - .1, chrome, cx1 + .13, cy + .65, 0); box(.035, .03, cw - .1, chrome, cx1 + .13, cy + 1.03, 0);   // chrome frame top and bottom
   box(.2, .03, cw + .04, paint, cx1 + .14, cy + ch - .06, 0);   // sun visor over it
   box(cx1 - cx0 + .1, .22, cw - .1, paint, (cx0 + cx1) / 2, y0 + .2, 0);   // the body's floor pan, lifting the cab up off the frame
