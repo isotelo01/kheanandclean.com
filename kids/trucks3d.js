@@ -32,7 +32,7 @@ export const TRUCKS = [
   // Khean & Clean: Israel's white work van (Chevy Express style cargo van) lifted onto monster truck wheels, lettered just like the real one
   { name: 'Khean & Clean', body: '#f3f3f1', accent: '#1f2a44', rim: '#c9cdd1', deco: 'van', real: 'van', btn: '#2b3a5c' },
   // T-Bone (a Model T hot rod, so T-Bone): a candy red hot rod on monster truck legs: open trussed frame, engine out front with a tall chrome blower, little chopped coupe cab
-  { name: 'T-Bone', body: '#2a1038', accent: '#d42a2a', rim: '#1b1b1b', tireInk: '#1f8f3c', deco: 'hotrod', real: 'hotrod' }
+  { name: 'T-Bone', body: '#2a1038', accent: '#161616', rim: '#1b1b1b', tireInk: '#1f8f3c', deco: 'hotrod', real: 'hotrod' }
 ];
 // Big Tow: a good-guy tow truck monster truck (boom, hook, light bar). Not pickable yet; he watches races from the infield
 export const BIG_TOW = { name: 'Big Tow', body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' };
