@@ -973,12 +973,13 @@ function hotrodBody(truck, t) {
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   // the frame: a lower and an upper rail down each side, zig-zag truss tubes between them, cross bars across
   const X0 = -2.05, X1 = 2.15, top = y0 + .42;
-  [.52, -.52].forEach(z => {
-    box(X1 - X0, .12, .1, frameM, (X0 + X1) / 2, y0 + .06, z);
-    box(X1 - X0 - .3, .08, .08, frameM, (X0 + X1) / 2 + .15, top, z);
-    for (let i = 0; i < 8; i++) { const xa = X0 + .15 + i * (X1 - X0 - .3) / 8, xb = xa + (X1 - X0 - .3) / 8;
-      tube(V(xa, i % 2 ? top : y0 + .1, z), V(xb, i % 2 ? y0 + .1 : top, z), .03, frameM); }
+  [1, -1].forEach(sd => {   // solid red body sides over the frame (no bare rails), rounded at the front, with a chrome trim strip
+    const sh = new THREE.Shape(); sh.moveTo(X0, 0); sh.lineTo(1.55, 0); sh.quadraticCurveTo(1.85, 0, 1.85, .2); sh.lineTo(1.85, .25); sh.quadraticCurveTo(1.85, .42, 1.6, .42); sh.lineTo(X0, .42); sh.closePath();
+    const panel = mesh(new THREE.ExtrudeGeometry(sh, { depth: .08, bevelEnabled: true, bevelSize: .025, bevelThickness: .025, bevelSegments: 2, curveSegments: 12 }), paint);
+    panel.position.set(0, y0, sd * .54 - .04); truck.add(panel);
+    box(1.85 - X0 - .3, .03, .02, chrome, (X0 + 1.55) / 2, y0 + .3, sd * .61);
   });
+  box(X1 - X0, .1, .9, frameM, (X0 + X1) / 2, y0 + .02, 0);   // floor under it all
   [X0 + .05, -.9, .3, 1.2, X1 - .05].forEach(x => box(.08, .08, 1.1, frameM, x, y0 + .06, 0));
   // engine, out in the open over the front axle: block, chrome valve covers, a tall ribbed chrome blower, a scoop on top
   const ex = 1.15, eb = y0 + .12;
@@ -999,17 +1000,20 @@ function hotrodBody(truck, t) {
   [[eb + .74, .145], [eb + .16, .105]].forEach(([y, r]) => { const wrap = mesh(new THREE.TorusGeometry(r, .016, 6, 24), beltM); wrap.rotation.y = Math.PI / 2; wrap.position.set(ex + .5, y, 0); truck.add(wrap); });   // wrapped around each pulley
   box(.5, .26, .46, paint, ex - .02, eb + 1.2, 0);
   [.12, -.12].forEach(z => box(.03, .16, .18, black, ex + .24, eb + 1.2, z));
-  { const hy = eb + .6, hx0 = -.1, hx1 = ex + .55;   // hood from the cowl to the grille
-    box(ex - .47 - hx0, .05, .82, paint, (hx0 + ex - .47) / 2, hy, 0);                           // behind the blower
-    box(hx1 - (ex + .47), .05, .82, paint, (ex + .47 + hx1) / 2, hy, 0);                        // in front of it
-    [1, -1].forEach(sd => box(.94, .05, .14, paint, ex, hy, sd * .34));                            // beside it
-    [1, -1].forEach(sd => box(hx1 - hx0, .03, .02, std('#f5f5f5'), (hx0 + hx1) / 2, hy + .03, sd * .41)); }   // pinstripe along each edge
   // radiator up front: a plain chrome shell with vertical bars, round headlights on stalks beside it
   // it sits right in front of the engine on its own red mount, with the radiator core behind it and a hose up to the engine
   const gx = ex + .62;
-  box(.3, .74, .66, paint, gx - .08, eb + .36, 0);                                                     // painted grille shell / radiator housing
-  box(.06, .62, .54, chrome, gx + .09, eb + .36, 0);                                                   // chrome grille surround
-  for (let k = -3; k <= 3; k++) box(.07, .54, .035, black, gx + .1, eb + .36, k * .068);              // grille bars
+  // a classic old hot rod grille: tall chrome shell, rounded on top, narrowing toward the bottom, leaned back a little, packed with thin bars
+  { const g = new THREE.Group(); g.position.set(gx + .02, eb + .3, 0); g.rotation.z = .12; truck.add(g);
+    const outline = (w, h, r) => { const sh = new THREE.Shape(); sh.moveTo(-w * .62, -h / 2); sh.lineTo(w * .62, -h / 2); sh.lineTo(w, h / 2 - r); sh.quadraticCurveTo(w, h / 2, w - r, h / 2); sh.lineTo(-w + r, h / 2); sh.quadraticCurveTo(-w, h / 2, -w, h / 2 - r); sh.closePath(); return sh; };
+    const shellS = outline(.36, .9, .16); shellS.holes.push(new THREE.Path(outline(.29, .78, .12).getPoints(24)));
+    const shellG = new THREE.ExtrudeGeometry(shellS, { depth: .1, bevelEnabled: true, bevelSize: .025, bevelThickness: .025, bevelSegments: 3, curveSegments: 16 }); shellG.rotateY(Math.PI / 2);
+    g.add(mesh(shellG, chrome));                                                                       // chrome shell
+    const backG = new THREE.ShapeGeometry(outline(.29, .78, .12), 16); backG.rotateY(Math.PI / 2);
+    const back = mesh(backG, black, false); back.position.x = .02; g.add(back);                         // dark behind the bars
+    for (let k = -9; k <= 9; k++) { const z = k * .03, top = .39, bot = -.39, w = .29 * (.62 + .38 * (1 - Math.abs(z) / .29));   // thin chrome bars, shorter toward the narrow bottom corners
+      const bar = mesh(new THREE.BoxGeometry(.02, top - bot - (Math.abs(z) > .17 ? .1 : 0), .012), chrome, false); bar.position.set(.06, Math.abs(z) > .17 ? .05 : 0, z); g.add(bar); }
+    box(.3, .6, .5, black, gx - .16, eb + .32, 0); }                                                     // radiator core behind it
   box(.14, .14, .7, frameM, gx - .05, y0 + .1, 0);                                                     // mount: cross bar between the frame rails
   tube(V(gx - .2, eb + .62, 0), V(ex + .45, eb + .5, 0), .045, black);                                 // upper radiator hose
   box(X1 - gx - .1, .1, .1, frameM, (gx + X1) / 2, y0 + .06, 0);                                      // frame horns run out to the front bumper
