@@ -980,6 +980,12 @@ function drawPlin() {
   if (plinStep === "tg") { const TG = allTables().filter(n => tables[n] && tables[n].open && !isPokerT(n));
     B.innerHTML = head("Table games: " + esc(pName())) + (TG.length ? `<div style="display:grid;gap:6px">${TG.map(n => { const open = seatsOf(n).filter(st => !whoAt(n, st)).length;
       return `<button class="btn sm ghost" type="button" data-ptg="${esc(n)}" style="text-align:left;display:flex;justify-content:space-between"><span>${esc(tLbl(n))} &middot; ${esc(tblName(n))}</span><span>${open} open</span></button>`; }).join("")}</div>` : `<div class="empty">No table games are open.</div>`); B.hidden = false; return; }
+  if (plinStep === "seat" && plinT0) {   // the table's seats as buttons: tap an open one to put them there
+    const n = plinT0, gAt = st => Object.values(guests).find(g => g && !g.end && +g.t === +n && +g.s === +st);
+    B.innerHTML = head(esc(pName()) + " &rarr; " + esc(tLbl(n))) + `<div class="sgrid" style="margin:4px 0 0">${seatsOf(n).map(st => { const c = whoAt(n, st), g = gAt(st), who = c ? nameOf(c).split(" ")[0] : g ? (g.n || "Guest").split(" ")[0] : "";
+      return who ? `<button type="button" disabled>${st}<span>${esc(who)}</span></button>` : `<button type="button" data-pseat="${esc(st)}" data-t="${esc(n)}">${st}<span>open</span></button>`; }).join("")}</div>`
+      + `<button class="btn ghost sm" type="button" data-pstep="tg" style="margin-top:6px">&lsaquo; Other tables</button>`;
+    B.hidden = false; return; }
   const T = allTables().filter(n => tables[n] && tables[n].open), tSel = B.querySelector("#plinT"), cur = tSel ? tSel.value : (plinT0 && T.includes(plinT0) ? plinT0 : T[0] || "");
   const seatOpts = n => seatsOf(n).map(s => { const c = whoAt(n, s); return `<option value="${s}"${c ? ` data-taken="${esc(nameOf(c))}" style="color:#6b7280"` : ""}>Seat ${s}${c ? " (taken: " + esc(nameOf(c).split(" ")[0]) + ")" : ""}</option>`; }).join("");
   B.innerHTML = `<div style="display:flex;align-items:center;gap:8px"><b style="flex:1">Log in ${esc(pName())}</b><button class="btn ghost sm" type="button" id="plinX">&times;</button></div>` +
@@ -994,10 +1000,11 @@ document.addEventListener("click", e => {
   if (ps && plinFor) { const st = ps.dataset.pstep;
     if (st === "poker") { const nm = plinNew || nameOf(plinFor); plinFor = null; drawPlin(); $("wModal").hidden = false; $("wName").value = nm; $("wName").dispatchEvent(new Event("input")); return; }   // the wait list window, name filled in: tap the poker lists
     plinStep = st; plinT0 = ""; drawPlin(); return; }
-  const tg = e.target.closest("[data-ptg]"); if (tg && plinFor) { plinStep = "login"; plinT0 = tg.dataset.ptg; drawPlin(); return; }   // that table game: pick the seat
+  const tg = e.target.closest("[data-ptg]"); if (tg && plinFor) { plinStep = "seat"; plinT0 = tg.dataset.ptg; drawPlin(); return; }   // that table game: pick the seat
   if (e.target.id === "plinX") { plinFor = null; drawPlin(); return; }
-  if (e.target.id !== "plinGo" || !plinFor) return;
-  const n = $("plinT").value, opt = $("plinS").selectedOptions[0], s = +$("plinS").value;
+  const sb = e.target.closest("[data-pseat]");
+  if ((e.target.id !== "plinGo" && !sb) || !plinFor) return;
+  const n = sb ? sb.dataset.t : $("plinT").value, opt = sb ? null : $("plinS").selectedOptions[0], s = sb ? +sb.dataset.pseat : +$("plinS").value;
   const c = plinFor;
   if (plinNew) {   // a typed name that isn't a player: seated as a guest (no player file), like a dealer seating a guest
     if ((opt && opt.dataset.taken) || Object.values(guests).some(g => g && !g.end && +g.t === +n && +g.s === s)) { alert("Seat " + s + " is taken. Pick an open seat for a guest."); return; }
@@ -1018,6 +1025,8 @@ document.addEventListener("click", e => {
   plinFor = null; drawPlin(); $("prSearch").value = ""; draw();
 });
 document.addEventListener("change", e => { if (e.target.id === "plinT") drawPlin(); });
+document.addEventListener("pointerdown", e => {   // click anywhere else: the pick-a-player box closes
+  if (!plinFor || e.target.closest("#plinBox,#prSearch,#prDrop,[data-plin],#wModal")) return; plinFor = null; plinNew = ""; drawPlin(); });
 $("prSearch").addEventListener("input", drawPromos);
 /* Search drop-down: all players (name, phone or card #), narrowing with every letter. Tap one: a player who's in shows on
    their own; one who isn't gets Log player in. */
