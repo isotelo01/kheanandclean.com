@@ -175,6 +175,9 @@ body.free .hl.fw{overflow:auto}
 .lyChrome .grip b{flex:1}.lyChrome .grip button{background:#000;color:#fff;border:0;border-radius:6px;width:26px;height:24px;font-size:16px;cursor:pointer}
 .lyChrome .rsz{pointer-events:auto;position:absolute;right:-2px;bottom:-2px;width:26px;height:26px;background:var(--gold);border-radius:6px 0 10px 0;cursor:nwse-resize;touch-action:none}
 body.lyDrag iframe{pointer-events:none}
+.lyChrome .pan{pointer-events:auto;position:absolute;left:0;right:0;top:30px;bottom:0;cursor:grab;background:rgba(22,163,74,.08);touch-action:none}
+.lyChrome .panB{position:absolute;right:8px;top:8px;display:flex;gap:6px}
+.lyChrome .panB button{background:#000;color:#fff;border:1px solid var(--gold);border-radius:8px;min-width:34px;height:30px;font:700 16px system-ui,sans-serif;cursor:pointer}
 body.lyMode.free .fw{padding-top:36px!important}   /* room for the gold bar while laying out */
 body.free .wdg[data-w="floor"].rot iframe{position:absolute;flex:none;transform-origin:center}   /* turned floor plan (Rotate on its bar) */
 #lyTop{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -1056,14 +1059,14 @@ function applyLayout(){
    at the top puts widgets on. Other screens show it the same way, without the bars. ---- */
 const FREE_DEF = { form: [0, 0, 380, 560], dealers: [390, 0, 380, 560], promos: [780, 0, 380, 560], floor: [1170, 0, 430, 560], board: [0, 570, 1600, 420] };
 const freeEl = k => k === "form" ? document.querySelector(".hdr .hl") : k === "board" ? $("board") : document.querySelector(`.hdr > .wdg[data-w="${k}"]`);
-let lyDragging = false;
+let lyDragging = false, floorPan = false;   // floorPan: Move plan is on (drag the plan inside its box)
 function placeFree() {
   const l = layOf(layId), free = !!(l && l.free), edit = free && document.body.classList.contains("lyMode");
   document.body.classList.toggle("free", free);
   document.querySelectorAll(".lyChrome").forEach(c => c.remove());
   WIDGETS.forEach(([k]) => { const el = freeEl(k); if (!el) return; el.classList.toggle("fw", free); if (!free) { ["left", "top", "width", "height"].forEach(p => el.style[p] = ""); } });
   $("lyTop").hidden = !edit; $("lyEmpty").hidden = !(edit && !(l.w || []).length);
-  if (!free) { const fe = freeEl("floor"); if (fe) turnFloor(fe, 0); $("board").style.removeProperty("--nl"); return; }
+  if (!free) { const fe = freeEl("floor"); if (fe) turnFloor(fe, null); $("board").style.removeProperty("--nl"); return; }
   const top = $("lyBar").offsetTop + $("lyBar").offsetHeight + 10 + (edit && !(l.w || []).length ? 0 : 0);
   let bottom = 0;
   WIDGETS.forEach(([k, nm]) => {
@@ -1072,28 +1075,38 @@ function placeFree() {
     const b = (l.box || {})[k] || { x: FREE_DEF[k][0], y: FREE_DEF[k][1], w: FREE_DEF[k][2], h: FREE_DEF[k][3] };
     Object.assign(el.style, { left: b.x + "px", top: top + b.y + "px", width: b.w + "px", height: b.h + "px" });
     bottom = Math.max(bottom, b.y + b.h);
-    if (k === "floor") turnFloor(el, b.rot || 0);
+    if (k === "floor") turnFloor(el, b);
     if (k === "board") el.style.setProperty("--nl", l.lists || 5);
     if (!edit) return;
     const c = document.createElement("div"); c.className = "lyChrome"; c.dataset.k = k;
     Object.assign(c.style, { left: b.x + "px", top: top + b.y + "px", width: b.w + "px", height: b.h + "px" });
-    c.innerHTML = `<div class="grip"><b>&#10303; ${esc(nm)}</b><span class="hint" style="color:#000">${b.w} &times; ${b.h}</span>${k === "board" ? `<button type="button" data-lynl="1" title="How many wait lists show" style="width:auto;padding:0 8px;font-size:13px">${l.lists || 5} ${(l.lists || 5) === 1 ? "list" : "lists"}</button>` : ""}${k === "floor" ? `<button type="button" data-lyrot="1" title="Turn the floor plan" style="width:auto;padding:0 8px;font-size:13px">&#10227; ${b.rot || 0}&deg;</button>` : ""}<button type="button" data-lyx="${k}" title="Take it off">&times;</button></div><div class="rsz" title="Drag to size"></div>`;
+    c.innerHTML = `<div class="grip"><b>&#10303; ${esc(nm)}</b><span class="hint" style="color:#000">${b.w} &times; ${b.h}</span>${k === "board" ? `<button type="button" data-lynl="1" title="How many wait lists show" style="width:auto;padding:0 8px;font-size:13px">${l.lists || 5} ${(l.lists || 5) === 1 ? "list" : "lists"}</button>` : ""}${k === "floor" ? `<button type="button" data-lypan="1" title="Drag the plan around in its box; + and - to size it" style="width:auto;padding:0 8px;font-size:13px${floorPan ? ";background:#16a34a" : ""}">&#10021; Move plan</button>` : ""}${k === "floor" ? `<button type="button" data-lyrot="1" title="Turn the floor plan" style="width:auto;padding:0 8px;font-size:13px">&#10227; ${b.rot || 0}&deg;</button>` : ""}<button type="button" data-lyx="${k}" title="Take it off">&times;</button></div><div class="rsz" title="Drag to size"></div>`;
+    if (k === "floor" && floorPan) c.insertAdjacentHTML("beforeend", `<div class="pan"><div class="panB"><button type="button" data-lyfz="-1">&minus;</button><button type="button" data-lyfz="1">+</button><button type="button" data-lyfz="0" style="width:auto;padding:0 8px">Center</button></div></div>`);
     document.querySelector(".wrap").appendChild(c);
   });
   document.querySelector(".wrap").style.minHeight = top + bottom + 20 + "px";
   if (edit) $("lyAdds").innerHTML = WIDGETS.filter(([k]) => k !== "form" && !(l.w || []).includes(k)).map(([k, nm]) => [k, k === "board" ? "Wait list" : k === "promos" ? "Active players" : k === "dealers" ? "Rotation" : nm]).map(([k, nm]) => `<button class="btn sm" type="button" data-lyadd="${k}">+ ${esc(nm)}</button>`).join("") || '<span class="hint">All widgets are on.</span>';
 }
 /* Floor plan turned 90/180/270 degrees: the frame is laid out the other way round and turned to fill the box. */
-function turnFloor(el, rot) {
-  const f = $("floorFrame"); el.classList.toggle("rot", !!rot);
-  if (!rot) { ["width", "height", "left", "top", "transform"].forEach(p => f.style[p] = ""); return; }
+/* Also moved (px, py) and zoomed (fz) inside its box with Move plan. */
+function turnFloor(el, b) {
+  const f = $("floorFrame"), rot = (b && b.rot) || 0, px = (b && b.px) || 0, py = (b && b.py) || 0, fz = (b && b.fz) || 1, any = rot || px || py || fz !== 1;
+  el.classList.toggle("rot", !!any);
+  if (!any) { ["width", "height", "left", "top", "transform"].forEach(p => f.style[p] = ""); return; }
   const cs = getComputedStyle(el), W = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), H = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   const side = rot % 180 !== 0, fw = side ? H : W, fh = side ? W : H;
-  Object.assign(f.style, { width: fw + "px", height: fh + "px", left: parseFloat(cs.paddingLeft) + (W - fw) / 2 + "px", top: parseFloat(cs.paddingTop) + (H - fh) / 2 + "px", transform: `rotate(${rot}deg)` });
+  Object.assign(f.style, { width: fw + "px", height: fh + "px", left: parseFloat(cs.paddingLeft) + (W - fw) / 2 + "px", top: parseFloat(cs.paddingTop) + (H - fh) / 2 + "px", transform: `translate(${px}px, ${py}px) rotate(${rot}deg) scale(${fz})` });
 }
 function saveFree(id) { const l = layouts[id]; if (l) setDoc(LAYREF, { [id]: { name: l.name, free: 1, w: l.w || [], box: l.box || {}, lists: l.lists || 5 } }, { merge: true }).catch(fail); }
 document.addEventListener("click", e => {
   const a = e.target.closest("[data-lyadd]"), x = e.target.closest("[data-lyx]"), rt = e.target.closest("[data-lyrot]"), nl = e.target.closest("[data-lynl]"), l = layouts[layId];
+  const pn = e.target.closest("[data-lypan]"), fz = e.target.closest("[data-lyfz]");
+  if (l && l.free && (pn || fz)) {
+    if (pn) { floorPan = !floorPan; applyLayout(); return; }
+    const d = FREE_DEF.floor, b = { ...((l.box || {}).floor || { x: d[0], y: d[1], w: d[2], h: d[3] }) }, v = +fz.dataset.lyfz;
+    if (v) b.fz = Math.max(.4, Math.min(3, Math.round(((b.fz || 1) + v * .1) * 10) / 10)); else { b.px = 0; b.py = 0; b.fz = 1; }
+    l.box = { ...(l.box || {}), floor: b }; saveFree(layId); applyLayout(); return;
+  }
   if (!l || !l.free || (!a && !x && !rt && !nl)) return;
   if (nl || (a && a.dataset.lyadd === "board" && !a.dataset.asked)) {   // how many wait lists this widget shows side by side (scroll for the rest)
     $("lyTitle").textContent = "How many wait lists should it show?";
@@ -1115,9 +1128,19 @@ document.addEventListener("click", e => {
   } else { const j0 = x.dataset.lyx, pair = j0 === "form" || j0 === "board" ? ["form", "board"] : [j0]; l.w = (l.w || []).filter(j => !pair.includes(j)); }   // X on either takes off both
   saveFree(layId); applyLayout();
 });
+document.addEventListener("pointerdown", e => {   // Move plan: drag inside the floor plan's box
+  const pz = e.target.closest(".lyChrome .pan"); if (!pz || e.target.closest("button")) return;
+  const l = layouts[layId]; if (!l) return; e.preventDefault(); lyDragging = true; document.body.classList.add("lyDrag");
+  const z = parseFloat(document.body.style.zoom) || 1, sx = e.clientX, sy = e.clientY, d = FREE_DEF.floor;
+  const b0 = { ...((l.box || {}).floor || { x: d[0], y: d[1], w: d[2], h: d[3] }) }, el = freeEl("floor");
+  const mv = ev => { const b = { ...b0, px: Math.round((b0.px || 0) + (ev.clientX - sx) / z), py: Math.round((b0.py || 0) + (ev.clientY - sy) / z) }; l.box = { ...(l.box || {}), floor: b }; turnFloor(el, b); };
+  const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+    lyDragging = false; document.body.classList.remove("lyDrag"); saveFree(layId); applyLayout(); };
+  addEventListener("pointermove", mv); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+});
 document.addEventListener("pointerdown", e => {
   const g = e.target.closest(".lyChrome .grip"), rz = e.target.closest(".lyChrome .rsz");
-  if ((!g && !rz) || e.target.closest("[data-lyx],[data-lyrot]")) return;
+  if ((!g && !rz) || e.target.closest("[data-lyx],[data-lyrot],[data-lypan]")) return;
   const c = e.target.closest(".lyChrome"), k = c.dataset.k, l = layouts[layId]; if (!l) return;
   e.preventDefault(); lyDragging = true; document.body.classList.add("lyDrag");
   const z = parseFloat(document.body.style.zoom) || 1, sx = e.clientX, sy = e.clientY;
@@ -1130,7 +1153,7 @@ document.addEventListener("pointerdown", e => {
     l.box = { ...(l.box || {}), [k]: b };
     [el, c].forEach(n => Object.assign(n.style, { left: b.x + "px", top: top + b.y + "px", width: b.w + "px", height: b.h + "px" }));
     const sz = c.querySelector(".hint"); if (sz) sz.innerHTML = b.w + " &times; " + b.h;
-    if (k === "floor" && b.rot) turnFloor(el, b.rot);
+    if (k === "floor") turnFloor(el, b);
   };
   const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
     lyDragging = false; document.body.classList.remove("lyDrag"); saveFree(layId); applyLayout(); };
