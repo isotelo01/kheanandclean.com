@@ -698,6 +698,16 @@ async function drawDownGrid() {
   const dv = $("dgDay").value, [yy, mm, dd] = (dv || "").split("-").map(Number), d0 = dv ? new Date(yy, mm - 1, dd).getTime() : 0, isToday = !dv || new Date(d0).toDateString() === new Date().toDateString();
   const now = isToday ? Date.now() : d0 + 864e5 - 1, from = isToday ? now - 24 * 3600000 : d0;
   $("dgTtl").textContent = isToday ? "Today's downs" : "Downs: " + new Date(d0).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  /* The daily downs report first (saved at every push); days from before it existed come from the dealer history log. */
+  const tmF = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), DR = {};
+  for (const dk of [...new Set([isoDay(from), isoDay(now)])]) { try { const sn = await getDoc(doc(db, "playerTracker", "downs_" + dk)); if (sn.exists()) Object.assign(DR, sn.data()); } catch (e) {} }
+  const DK = Object.keys(DR).map(Number).filter(t => t >= from && t <= now).sort((a, b) => a - b);
+  if (DK.length) {
+    const who = [...new Set(DK.flatMap(t => Object.keys(DR[t] || {})))].filter(c => DEALERS[c]).sort((a, b) => DEALERS[a].localeCompare(DEALERS[b]));
+    W.innerHTML = `<table id="dgT"><thead><tr><th class="nm">Dealer</th>${DK.map(t => `<th>${tmF(t)}</th>`).join("")}</tr></thead><tbody>`
+      + who.map(c => `<tr><th class="nm">${esc(DEALERS[c])}</th>${DK.map((t, j) => { const v = (DR[t] || {})[c] || ""; return `<td class="${v === "B" ? "b" : v ? "" : "o"}${j === DK.length - 1 ? " now" : ""}">${esc(v || "-")}</td>`; }).join("")}</tr>`).join("") + `</tbody></table>`;
+    W.scrollLeft = W.scrollWidth; return;
+  }
   const E = ev.filter(e => e && DEALERS[e.c] && e.t >= from - 12 * 3600000).sort((a, b) => a.t - b.t);
   const kind = a => /break/i.test(a) && !/back from break|break over|end(ed)? break/i.test(a) ? "B" : /^EO\b/.test(a) || /log(ged)? ?out|went home|sent home|off the table|^off\b|off$|^off \(|pushed out/i.test(a) ? "" : (m => m ? (((tlist || {})[m[1]] || {}).label || "T" + m[1]) : null)(String(a).match(/table (\d+)/i));
   /* the push times: 1:00, 1:40, 2:20 ... (same clock as the rotation) */
@@ -791,6 +801,17 @@ setInterval(() => { const el = $("pushIn"); if (!el) return; const ms = Math.max
   el.textContent = "Push " + m + ":" + String(sec).padStart(2, "0"); el.style.color = ms < 120000 ? "#f87171" : "#fff"; }, 1000);
 const rotSlotKey = () => { const d = new Date(Date.now() - 60 * 60000); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + "#" + Math.floor((d.getHours() * 60 + d.getMinutes()) / ROT_MIN); };
 const nextRotAt = () => { const d = new Date(Date.now() - 60 * 60000), m = d.getHours() * 60 + d.getMinutes(); return new Date(Date.now() + ((ROT_MIN - m % ROT_MIN) * 60 - d.getSeconds()) * 1000); };
+/* Daily downs report: right after each push, where every dealer on the rotation is (table label, or B) is saved to
+   that day's own record (playerTracker downs_YYYY-MM-DD), so the Downs grid never loses a day. */
+const isoDay = t => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const downsDone = new Set();
+setInterval(() => {
+  const slot = nextRotAt().getTime() - ROT_MIN * 60000, k = String(Math.round(slot / 60000) * 60000), age = Date.now() - slot;
+  if (age < 60000 || age > 30 * 60000 || downsDone.has(k) || !rot.length) return;
+  const snap = {}; rot.forEach(d => { const p = state[d] || {}; if (p.status === "seated" && p.table) snap[d] = ((tlist || {})[p.table] || {}).label || "T" + p.table; else if (p.status === "break" && !p.redBrk) snap[d] = "B"; });
+  if (!Object.keys(snap).length) return; downsDone.add(k);
+  setDoc(doc(db, "playerTracker", "downs_" + isoDay(+k)), { [k]: snap }, { merge: true }).catch(() => downsDone.delete(k));
+}, 30000);
 setInterval(async () => {
   $("dNext").title = "Rotates on its own every 40 min from 1 AM. Next: " + nextRotAt().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ". Tap to rotate now.";
   const k = rotSlotKey();
