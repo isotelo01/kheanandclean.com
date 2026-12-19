@@ -65,8 +65,6 @@ html.embed .wrap,html.embed .cols,html.embed main{height:100%}
 html.embed .cols{display:block}
 html.embed main{display:flex;flex-direction:column;min-height:0}
 html.embed #plan{flex:1;min-height:0;height:auto;width:100%;background:none;border:0;border-radius:0}
-/* Casino carpet under the floor plan: deep burgundy with a faint gold diamond-and-rosette pattern (the felts pop against it). */
-#plan,html.embed #plan{background-color:#4a0f1a!important;background-image:radial-gradient(ellipse at 50% 40%,rgba(255,255,255,.05),rgba(0,0,0,.25) 80%),url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2272%22%20height%3D%2272%22%20viewBox%3D%220%200%2072%2072%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%23d4af37%22%20stroke-opacity%3D%22.16%22%20stroke-width%3D%221.2%22%3E%3Cpath%20d%3D%22M36%204%20L68%2036%20L36%2068%20L4%2036%20Z%22/%3E%3Ccircle%20cx%3D%2236%22%20cy%3D%2236%22%20r%3D%227%22/%3E%3Ccircle%20cx%3D%220%22%20cy%3D%220%22%20r%3D%225%22/%3E%3Ccircle%20cx%3D%2272%22%20cy%3D%220%22%20r%3D%225%22/%3E%3Ccircle%20cx%3D%220%22%20cy%3D%2272%22%20r%3D%225%22/%3E%3Ccircle%20cx%3D%2272%22%20cy%3D%2272%22%20r%3D%225%22/%3E%3C/g%3E%3Cg%20fill%3D%22%23d4af37%22%20fill-opacity%3D%22.14%22%3E%3Ccircle%20cx%3D%2236%22%20cy%3D%2236%22%20r%3D%222.2%22/%3E%3Cpath%20d%3D%22M36%2022%20l3%206%20l-3%203%20l-3%20-3%20Z%20M36%2050%20l3%20-6%20l-3%20-3%20l-3%203%20Z%20M22%2036%20l6%203%20l3%20-3%20l-3%20-3%20Z%20M50%2036%20l-6%203%20l-3%20-3%20l3%20-3%20Z%22/%3E%3C/g%3E%3C/svg%3E")!important;background-size:100% 100%,72px 72px!important}
 html.embed #roomBar,html.embed #maxBar,html.embed #wallBar{display:none!important}   /* their margins pushed the plan down and cut off its bottom */
 html.embed .extwall{display:none}   /* just the tables floating and the inside walls */
 .cols{display:grid;grid-template-columns:1fr;gap:24px;align-items:start}
@@ -380,7 +378,7 @@ let planDrag = null;   // a table being dragged around the floor plan
 /* Podiums (+ Floor podium, + Chip runner podium): a square felt with a chair, who's on (from the Dealer Schedule) and the
    alert count. They're the notification centers: tap one to open Floor Alerts. Moved with Edit table position on floor
    (drag; the ⟳ and ✕ on them turn and remove). playerTracker/podiums { id: { kind: "floor"|"runner", x, y, rot, room } } */
-let pods = {}, podDrag = null, sched = {}, floorAlertN = 0, runnerAlertN = 0;
+let pods = {}, podDrag = null, sched = {}, floorAlertN = 0, runnerAlertN = 0, floorAl = [], runnerAl = [];   // podium alert counts and the newest few
 const PODREF = doc(db, "playerTracker", "podiums");
 function onShift(role, P) {   // who's on that role's shift right now, from the Dealer Schedule
   const now = new Date(), out = [];
@@ -395,6 +393,17 @@ function onShift(role, P) {   // who's on that role's shift right now, from the 
     }
   }
   return out;
+}
+/* Casino carpet: dark burgundy with a small, faint gold pattern, laid only inside the walls (the outside stays plain). */
+function carpetSvg() {
+  if (!walls.length) return "";
+  const xs = walls.flatMap(w => [w.x1, w.x2]), ys = walls.flatMap(w => [w.y1, w.y2]), x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
+  if (x1 - x0 < 20 || y1 - y0 < 20) return "";
+  return `<defs><pattern id="carpetPat" width="18" height="18" patternUnits="userSpaceOnUse"><rect width="18" height="18" fill="#3a0c16"/>`
+    + `<path d="M9 2 L16 9 L9 16 L2 9 Z" fill="none" stroke="#d4af37" stroke-opacity=".13" stroke-width=".8"/><circle cx="9" cy="9" r="1.3" fill="#d4af37" fill-opacity=".18"/>`
+    + `<circle cx="0" cy="0" r="1" fill="#d4af37" fill-opacity=".12"/><circle cx="18" cy="0" r="1" fill="#d4af37" fill-opacity=".12"/><circle cx="0" cy="18" r="1" fill="#d4af37" fill-opacity=".12"/><circle cx="18" cy="18" r="1" fill="#d4af37" fill-opacity=".12"/></pattern>`
+    + `<radialGradient id="carpetLt" cx="50%" cy="45%" r="70%"><stop offset="0" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></radialGradient></defs>`
+    + `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="url(#carpetPat)" pointer-events="none"/><rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="url(#carpetLt)" pointer-events="none"/>`;
 }
 function podSvg(id, p) {
   const fl = p.kind !== "runner", who = onShift(fl ? "floor" : "runner", fl ? FLOOR : RUNNERS), n = fl ? floorAlertN : runnerAlertN;
@@ -414,14 +423,17 @@ function podSvg(id, p) {
     + `<rect x="16" y="14" width="88" height="88" rx="8" fill="url(#psh_${esc(id)})" pointer-events="none"/>`
     + `<rect x="21" y="19" width="78" height="78" rx="6" fill="none" stroke="#d4af37" stroke-width="1.3" opacity=".7"/>`
     + `<g transform="translate(60 124) rotate(180)"><rect x="-8" y="-6" width="16" height="12" rx="3" fill="${who.length ? "#E3B64A" : "#0b1220"}" stroke="rgba(255,255,255,.55)" stroke-width="1.2"/><rect x="-9" y="6" width="18" height="4" rx="2" fill="${who.length ? "#E3B64A" : "#0b1220"}" stroke="rgba(255,255,255,.55)" stroke-width="1"/></g>`   // same chair as the tables: gold when someone's on
-    + `<text x="60" y="40" fill="rgba(255,255,255,.9)" font-size="${fl ? 15 : 10.5}" font-weight="700" text-anchor="middle" letter-spacing="${fl ? 1 : .5}">${fl ? "FLOOR" : "CHIP RUNNER"}</text>`
-    + `<text x="60" y="60" fill="#E3B64A" font-size="13" font-weight="700" text-anchor="middle">${esc(nm.length > 16 ? nm.slice(0, 15) + "…" : nm)}</text>`
-    + (n ? `<rect x="22" y="72" width="76" height="22" rx="11" fill="#ef4444"/><text x="60" y="88" fill="#fff" font-size="13" font-weight="800" text-anchor="middle">${n} ${n === 1 ? "alert" : "alerts"}</text>`
-         : `<text x="60" y="88" fill="rgba(255,255,255,.55)" font-size="11" text-anchor="middle">No alerts</text>`)
+    + `<text x="60" y="152" fill="#e5e7eb" stroke="#000" stroke-width="3" paint-order="stroke" font-size="14" font-weight="700" text-anchor="middle">${esc(nm.length > 18 ? nm.slice(0, 17) + "…" : nm)}</text>`
+    /* The whole felt is the alert board (the notification center): the count, then the newest three. Who's on sits behind the chair, like a dealer's name. */
+    + (n ? `<rect x="22" y="19" width="76" height="20" rx="10" fill="#ef4444"/><text x="60" y="33.5" fill="#fff" font-size="12.5" font-weight="800" text-anchor="middle">${n} ${n === 1 ? "ALERT" : "ALERTS"}</text>`
+        + (fl ? floorAl : runnerAl).slice(0, 3).map((a, i) => `<text x="22" y="${55 + i * 15}" fill="#fff" font-size="9.5" font-weight="700">${esc(a.k)}<tspan fill="#E3B64A" font-weight="600"> ${esc(a.n.length > 9 ? a.n.slice(0, 8) + "…" : a.n)}</tspan></text>`).join("")
+        + (n > 3 ? `<text x="98" y="98" fill="rgba(255,255,255,.6)" font-size="9" text-anchor="end">+${n - 3} more</text>` : "")
+      : `<text x="60" y="56" fill="rgba(255,255,255,.6)" font-size="14" font-weight="700" text-anchor="middle">No alerts</text>`
+        + `<text x="60" y="76" fill="rgba(255,255,255,.4)" font-size="10" font-weight="700" text-anchor="middle" letter-spacing=".5">${fl ? "FLOOR" : "CHIP RUNNER"}</text>`)
     + `</g>`
     /* Edit table position on floor: the same controls as a table (turn 5 degrees each way, smaller, bigger, reset) and remove, in a row above it. */
     + (moveMode ? `<g transform="translate(0 ${Math.round(60 - 64 * sc - 20)})">${cb("rl", "&#10226;", "#E3B64A", 0)}${cb("rr", "&#10227;", "#E3B64A", 28)}${cb("sm", "&minus;", "#E3B64A", 56)}${cb("lg", "+", "#E3B64A", 84)}${cb("reset", "&#8634;", "#9ca3af", 112)}${cb("del", "&#10005;", "#ef4444", 140)}</g>`
-        + `<text x="60" y="${Math.round(60 + 70 * sc + 22)}" fill="rgba(255,255,255,.6)" font-size="11" text-anchor="middle">${Math.round(((p.rot || 0) % 360 + 360) % 360)}&deg; &middot; ${Math.round(sc * 100)}%</text>` : "")
+        + `<text x="60" y="${Math.round(60 + 98 * sc + 16)}" fill="rgba(255,255,255,.6)" font-size="11" text-anchor="middle">${Math.round(((p.rot || 0) % 360 + 360) % 360)}&deg; &middot; ${Math.round(sc * 100)}%</text>` : "")
     + `</g>`;
 }
 let moveMode = false;  // tables only move (drag, rotate, size) after "Edit table position on floor"
@@ -506,7 +518,7 @@ function draw() {
     const x0 = Math.min(...xs) - 3, y0 = Math.min(...ys) - 3, w0 = Math.max(...xs) + 3 - x0, h0 = Math.max(...ys) + 3 - y0;   // cropped right to the walls (3 = half a wall line)
     $("plan").setAttribute("viewBox", `${Math.round(x0)} ${Math.round(y0)} ${Math.round(w0)} ${Math.round(h0)}`);
   }
-  if (!planDrag && !podDrag) $("plan").innerHTML = (PLAN_ROT ? `<g transform="translate(${Math.round(vbH)} 0) rotate(90)">` : "<g>") + bld + walls.map((w, i) => `<line pointer-events="none" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="${wallMode && wallSel === i ? "#ef4444" : "#E3B64A"}" stroke-width="${wallMode ? 8 : 5}" stroke-linecap="round" opacity="${wallMode && wallSel === i ? 1 : .8}"/>`
+  if (!planDrag && !podDrag) $("plan").innerHTML = (PLAN_ROT ? `<g transform="translate(${Math.round(vbH)} 0) rotate(90)">` : "<g>") + carpetSvg() + bld + walls.map((w, i) => `<line pointer-events="none" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="${wallMode && wallSel === i ? "#ef4444" : "#E3B64A"}" stroke-width="${wallMode ? 8 : 5}" stroke-linecap="round" opacity="${wallMode && wallSel === i ? 1 : .8}"/>`
       + (wallMode ? `<line data-wall="${i}" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="transparent" stroke-width="28" stroke-linecap="round" style="cursor:pointer"/>` : "")
       + (wallMode && wallSel === i ? [[w.x1, w.y1, 0], [w.x2, w.y2, 1]].map(([x, y, k]) => `<circle data-wend="${i}|${k}" cx="${x}" cy="${y}" r="13" fill="#fff" stroke="#ef4444" stroke-width="4" style="cursor:grab"/>`).join("") : "")).join("")   // the grabbed wall's ends: drag one to shorten or lengthen it   // a wide invisible grab area over each wall
     + `<line id="wallPrev" x1="0" y1="0" x2="0" y2="0" stroke="#facc15" stroke-width="6" stroke-dasharray="10 6" stroke-linecap="round" pointer-events="none" visibility="hidden"/>`
@@ -1071,7 +1083,12 @@ onAuthStateChanged(getAuth(app), u => {
   onSnapshot(doc(db, "playerTracker", "dealerSched"), s => { sched = s.exists() ? s.data() : {}; draw(); }, () => {});   // who's on, for the podiums
   watchAlerts({ db, doc, onSnapshot, nameOf, cb: list => {   // podium alert counts: the chip runner gets fills and chip calls, the floor gets the rest
     const r = list.filter(a => a.kind === "fill" || a.kind === "cage").length, chips = Object.values(calls).filter(c => c && c.kind === "chips" && Date.now() - (c.at || 0) < 30 * 60000).length;
-    const f = list.length - r, rr = r + chips; if (f !== floorAlertN || rr !== runnerAlertN) { floorAlertN = f; runnerAlertN = rr; draw(); } } });
+    const f = list.length - r, rr = r + chips, KIND = { dispute: "Dispute", mtl: "MTL", reward: "Rewards", dcash: "Dealer cash", fill: "Fill", cage: "Fill sent" };
+    const short = a => ({ n: String(a.n || ""), k: KIND[a.kind] || "Alert", at: a.at || 0 });
+    const fa = list.filter(a => a.kind !== "fill" && a.kind !== "cage").map(short).sort((a, b) => b.at - a.at);
+    const ra = [...list.filter(a => a.kind === "fill" || a.kind === "cage").map(short), ...Object.values(calls).filter(c => c && c.kind === "chips" && Date.now() - (c.at || 0) < 30 * 60000).map(c => ({ n: tLbl(c.t), k: "Chips", at: c.at || 0 }))].sort((a, b) => b.at - a.at);
+    const sig = JSON.stringify([fa.slice(0, 3), ra.slice(0, 3), f, rr]);
+    if (sig !== window._podSig) { window._podSig = sig; floorAlertN = f; runnerAlertN = rr; floorAl = fa; runnerAl = ra; draw(); } } });
   on(LISTREF, v => { list = v; buildTables(); if (selT && !TABLES[selT]) selT = 0; });
   on(PGREF, setPg);
   on(BLDREF, v => { try { building = v.sketch ? JSON.parse(v.sketch) : null; } catch (e) { building = null; } });
