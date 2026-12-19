@@ -1366,9 +1366,18 @@ document.addEventListener("pointerdown", e => {
       const lx = pull(x, [0, ...others.flatMap(xs)]), rx = pull(x + w, [1600, ...others.flatMap(o => [o.x - GAP, o.x + o.w, o.x])]) - w;
       const ty = pull(y, [0, ...others.flatMap(ys)]), by = pull(y + h, [900, ...others.flatMap(o => [o.y - GAP, o.y + o.h, o.y])]) - h;
       b.x = Math.max(0, Math.min(1600 - w, Math.abs(lx - x) <= Math.abs(rx - x) ? lx : rx)); b.y = Math.max(0, Math.abs(ty - y) <= Math.abs(by - y) ? ty : by);
+      /* Bump: widgets never overlap. Dropped on top of another, it slides out the shortest way and sits right against it (12 px apart). */
+      for (let pass = 0; pass < 4; pass++) { const o = others.find(o => b.x < o.x + o.w + GAP && b.x + b.w + GAP > o.x && b.y < o.y + o.h + GAP && b.y + b.h + GAP > o.y); if (!o) break;
+        const mvs = [[o.x - GAP - b.w - b.x, 0], [o.x + o.w + GAP - b.x, 0], [0, o.y - GAP - b.h - b.y], [0, o.y + o.h + GAP - b.y]]
+          .filter(([mx, my]) => b.x + mx >= 0 && b.x + mx + b.w <= 1600 && b.y + my >= 0).sort((p, q) => Math.abs(p[0]) + Math.abs(p[1]) - Math.abs(q[0]) - Math.abs(q[1]));
+        if (!mvs.length) break; b.x += mvs[0][0]; b.y += mvs[0][1]; }
     } else {
       const r = pull(b0.x + b0.w + dx, [1600, ...others.flatMap(o => [o.x - GAP, o.x + o.w])]), bt = pull(b0.y + b0.h + dy, [900, ...others.flatMap(o => [o.y - GAP, o.y + o.h])]);
       b.w = Math.max(200, Math.min(1600 - b.x, r - b.x)); b.h = Math.max(150, bt - b.y);
+      /* Bump: stretching stops at the next widget (12 px apart) instead of running over it. */
+      for (const o of others) { const ovY = b.y < o.y + o.h + GAP && b.y + b.h + GAP > o.y, ovX = b.x < o.x + o.w + GAP && b.x + b.w + GAP > o.x;
+        if (ovY && ovX && o.x >= b0.x + b0.w && b.x + b.w + GAP > o.x) b.w = Math.max(200, o.x - GAP - b.x);
+        else if (ovY && ovX && o.y >= b0.y + b0.h && b.y + b.h + GAP > o.y) b.h = Math.max(150, o.y - GAP - b.y); }
     }
     l.box = { ...(l.box || {}), [k]: b };
     [el, c].forEach(n => Object.assign(n.style, { left: b.x + "px", top: top + b.y + "px", width: b.w + "px", height: b.h + "px" }));
@@ -1385,9 +1394,14 @@ function askLayout() {
   if (!L.length) return;
   $("lyTitle").textContent = "Which layout?";
   $("lyBody").innerHTML = `<div style="display:grid;gap:8px">${[["all", "Everything"], ...L.map(([id, l]) => [id, l.name])].map(([id, nm]) =>
-    `<button class="btn${id === layId ? "" : " ghost"}" type="button" data-lypick="${esc(id)}" style="text-align:left;font-size:17px">${esc(nm)}</button>`).join("")}</div>`;
+    `<div style="display:flex;gap:6px"><button class="btn${id === layId ? "" : " ghost"}" type="button" data-lypick="${esc(id)}" style="text-align:left;font-size:17px;flex:1">${esc(nm)}</button>${id === "all" ? "" : `<button class="btn ghost sm" type="button" data-lydel="${esc(id)}" title="Delete this layout" style="color:var(--bad);border-color:var(--bad)">&times;</button>`}</div>`).join("")}</div>`;
   $("lyModal").hidden = false;
-  $("lyBody").onclick = e => { const b = e.target.closest("[data-lypick]"); if (!b) return; $("lyModal").hidden = true; pickLayout(b.dataset.lypick); };
+  $("lyBody").onclick = e => {
+    const x = e.target.closest("[data-lydel]");   // delete a layout (asks first)
+    if (x) { const id = x.dataset.lydel, l = layouts[id]; if (!l || !confirm("Delete the layout \"" + l.name + "\"?")) return;
+      delete layouts[id]; setDoc(LAYREF, { [id]: deleteField() }, { merge: true }).catch(fail); if (layId === id) pickLayout("all");
+      if (Object.values(layouts).some(v => v && v.name)) askLayout(); else $("lyModal").hidden = true; return; }
+    const b = e.target.closest("[data-lypick]"); if (!b) return; $("lyModal").hidden = true; pickLayout(b.dataset.lypick); };
 }
 $("lyPickF").onclick = askLayout;
 $("lySaveF").onclick = () => {   // done laying out: this screen opens Floor Control on this layout, clean (no gold bars)
