@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121809;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121810;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -313,7 +313,7 @@ export function startSim(dbIn, onStatus) {
        reg are sent home). At the start the clock starts and the tournament takes over tables: the poker table first,
        then table-game tables (one table game always stays open for cash). Players bust out over time (about half the
        field an hour), tables break as the field shrinks (players move to open seats), and it ends with a winner. ---- */
-    let tours = {}, clocks = {};
+    let tours = {}, clocks = {}, mmAl = {};
     /* Poker hands: each running poker game deals about 30 hands an hour; every hand's drop and jackpot drop
        (from its Game Profile, or the usual by-players amounts) adds up per table per day, for the money side.
        Data: playerTracker/pokerHands { "2026-12-13": { "3": { game, hands, drop, jp } } }. */
@@ -833,12 +833,16 @@ export function startSim(dbIn, onStatus) {
       dealHands(now, T);   // poker hands and their drop
       /* Keep the log under Firestore's size limit: keep the newest 4000 when it passes 6000. */
       if (Math.random() < .05) getDoc(R("log")).then(s => { const ev = (s.exists() && s.data().events) || []; if (ev.length > 6000) setDoc(R("log"), { events: ev.slice(-4000) }).catch(fail); }).catch(fail);
+      /* The floor gets to the "Move a player" pop-ups: each one is cleared 2 to 8 minutes after it went up (not right away). */
+      { const del = {}; for (const [id, a] of Object.entries(mmAl || {})) { if (!a || !a.sim) continue;
+          const wait = (2 + (parseInt(id.slice(-4), 36) % 7)) * 60000; if (Date.now() - (a.at || 0) > wait) del[id] = deleteField(); }
+        if (Object.keys(del).length) { Object.keys(del).forEach(id => delete mmAl[id]); setDoc(R("mmalerts"), del, { merge: true }).catch(fail); } }
       onStatus && onStatus({ driving: true, target, seated: Object.values(state).filter(p => p && p.sim && p.status === "seated" && p.seat).length, waiting: Object.values(wait).filter(v => v && v.sim).length });
     }
 
     on("poc", v => state = v); on("tables", v => open = v); on("floorSettings", v => fset = v || {}); on("tablelist", v => tablelist = v); on("waitgames", v => games = v);
     on("accounts", v => { accts = v; seedAccounts(); }); on("cageCounts", v => { ccounts = v; ccLoaded = true; }); on("chipsOut", v => { if (!tppDirty) tpp = { ...(v && v.tpp || { bal: 0 }) }; tppLoaded = true; }); on("drop", v => { for (const [d, x] of Object.entries(v || {})) { dropDoc[d] = dropDoc[d] || {}; for (const [sh, S] of Object.entries(x || {})) if (!((dropDirty[d] || {})[sh])) dropDoc[d][sh] = S; } }); on("waitlist", v => wait = v); on("dealerSched", v => sched = v); on("cash", v => { cashSet = v; FEES = (v && v.fees) || {}; }); on("simlock", v => lock = v); watchAlerts({ db: D, doc, onSnapshot, nameOf: c => ROSTER[c] || c, cb: (l, d2) => { trayTx = d2.tx || {}; trayAl = d2.alerts || {}; } }); on("guests", v => guests = v); on("rotation", v => rot = v);
-    on("heat", v => heatDoc = v); on("tournaments", v => tours = v); on("tclock", v => clocks = v);
+    on("mmalerts", v => mmAl = v); on("heat", v => heatDoc = v); on("tournaments", v => tours = v); on("tclock", v => clocks = v);
     on("simPersonas", v => personaEdits = v); on("gameProfiles", v => profiles = v); on("pokerHands", v => hands = v);
     setTimeout(() => { tick(); timer = setInterval(tick, TICK); }, 4000);   // give the listeners a moment to load
     return { stop: () => clearInterval(timer), setOff: off => { lock.off = off; setDoc(R("simlock"), { off }, { merge: true }).catch(fail); } };
