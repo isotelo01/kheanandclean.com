@@ -29,7 +29,9 @@ export const TRUCKS = [
   // Rotorhead: a stealth helicopter monster truck - flat black faceted body, tinted cockpit, tail boom with a fan, spinning main rotor
   { name: 'Rotorhead', body: '#3a4048', accent: '#5b636e', rim: '#6a717a', deco: 'heli', real: 'heli' },
   // Khean & Clean: Israel's white work van (Chevy Express style cargo van) lifted onto monster truck wheels, lettered just like the real one
-  { name: 'Khean & Clean', body: '#f3f3f1', accent: '#1f2a44', rim: '#c9cdd1', deco: 'van', real: 'van', btn: '#2b3a5c' }
+  { name: 'Khean & Clean', body: '#f3f3f1', accent: '#1f2a44', rim: '#c9cdd1', deco: 'van', real: 'van', btn: '#2b3a5c' },
+  // Rumble Rod: a candy red hot rod monster truck with a big chrome blower engine sticking up out of the hood and chrome headers down the sides
+  { name: 'Rumble Rod', body: '#b3121f', accent: '#f5f5f5', rim: '#1b1b1b', deco: 'hotrod' }
 ];
 // Big Tow: a good-guy tow truck monster truck (boom, hook, light bar). Not pickable yet; he watches races from the infield
 export const BIG_TOW = { name: 'Big Tow', body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' };
@@ -91,6 +93,10 @@ export function decoSVG(t) {
     <path d="M30 98 L30 76 C38 70 42 84 50 74 C56 66 60 82 68 72 C74 62 80 80 88 70 C94 62 100 78 108 70 C114 62 120 80 128 70 C134 62 140 78 148 70 C154 62 160 80 168 72 C174 64 180 78 190 72 L190 98 Z" fill="${t.accent}" stroke="#7a1000" stroke-width="2"/>
     <text x="110" y="92" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="14" fill="#e8401c" stroke="#fff" stroke-width="2.5" paint-order="stroke" letter-spacing="1">T-REX</text>`;
   else if (t.deco === 'backhoe') d = `<rect x="34" y="66" width="156" height="7" fill="#1a1a1a"/><text x="110" y="92" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="14" fill="#1a1a1a" stroke="#f2a900" stroke-width="2" paint-order="stroke" letter-spacing="1">STINGER</text>`;
+  else if (t.deco === 'hotrod') {   // two white racing stripes, a checker band and the name
+    let ch = ''; for (let i = 0; i < 39; i++) for (let r = 0; r < 2; r++) ch += `<rect x="${34 + i * 4}" y="${90 + r * 4}" width="4" height="4" fill="${(i + r) % 2 ? '#fff' : '#111'}"/>`;
+    d = `<rect x="34" y="60" width="156" height="4" fill="#f5f5f5"/><rect x="34" y="67" width="156" height="2" fill="#f5f5f5"/>` + ch + `<text x="110" y="84" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="13" fill="#f5f5f5" stroke="#111" stroke-width="2.5" paint-order="stroke" letter-spacing="1">RUMBLE ROD</text>`;
+  }
   else if (t.deco === 'tow') {   // black and white checker stripe and the name
     let ch = ''; for (let i = 0; i < 39; i++) for (let r = 0; r < 2; r++) ch += `<rect x="${34 + i * 4}" y="${66 + r * 4}" width="4" height="4" fill="${(i + r) % 2 ? '#fff' : '#111'}"/>`;
     d = ch + `<text x="110" y="92" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="13" fill="#111" stroke="#fff" stroke-width="2.5" paint-order="stroke" letter-spacing="1">BIG TOW</text>`;
@@ -929,7 +935,8 @@ const TAILGATE_STYLE = {
   backhoe: { font: '900 130px "Arial Black", sans-serif', fill: ['#1a1a1a', '#1a1a1a'], stroke: '#f2a900', plate: '#f2a900' },
   tow:     { font: '700 130px "American Typewriter", "Courier New", monospace', fill: ['#111', '#111'], stroke: '#f2c94c', plate: '#f2c94c' },
   heli:    { font: '900 130px "Arial Black", Impact, sans-serif', fill: ['#cfd6de', '#8a939e'], stroke: '#000' },
-  trex:    { font: '900 150px "Arial Black", Impact, sans-serif', fill: ['#ffd60a', '#ff8c1a'], stroke: '#7a1000' }
+  trex:    { font: '900 150px "Arial Black", Impact, sans-serif', fill: ['#ffd60a', '#ff8c1a'], stroke: '#7a1000' },
+  hotrod:  { font: 'italic 900 140px Futura, "Arial Black", sans-serif', fill: ['#ffffff', '#d9d9d9'], stroke: '#111' }
 };
 function tailgateTex(t) {
   const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256; const c = cv.getContext('2d');
@@ -1053,7 +1060,7 @@ export function buildTruck(t) {
     // double-sided so the far side shows a mirror image with the paint still facing forward
     const m = new THREE.Mesh(decoGeo, new THREE.MeshStandardMaterial({ map: decoTex, transparent: true, roughness: .4, side: THREE.DoubleSide }));
     m.position.set((dTL.x + dBR.x) / 2, BODY_Y + (dTL.y + dBR.y) / 2, side * (W / 2 + .056));
-    if ((t.deco === 'rainbow' || t.deco === 'lavender' || t.deco === 'tow' || t.deco === 'backhoe' || t.deco === 'pinkrocket' || t.deco === 'trex') && side < 0) m.rotation.y = Math.PI;   // names read the right way on both sides
+    if ((t.deco === 'rainbow' || t.deco === 'lavender' || t.deco === 'tow' || t.deco === 'backhoe' || t.deco === 'pinkrocket' || t.deco === 'trex' || t.deco === 'hotrod') && side < 0) m.rotation.y = Math.PI;   // names read the right way on both sides
     truck.add(m);
   });
 
@@ -1214,6 +1221,26 @@ export function buildTruck(t) {
     const eye = mesh(new THREE.TorusGeometry(.05, .016, 8, 14), steelT); eye.position.set(0, -drop + .02, 0); swing.add(eye);
     truck.userData.hook = { g: swing, a: 0, v: 0, b: 0, bv: 0, sp: 0 };
     const plate = mesh(new THREE.BoxGeometry(.12, .22, W - .4), steelT); plate.position.set(P(16, 0).x, BODY_Y + P(0, 108).y, 0); truck.add(plate);   // wheel-lift bar, down under the tailgate
+  }
+  if (t.deco === 'hotrod') {
+    // Rumble Rod's engine pokes up through the hood: black block, a big ribbed chrome blower, a black scoop with two intakes,
+    // and chrome header pipes curling out each side
+    const chromeH = std('#e4e4e4', { metalness: .95, roughness: .15 }), blackH = std('#151515', { metalness: .4, roughness: .45 });
+    const hx = P(204, 0).x, hoodTop = BODY_Y + P(0, 54).y;
+    const block = mesh(new THREE.BoxGeometry(.6, .3, .9), blackH); block.position.set(hx, hoodTop + .13, 0); truck.add(block);
+    [.24, -.24].forEach(z => { const vc = mesh(new THREE.BoxGeometry(.56, .1, .22), chromeH); vc.position.set(hx, hoodTop + .3, z); truck.add(vc); });   // chrome valve covers
+    const blower = mesh(new THREE.BoxGeometry(.56, .36, .48), chromeH); blower.position.set(hx, hoodTop + .5, 0); truck.add(blower);
+    for (let k = -2; k <= 2; k++) { const rib = mesh(new THREE.BoxGeometry(.58, .035, .035), chromeH); rib.position.set(hx, hoodTop + .5, k * .095); rib.rotation.x = Math.PI / 4; truck.add(rib); }
+    const pulley = mesh(new THREE.CylinderGeometry(.11, .11, .05, 20), chromeH); pulley.rotation.z = Math.PI / 2; pulley.position.set(hx + .31, hoodTop + .45, 0); truck.add(pulley);
+    const scoop = mesh(new THREE.BoxGeometry(.46, .26, .56), bodyMat); scoop.position.set(hx - .02, hoodTop + .8, 0); truck.add(scoop);
+    [.12, -.12].forEach(z => { const mouth = mesh(new THREE.BoxGeometry(.03, .16, .2), blackH, false); mouth.position.set(hx + .22, hoodTop + .8, z); truck.add(mouth); });
+    [1, -1].forEach(sd => {
+      for (let k = 0; k < 3; k++) {   // three header pipes per side: out of the block, bent down and back
+        const x = hx - .2 + k * .18, z0 = sd * .44;
+        const c = new THREE.CatmullRomCurve3([new THREE.Vector3(x, hoodTop + .12, z0), new THREE.Vector3(x - .03, hoodTop + .1, sd * (W / 2 + .1)), new THREE.Vector3(x - .12, hoodTop - .2, sd * (W / 2 + .16)), new THREE.Vector3(x - .2, hoodTop - .45, sd * (W / 2 + .14))]);
+        truck.add(mesh(new THREE.TubeGeometry(c, 16, .045, 8), chromeH));
+      }
+    });
   }
   // exhaust stacks
   [1, -1].forEach(side => {
