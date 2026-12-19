@@ -1017,7 +1017,7 @@ function hotrodBody(truck, t) {
   [.42, -.42].forEach(z => {
     tube(V(gx - .05, eb + .3, z * .75), V(gx + .02, eb + .55, z * 1.25), .03, chrome);
     const lamp = mesh(new THREE.CylinderGeometry(.13, .1, .16, 18), chrome); lamp.rotation.z = Math.PI / 2; lamp.position.set(gx + .05, eb + .6, z * 1.3); truck.add(lamp);
-    const lens = mesh(new THREE.CircleGeometry(.11, 18), std('#fff6c8', { emissive: '#ffe48a', emissiveIntensity: 1.2 }), false); lens.rotation.y = Math.PI / 2; lens.position.set(gx + .135, eb + .6, z * 1.3); truck.add(lens);
+    const lens = mesh(new THREE.CircleGeometry(.11, 18), std('#e00000', { emissive: '#c00000', emissiveIntensity: .9 }), false); lens.rotation.y = Math.PI / 2; lens.position.set(gx + .135, eb + .6, z * 1.3); truck.add(lens);
   });
   const fireTips = []; truck.userData.fireTips = fireTips;
   // chrome headers: four short pipes out of each side of the block, sweeping back into a collector pipe
