@@ -98,12 +98,18 @@ h1{font:700 28px/1.2 "Archivo",system-ui,sans-serif;margin:0;color:var(--gold)}
     <a class="it" data-p="player-tracker.html"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></svg><div><div class="t">Testing</div><div class="s">Back end: test tables and chairs</div></div><span class="go">&rsaquo;</span></a>
     <a class="it" data-p="test-logins.html"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><div><div class="t">Test logins</div><div class="s">Test players' usernames and passwords</div></div><span class="go">&rsaquo;</span></a>
   </div></section>
+  <!-- Simulation (bottom of the hub): turn each casino's test simulation on or off, and its casino profile -->
+  <section class="card"><div class="grp">Simulation</div>
+  <div id="simSw" style="display:grid;gap:8px"></div>
+  <a class="btn" data-p="casino-sim.html" data-h="profile" style="display:inline-block;margin-top:10px;color:var(--gold);border:1px solid var(--gold);border-radius:999px;padding:6px 12px;text-decoration:none;font-weight:700;font-size:14px">Casino profile &rsaquo;</a>
+  </section>
   </div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
-import { CASINO } from "./pt-people.js";   // also puts the casino name under the title
+import { CASINO, CASINOS } from "./pt-people.js";   // also puts the casino name under the title
+import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 const app = initializeApp({
   apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg",
   authDomain: "khean-estimator-78f3e.firebaseapp.com",
@@ -124,6 +130,18 @@ document.querySelectorAll("[data-win]").forEach(a => a.addEventListener("click",
 function fitHub() { const w = document.querySelector(".wrap"); w.style.zoom = "";
   if (innerWidth < 760) return; const h = w.scrollHeight + 20, z = Math.min(1, innerHeight / h); if (z < 1) w.style.zoom = z.toFixed(3); }
 addEventListener("resize", fitHub); setTimeout(fitHub, 50); setTimeout(fitHub, 600);
+/* Simulation switches: one per casino (the same On / Off as the Casino Simulator page: playerTracker simlock). */
+const simDb = getFirestore(app), simOff = {};
+const lockRef = k => doc(simDb, "playerTracker", k === "edh" ? "simlock" : k + "_simlock");
+function drawSim() {
+  document.getElementById("simSw").innerHTML = Object.entries(CASINOS).map(([k, nm]) => { const on = !simOff[k];
+    return `<div style="display:flex;align-items:center;gap:10px"><span style="flex:1;font-weight:600">${nm}</span><button type="button" data-sim="${k}" style="min-width:64px;border-radius:999px;padding:6px 12px;font:700 14px system-ui,sans-serif;cursor:pointer;border:1px solid ${on ? "#4ade80" : "rgba(255,255,255,.3)"};background:${on ? "rgba(74,222,128,.18)" : "none"};color:${on ? "#4ade80" : "rgba(255,255,255,.6)"}">${on ? "On" : "Off"}</button></div>`; }).join("");
+  fitHub();
+}
+Object.keys(CASINOS).forEach(k => onSnapshot(lockRef(k), s => { simOff[k] = !!(s.exists() && s.data().off); drawSim(); }, () => {}));
+document.getElementById("simSw").addEventListener("click", e => { const b = e.target.closest("[data-sim]"); if (!b) return; const k = b.dataset.sim;
+  simOff[k] = !simOff[k]; drawSim(); setDoc(lockRef(k), { off: simOff[k] }, { merge: true }).catch(() => {}); });
+drawSim();
 /* Page lock: staff only. */
 onAuthStateChanged(getAuth(app), u => {
   /* No login for now (Player Tracker is open to anyone with the link while testing). */
