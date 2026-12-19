@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121808;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121809;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -371,11 +371,14 @@ export function startSim(dbIn, onStatus) {
       open[n] = { ...(open[n] || {}), open: false }; setDoc(R("tables"), { [n]: open[n] }, { merge: true }).catch(fail);
     }
     function tourneyTick(now, T) {
-      if (CASINO === "parkwest") { Object.keys(T).filter(n => T[n].tourney).forEach(n => {
-        if ((tablelist[n] || {}).variant === "Tournament") giveBack(n);
-        else { tablelist[n] = { ...(tablelist[n] || {}) }; delete tablelist[n].simTourney; setDoc(R("tablelist"), { [n]: { simTourney: deleteField(), prevVariant: deleteField(), prevStakes: deleteField() } }, { merge: true }).catch(fail); T[n].tourney = false; } }); return; }   // Cordova runs no tournaments: any table the test tournament took goes back to its game
+      /* Each casino runs only the tournaments on its own schedule. The made-up daily test tournament is EDH's only; one that
+         got made at another casino is taken off, and any table it took goes back to its game. */
+      if (CASINO !== "edh" && tours.simdaily) { delete tours.simdaily; setDoc(R("tournaments"), { simdaily: deleteField() }, { merge: true }).catch(fail); }
+      if (CASINO !== "edh") Object.keys(T).filter(n => (tablelist[n] || {}).simTourney && (tablelist[n] || {}).variant !== "Tournament").forEach(n => {
+        tablelist[n] = { ...(tablelist[n] || {}) }; delete tablelist[n].simTourney; T[n].tourney = false;
+        setDoc(R("tablelist"), { [n]: { simTourney: deleteField(), prevVariant: deleteField(), prevStakes: deleteField() } }, { merge: true }).catch(fail); });
       let k = todayKey();
-      if (!k && !Object.values(tours).some(t => t && t.sim)) {   // no day tournament at all: make a daily one
+      if (!k && CASINO === "edh" && !Object.values(tours).some(t => t && t.sim)) {   // no day tournament at all: make a daily one (EDH only)
         const id = "simdaily", t = { name: "Noon Daily (test)", date: isoOf(new Date()), time: "12:00", game: "No-Limit Hold'em", buyIn: 100, fee: 20, stack: 20000, level: 20, max: 30, repeat: { type: "daily", days: [] }, sim: true, at: now };
         tours[id] = t; setDoc(R("tournaments"), { [id]: t }, { merge: true }).catch(fail); k = todayKey();
       }
