@@ -1107,7 +1107,7 @@ function hotrodBody(truck, t) {
       [[14, 42], [14, 58], [86, 42], [86, 58]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="8" fill="#f5f5f0" stroke="#000" stroke-width="3"/>`).join('') + `<rect x="16" y="46" width="68" height="8" fill="#f5f5f0"/></g>`;
     const tex = svgTexture(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256">${bone(45)}${bone(-45)}</svg>`, 256, 256);
     const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: .4, depthWrite: false }), sz = .52;
-    [1, -1].forEach(sd => { const d = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz), mat); d.position.set(cx0 + .78, cy + .3, sd * (cw / 2 + .068)); if (sd < 0) d.rotation.y = Math.PI; d.renderOrder = 2; truck.add(d); });
+    [1, -1].forEach(sd => { const d = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz), mat); d.position.set(cx0 + .98, cy + .3, sd * (cw / 2 + .068)); if (sd < 0) d.rotation.y = Math.PI; d.renderOrder = 2; truck.add(d); });
     const ring = (txt, path, size) => [[6, '#1a1a1a'], [3, '#d62828'], [0, '#ffffff']].map(([d, c]) => `<text font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="${size}" fill="${c}" text-anchor="middle" transform="translate(${d * .5} ${d * .5})"><textPath href="#${path}" startOffset="50%">${txt}</textPath></text>`).join('');
     const logo = svgTexture(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="512" height="512"><defs><path id="up" d="M 28 100 A 72 72 0 0 1 172 100"/><path id="dn" d="M 18 100 A 82 82 0 0 0 182 100"/></defs>` +
       ring("WHISTLER'S", 'up', 24) + ring('MONSTER TRUCKS', 'dn', 19) + `<g transform="translate(55 55) scale(.9)">${bone(45)}${bone(-45)}</g></svg>`, 512, 512);   // the game's logo lettering (white, red and black shadow) around the crossbones
@@ -1115,7 +1115,7 @@ function hotrodBody(truck, t) {
   // a tall black box on the very back (fuel cell), and a roll bar behind the seat
   box(.4, .9, 1.15, black, X0 + .12, y0 + .5, 0);
   { // a big decorated, lit-up Christmas tree just sitting in the back, leaning over (not strapped, so hard hits can knock it out)
-    const tg = new THREE.Group(); tg.position.set(X0 + .02, y0 + .9, .05); tg.scale.setScalar(1.7); tg.rotation.set(.42, 0, 1.05); truck.add(tg); truck.userData.xmasTree = tg;   // a big tree laid in the back, leaning to his right with its top hanging off the tail, like one just brought home from the lot; it can get knocked loose in a race (see the game)
+    const tg = new THREE.Group(); tg.position.set(X0 + .12, y0 + .92, .05); tg.scale.setScalar(1.45); tg.rotation.set(.28, 0, .06); truck.add(tg); truck.userData.xmasTree = tg;   // a big tree standing up in the back, leaning a little to his right; it can get knocked loose in a race (see the game)
     // a full, bushy tree: five layers of drooping branches, gold garland spiralling down, glowing lights, ornaments and a big star
     const green = std('#1b6b2e', { roughness: .85, flatShading: true }), dark = std('#124d20', { roughness: .9, flatShading: true });
     const trunk = mesh(new THREE.CylinderGeometry(.06, .08, .16, 8), std('#5a3a1e')); trunk.position.y = .08; tg.add(trunk);
@@ -1125,7 +1125,7 @@ function hotrodBody(truck, t) {
         const su = truck.userData.susp, sv = su ? su.vF + su.vR : 0, jolt = sv - S.last; S.last = sv;
         if (jolt > .3) S.v += Math.min(2.5, jolt * .2) * (S.v < 0 ? -1 : 1);            // a bump (or a landing) kicks it further the way it's already rocking
         S.v += (-28 * S.a - 1.2 * S.v) * dt; S.a = Math.max(-.45, Math.min(.45, S.a + S.v * dt));   // springy, lightly damped: rocks a few times
-        tg.rotation.x = baseX + S.a; };
+        tg.rotation.x = (tg.userData.leanX ?? baseX) + S.a; };   // leanX grows as the tree works loose (see the game)
     }
     const tiers = [[.46, .4, .3], [.39, .38, .5], [.31, .34, .7], [.23, .3, .88], [.14, .26, 1.04]];
     tiers.forEach(([r, h, y], i) => { const g = new THREE.ConeGeometry(r, h, 14, 2), pos = g.attributes.position;

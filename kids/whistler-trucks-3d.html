@@ -281,7 +281,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { dinoCorner } from "./dino.js?v=4";
 import { makeSidelines } from "./sidelines.js?v=1";
 import { zayZayFan } from "./zay-zay3d.js?v=1";
-import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=97";
+import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=99";
 import { makeFlipper, BUILDS, COURSE, ground as flipGround } from "./flip-physics.js?v=13";
 import { bakeFrame } from "./bake.js?v=1";
 const ALL = [...TRUCKS, BIG_TOW];   // Big Tow is pickable here too (last one)
@@ -1226,8 +1226,8 @@ function hurt(r, i, amt) {
 function treeKnock(r, amt) {
   const tree = r.truck.userData.xmasTree; if (!tree || !tree.visible) return;
   r.treeHits = (r.treeHits || 0) + amt;
-  if (!tree.userData.home) tree.userData.home = { p: tree.position.clone(), z: tree.rotation.z };
-  const loose = Math.min(1, r.treeHits / 45); tree.position.x = tree.userData.home.p.x - loose * .35; tree.rotation.z = tree.userData.home.z + loose * .25;   // every jolt works it a little further out the back
+  if (!tree.userData.home) tree.userData.home = { p: tree.position.clone(), z: tree.rotation.z, x: tree.rotation.x };
+  const loose = Math.min(1, r.treeHits / 45), H = tree.userData.home; tree.position.z = H.p.z + loose * .35; tree.userData.leanX = H.x + loose * .45;   // every jolt leans it further over the right side, slowly working it out
   if (r.treeHits < 45 || Math.random() > .25) return;   // it takes a good beating (several hard landings and crashes) before it can pop out
   r.truck.updateMatrixWorld(true);
   const m = tree.clone(); tree.getWorldPosition(m.position); tree.getWorldQuaternion(m.quaternion); scene.add(m);
@@ -1237,8 +1237,8 @@ function treeKnock(r, amt) {
   tree.visible = false; thud(.6);
   const down = race.loose.filter(L => L.kind === 'tree'); if (down.length > 3) { const old = down[0]; scene.remove(old.m); race.loose.splice(race.loose.indexOf(old), 1); }   // at most 3 trees lying on the track
   const thisRace = race;   // a fresh tree pops back on the back a few seconds later (same race only)
-  setTimeout(() => { if (race === thisRace && !tree.visible) { tree.visible = true; r.treeHits = 0; if (tree.userData.home) { tree.position.copy(tree.userData.home.p); tree.rotation.z = tree.userData.home.z; } tree.scale.setScalar(.01);
-    const t0 = performance.now(), grow = () => { const k = Math.min(1, (performance.now() - t0) / 400); tree.scale.setScalar((.01 + k * .99) * 1.7); if (k < 1) requestAnimationFrame(grow); }; grow(); } }, 5000);
+  setTimeout(() => { if (race === thisRace && !tree.visible) { tree.visible = true; r.treeHits = 0; if (tree.userData.home) { tree.position.copy(tree.userData.home.p); tree.rotation.z = tree.userData.home.z; tree.userData.leanX = tree.userData.home.x; } tree.scale.setScalar(.01);
+    const t0 = performance.now(), grow = () => { const k = Math.min(1, (performance.now() - t0) / 400); tree.scale.setScalar((.01 + k * .99) * 1.45); if (k < 1) requestAnimationFrame(grow); }; grow(); } }, 5000);
 }
 // Bone Crusher with his nitro on: whoever he slams loses a wheel and skids into a roll (5-lap races only)
 function boneHit(hitter, victim, i) {
@@ -1258,7 +1258,7 @@ function popWheel(r, i) {
 function looseStep(dt) {
   for (let k = race.loose.length - 1; k >= 0; k--) {
     const L = race.loose[k], m = L.m; L.life -= dt;
-    if (L.kind === 'tree') { treeStep(L, dt); if (L.life < .5) m.scale.setScalar(1.7 * Math.max(.01, L.life / .5)); if (L.life <= 0) { scene.remove(m); race.loose.splice(k, 1); } continue; }   // 10 seconds on the track, then it shrinks away
+    if (L.kind === 'tree') { treeStep(L, dt); if (L.life < .5) m.scale.setScalar(1.45 * Math.max(.01, L.life / .5)); if (L.life <= 0) { scene.remove(m); race.loose.splice(k, 1); } continue; }   // 10 seconds on the track, then it shrinks away
     L.vy -= G_RACE * dt; m.position.x += L.vx * dt; m.position.y += L.vy * dt; m.position.z += L.vz * dt;
     const rr = L.r || TIRE_R;
     if (m.position.y < rr) { m.position.y = rr; if (L.vy < -2) { L.vy = -L.vy * .45; thud(); } else L.vy = 0; L.vx *= .985; L.vz *= .985; }
@@ -1452,7 +1452,7 @@ function raceStep(dt) {
         if (k >= 1) {
           if (!f.down) { f.down = 1; thud(); suspKick(r.truck, 4); }
           r.flip = null; r.truck.visible = true; r.cool = 0; r.v = 0; r.lat = r.latT = r.d; r.latV = 0;
-          r.hp = [100, 100, 100, 100]; r.truck.userData.wheels.forEach(w => w.visible = true); r.treeHits = 0; { const xt = r.truck.userData.xmasTree; if (xt) { xt.visible = true; if (xt.userData.home) { xt.position.copy(xt.userData.home.p); xt.rotation.z = xt.userData.home.z; } } }
+          r.hp = [100, 100, 100, 100]; r.truck.userData.wheels.forEach(w => w.visible = true); r.treeHits = 0; { const xt = r.truck.userData.xmasTree; if (xt) { xt.visible = true; if (xt.userData.home) { xt.position.copy(xt.userData.home.p); xt.rotation.z = xt.userData.home.z; xt.userData.leanX = xt.userData.home.x; } } }
         }
       }
       if (r.flip) {
@@ -1722,7 +1722,7 @@ function endRace() {
   race.loose.forEach(L => scene.remove(L.m)); pyroClear(); if (snow) { scene.remove(snow.pts); document.getElementById('raceSnow').classList.remove('on'); }   // snow stops when the race ends
   Object.values(smokes).forEach(s => s.clear());   // race trucks' smoke/sparkles would otherwise hang in the air over the stands
   debris.forEach(d => scene.remove(d.m)); debris.length = 0;
-  race.racers.forEach(r => { r.truck.visible = true; r.truck.userData.wheels.forEach(w => w.visible = true); r.treeHits = 0; { const xt = r.truck.userData.xmasTree; if (xt) { xt.visible = true; if (xt.userData.home) { xt.position.copy(xt.userData.home.p); xt.rotation.z = xt.userData.home.z; } } } });
+  race.racers.forEach(r => { r.truck.visible = true; r.truck.userData.wheels.forEach(w => w.visible = true); r.treeHits = 0; { const xt = r.truck.userData.xmasTree; if (xt) { xt.visible = true; if (xt.userData.home) { xt.position.copy(xt.userData.home.p); xt.rotation.z = xt.userData.home.z; xt.userData.leanX = xt.userData.home.x; } } } });
   race.racers.forEach(r => { r.truck.remove(r.flame); r.truck.rotation.order = 'XYZ'; scene.remove(r.truck); });
   ctl.maxDistance = 30; scene.remove(race.carSet); scene.remove(marks); scene.fog.near = 60; scene.fog.far = 170;
   scene.remove(ovalSet); ring.visible = true; ground.visible = true;
