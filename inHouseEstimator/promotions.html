@@ -164,7 +164,7 @@ const liveMs = p => (p.totalMs || 0) + (p.status === "seated" && p.since && !p.t
 const fmtHrs = ms => { const m = Math.floor(ms / 60000); return Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
 
 /* Hourly money a player has earned today on an hourly promo's games. */
-const hourlyAmt = (c, v) => { const p = state[c]; if (!p || !(v.games || []).includes(tableGame(p.table || 1))) return 0; return Math.floor(liveMs(p) / 3600000 * (+v.amount || 0) * 100) / 100; };
+const hourlyAmt = (c, v) => { const p = state[c]; if (!p || !(v.games || []).includes(tableGame(p.table || 1))) return 0; return Math.floor(liveMs(p) / 3600000) * Math.floor(+v.amount || 0); };   // poker players are paid by the dollar: full hours, whole dollars
 const isMatch = v => /match/i.test(v.name || "");
 function drawReady() {
   /* Logged in = seated (on break counts) at this casino, with at least one promo waiting. */
@@ -201,7 +201,7 @@ function draw() {
   /* Hourly promos get a $ per hour box right on the row; don't redraw the list while it's being typed in. */
   if (!$("pList").contains(document.activeElement)) $("pList").innerHTML = P.length ? P.map(([id, v]) => `<div class="row"><div class="nm"><b>${esc(v.name)}</b>
       <span>${v.type === "hourly" ? (v.games && v.games.length ? v.games.map(esc).join(", ") : "pick games") : v.amount ? money(+v.amount) : ""}</span>${v.desc ? `<span style="color:rgba(255,255,255,.55)">${esc(v.desc)}</span>` : ""}</div>
-      ${v.type === "hourly" ? `<label class="amt" style="display:flex;align-items:center;gap:4px">$<input data-rate="${esc(id)}" inputmode="decimal" value="${+v.amount || 0}" style="width:64px;padding:6px 8px" title="Dollars per hour">/hr</label>` : ""}
+      ${v.type === "hourly" ? `<label class="amt" style="display:flex;align-items:center;gap:4px">$<input data-rate="${esc(id)}" inputmode="numeric" value="${+v.amount || 0}" style="width:64px;padding:6px 8px" title="Dollars per hour">/hr</label>` : ""}
       <span class="tag ${esc(v.type)}">${TYPE[v.type] || "Other"}</span><button class="x" data-pdel="${esc(id)}" title="Delete">&times;</button></div>`).join("")
     : `<div class="empty">No promotions yet. Add one below.</div>`;
   /* Give: promotion picker */
@@ -220,7 +220,7 @@ function draw() {
     const rows = Object.entries(state).filter(([c, p]) => isPlayer(c) && p && liveMs(p) > 0 && games.has(tableGame(p.table || 1)))
       .map(([c, p]) => ({ c, ms: liveMs(p), g: tableGame(p.table || 1), t: p.table || 1 })).sort((a, b) => b.ms - a.ms);
     return `<div class="lbl" style="margin-top:6px">${esc(v.name)}</div>` + (rows.length ? rows.map(r => {
-      const amt = Math.floor(r.ms / 3600000 * rate * 100) / 100;
+      const amt = Math.floor(r.ms / 3600000) * Math.floor(rate);   // whole dollars, like it's paid
       return `<div class="row"><div class="nm"><b>${esc(nameOf(r.c))}</b><span>${esc(tLbl(r.t))} &middot; ${esc(r.g)} &middot; ${fmtHrs(r.ms)}</span></div>
         <span class="amt">${money(amt)}</span><span class="hint">Paid automatically</span></div>`;
     }).join("") : `<div class="empty">Nobody has hours today on ${esc([...games].join(", ") || "its games")}.</div>`);
@@ -299,7 +299,7 @@ $("nAdd").onclick = () => {
   const games = [...$("nGames").querySelectorAll("input:checked")].map(i => i.value);
   if (!name) { $("nName").focus(); return; }
   if (type === "hourly" && (!amount || !games.length)) { $("nHint").textContent = "Hourly money needs an amount per hour and at least one game."; return; }
-  $("nHint").textContent = ""; addPromo(name, type, amount, type === "hourly" ? games : []);
+  $("nHint").textContent = ""; addPromo(name, type, type === "hourly" ? Math.floor(amount) : amount, type === "hourly" ? games : []);   // hourly: whole dollars an hour
   $("nName").value = $("nAmt").value = ""; $("nGames").querySelectorAll("input").forEach(i => i.checked = false);
 };
 document.addEventListener("click", e => {
@@ -335,7 +335,7 @@ document.addEventListener("click", e => {
 /* Change an hourly promo's $ per hour (saves when you leave the box or press Enter). */
 document.addEventListener("change", e => {
   const r = e.target.closest("[data-rate]"); if (!r) return;
-  const id = r.dataset.rate, amt = parseFloat(r.value.replace(/[$,]/g, ""));
+  const id = r.dataset.rate, amt = Math.floor(parseFloat(r.value.replace(/[$,]/g, "")));   // hourly rate: whole dollars
   r.blur();
   if (!promos[id] || !(amt >= 0)) { draw(); return; }
   promos[id].amount = amt; setDoc(PROMREF, { [id]: { amount: amt } }, { merge: true }).catch(fail); draw();
