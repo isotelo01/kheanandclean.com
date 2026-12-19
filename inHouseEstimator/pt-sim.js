@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121807;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121808;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -133,7 +133,7 @@ export function startSim(dbIn, onStatus) {
     const TABLES = () => { const t = {}; for (const [n, b] of Object.entries(BASE)) t[n] = { ...b };
       for (const [n, x] of Object.entries(tablelist)) { if (!x) continue; if (x.deleted) { delete t[n]; continue; }
         const seats = Array.isArray(x.seats) ? x.seats.map(Number) : (BASE[n] || {}).seats, g = x.game || (BASE[n] || {}).game;
-        if (g && seats) t[n] = { game: g, variant: x.variant || "", stakes: x.stakes || "", seats, tourney: !!x.simTourney, mustMove: !!x.mustMove, mmInto: x.mmInto ? +x.mmInto : 0 }; }
+        if (g && seats) t[n] = { game: g, variant: x.variant || "", stakes: x.stakes || "", seats: x.corpSeat ? seats.filter(st => +st !== +x.corpSeat) : seats, tourney: !!x.simTourney, mustMove: !!x.mustMove, mmInto: x.mmInto ? +x.mmInto : 0 }; }
       for (const t2 of Object.values(t)) { t2.poker = isPokerName(t2.game) || !!t2.variant; t2.gname = t2.variant ? (t2.stakes ? t2.stakes + " " : "") + t2.variant : t2.game; }
       return t; };
     const isOpen = n => !!(open[n] && open[n].open);
@@ -371,6 +371,9 @@ export function startSim(dbIn, onStatus) {
       open[n] = { ...(open[n] || {}), open: false }; setDoc(R("tables"), { [n]: open[n] }, { merge: true }).catch(fail);
     }
     function tourneyTick(now, T) {
+      if (CASINO === "parkwest") { Object.keys(T).filter(n => T[n].tourney).forEach(n => {
+        if ((tablelist[n] || {}).variant === "Tournament") giveBack(n);
+        else { tablelist[n] = { ...(tablelist[n] || {}) }; delete tablelist[n].simTourney; setDoc(R("tablelist"), { [n]: { simTourney: deleteField(), prevVariant: deleteField(), prevStakes: deleteField() } }, { merge: true }).catch(fail); T[n].tourney = false; } }); return; }   // Cordova runs no tournaments: any table the test tournament took goes back to its game
       let k = todayKey();
       if (!k && !Object.values(tours).some(t => t && t.sim)) {   // no day tournament at all: make a daily one
         const id = "simdaily", t = { name: "Noon Daily (test)", date: isoOf(new Date()), time: "12:00", game: "No-Limit Hold'em", buyIn: 100, fee: 20, stack: 20000, level: 20, max: 30, repeat: { type: "daily", days: [] }, sim: true, at: now };

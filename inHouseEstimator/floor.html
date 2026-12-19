@@ -266,7 +266,7 @@ function buildTables() {   // tables 1-5, changed by the floor's edits, plus add
     if (!t) continue;
     if (t.deleted) { delete T[n]; continue; }
     const b = BASE_TABLES[n] || {}, seats = Array.isArray(t.seats) ? t.seats : b.seats;
-    if ((t.game || b.game) && seats) T[n] = { game: t.game || b.game, seats, shape: t.shape || b.shape || "half", variant: t.variant || "", stakes: t.stakes || "", mustMove: !!t.mustMove, mmInto: t.mmInto || "", mainGame: !!t.mainGame, tourney: !!t.tourney, label: t.label || "", room: t.room || "" };
+    if ((t.game || b.game) && seats) T[n] = { game: t.game || b.game, seats, shape: t.shape || b.shape || "half", variant: t.variant || "", stakes: t.stakes || "", mustMove: !!t.mustMove, mmInto: t.mmInto || "", mainGame: !!t.mainGame, tourney: !!t.tourney, label: t.label || "", room: t.room || "", corpSeat: +t.corpSeat || 0 };
   }
   TABLES = T;
 }
@@ -284,6 +284,11 @@ function planTable(n, tb, open, bySeat, dealer, nSeated, nBreak, pos) {
   const felt = open ? pokerFelt : "#3a3f4b", rail = open ? "#0a0a0a" : "#2a2e37";   // black rail
   const chair = (x, y, cx, cy, s) => {   // small chair at (x,y), turned to face the table centre (cx,cy)
     const p = bySeat[s];
+    if (tb.corpSeat && +s === +tb.corpSeat && !p) {   // the corporation seat (third-party prop player): teal with a C
+      const rot = Math.atan2(y - cy, x - cx) * 180 / Math.PI - 90;
+      return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)})"><rect x="-8" y="-6" width="16" height="12" rx="3" fill="#14b8a6" stroke="#fff" stroke-width="1.2"/><rect x="-9" y="6" width="18" height="4" rx="2" fill="#14b8a6" stroke="#fff" stroke-width="1"/></g>`
+        + `<text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" fill="#000" font-size="10" font-weight="800" text-anchor="middle" pointer-events="none">C</text>`;
+    }
     const f = !p ? "#0b1220" : p.guest ? "#a855f7" : p.breakAt ? (Date.now() - p.breakAt > 30 * 60000 ? "#ef4444" : Date.now() - p.breakAt > 10 * 60000 ? "#facc15" : "#3b82f6") : "#E3B64A";
     const rot = Math.atan2(y - cy, x - cx) * 180 / Math.PI - 90;
     return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)})">`
@@ -589,6 +594,7 @@ function draw() {
           <span>Seat ${g.s} &middot; sitting ${ago(g.start)}</span></div></div>`).join("")}</div>` : ""}
       ${pick}
       ${mmList}
+      <div class="sec"><div class="lbl">Corporation seat (third-party prop player)</div><div class="btns" style="flex-wrap:wrap">${tb.seats.map(st => `<button class="btn ${+tb.corpSeat === +st ? "" : "ghost "}sm" data-ta="corp" data-s="${st}" style="min-width:40px${+tb.corpSeat === +st ? ";background:#14b8a6;border-color:#14b8a6;color:#000" : ""}">${st}</button>`).join("")}</div></div>
       ${moveMode ? "" : "<!--"}<div class="sec"><div class="lbl">On the floor plan &middot; ${Math.round(((q.rot || 0) % 360 + 360) % 360)}&deg; &middot; ${Math.round((q.scale || 1) * 100)}%</div>
         <div class="btns"><button class="btn ghost" data-ta="rl">&#10226; Rotate</button><button class="btn ghost" data-ta="rr">Rotate &#10227;</button>
         <button class="btn ghost" data-ta="sm">&minus; Smaller</button><button class="btn ghost" data-ta="lg">+ Bigger</button><button class="btn ghost" data-ta="reset">Reset</button></div></div>${moveMode ? "" : "-->"}`;   // only redraw when something changed, so a tap on the X or a button isn't lost mid-redraw
@@ -638,6 +644,10 @@ document.addEventListener("click", e => {
   if (ta && selT) {
     const n = selT, q = { ...(plan[n] || PLAN_DEFAULT[n]) }, a = ta.dataset.ta;
     if (a === "open") { toggleOpen(n); return; }
+    if (a === "corp") {   // tap a seat: that's the corporation seat (tap it again to clear)
+      const st = +ta.dataset.s, cur = +((list[n] || {}).corpSeat || 0), v = cur === st ? 0 : st;
+      list[n] = { ...(list[n] || {}), corpSeat: v }; setDoc(LISTREF, { [n]: { corpSeat: v ? v : deleteField() } }, { merge: true }).catch(fail);
+      buildTables(); $("tpLive")._h = ""; draw(); return; }
     if (a === "x") {   // X: if the table editor is open with changes, save them too (a mistake stops it and says why)
       const f = $("tpForm"), tb = TABLES[n];
       if (f && !f.hidden && tb && ($("eNum").value !== String(n) || $("eGame").value.trim() !== tb.game || +$("eSeats").value !== tb.seats.length)) { saveTableEdit(n); return; }
@@ -646,7 +656,7 @@ document.addEventListener("click", e => {
     if (a === "save") { saveTableEdit(n); return; }
     if (a === "del") {
       const seated = Object.values(state).filter(p => p && p.status === "seated" && (p.table || 1) === n).length;
-      if (!confirm("Delete table " + n + " (" + TABLES[n].game + ")?" + (seated ? " " + seated + " still logged in there." : ""))) return;
+      if (!confirm("Delete " + tLbl(n) + " (" + TABLES[n].game + ")?" + (seated ? " " + seated + " still logged in there." : ""))) return;
       list[n] = BASE_TABLES[n] ? { deleted: true } : null;
       setDoc(LISTREF, { [n]: BASE_TABLES[n] ? { deleted: true } : deleteField() }, { merge: true }).catch(fail);
       setDoc(PLANREF, { [n]: deleteField() }, { merge: true }).catch(fail);
@@ -706,13 +716,13 @@ function toggleOpen(n) {
   const open = !(tables[n] && tables[n].open), now = Date.now(), upd = {};
   /* Opening a table that was closed in the last 40 minutes: offer to put it back the way it was. */
   if (open && closeSnap[n] && now - closeSnap[n].at < 40 * 60000) {
-    if (confirm("Restore Table " + n + " the way it was?")) { restoreTable(n, confirm("Keep the players and the dealer?\n\nOK = keep them   ·   Cancel = clear them (open it empty)")); return; }
+    if (confirm("Restore " + tLbl(n) + " the way it was?")) { restoreTable(n, confirm("Keep the players and the dealer?\n\nOK = keep them   ·   Cancel = clear them (open it empty)")); return; }
     delete closeSnap[n]; setDoc(SNAPREF, { [n]: deleteField() }, { merge: true }).catch(fail);   // no: open it fresh
   }
   if (open && +fset.maxOpen > 0 && openCount() >= +fset.maxOpen) { alert("Max open tables reached (" + fset.maxOpen + "). Close a table first, or raise the max."); return; }   // the casino's table max
   if (!open && TABLES[n] && TABLES[n].tourney) { alert("Can't close a tournament table. The tournament director gives it back on Live Control."); return; }   // the TD's table, not the floor's
   if (!open) {   // closing: ask first, and keep a copy so it can be restored
-    if (!confirm("Close Table " + n + "?")) return;
+    if (!confirm("Close " + tLbl(n) + "?")) return;
     const snapP = {}, snapG = {};
     for (const [c, p] of Object.entries(state)) if (p && p.status === "seated" && (p.table || 1) === n) snapP[c] = { ...p };
     for (const [id, g] of Object.entries(guests)) if (g && !g.end && +g.t === +n) snapG[id] = { ...g };
@@ -1052,7 +1062,7 @@ $("plan").addEventListener("mousemove", e => {
   const g = e.target.closest && e.target.closest(".ptbl");
   if (!g || moveMode || planDrag) { hoverTip.hidden = true; return; }
   const n = +g.dataset.tbl, flash = FLASH.some(k => callsAt(n, k).length), open = !!(tables[n] && tables[n].open);
-  hoverTip.textContent = flash ? "Tap to clear the call" : e.target.closest("[data-felt]") ? (open ? "Tap to close Table " + n : "Tap to open Table " + n) : "Tap for Table " + n + "'s menu";
+  hoverTip.textContent = flash ? "Tap to clear the call" : e.target.closest("[data-felt]") ? (open ? "Tap to close " + tLbl(n) : "Tap to open " + tLbl(n)) : "Tap for " + tLbl(n) + "'s menu";
   hoverTip.hidden = false; hoverTip.style.left = e.clientX + 14 + "px"; hoverTip.style.top = e.clientY + 14 + "px";
 });
 $("plan").addEventListener("mouseleave", () => { hoverTip.hidden = true; });
