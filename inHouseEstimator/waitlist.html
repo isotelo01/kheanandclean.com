@@ -663,7 +663,7 @@ $("dAdd").onclick = () => {
 };
 /* Coming on shift: dealers due in the next 1.5 hours who aren't here yet, with a countdown; late ones (shift
    started, not in) in red. Top of the rotation box, from the Dealer Schedule. */
-let dSched = {};
+let dSched = {}, comeSug = {};   // comeSug: coming dealer -> the dealer they're suggested to push out
 function drawComing() {
   const now = new Date(), wd = (now.getDay() + 6) % 7, mon = new Date(now); mon.setDate(now.getDate() - wd);
   const iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), today = iso(now), out = [];
@@ -673,12 +673,12 @@ function drawComing() {
     const [h, m] = sh.start.split(":").map(Number), st = new Date(now); st.setHours(h, m, 0, 0);
     const mins = Math.round((st - now) / 60000);
     if (mins > 90 || mins < -60) continue;   // due within 1.5 hours, or up to an hour late
-    out.push({ mins, h: `<div style="display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:2px 0"><span>${esc(dName(num))}</span><b style="color:${mins < 0 ? "#f87171" : "#facc15"}">${mins < 0 ? "late " + (-mins) + " min" : mins === 0 ? "now" : "in " + (mins >= 60 ? Math.floor(mins / 60) + "h " + (mins % 60) + "m" : mins + " min")}</b></div>` });
+    out.push({ num, mins, h: `<div style="display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:2px 0"><button class="mini" data-dcome="${esc(num)}" data-tip="Tap to put them on a table" style="width:auto;padding:0 8px;font-size:14px">${esc(dName(num))}</button><b style="color:${mins < 0 ? "#f87171" : "#facc15"}">${mins < 0 ? "late " + (-mins) + " min" : mins === 0 ? "now" : "in " + (mins >= 60 ? Math.floor(mins / 60) + "h " + (mins % 60) + "m" : mins + " min")}</b></div>` });
   }
   /* Who each one pushes out: the first one in pushes the dealer here the longest, the next one the next longest...
      and takes that dealer's spot in the rotation. */
   const pushOrder = rot.filter(d => (state[d] || {}).inAt).sort((a, b) => (state[a].inAt - state[b].inAt) || (a < b ? -1 : 1));
-  out.sort((a, b) => a.mins - b.mins).forEach((o, i) => { const d = pushOrder[i]; if (!d) return;
+  comeSug = {}; out.sort((a, b) => a.mins - b.mins).forEach((o, i) => { const d = pushOrder[i]; if (!d) return; comeSug[o.num] = d;
     o.h += `<div style="font-size:12px;color:var(--muted);padding:0 0 3px">Suggest: push out <b style="color:#f97316">${esc(dName(d))}</b> (here ${hereTxt(d) || "0:00"}) &middot; takes spot ${rot.indexOf(d) + 1} in the rotation</div>`; });
   const el = $("dComing"), h = out.length ? `<div style="border:1px solid rgba(250,204,21,.45);border-radius:10px;padding:6px 10px"><div class="wlbl" style="margin:0 0 2px">Coming on shift</div>${out.map(o => o.h).join("")}</div>` : "";
   if (el._h !== h) { el._h = h; el.innerHTML = h; }
@@ -1018,6 +1018,18 @@ function openSeatPlayer(wid) {
     : `<div class="empty">No open table is running ${esc(name)}.</div>`;
   $("seatModal").hidden = false;
 }
+/* Coming on shift: tap a dealer to put them on any open table. The suggested table (the one the dealer here the longest is on)
+   is marked. A table that already has a dealer: the new one takes that dealer's spot in the rotation and that dealer goes home. */
+function openSeatComing(d) {
+  seatFor = { kind: "coming", d };
+  const sug = comeSug[d], sugT = sug ? dTable(sug) : 0, T = allTables().filter(n => tables[n] && tables[n].open);
+  $("smTitle").textContent = "Put " + dName(d) + " on a table";
+  $("smBody").innerHTML = T.length ? (sug ? `<div class="hint" style="margin:0 0 6px">Suggested: push out ${esc(dName(sug))}${sugT ? " on " + esc(tLbl(sugT)) : ""} (here the longest). It's just a suggestion: tap any table.</div>` : "")
+    + `<div class="sgrid">${T.map(n => { const cur = Object.keys(DEALERS).find(x => dTable(x) === +n);
+      return `<button data-cpick="${esc(n)}"${+n === sugT ? ' style="border-color:#f97316;background:rgba(249,115,22,.22)"' : ""}>${esc((tlist[n] && tlist[n].label) || "T" + n)}${cur ? `<span>${esc(dName(cur))}</span>` : ""}</button>`; }).join("")}</div>`
+    : `<div class="empty">No tables are open.</div>`;
+  $("seatModal").hidden = false;
+}
 function openSeatDealer(d) {
   seatFor = { kind: "dealer", d };
   const T = allTables().filter(n => tables[n] && tables[n].open);
@@ -1042,6 +1054,19 @@ $("smBody").addEventListener("click", e => {
     delete wait[seatFor.wid]; setDoc(WAITREF, { [seatFor.wid]: deleteField() }, { merge: true }).catch(fail);
     closeSeat(); draw(); return;
   }
+  const cp = e.target.closest("[data-cpick]");
+  if (cp && seatFor && seatFor.kind === "coming") {
+    const n = +cp.dataset.cpick, d = seatFor.d, now = Date.now(), upd = {}, td = new Date(now - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+    const old = Object.keys(DEALERS).find(x => x !== d && dTable(x) === n), i = old ? rot.indexOf(old) : -1;
+    if (old && !confirm(dName(d) + " takes " + tLbl(n) + " and " + dName(old) + "'s spot in the rotation. Send " + dName(old) + " home?" + (hereTxt(old) ? " (here " + hereTxt(old) + ")" : ""))) return;
+    if (old) { const p = state[old] || {}, tot = (p.totalMs || 0) + (p.status === "seated" && p.since ? now - p.since : 0);
+      state[old] = { ...p, status: "out", seat: null, since: null, breakAt: null, redBrk: null, totalMs: tot, offDay: td }; upd[old] = state[old];
+      logEvent(old, "Off (pushed out by " + dName(d) + ")" + (hereTxt(old, now) ? ", here " + hereTxt(old, now) : "")); }
+    rot = rot.filter(x => x !== d); if (i >= 0) rot.splice(rot.indexOf(old), 1, d); else rot.push(d);   // takes the old dealer's rotation spot, or goes on the end
+    state[d] = { ...(state[d] || {}), status: "seated", seat: 0, table: n, since: now, breakAt: null, inAt: now, handAdd: td }; upd[d] = state[d];
+    setDoc(REF, upd, { merge: true }).catch(fail); logEvent(d, "Dealing table " + n + " (came on shift)");
+    saveRot(); closeSeat(); draw(); drawDealers(); return;
+  }
   if (dp && seatFor && seatFor.kind === "dealer") {
     const n = +dp.dataset.dpick, d = seatFor.d, upd = {};
     for (const x of Object.keys(DEALERS)) if (x !== d && dTable(x) === n) { state[x] = { ...state[x], status: "out", since: null }; upd[x] = state[x]; logEvent(x, "Off table " + n + " (dealer change)"); }
@@ -1053,6 +1078,7 @@ $("smBody").addEventListener("click", e => {
 document.addEventListener("click", e => {
   const sb = e.target.closest("[data-seat]"); if (sb) { openSeatPlayer(sb.dataset.seat); return; }
   const ds = e.target.closest("[data-dseat]"); if (ds) { openSeatDealer(ds.dataset.dseat); return; }
+  const dc = e.target.closest("[data-dcome]"); if (dc) { openSeatComing(dc.dataset.dcome); return; }
   const db = e.target.closest("[data-dbrk]");   // dealer break on / off
   if (db) {
     const d = db.dataset.dbrk, p = state[d] || {};
