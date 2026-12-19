@@ -996,12 +996,19 @@ function hotrodBody(truck, t) {
   box(.5, .26, .46, paint, ex - .02, eb + 1.2, 0);
   [.12, -.12].forEach(z => box(.03, .16, .18, black, ex + .24, eb + 1.2, z));
   // radiator up front: a plain chrome shell with vertical bars, round headlights on stalks beside it
-  box(.12, .62, .6, chrome, X1 - .05, eb + .32, 0);
-  for (let k = -3; k <= 3; k++) box(.14, .52, .03, black, X1 - .04, eb + .32, k * .075);
+  // it sits right in front of the engine on its own red mount, with the radiator core behind it and a hose up to the engine
+  const gx = ex + .62;
+  box(.3, .74, .66, paint, gx - .08, eb + .36, 0);                                                     // painted grille shell / radiator housing
+  box(.06, .62, .54, chrome, gx + .09, eb + .36, 0);                                                   // chrome grille surround
+  for (let k = -3; k <= 3; k++) box(.07, .54, .035, black, gx + .1, eb + .36, k * .068);              // grille bars
+  box(.14, .14, .7, frameM, gx - .05, y0 + .1, 0);                                                     // mount: cross bar between the frame rails
+  tube(V(gx - .2, eb + .62, 0), V(ex + .45, eb + .5, 0), .045, black);                                 // upper radiator hose
+  box(X1 - gx - .1, .1, .1, frameM, (gx + X1) / 2, y0 + .06, 0);                                      // frame horns run out to the front bumper
+  box(.1, .12, 1.2, chrome, X1 - .02, y0 + .06, 0);                                                    // chrome front bumper bar
   [.42, -.42].forEach(z => {
-    tube(V(X1 - .15, y0 + .1, z), V(X1 - .05, eb + .55, z * 1.25), .025, chrome);
-    const lamp = mesh(new THREE.CylinderGeometry(.13, .1, .16, 18), chrome); lamp.rotation.z = Math.PI / 2; lamp.position.set(X1 + .02, eb + .6, z * 1.3); truck.add(lamp);
-    const lens = mesh(new THREE.CircleGeometry(.11, 18), std('#fff6c8', { emissive: '#ffe48a', emissiveIntensity: 1.2 }), false); lens.rotation.y = Math.PI / 2; lens.position.set(X1 + .105, eb + .6, z * 1.3); truck.add(lens);
+    tube(V(gx - .05, eb + .3, z * .75), V(gx + .02, eb + .55, z * 1.25), .03, chrome);
+    const lamp = mesh(new THREE.CylinderGeometry(.13, .1, .16, 18), chrome); lamp.rotation.z = Math.PI / 2; lamp.position.set(gx + .05, eb + .6, z * 1.3); truck.add(lamp);
+    const lens = mesh(new THREE.CircleGeometry(.11, 18), std('#fff6c8', { emissive: '#ffe48a', emissiveIntensity: 1.2 }), false); lens.rotation.y = Math.PI / 2; lens.position.set(gx + .135, eb + .6, z * 1.3); truck.add(lens);
   });
   // chrome headers: four short pipes out of each side of the block, sweeping back into a collector pipe
   const stacks = [];
