@@ -1276,7 +1276,7 @@ function placeFree() {
     if (!edit) return;
     const c = document.createElement("div"); c.className = "lyChrome" + (past ? " past" : ""); c.dataset.k = k;
     Object.assign(c.style, { left: b.x + "px", top: top + b.y + "px", width: b.w + "px", height: b.h + "px", zIndex: 40 + (b.z || 1) });
-    c.innerHTML = `<div class="grip"><b>&#10303; ${esc(nm)}</b><span class="hint" style="color:#000">${past ? "&#9888; off screen" : b.w + " &times; " + b.h}</span><button type="button" data-lyz="1" title="Bring to front (on top of the others)">&#9650;</button><button type="button" data-lyz="-1" title="Send to back (under the others)">&#9660;</button>${k === "board" ? `<button type="button" data-lynl="1" title="How many wait lists show" style="width:auto;padding:0 8px;font-size:13px">${l.lists || 5} ${(l.lists || 5) === 1 ? "list" : "lists"}</button>` : ""}${k === "floor" ? `<button type="button" data-lypan="1" title="Drag the plan around in its box; + and - to size it" style="width:auto;padding:0 8px;font-size:13px${floorPan ? ";background:#16a34a" : ""}">&#10021; Move plan</button>` : ""}${k === "floor" ? `<button type="button" data-lyrot="1" title="Turn the floor plan" style="width:auto;padding:0 8px;font-size:13px">&#10227; ${b.rot || 0}&deg;</button>` : ""}<button type="button" data-lyx="${k}" title="Take it off">&times;</button></div><div class="rsz" title="Drag to size"></div>`;
+    c.innerHTML = `<div class="grip"><b>&#10303; ${esc(nm)}</b><span class="hint" style="color:#000">${past ? "&#9888; off screen" : b.w + " &times; " + b.h}</span><button type="button" data-lyz="1" title="Bring to front (on top of the others)">&#9650;</button><button type="button" data-lyz="-1" title="Send to back (under the others)">&#9660;</button>${k === "board" ? `<button type="button" data-lynl="1" title="How many wait lists show" style="width:auto;padding:0 8px;font-size:13px">${l.lists || 5} ${(l.lists || 5) === 1 ? "list" : "lists"}</button>` : ""}${k === "floor" ? `<button type="button" data-lyrot="1" title="Turn the floor plan" style="width:auto;padding:0 8px;font-size:13px">&#10227; ${b.rot || 0}&deg;</button>` : ""}<button type="button" data-lyx="${k}" title="Take it off">&times;</button></div><div class="rsz" title="Drag to size"></div>`;
     if (k === "floor" && floorPan) c.insertAdjacentHTML("beforeend", `<div class="pan"><div class="panB"><button type="button" data-lyfz="-1">&minus;</button><button type="button" data-lyfz="1">+</button><button type="button" data-lyfz="0" style="width:auto;padding:0 8px">Center</button></div></div>`);
     document.querySelector(".wrap").appendChild(c);
   });
@@ -1287,6 +1287,11 @@ function placeFree() {
 }
 /* Floor plan turned 90/180/270 degrees: the frame is laid out the other way round and turned to fill the box. */
 /* Also moved (px, py) and zoomed (fz) inside its box with Move plan. */
+/* The floor plan's cropped shape (width / height, turned with the box), from the plan inside its frame. */
+function planAspect(rot) { try { const v = $("floorFrame").contentDocument.getElementById("plan").viewBox.baseVal; if (v && v.width > 0 && v.height > 0) { const a = v.width / v.height; return (rot || 0) % 180 ? 1 / a : a; } } catch (e) {} return 0; }
+/* Tight fit: the floor plan widget is exactly the plan's shape (no empty room around it), keeping its width. */
+function fitFloor(b) { const a = planAspect(b.rot), fo = document.querySelector(".wdg[data-w='floor'] .fopen"), ex = fo ? fo.offsetHeight + 4 : 0;   // + the Open button under it
+  if (a) b.h = Math.max(150, Math.round(b.w / a) + ex); delete b.px; delete b.py; delete b.fz; return b; }
 function turnFloor(el, b) {
   const f = $("floorFrame"), rot = (b && b.rot) || 0, px = (b && b.px) || 0, py = (b && b.py) || 0, fz = (b && b.fz) || 1, any = rot || px || py || fz !== 1;
   el.classList.toggle("rot", !!any);
@@ -1322,7 +1327,7 @@ document.addEventListener("click", e => {
       if (a) { a.dataset.asked = "1"; a.click(); } else { saveFree(layId); applyLayout(); } };
     return;
   }
-  if (rt) { const d = FREE_DEF.floor, b = { ...((l.box || {}).floor || { x: d[0], y: d[1], w: d[2], h: d[3] }) }; b.rot = ((b.rot || 0) + 90) % 360;
+  if (rt) { const d = FREE_DEF.floor, b = { ...((l.box || {}).floor || { x: d[0], y: d[1], w: d[2], h: d[3] }) }; b.rot = ((b.rot || 0) + 90) % 360; fitFloor(b);
     l.box = { ...(l.box || {}), floor: b }; saveFree(layId); applyLayout(); return; }
   if (a) {   // goes under what's already on the page
     const k = a.dataset.lyadd, d = FREE_DEF[k], low = Math.max(0, ...(l.w || []).map(j => { const b = (l.box || {})[j]; return b ? b.y + b.h + 10 : 0; }));
@@ -1374,10 +1379,13 @@ document.addEventListener("pointerdown", e => {
     } else {
       const r = pull(b0.x + b0.w + dx, [1600, ...others.flatMap(o => [o.x - GAP, o.x + o.w])]), bt = pull(b0.y + b0.h + dy, [900, ...others.flatMap(o => [o.y - GAP, o.y + o.h])]);
       b.w = Math.max(200, Math.min(1600 - b.x, r - b.x)); b.h = Math.max(150, bt - b.y);
+      if (k === "floor") fitFloor(b);   // the floor plan keeps the plan's own shape: tight on the cropped plan
       /* Bump: stretching stops at the next widget (12 px apart) instead of running over it. */
       for (const o of others) { const ovY = b.y < o.y + o.h + GAP && b.y + b.h + GAP > o.y, ovX = b.x < o.x + o.w + GAP && b.x + b.w + GAP > o.x;
         if (ovY && ovX && o.x >= b0.x + b0.w && b.x + b.w + GAP > o.x) b.w = Math.max(200, o.x - GAP - b.x);
         else if (ovY && ovX && o.y >= b0.y + b0.h && b.y + b.h + GAP > o.y) b.h = Math.max(150, o.y - GAP - b.y); }
+      if (k === "floor") { const a = planAspect(b.rot), fo = document.querySelector(".wdg[data-w='floor'] .fopen"), ex = fo ? fo.offsetHeight + 4 : 0;   // still the plan's shape after bumping
+        if (a && Math.round(b.w / a) + ex > b.h) b.w = Math.max(200, Math.round((b.h - ex) * a)); else fitFloor(b); }
     }
     l.box = { ...(l.box || {}), [k]: b };
     [el, c].forEach(n => Object.assign(n.style, { left: b.x + "px", top: top + b.y + "px", width: b.w + "px", height: b.h + "px" }));
