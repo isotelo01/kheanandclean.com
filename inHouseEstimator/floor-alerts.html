@@ -41,6 +41,7 @@ import { casinoDoc, ROSTER } from "./pt-people.js";
 import { db, setDoc, onSnapshot, deleteField, esc, $ } from "./tourney.js";
 import { ALERTS_DOC, watchAlerts } from "./pt-alerts.js";
 import { timeLabel } from "./pt-cash.js";
+import { askDesc } from "./pt-desc.js";   // the describe-a-player form (hair, height, clothes...)
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 const RUNNER = new URLSearchParams(location.search).has("runner"), ME = RUNNER ? "Chip runner" : "Floor";
 if (RUNNER) { $("ttl").textContent = "Chip Runner"; document.title = "Chip Runner"; }
@@ -64,10 +65,10 @@ watchAlerts({ db, doc, onSnapshot, nameOf: c => ROSTER[c] || c, cb: list => {
 } });
 });
 /* Optional description (carded players, guests under the line): saved with the alert, doesn't clear it. */
-document.addEventListener("click", e => {
+document.addEventListener("click", async e => {
   const b = e.target.closest("[data-desc]"); if (!b) return;
   const a = cur.find(x => x.key === b.dataset.desc); if (!a) return;
-  const d = (prompt("Describe " + a.n + " (looks, clothes, anything that helps identify them):") || "").trim(); if (!d) return;
+  const d = ((await askDesc(a.n)) || "").trim(); if (!d) return;
   setDoc(A, { ["desc_" + a.key]: { d, by: ME, at: Date.now(), c: a.c, n: a.n } }, { merge: true }).then(() => { b.textContent = "Description saved"; b.disabled = true; }, () => alert("Couldn't save. Check the connection."));
 });
 /* The guest description line: the floor can change it (saved with the cage's cash settings). */
@@ -83,7 +84,7 @@ $("clrAll").onclick = () => {
   const jobs = [setDoc(A, up, { merge: true })]; if (Object.keys(fills).length) jobs.push(setDoc(FILLS, fills, { merge: true }));
   Promise.all(jobs).catch(() => alert("Couldn't save. Check the connection."));
 };
-document.addEventListener("click", e => {
+document.addEventListener("click", async e => {
   const b = e.target.closest("[data-done]"); if (!b) return;
   const key = b.dataset.done, a = cur.find(x => x.key === key); if (!a) return;
   const bad = () => { b.disabled = false; alert("Couldn't save. Check the connection."); }, now = Date.now();
@@ -91,7 +92,7 @@ document.addEventListener("click", e => {
   if (a.kind === "mtl" && !a.needDesc) {   // MTL: carded players (ID on file) and guests under the line clear with Done; a description is optional
     jobs = [setDoc(A, { ["ack_" + key]: now }, { merge: true })];
   } else if (a.kind === "mtl") {   // MTL for a guest over the line: a description is required
-    const d = (prompt("Describe " + a.n + " (looks, clothes, anything that helps identify them):") || "").trim();
+    const d = ((await askDesc(a.n)) || "").trim();
     if (!d) return;
     jobs = [setDoc(A, { ["desc_" + key]: { d, by: ME, at: now, c: a.c, n: a.n }, ["ack_" + key]: now }, { merge: true })];
   } else if (a.kind === "fill") {   // floor sends the dealer's fill on to the cage
