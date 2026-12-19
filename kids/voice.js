@@ -449,6 +449,19 @@
   // ("Great job!" after a smash) fell back to the device voice. Use ONE player and unlock it on the first tap.
   var player = null, unlocked = false, silentUrl = null;
   function getPlayer() { if (!player) { player = new Audio(); player.preload = "auto"; } return player; }
+  // iPhone/iPad: game sounds made in code (engines, crashes) are muted by the ring/silent switch and can stay silent inside the
+  // sideways phone frame. Keeping a silent sound looping in a normal player puts the page in "media playback" mode, so they're heard.
+  var keepOn = null, IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  function unmuteIOS() {
+    audioCtx();
+    if (!IOS || keepOn) return;
+    try {
+      keepOn = new Audio(URL.createObjectURL(wavBlob(new Int16Array(22050), 22050))); keepOn.loop = true; keepOn.setAttribute("playsinline", "");
+      var pr = keepOn.play(); if (pr && pr.catch) pr.catch(function () { keepOn = null; });
+    } catch (e) { keepOn = null; }
+  }
+  ["touchend", "click"].forEach(function (ev) { document.addEventListener(ev, unmuteIOS, { passive: true }); });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && keepOn) { try { keepOn.play(); } catch (e) {} audioCtx(); } });
   function unlockPlayer() {
     if (unlocked || current) return;
     unlocked = true;
@@ -551,7 +564,7 @@
   global.KidVoice = {
     LINES: LINES, keyFor: function (t) { return BY_TEXT[t]; },
     getProfiles: getProfiles, active: active, addProfile: addProfile, useProfile: useProfile,
-    loadClips: loadClips, saveClip: saveClip, play: play, stop: stop, hasAll: hasAll,
+    loadClips: loadClips, saveClip: saveClip, play: play, stop: stop, hasAll: hasAll, audioCtx: audioCtx,
     has: function (k) { return !!clips[k]; },
     ownerOf: function (k) { return owner[k] || null; },
     mine: function (k) { return !!clips[k] && !owner[k]; }, signedIn: signedIn, signIn: signIn,

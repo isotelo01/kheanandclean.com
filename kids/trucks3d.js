@@ -1141,7 +1141,6 @@ function hotrodBody(truck, t) {
       b.position.copy(surf(f * .95, ang)); tg.add(b);
       if (i === 1) b.onBeforeRender = () => { const tt = performance.now() / 1000; lightMats.forEach((m, k) => { m.emissiveIntensity = 1.2 + 1.4 * (.5 + .5 * Math.sin(tt * 3 + k * 1.7)); }); };   // the lights twinkle
     }
-    const glow = new THREE.PointLight('#ffd27a', 1.2, 2.5); glow.position.y = .6; tg.add(glow);   // it lights up the back of the truck a little
     const starS = new THREE.Shape(); for (let k = 0; k < 10; k++) { const rr = k % 2 ? .05 : .12, a = Math.PI / 2 + k * Math.PI / 5; k ? starS.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : starS.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
     const star = mesh(new THREE.ExtrudeGeometry(starS, { depth: .03, bevelEnabled: true, bevelSize: .01, bevelThickness: .01, bevelSegments: 1 }), std('#ffd60a', { emissive: '#ffb300', emissiveIntensity: 1.2, metalness: .5 }), false);
     star.position.set(0, 1.27, -.015); star.rotation.y = Math.PI / 2; tg.add(star);
