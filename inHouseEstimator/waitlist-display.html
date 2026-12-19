@@ -64,7 +64,7 @@ pageNow().then(first => { if (first) setInterval(() => pageNow().then(t => { if 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { ROSTER, TEST_ALIAS, DEALERS, CASINO, casinoDoc, withCasino, liveLists, expired } from "./pt-people.js";
+import { tLbl, watchLabels, ROSTER, TEST_ALIAS, DEALERS, CASINO, casinoDoc, withCasino, liveLists, expired } from "./pt-people.js";
 import { setPg, pgName, pgAll, TABLE_GAMES } from "./pg-menu.js";
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 const app = initializeApp({
@@ -143,7 +143,7 @@ const mmLists = () => Object.entries(tlist || {}).filter(([n, t]) => t && t.must
   const G = Object.values(guests || {}).filter(g => g && !g.end && String(g.t) === String(n)).map(g => ({ name: g.n || "Guest", guest: true, at: g.start || 0, seat: g.s }));
   return { n, into: t.mmInto, label, list: [...P, ...G].sort((a, b) => a.at - b.at) };
 });
-const mmCol = M => `<div class="col live"><div class="gh"><b>${esc(M.label)} &middot; Must move</b><span class="tag on">Must move</span></div><div class="tbls"><span class="tb">Table ${esc(M.n)}${M.into ? " &rarr; Table " + esc(M.into) : ""}</span></div>
+const mmCol = M => `<div class="col live"><div class="gh"><b>${esc(M.label)} &middot; Must move</b><span class="tag on">Must move</span></div><div class="tbls"><span class="tb">${esc(tLbl(M.n))}${M.into ? " &rarr; Table " + esc(M.into) : ""}</span></div>
       <div class="cnt">${M.list.length} to move</div>${M.list.length ? `<ol>${M.list.map((w, i) => `<li><span class="n">${i + 1}.</span><span class="nm">${esc((w.card && ((roster[w.card] && roster[w.card].alias) || TEST_ALIAS[w.card])) || shortName(w.name))}${w.guest ? ' <small style="opacity:.6">guest</small>' : ""}</span></li>`).join("")}</ol>` : ""}</div>`;
 function draw() {
   drawRot();
@@ -159,7 +159,7 @@ function draw() {
     const T = L.open ? tablesFor(L.name) : [];
     return col(L.name, names.filter(w => w.game === L.gid).sort((a, b) => a.k - b.k), L.open ? "live" : "",
       L.open ? `<span class="tag on">Open</span>` : `<span class="tag">Interest</span>`,
-      T.length ? `<div class="tbls">${T.map(t => `<span class="tb${t.open ? "" : " full"}">Table ${esc(t.n)} &middot; ${t.open ? t.open + " open" : "Full"}</span>`).join("")}</div>` : "")
+      T.length ? `<div class="tbls">${T.map(t => `<span class="tb${t.open ? "" : " full"}">${esc(tLbl(t.n))} &middot; ${t.open ? t.open + " open" : "Full"}</span>`).join("")}</div>` : "")
       + MM.filter(M => M.label === L.name).map(mmCol).join("");   // its must-move list right after it
   }).join("") + MM.filter(M => !liveLists(games, wait, tables, tlist).some(L => (L.open || L.count) && L.name === M.label)).map(mmCol).join("");
   /* More than five lists: a second copy follows the first, so the row can keep sliding right and loop around. */
@@ -182,6 +182,7 @@ onAuthStateChanged(getAuth(app), u => {
   draw();
   const on = (ref, set) => onSnapshot(ref, snap => { $("warn").style.display = "none"; set(snap.exists() ? snap.data() : {}); draw(); }, fail);
   on(REF, v => state = v); on(doc(db, "playerTracker", "guests"), v => guests = v); on(ROTREF, v => rot = Array.isArray(v.order) ? v.order.filter(d => DEALERS[d]) : []); on(WAITREF, v => wait = v); on(GAMESREF, v => games = v); on(TBLREF, v => tables = v); on(LISTREF, v => tlist = v); on(PGREF, setPg);
+  watchLabels(doc(db, "playerTracker", "tablelist"), onSnapshot, draw);   // table labels
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   setInterval(draw, 60000);

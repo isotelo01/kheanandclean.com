@@ -197,7 +197,7 @@ import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setD
 import { autoPayHourly, waitingFor, hourlyAmt, autoTopPlayers } from "./promo-auto.js";
 import { cashTotals } from "./pt-cash.js";   // promotions on the floor
 import { tgPath, tgBackPath, tgRailPath, rrPt, evenAng } from "./pt-tables.js";   // master table shapes
-import { ROSTER, TEST_ALIAS, DEALERS, CASINO, casinoDoc, withCasino, openGameNames, liveLists, expired } from "./pt-people.js";
+import { ROSTER, TEST_ALIAS, DEALERS, CASINO, casinoDoc, tLbl, watchLabels, withCasino, openGameNames, liveLists, expired } from "./pt-people.js";
 import { startSim } from "./pt-sim.js";
 import { pg, setPg, pgName, pgAll, stakesFor, STAKES_NL, mountPgMenu, TABLE_GAMES, tableGames } from "./pg-menu.js";   // the Games menu (poker and table games)   // 200 test players, 10 test dealers
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
@@ -354,14 +354,14 @@ function drawPromos() {
     return (r ? r.items.map(i => `<span class="pchip">${esc(i.v.name)}${i.amt && i.v.type !== "hourly" ? " &middot; " + money(i.amt) : ""}</span>`).join("") : "")
       + hourly(c).map(([v, a]) => `<span class="pchip hr">${esc(v.name)} &middot; ${money(a)} paid</span>`).join(""); };
   $("promoList").innerHTML = cards.length ? cards.map(c => { const p = state[c];
-    return `<div class="prow"><b>${esc(shortNm(c))}</b><span class="hint">Table ${p.table || 1}${p.seat ? " &middot; Seat " + p.seat : ""}</span><div style="flex-basis:100%">${chips(c)}</div></div>`; }).join("")
+    return `<div class="prow"><b>${esc(shortNm(c))}</b><span class="hint">${esc(tLbl(p.table || 1))}${p.seat ? " &middot; Seat " + p.seat : ""}</span><div style="flex-basis:100%">${chips(c)}</div></div>`; }).join("")
     : `<div class="empty">No logged-in players have a promotion right now.</div>`;
   /* pop-up for a player who just sat down with promotions waiting */
   const now = new Set(rows.map(r => r.c));
   if (promoSeen) { const fresh = rows.find(r => !promoSeen.has(r.c));
     if (fresh) { const t = $("promoToast"), p = fresh.p;
       t.innerHTML = `<div class="hint" style="color:var(--gold);font-weight:700;text-transform:uppercase;letter-spacing:.08em">Promotion waiting</div>
-        <div style="font-size:18px;font-weight:700">${esc(shortNm(fresh.c))} <span class="hint">Table ${p.table || 1}${p.seat ? " &middot; Seat " + p.seat : ""}</span></div><div>${chips(fresh.c)}</div>`;
+        <div style="font-size:18px;font-weight:700">${esc(shortNm(fresh.c))} <span class="hint">${esc(tLbl(p.table || 1))}${p.seat ? " &middot; Seat " + p.seat : ""}</span></div><div>${chips(fresh.c)}</div>`;
       t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 12000); } }
   promoSeen = now;
 }
@@ -498,14 +498,14 @@ function draw() {
         ${tb.tourney ? `<div class="lbl">Tournament table</div><div class="btns"><button class="btn" data-ttour="${n}">End tournament table</button></div>` : ""}
         <div class="lbl">Main game / must move</div><div class="btns"><button class="btn ${tb.mainGame ? "" : "ghost"}" data-tmain="${n}">${tb.mainGame ? "Main game: On" : !tb.mustMove && autoMain(n) ? "Main game (longest running)" : "Make main game"}</button><button class="btn ${tb.mustMove ? "" : "ghost"}" data-tmm="${n}">${tb.mustMove ? "Must move: On" : "Make must move"}</button></div>
         ${tb.mustMove ? `<div class="lbl">Feeds table</div>${sameGame(n).length > 1 ? `<select data-tmmi="${n}">${sameGame(n).map(k => `<option value="${k}"${String(tb.mmInto || mainFor(n)) === k ? " selected" : ""}>Table ${k} &middot; ${esc(tblLabel(TABLES[k]))}</option>`).join("")}</select>`
-          : `<div class="hint" style="font-size:14px">${mainFor(n) ? "Table " + mainFor(n) + " &middot; " + esc(tblLabel(TABLES[mainFor(n)])) : "No other " + esc(tblLabel(tb)) + " table yet"}</div>`}` : ""}</div>` : "";
+          : `<div class="hint" style="font-size:14px">${mainFor(n) ? esc(tLbl(mainFor(n))) + " &middot; " + esc(tblLabel(TABLES[mainFor(n)])) : "No other " + esc(tblLabel(tb)) + " table yet"}</div>`}` : ""}</div>` : "";
     /* Must move order: players at the must-move table(s) feeding this game, longest at the table first = next to move. */
     const atMs = p => (p.sessionMs || 0) + (p.since ? Date.now() - p.since : 0);
     const hm = ms => { const m = Math.floor(ms / 60000); return Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
     const feeders = tb.mustMove ? [n] : Object.keys(TABLES).filter(k => TABLES[k].mustMove && String(TABLES[k].mmInto) === String(n)).map(Number);
     const moveOrder = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && feeders.includes(p.table || 1) && isPlayer(c)).sort((a, b) => atMs(b[1]) - atMs(a[1]));
     const mmList = feeders.length ? `<div class="sec"><div class="lbl">${tb.mustMove ? "Move order (longest here moves first)" : "Coming from must move (next first)"}</div>
-      ${moveOrder.length ? moveOrder.map(([c, p], i) => `<div class="row"><div class="nm"><b>${i + 1}. <span${realTap(c)}>${showNm(c)}</span></b><span>Table ${p.table || 1} seat ${p.seat} &middot; ${hm(atMs(p))} at the table${i === 0 ? " &middot; <b style=\"color:var(--gold)\">moves next</b>" : ""}</span></div></div>`).join("") : `<span class="hint">Nobody seated at the must-move game.</span>`}</div>` : "";
+      ${moveOrder.length ? moveOrder.map(([c, p], i) => `<div class="row"><div class="nm"><b>${i + 1}. <span${realTap(c)}>${showNm(c)}</span></b><span>${esc(tLbl(p.table || 1))} seat ${p.seat} &middot; ${hm(atMs(p))} at the table${i === 0 ? " &middot; <b style=\"color:var(--gold)\">moves next</b>" : ""}</span></div></div>`).join("") : `<span class="hint">Nobody seated at the must-move game.</span>`}</div>` : "";
     { const h = `<div class="tph"><h3>${tb.label ? esc(tb.label) + ` <span class="hint">(table ${n})</span>` : "Table " + n} &middot; ${esc(tblLabel(tb))}${tb.mustMove ? ` &middot; Must move${tb.mmInto && TABLES[tb.mmInto] ? " &rarr; Table " + esc(tb.mmInto) : ""}` : ""}</h3>
         <span class="tag" style="${open ? "background:var(--ok);color:#000" : "background:#5a1d1d"}">${open ? "Open" : "Closed"}</span>
         <button class="x" data-ta="x" aria-label="Close" title="Close">&times;</button></div>
@@ -614,7 +614,7 @@ document.addEventListener("click", e => {
 const closeSnap = {}, SNAPREF = doc(db, "playerTracker", "closeSnaps");   // saved, so Restore survives a refresh (and shows on every device)
 function showRestore(n) {
   let bar = $("restoreBar"); if (!bar) { bar = document.createElement("div"); bar.id = "restoreBar"; document.body.appendChild(bar); }
-  bar.innerHTML = `Table ${n} closed <button class="btn sm" data-restore="${n}">Restore</button><button class="x" data-rclose="1" aria-label="Dismiss">&times;</button>`;
+  bar.innerHTML = `${esc(tLbl(n))} closed <button class="btn sm" data-restore="${n}">Restore</button><button class="x" data-rclose="1" aria-label="Dismiss">&times;</button>`;
   bar.hidden = false; clearTimeout(bar._t); bar._t = setTimeout(() => { bar.hidden = true; }, 60000);
 }
 function restoreTable(n, keep = true) {   // keep = false: the table opens empty (no players, guests or dealer back)
@@ -991,6 +991,7 @@ onAuthStateChanged(getAuth(app), u => {
   on(PGREF, setPg);
   on(BLDREF, v => { try { building = v.sketch ? JSON.parse(v.sketch) : null; } catch (e) { building = null; } });
   on(ROOMSREF, v => { rooms = v || {}; drawRooms(); });
+  watchLabels(doc(db, "playerTracker", "tablelist"), onSnapshot, draw);   // table labels
   onSnapshot(FSETREF, snap => { fset = snap.exists() ? snap.data() : {}; drawMax(); }, () => {});
   onSnapshot(WALLREF, snap => { walls = ((snap.exists() && snap.data().lines) || []).filter(w => w && isFinite(w.x1)); if (!wallDraw) draw(); }, () => {});
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});

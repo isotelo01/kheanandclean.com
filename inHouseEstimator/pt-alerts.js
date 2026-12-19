@@ -8,6 +8,7 @@
 //  - Big rewards: a player's rewards given this game day add up to REWARD_MIN or more (Promotions).
 // The floor clears an alert with Done; that's saved as ack_<key> on the same document, so it stays cleared everywhere.
 // Used by floor-alerts.html (the list) and waitlist.html (Floor Control's notification bubble).
+import { tLbl } from "./pt-people.js";
 import { cashSettings, gameDay, cashDocName, cashTotals, usd } from "./pt-cash.js";
 
 export const ALERTS_DOC = "floorAlerts";   // { <id>: { k: "dispute", c, n, hrs, at }, ack_<key>: <ms> }
@@ -57,11 +58,11 @@ export function buildAlerts({ alerts = {}, tx = {}, given = {}, calls = {}, fill
   }
   for (const [id, c] of Object.entries(calls)) {
     if (!c || c.kind !== "chips" || acked(id) || Date.now() - (c.at || 0) > FILL_MS) continue;
-    out.push({ key: id, kind: "fill", t: c.t, c: "", n: "Table " + c.t, at: c.at || 0, text: "Dealer wants a fill" });
+    out.push({ key: id, kind: "fill", t: c.t, c: "", n: tLbl(c.t), at: c.at || 0, text: "Dealer wants a fill" });
   }
   for (const [id, f] of Object.entries(fills)) {
     if (!f || f.done) continue;
-    out.push({ key: id, kind: "cage", t: f.t, c: "", n: "Table " + f.t, at: f.at || 0, text: "Fill sent to the cage" + (f.by ? " by " + f.by : "") });
+    out.push({ key: id, kind: "cage", t: f.t, c: "", n: tLbl(f.t), at: f.at || 0, text: "Fill sent to the cage" + (f.by ? " by " + f.by : "") });
   }
   const cut = Date.now() - KEEP_MS;
   return out.filter(a => a.at >= cut).sort((a, b) => (b.kind === "mtl") - (a.kind === "mtl") || b.at - a.at);   // MTLs first

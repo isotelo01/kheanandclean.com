@@ -207,6 +207,12 @@ const SHARED = ["roster", "profiles", "phoneIndex", "simPersonas", "dealerProfil
 /* Use in place of Firestore's doc(): only playerTracker documents change. */
 export const casinoDoc = fsDoc => (db, col, name, ...rest) =>
   fsDoc(db, col, col === "playerTracker" && CASINO !== "edh" && name && !SHARED.includes(name) ? CASINO + "_" + name : name, ...rest);
+/* Table labels (Floor Plan "Table label": BJ1, PK2...). tLbl(5) = "BJ1", or "Table 5" when it has no label; tShort = "BJ1" or "T5".
+   A page keeps them current with watchLabels(<its tablelist doc>, onSnapshot, redraw). */
+const T_LABELS = {};
+export const tLbl = n => T_LABELS[n] || "Table " + n, tShort = n => T_LABELS[n] || "T" + n;
+export function setLabels(list) { for (const k of Object.keys(T_LABELS)) delete T_LABELS[k]; for (const [n, t] of Object.entries(list || {})) if (t && t.label) T_LABELS[n] = String(t.label); }
+export function watchLabels(ref, onSnap, cb) { return onSnap(ref, s => { setLabels(s.exists() ? s.data() : {}); try { cb && cb(); } catch (e) {} }, () => {}); }
 /* Links that go to a player's phone (QR codes, copied links) carry the casino. */
 export const withCasino = u => u + (u.includes("?") ? "&" : "?") + "casino=" + CASINO;
 /* Links between Player Tracker pages carry it too, so two tabs on two casinos don't mix up. */

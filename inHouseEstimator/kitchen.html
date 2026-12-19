@@ -55,7 +55,7 @@ label{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
 <script type="module">
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
-import { casinoDoc, ROSTER } from "./pt-people.js";
+import { casinoDoc, ROSTER, tLbl, watchLabels } from "./pt-people.js";
 import { db, setDoc, onSnapshot, esc, $ } from "./tourney.js";
 const doc = casinoDoc(fsDoc), CALLS = doc(db, "playerTracker", "calls"), RCPTS = doc(db, "playerTracker", "receipts");
 const KEEP = 30 * 60000, usd = v => "$" + (+v || 0).toFixed(2);
@@ -81,7 +81,7 @@ const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5
 function drawOrders() {
   const L = Object.entries(calls).filter(([, c]) => c && c.why === "Food service" && Date.now() - (c.at || 0) < KEEP).sort((a, b) => a[1].at - b[1].at);
   $("orders").innerHTML = L.length ? L.map(([k, c]) => { const who = c.n || (c.card && ROSTER[c.card]) || "";
-    return `<div class="or"><div class="r"><span><b>Table ${esc(c.t)}${c.seat ? ", seat " + esc(c.seat) : ""}</b>${who ? " · " + esc(who) : ""}</span>
+    return `<div class="or"><div class="r"><span><b>${esc(tLbl(c.t))}${c.seat ? ", seat " + esc(c.seat) : ""}</b>${who ? " · " + esc(who) : ""}</span>
       <button class="btn ghost" data-use="${esc(k)}">Use</button></div></div>`; }).join("") : `<div class="muted">No food orders right now.</div>`;
 }
 document.addEventListener("click", e => { const u = e.target.closest("[data-use]"); if (!u) return; const c = calls[u.dataset.use]; if (!c) return;
@@ -96,7 +96,7 @@ $("ready").onclick = () => {
 
 /* Receipts */
 function printR(r) {
-  $("print").innerHTML = `<h3>Kitchen receipt</h3><div>${new Date(r.at).toLocaleString()}</div><div>Table ${esc(r.t)}${r.seat ? ", seat " + esc(r.seat) : ""}${r.n ? " · " + esc(r.n) : ""}</div><hr>`
+  $("print").innerHTML = `<h3>Kitchen receipt</h3><div>${new Date(r.at).toLocaleString()}</div><div>${esc(tLbl(r.t))}${r.seat ? ", seat " + esc(r.seat) : ""}${r.n ? " · " + esc(r.n) : ""}</div><hr>`
     + r.items.map(x => `<div class="l"><span>${esc(x.d)}</span><span>${usd(x.p)}</span></div>`).join("") + `<hr><div class="l"><b>Total</b><b>${usd(r.total)}</b></div>`;
   window.print();
 }
@@ -108,7 +108,7 @@ $("rc").onclick = () => {
 function drawRcpts() {
   const day = new Date(); day.setHours(0, 0, 0, 0);
   const L = Object.entries(rcpts).filter(([, r]) => r && r.at >= day.getTime()).sort((a, b) => b[1].at - a[1].at);
-  $("rcpts").innerHTML = L.length ? L.map(([k, r]) => `<div class="or"><div class="r"><span><b>Table ${esc(r.t)}${r.seat ? ", seat " + esc(r.seat) : ""}</b> · ${usd(r.total)}
+  $("rcpts").innerHTML = L.length ? L.map(([k, r]) => `<div class="or"><div class="r"><span><b>${esc(tLbl(r.t))}${r.seat ? ", seat " + esc(r.seat) : ""}</b> · ${usd(r.total)}
     <span class="muted">${new Date(r.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span></span><button class="btn ghost" data-pr="${esc(k)}">Print</button></div></div>`).join("")
     : `<div class="muted">None yet.</div>`;
 }
@@ -120,6 +120,7 @@ function listen(ref, set) {
   onSnapshot(ref, sn => set(sn.exists() ? sn.data() : {}), err => { $("orders").innerHTML = `<div class="muted">Not connected (${esc(err && err.code || "error")}). Trying again…</div>`; setTimeout(() => listen(ref, set), 4000); });
 }
 onAuthStateChanged(getAuth(), () => { if (started) return; started = true;
+  watchLabels(doc(db, "playerTracker", "tablelist"), onSnapshot, () => { drawOrders(); drawRcpts(); });   // table labels
   listen(CALLS, d => { calls = d; drawOrders(); }); listen(RCPTS, d => { rcpts = d; drawRcpts(); }); });
 setInterval(drawOrders, 30000);
 </script>

@@ -4,6 +4,7 @@
    watch(onClock): subscribe to the tclock doc and call back with its data. table(): this screen's table number.
    nameOf(c, key): a player's name. isOut(c, key): busted already? bust(c, key): bust them (busted on the last hand
    here: they don't go to the new seat). */
+import { tLbl } from "./pt-people.js";
 export function breakAlert({ watch, table, nameOf, isOut, bust }) {
   let clocks = {}, seenAt = 0, holding = false;
   try { seenAt = +localStorage.getItem("ptBrkSeen") || 0; } catch (e) {}
@@ -21,7 +22,7 @@ export function breakAlert({ watch, table, nameOf, isOut, bust }) {
     const rows = (b.moves || []).slice().sort((x, y) => String(x.to).localeCompare(String(y.to), undefined, { numeric: true }));
     box.innerHTML = `<div style="max-width:720px;width:100%;text-align:center">
       <div style="font-size:clamp(40px,9vw,90px);font-weight:900;color:#f87171;letter-spacing:4px">TABLE BREAK</div>
-      <div style="font-size:clamp(16px,3vw,24px);opacity:.8;margin-bottom:14px">Table ${T} is breaking. Send each player to their new seat:</div>
+      <div style="font-size:clamp(16px,3vw,24px);opacity:.8;margin-bottom:14px">${tLbl(T)} is breaking. Send each player to their new seat:</div>
       <div style="max-height:60vh;overflow:auto;text-align:left;font-size:clamp(20px,3.6vw,34px)">${rows.map(m => `<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 6px;border-top:1px solid rgba(255,255,255,.15)">
         <b style="flex:1${isOut && isOut(m.c, key) ? ";opacity:.4;text-decoration:line-through" : ""}">${esc(nameOf(m.c, key) || m.c)}</b>
         ${isOut && isOut(m.c, key) ? `<span style="color:#f87171;font-weight:800">Busted</span>` : `<span style="color:#facc15;font-weight:800">${esc(String(m.to).replace(", seat ", " · Seat "))}</span>
@@ -71,7 +72,7 @@ export function comingAlert({ watch, table, nameOf, isOut, markSat }) {
     if (!rows.length || rows.every(r => r.sat)) { bar.style.display = "none"; return; }
     rows.sort((a, b) => a.seat - b.seat);
     const n = rows.filter(r => r.sat).length;
-    bar.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="flex:1;color:#facc15;font-size:clamp(16px,2.6vw,22px)">Players coming from Table ${esc([...new Set(rows.map(r => r.from))].join(", "))}</b><span style="opacity:.8">${n} of ${rows.length} seated</span></div>`
+    bar.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="flex:1;color:#facc15;font-size:clamp(16px,2.6vw,22px)">Players coming from ${esc([...new Set(rows.map(r => r.from))].map(tLbl).join(", "))}</b><span style="opacity:.8">${n} of ${rows.length} seated</span></div>`
       + rows.map(r => `<div style="display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:10px;margin-top:4px;background:${r.sat ? "rgba(22,163,74,.18)" : "rgba(185,28,28,.35)"}">
         <b style="flex:1;font-size:clamp(16px,2.6vw,22px)">${esc(nameOf(r.c, r.key) || r.c)}</b><span style="font-weight:800">Seat ${r.seat}</span>
         ${r.sat ? `<span style="color:#4ade80;font-weight:800">&#10003; Seated</span>` : `<button data-csat="${esc(r.c)}" data-ck="${esc(r.key)}" data-cat="${r.at}" style="padding:8px 14px;border:0;border-radius:10px;background:#16a34a;color:#fff;font:800 15px system-ui">Sat down</button>`}</div>`).join("");

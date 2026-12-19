@@ -228,7 +228,7 @@ h2{font-size:18px;margin:20px 0 8px;color:var(--gold)}
 </div>
 <script type="module">
 import { doc as fsDoc, arrayUnion } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { CASINO, CASINO_NAME, ROSTER, TEST_PHONES, TEST_TYPE, SHIFTMGR, FLOOR, CAGE, casinoDoc } from "./pt-people.js";
+import { CASINO, CASINO_NAME, ROSTER, TEST_PHONES, TEST_TYPE, SHIFTMGR, FLOOR, CAGE, casinoDoc, tLbl } from "./pt-people.js";
 import { db, setDoc, sub, esc, $, ROSTREF, PROFREF, TREF, occurrences, view, playerPatch, keyLabel, entries } from "./tourney.js";
 import { cashSettings, gameDay, dayBounds, shiftDay, cashDocName, newId, parseAmount, usd, hourLabel, dayLabel, timeLabel, cashTotals, cashLevel, playerLevel, onLog, LEVEL_TEXT, CTR } from "./pt-cash.js";
 
@@ -385,7 +385,7 @@ function drawDrop() {
   const val = x => typeof x === "object" && x ? x : { fee: +x || 0, jp: 0 };
   let tf = 0, tj = 0;
   const rows = tbs.map(tb => { let f = 0, j = 0; const cells = Object.keys(SH).map(sh => { const v = val((D[sh] || {})[tb]); f += v.fee; j += v.jp; return `<td>${v.fee + v.jp ? usd(v.fee + v.jp) : "&mdash;"}</td>`; }).join("");
-    tf += f; tj += j; return `<tr><td>Table ${esc(tb)}</td>${cells}<td>${usd(f)}</td><td>${usd(j)}</td></tr>`; }).join("");
+    tf += f; tj += j; return `<tr><td>${esc(tLbl(tb))}</td>${cells}<td>${usd(f)}</td><td>${usd(j)}</td></tr>`; }).join("");
   /* paid out that day: jackpots and promotions (promoGiven: { id: { amount, promoName, at, day } }) */
   const st = new Date(d + "T00:00").getTime(), en = st + 864e5, paid = Object.values(givenDoc || {}).filter(x => x && (x.day === d || (x.at >= st && x.at < en)));
   const jpPaid = paid.filter(x => /jackpot/i.test(x.promoName || "")).reduce((a, x) => a + (+x.amount || 0), 0), promoPaid = paid.filter(x => !/jackpot/i.test(x.promoName || "")).reduce((a, x) => a + (+x.amount || 0), 0);
@@ -405,7 +405,7 @@ sub(R("promoGiven"), v => { givenDoc = v || {}; drawDrop(); });
 const ACCREF = R("accounts");
 let accounts = {}, tours = {};
 const balOf = c => Object.values(accounts[c] || {}).reduce((x, e) => e && !e.void ? x + (e.k === "wd" ? -e.a : +e.a) : x, 0);
-const whereOf = t => t.acct ? (t.acct === "wd" ? "Account withdrawal" : "Account deposit") : t.by === "cage" && t.tb ? "Cage (for Table " + esc(t.tb) + ")" : t.by === "dealer" || t.tb ? "Table " + esc(t.tb || "?") + (t.sn ? ", seat " + esc(t.sn) : "") : "Cage";
+const whereOf = t => t.acct ? (t.acct === "wd" ? "Account withdrawal" : "Account deposit") : t.by === "cage" && t.tb ? "Cage (for " + esc(tLbl(t.tb)) + ")" : t.by === "dealer" || t.tb ? (t.tb ? esc(tLbl(t.tb)) : "Table ?") + (t.sn ? ", seat " + esc(t.sn) : "") : "Cage";
 function drawAcct() {
   const A = Object.keys(accounts).map(c => [c, balOf(c)]).filter(([, b]) => b).sort((a, b) => b[1] - a[1]);
   $("aTotal").textContent = usd(A.reduce((x, [, b]) => x + b, 0));
@@ -650,9 +650,10 @@ setTab((location.hash || "").slice(1));
 <a id="fillBar" hidden href="./floor-alerts.html?runner" style="position:fixed;top:10px;right:10px;z-index:60;background:#60a5fa;color:#000;font:700 15px Arial,Helvetica,sans-serif;padding:10px 14px;border-radius:12px;text-decoration:none;box-shadow:0 2px 10px rgba(0,0,0,.4)"></a>
 <script type="module">
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { casinoDoc } from "./pt-people.js";
+import { casinoDoc, watchLabels } from "./pt-people.js";
 import { db, onSnapshot } from "./tourney.js";   // waits for sign-in
 const doc = casinoDoc(fsDoc);
+watchLabels(doc(db, "playerTracker", "tablelist"), onSnapshot, null);   // table labels
 onSnapshot(doc(db, "playerTracker", "fills"), sn => {
   const n = Object.values(sn.exists() ? sn.data() : {}).filter(f => f && !f.done && Date.now() - (f.at || 0) < 8 * 3600000).length, b = document.getElementById("fillBar");
   b.textContent = n + (n > 1 ? " fills" : " fill") + " waiting \u203a"; b.hidden = !n;
