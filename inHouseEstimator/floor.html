@@ -68,7 +68,8 @@ html.embed .cols{display:block}
 html.embed main{display:flex;flex-direction:column;min-height:0}
 html.embed #plan{flex:1;min-height:0;height:auto;width:100%;background:none;border:0;border-radius:0}
 /* Inside Floor Control, Park West's carpet is the box's background (drawn once, never redrawn: no flashing), toned down. */
-html.embed.pw,html.embed.pw body{background:linear-gradient(rgba(18,8,6,.72),rgba(18,8,6,.72)),url("../images/pw-carpet.svg") 0 0/106px 106px;overflow:hidden}   /* on the page itself: fills the floor plan box exactly, never past it */
+#carpetDiv{position:fixed;pointer-events:none;z-index:0;display:none;background:linear-gradient(rgba(18,8,6,.72),rgba(18,8,6,.72)),url("../images/pw-carpet.svg") 0 0/106px 106px}
+html.embed.pw #carpetDiv{display:block}html.embed.pw #plan{position:relative;z-index:1}   /* the carpet sits under the plan, laid just inside the walls */
 html.embed #roomBar,html.embed #maxBar,html.embed #wallBar{display:none!important}   /* their margins pushed the plan down and cut off its bottom */
 html.embed .extwall{display:none}   /* just the tables floating and the inside walls */
 .cols{display:grid;grid-template-columns:1fr;gap:24px;align-items:start}
@@ -152,7 +153,7 @@ body:not(.moving) .ptbl:not(.floorc):not(.chips):not(.svc):hover{filter:drop-sha
 html.phone #plan,html.phone #plan *,html.phone body{touch-action:auto!important}
 </style>
 </head>
-<body style="visibility:hidden">
+<body style="visibility:hidden"><div id="carpetDiv"></div>
 <div class="wrap">
   <div class="top"><a class="btn ghost sm" href="./player-tracker-hub.html">&lsaquo; Back</a><h1 id="fpTitle">Floor Plan</h1>
     <button class="btn ghost" id="addTG" style="margin-left:auto">Add table game to wait list</button>
@@ -441,6 +442,18 @@ let carpetKey = null, carpetNode = null;
 function carpetSlot() { const m = carpetSvg(); if (m !== carpetKey) { carpetKey = m; carpetNode = null;
     if (m) { carpetNode = document.createElementNS("http://www.w3.org/2000/svg", "g"); carpetNode.innerHTML = m; } }
   return carpetNode ? '<g id="carpetSlot"></g>' : ""; }
+/* Floor Control, Park West: the carpet is a plain layer under the plan (never redrawn, so no flashing), moved to sit exactly
+   inside the walls. Only its position changes, and only when the walls move on screen. */
+function placeCarpet() {
+  const el = document.getElementById("carpetDiv"); if (!el || !(EMBED && CASINO === "parkwest") || !walls.length) { if (el) el.style.width = "0"; return; }
+  const g = $("plan").firstElementChild, M = g && g.getScreenCTM && g.getScreenCTM(); if (!M) return;
+  const xs = walls.flatMap(w => [w.x1, w.x2]), ys = walls.flatMap(w => [w.y1, w.y2]), P = (x, y) => new DOMPoint(x, y).matrixTransform(M);
+  const a = P(Math.min(...xs), Math.min(...ys)), b = P(Math.max(...xs), Math.max(...ys));
+  const L = Math.round(Math.min(a.x, b.x)), T = Math.round(Math.min(a.y, b.y)), W = Math.round(Math.abs(b.x - a.x)), H = Math.round(Math.abs(b.y - a.y));
+  const k = L + "," + T + "," + W + "," + H; if (el._k === k) return; el._k = k;
+  Object.assign(el.style, { left: L + "px", top: T + "px", width: W + "px", height: H + "px" });
+}
+addEventListener("resize", () => requestAnimationFrame(placeCarpet));
 function putCarpet() { const s = document.getElementById("carpetSlot"); if (s && carpetNode) s.replaceWith(carpetNode); }
 function podSvg(id, p) {
   const fl = p.kind !== "runner", who = onShift(fl ? "floor" : "runner", fl ? FLOOR : RUNNERS), n = fl ? floorAlertN : runnerAlertN;
@@ -571,6 +584,7 @@ function draw() {
     const gs = guestsAt(n).filter(g => !bySeat[g.s]); gs.forEach(g => { bySeat[g.s] = { guest: true }; });
     return planTable(n, tb, open || tn > 0, bySeat, dealer && dealer[0], players.length + gs.length + tn, brk, plan[n] || PLAN_DEFAULT[n]);
   }).join("") + Object.entries(pods).filter(([, p]) => p && p.kind && (p.room || "main") === (ROOM || "main")).map(([id, p]) => podSvg(id, p)).join("") + "</g>";
+  requestAnimationFrame(placeCarpet);   // Floor Control (Park West): the carpet layer lines up with the walls
   putCarpet();   // the same carpet node goes back in (no reloading it on every redraw: that made it flicker)
   /* Waitlist (embed): zoom to just the tables and inside walls, so the plan fills its spot instead of sitting small in empty floor. */
   if (EMBED && !planDrag) {
