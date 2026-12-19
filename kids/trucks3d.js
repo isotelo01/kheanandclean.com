@@ -1077,7 +1077,7 @@ function hotrodBody(truck, t) {
     f.position.set(ax, TIRE_R, sd * (W / 2 + TIRE_W / 2 + .05) - fw / 2); truck.add(f);
     { // flames painted on, starting at the front of the fender and licking up over the top
       const N = 24, pos = [], uv = [], idx = [], R = r2 + .032;
-      for (let k = 0; k <= N; k++) { const a = a0 + (a1 - a0) * k / N; [0, 1].forEach(j => { pos.push(Math.cos(a) * R, Math.sin(a) * R, j * fw); uv.push(k / N, j); }); }
+      for (let k = 0; k <= N; k++) { const a = a0 + (a1 - a0) * .45 * k / N; [0, 1].forEach(j => { pos.push(Math.cos(a) * R, Math.sin(a) * R, j * fw); uv.push(k / N, j); }); }   // the flames stay low on the fender, under halfway up
       for (let k = 0; k < N; k++) { const q = k * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
       const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); fg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); fg.setIndex(idx); fg.computeVertexNormals();
       const fl = new THREE.Mesh(fg, new THREE.MeshStandardMaterial({ map: fenderFlameTex(), transparent: true, roughness: .35, metalness: .2, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
