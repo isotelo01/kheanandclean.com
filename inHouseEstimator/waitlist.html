@@ -1126,13 +1126,14 @@ $("smBody").addEventListener("click", e => {
   }
   const cp = e.target.closest("[data-cpick]");
   if (cp && seatFor && seatFor.kind === "coming" && cp.dataset.cpick[0] === "B") {   // a break spot: B1, B2... (that dealer goes home, the new one takes their spot) or + B (another break)
-    const d = seatFor.d, old = cp.dataset.cpick.slice(2), now = Date.now(), upd = {};
+    const d = seatFor.d, old = cp.dataset.cpick.slice(2), now = Date.now(), upd = {}, td0 = new Date(now - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
     if (old) { if (!confirm(dName(d) + " takes " + dName(old) + "'s break spot in the rotation. Send " + dName(old) + " home?" + (hereTxt(old) ? " (here " + hereTxt(old) + ")" : ""))) return;
       const p = state[old] || {}; state[old] = { ...p, status: "out", seat: null, since: null, breakAt: null, redBrk: null, offDay: new Date(now - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10) }; upd[old] = state[old];
       logEvent(old, "Off (pushed out by " + dName(d) + ")" + (hereTxt(old, now) ? ", here " + hereTxt(old, now) : ""));
       rot = rot.filter(x => x !== d); rot.splice(rot.indexOf(old), 1, d); saveRot(); }
-    state[d] = { ...(state[d] || {}), status: "break", breakAt: now, since: null, seat: null }; upd[d] = state[d];
-    setDoc(REF, upd, { merge: true }).catch(fail); logEvent(d, "On break (came on shift)"); closeSeat(); draw(); drawDealers(); return;
+    if (!rot.includes(d)) { rot.push(d); saveRot(); }   // checked in: on the end of the rotation (the floor can drag them)
+    state[d] = { ...(state[d] || {}), status: "break", breakAt: now, since: null, seat: null, inAt: now, handAdd: td0 }; upd[d] = state[d];
+    logEvent(d, "Arrived (checked in by the floor)"); setDoc(REF, upd, { merge: true }).catch(fail); logEvent(d, "On break (came on shift)"); closeSeat(); draw(); drawDealers(); return;
   }
   if (cp && seatFor && seatFor.kind === "coming") {
     const n = +cp.dataset.cpick, d = seatFor.d, now = Date.now(), upd = {}, td = new Date(now - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
@@ -1142,6 +1143,7 @@ $("smBody").addEventListener("click", e => {
       state[old] = { ...p, status: "out", seat: null, since: null, breakAt: null, redBrk: null, totalMs: tot, offDay: td }; upd[old] = state[old];
       logEvent(old, "Off (pushed out by " + dName(d) + ")" + (hereTxt(old, now) ? ", here " + hereTxt(old, now) : "")); }
     rot = rot.filter(x => x !== d); if (i >= 0) rot.splice(rot.indexOf(old), 1, d); else rot.push(d);   // takes the old dealer's rotation spot, or goes on the end
+    logEvent(d, "Arrived (checked in by the floor)");
     state[d] = { ...(state[d] || {}), status: "seated", seat: 0, table: n, since: now, breakAt: null, inAt: now, handAdd: td }; upd[d] = state[d];
     setDoc(REF, upd, { merge: true }).catch(fail); logEvent(d, "Dealing table " + n + " (came on shift)");
     saveRot(); closeSeat(); draw(); drawDealers(); return;
@@ -1157,12 +1159,10 @@ $("smBody").addEventListener("click", e => {
 document.addEventListener("click", e => {
   const sb = e.target.closest("[data-seat]"); if (sb) { openSeatPlayer(sb.dataset.seat); return; }
   const ds = e.target.closest("[data-dseat]"); if (ds) { openSeatDealer(ds.dataset.dseat); return; }
-  /* Coming on shift: tap the name, "Has ___ arrived?" Yes = checked in on the end of the rotation (off Coming on shift),
-     then the table picker opens (suggested table in orange); close it to leave them on the rotation with no table yet. */
+  /* Coming on shift: tap the name and the table picker opens (suggested spot in orange). Picking a table or a break checks
+     them in; the X (cancel) leaves them on Coming on shift. */
   const da = e.target.closest("[data-dcome]");
-  if (da) { const d = da.dataset.dcome; if (rot.includes(d)) return; /* no "Has ___ arrived?" question: tapping the name checks them in */ const sug = comeSug[d]; const now = Date.now(), td = new Date(now - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
-    rot.push(d); state[d] = { ...(state[d] || {}), inAt: now, handAdd: td }; setDoc(REF, { [d]: { inAt: now, handAdd: td } }, { merge: true }).catch(fail);
-    logEvent(d, "Arrived (checked in by the floor)"); saveRot(); drawDealers(); openSeatComing(d, sug); return; }
+  if (da) { const d = da.dataset.dcome; if (!rot.includes(d)) openSeatComing(d, comeSug[d]); return; }
   const db = e.target.closest("[data-dbrk]");   // dealer break on / off
   if (db) {
     const d = db.dataset.dbrk, p = state[d] || {};
