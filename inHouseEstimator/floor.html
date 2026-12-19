@@ -291,7 +291,7 @@ function planTable(n, tb, open, bySeat, dealer, nSeated, nBreak, pos) {
     }
     const f = !p ? "#0b1220" : p.guest ? "#a855f7" : p.breakAt ? (Date.now() - p.breakAt > 30 * 60000 ? "#ef4444" : Date.now() - p.breakAt > 10 * 60000 ? "#facc15" : "#3b82f6") : "#E3B64A";
     const rot = Math.atan2(y - cy, x - cx) * 180 / Math.PI - 90;
-    return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)})">`
+    return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)})"${p && p._c ? ` data-pc="${esc(p._c)}"` : p && p.guest ? ` data-pg="1"` : ""}>`
       + `<rect x="-8" y="-6" width="16" height="12" rx="3" fill="${f}" stroke="rgba(255,255,255,.55)" stroke-width="1.2"/>`
       + `<rect x="-9" y="6" width="18" height="4" rx="2" fill="${f}" stroke="rgba(255,255,255,.55)" stroke-width="1"/></g>`;
   };
@@ -534,7 +534,7 @@ function draw() {
     const players = on.filter(([c]) => isPlayer(c));
     const brk = players.filter(([, p]) => p.breakAt).length;
     const open = !!(tables[n] && tables[n].open);
-    const bySeat = {}; players.forEach(([, p]) => { bySeat[p.seat] = p; });
+    const bySeat = {}; players.forEach(([c, p]) => { bySeat[p.seat] = { ...p, _c: c }; });   // _c: the card, for the hover tip
     let tn = 0; if (tb.tourney) for (const [st, p] of Object.entries(tSeated(n))) if (!bySeat[st]) { bySeat[st] = p; tn++; }   // tournament players seated here (Sign-ups / Live Control)
     const gs = guestsAt(n).filter(g => !bySeat[g.s]); gs.forEach(g => { bySeat[g.s] = { guest: true }; });
     return planTable(n, tb, open || tn > 0, bySeat, dealer && dealer[0], players.length + gs.length + tn, brk, plan[n] || PLAN_DEFAULT[n]);
@@ -1059,6 +1059,11 @@ $("tbar").addEventListener("pointerup", e => {
 /* Hover a table: a small label says what a tap does (open or close it, or clear a flashing call). Mouse only. */
 const hoverTip = document.createElement("div"); hoverTip.id = "hoverTip"; document.body.appendChild(hoverTip);
 $("plan").addEventListener("mousemove", e => {
+  /* A seated player's chair: their name and how long they've been sitting (on break: how long). */
+  const pc = !moveMode && !planDrag && e.target.closest && e.target.closest("[data-pc],[data-pg]");
+  if (pc) { const c = pc.dataset.pc, p = c ? state[c] || {} : null;
+    hoverTip.textContent = !c ? "Guest" : shortNm(c) + " · " + (p.breakAt ? "on break " + ago(p.breakAt) : "seated " + ago(p.since || Date.now())) + (p.seat ? " · seat " + p.seat : "");
+    hoverTip.hidden = false; hoverTip.style.left = e.clientX + 14 + "px"; hoverTip.style.top = e.clientY + 14 + "px"; return; }
   const g = e.target.closest && e.target.closest(".ptbl");
   if (!g || moveMode || planDrag) { hoverTip.hidden = true; return; }
   const n = +g.dataset.tbl, flash = FLASH.some(k => callsAt(n, k).length), open = !!(tables[n] && tables[n].open);
