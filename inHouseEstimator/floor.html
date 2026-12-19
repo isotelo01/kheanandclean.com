@@ -167,6 +167,7 @@ body:not(.moving) .ptbl:not(.floorc):not(.chips):not(.svc):hover{filter:drop-sha
         <button class="btn ghost sm" id="bldLink" style="margin-left:6px">Add walls</button>
         <button class="btn ghost sm" id="moveMode" style="margin-left:4px">Edit table position on floor</button>
         <button class="btn sm" id="addTbl" style="margin-left:4px">+ Add a table</button>
+        <button class="btn ghost sm" data-addpod="floor" style="margin-left:4px">+ Floor podium</button><button class="btn ghost sm" data-addpod="runner" style="margin-left:4px">+ Chip runner podium</button>
         <a class="btn sm" id="addPg" href="./games.html" style="margin-left:4px">Waitlist games</a></p>
       <div class="add" id="addTblBox" hidden style="background:#0b1220;border:1px solid var(--gold);border-radius:12px;padding:10px">
         <input id="tGame" list="tblGames" placeholder="Game, e.g. Blackjack" autocomplete="off" style="flex:1;min-width:160px">
@@ -197,6 +198,8 @@ import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setD
 import { autoPayHourly, waitingFor, hourlyAmt, autoTopPlayers } from "./promo-auto.js";
 import { cashTotals } from "./pt-cash.js";   // promotions on the floor
 import { tgPath, tgBackPath, tgRailPath, rrPt, evenAng } from "./pt-tables.js";   // master table shapes
+import { FLOOR, RUNNERS } from "./pt-people.js";
+import { watchAlerts } from "./pt-alerts.js";
 import { ROSTER, TEST_ALIAS, DEALERS, CASINO, casinoDoc, tLbl, watchLabels, withCasino, openGameNames, liveLists, expired } from "./pt-people.js";
 import { startSim } from "./pt-sim.js";
 import { pg, setPg, pgName, pgAll, stakesFor, STAKES_NL, mountPgMenu, TABLE_GAMES, tableGames } from "./pg-menu.js";   // the Games menu (poker and table games)   // 200 test players, 10 test dealers
@@ -372,6 +375,39 @@ let state = {}, roster = {}, profiles = {}, tables = {}, calls = {}, wait = {}, 
 let guests = {};   // playerTracker/guests: people sitting without logging in (purple chairs, count as seated)
 const guestsAt = n => Object.values(guests).filter(g => g && !g.end && +g.t === +n);
 let planDrag = null;   // a table being dragged around the floor plan
+/* Podiums (+ Floor podium, + Chip runner podium): a square felt with a chair, who's on (from the Dealer Schedule) and the
+   alert count. They're the notification centers: tap one to open Floor Alerts. Moved with Edit table position on floor
+   (drag; the ⟳ and ✕ on them turn and remove). playerTracker/podiums { id: { kind: "floor"|"runner", x, y, rot, room } } */
+let pods = {}, podDrag = null, sched = {}, floorAlertN = 0, runnerAlertN = 0;
+const PODREF = doc(db, "playerTracker", "podiums");
+function onShift(role, P) {   // who's on that role's shift right now, from the Dealer Schedule
+  const now = new Date(), out = [];
+  for (const back of [0, 1]) {   // today, and yesterday's shift that runs past midnight
+    const d = new Date(now); d.setDate(d.getDate() - back); const wd = (d.getDay() + 6) % 7, mon = new Date(d); mon.setDate(d.getDate() - wd);
+    const iso = new Date(mon - mon.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+    for (const [num, row] of Object.entries(((sched.weeks || {})[iso]) || {})) {
+      const sh = (sched.shifts || {})[row && row[wd]]; if (!sh || sh.role !== role || !P[num] || !sh.start || !sh.end) continue;
+      const [h1, m1] = sh.start.split(":").map(Number), [h2, m2] = sh.end.split(":").map(Number);
+      const st = new Date(d); st.setHours(h1, m1, 0, 0); const en = new Date(d); en.setHours(h2, m2, 0, 0); if (en <= st) en.setDate(en.getDate() + 1);
+      if (now >= st && now < en && !out.includes(P[num])) out.push(P[num]);
+    }
+  }
+  return out;
+}
+function podSvg(id, p) {
+  const fl = p.kind !== "runner", who = onShift(fl ? "floor" : "runner", fl ? FLOOR : RUNNERS), n = fl ? floorAlertN : runnerAlertN;
+  const felt = fl ? "#0f6b3a" : "#1d4e9e", nm = who.length ? who.map(w => String(w).split(/\s+/)[0]).join(", ") : "Nobody on";
+  return `<g class="ppod${moveMode ? " mv" : ""}" data-pod="${esc(id)}" transform="translate(${p.x} ${p.y}) rotate(${p.rot || 0} 60 60)" style="cursor:${moveMode ? "move" : "pointer"}">`
+    + `<rect x="10" y="10" width="100" height="100" rx="10" fill="#0a0a0a"/><rect x="16" y="16" width="88" height="88" rx="7" fill="${felt}"/>`
+    + `<g transform="translate(60 124)"><rect x="-9" y="-7" width="18" height="13" rx="3" fill="#E3B64A" stroke="rgba(255,255,255,.55)" stroke-width="1.2"/><rect x="-10" y="6" width="20" height="4" rx="2" fill="#E3B64A"/></g>`
+    + `<text x="60" y="42" fill="#fff" font-size="12" font-weight="800" text-anchor="middle" letter-spacing="1">${fl ? "FLOOR" : "CHIP RUNNER"}</text>`
+    + `<text x="60" y="62" fill="#E3B64A" font-size="13" font-weight="700" text-anchor="middle">${esc(nm.length > 16 ? nm.slice(0, 15) + "…" : nm)}</text>`
+    + (n ? `<rect x="22" y="72" width="76" height="22" rx="11" fill="#ef4444"/><text x="60" y="88" fill="#fff" font-size="13" font-weight="800" text-anchor="middle">${n} ${n === 1 ? "alert" : "alerts"}</text>`
+         : `<text x="60" y="88" fill="rgba(255,255,255,.55)" font-size="11" text-anchor="middle">No alerts</text>`)
+    + (moveMode ? `<g data-podrot="${esc(id)}" style="cursor:pointer"><circle cx="112" cy="8" r="11" fill="#000" stroke="#E3B64A" stroke-width="2"/><text x="112" y="13" fill="#E3B64A" font-size="14" text-anchor="middle">&#10227;</text></g>`
+        + `<g data-podx="${esc(id)}" style="cursor:pointer"><circle cx="8" cy="8" r="11" fill="#000" stroke="#ef4444" stroke-width="2"/><text x="8" y="13" fill="#ef4444" font-size="14" text-anchor="middle">&#10005;</text></g>` : "")
+    + `</g>`;
+}
 let moveMode = false;  // tables only move (drag, rotate, size) after "Edit table position on floor"
 let building = null, selT = 0;   // building outline (from measure.html?building=1); selected table
 const nameOf = c => (profiles[c] && profiles[c].name) || (roster[c] && roster[c].name) || ROSTER[c] || DEALERS[c] || c;
@@ -444,15 +480,17 @@ function draw() {
   }
   walls.forEach(w => { vbW = Math.max(vbW, w.x1 + 20, w.x2 + 20); vbH = Math.max(vbH, w.y1 + 20, w.y2 + 20); });
   for (const n of Object.keys(TABLES).filter(k => inRoom(TABLES[k]))) { const q = plan[n] || PLAN_DEFAULT[n]; vbW = Math.max(vbW, q.x + 230); vbH = Math.max(vbH, q.y + 210); }
-  if (!planDrag) $("plan").setAttribute("viewBox", PLAN_ROT ? `0 0 ${Math.round(vbH)} ${Math.round(vbW)}` : `0 0 ${Math.round(vbW)} ${Math.round(vbH)}`);
+  Object.values(pods).forEach(p => { if (p && p.kind && (p.room || "main") === ROOM) { vbW = Math.max(vbW, p.x + 150); vbH = Math.max(vbH, p.y + 160); } });
+  if (!planDrag && !podDrag) $("plan").setAttribute("viewBox", PLAN_ROT ? `0 0 ${Math.round(vbH)} ${Math.round(vbW)}` : `0 0 ${Math.round(vbW)} ${Math.round(vbH)}`);
   /* Walls drawn: the plan crops to them (and the tables), dropping the empty space around. Not while drawing walls. */
-  if (!planDrag && !wallMode && walls.length && !EMBED) {
+  if (!planDrag && !podDrag && !wallMode && walls.length && !EMBED) {
     const xs = walls.flatMap(w => [w.x1, w.x2]), ys = walls.flatMap(w => [w.y1, w.y2]);
     for (const n of Object.keys(TABLES).filter(k => inRoom(TABLES[k]))) { const q = plan[n] || PLAN_DEFAULT[n]; if (!q) continue; xs.push(q.x, q.x + 200); ys.push(q.y, q.y + 182); }
+    Object.values(pods).forEach(p => { if (p && p.kind && (p.room || "main") === ROOM) { xs.push(p.x - 10, p.x + 130); ys.push(p.y - 10, p.y + 140); } });   // podiums stay in view
     const x0 = Math.min(...xs) - 20, y0 = Math.min(...ys) - 20, w0 = Math.max(...xs) + 20 - x0, h0 = Math.max(...ys) + 20 - y0;
     $("plan").setAttribute("viewBox", `${Math.round(x0)} ${Math.round(y0)} ${Math.round(w0)} ${Math.round(h0)}`);
   }
-  if (!planDrag) $("plan").innerHTML = (PLAN_ROT ? `<g transform="translate(${Math.round(vbH)} 0) rotate(90)">` : "<g>") + bld + walls.map((w, i) => `<line pointer-events="none" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="${wallMode && wallSel === i ? "#ef4444" : "#E3B64A"}" stroke-width="${wallMode ? 8 : 5}" stroke-linecap="round" opacity="${wallMode && wallSel === i ? 1 : .8}"/>`
+  if (!planDrag && !podDrag) $("plan").innerHTML = (PLAN_ROT ? `<g transform="translate(${Math.round(vbH)} 0) rotate(90)">` : "<g>") + bld + walls.map((w, i) => `<line pointer-events="none" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="${wallMode && wallSel === i ? "#ef4444" : "#E3B64A"}" stroke-width="${wallMode ? 8 : 5}" stroke-linecap="round" opacity="${wallMode && wallSel === i ? 1 : .8}"/>`
       + (wallMode ? `<line data-wall="${i}" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="transparent" stroke-width="28" stroke-linecap="round" style="cursor:pointer"/>` : "")
       + (wallMode && wallSel === i ? [[w.x1, w.y1, 0], [w.x2, w.y2, 1]].map(([x, y, k]) => `<circle data-wend="${i}|${k}" cx="${x}" cy="${y}" r="13" fill="#fff" stroke="#ef4444" stroke-width="4" style="cursor:grab"/>`).join("") : "")).join("")   // the grabbed wall's ends: drag one to shorten or lengthen it   // a wide invisible grab area over each wall
     + `<line id="wallPrev" x1="0" y1="0" x2="0" y2="0" stroke="#facc15" stroke-width="6" stroke-dasharray="10 6" stroke-linecap="round" pointer-events="none" visibility="hidden"/>`
@@ -467,7 +505,7 @@ function draw() {
     let tn = 0; if (tb.tourney) for (const [st, p] of Object.entries(tSeated(n))) if (!bySeat[st]) { bySeat[st] = p; tn++; }   // tournament players seated here (Sign-ups / Live Control)
     const gs = guestsAt(n).filter(g => !bySeat[g.s]); gs.forEach(g => { bySeat[g.s] = { guest: true }; });
     return planTable(n, tb, open || tn > 0, bySeat, dealer && dealer[0], players.length + gs.length + tn, brk, plan[n] || PLAN_DEFAULT[n]);
-  }).join("") + "</g>";
+  }).join("") + Object.entries(pods).filter(([, p]) => p && p.kind && (p.room || "main") === (ROOM || "main")).map(([id, p]) => podSvg(id, p)).join("") + "</g>";
   /* Waitlist (embed): zoom to just the tables and inside walls, so the plan fills its spot instead of sitting small in empty floor. */
   if (EMBED && !planDrag) {
     const g = $("plan").firstElementChild; let bb = null; try { bb = g.getBBox(); } catch (e) {}
@@ -906,6 +944,28 @@ const wallUp = e => { if (!wallMode) return; e.stopImmediatePropagation();
   if (w && w.b && Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) >= 20) { walls = [...walls, { x1: w.a.x, y1: w.a.y, x2: w.b.x, y2: w.b.y }]; saveWalls(); draw(); } };
 $("plan").addEventListener("pointerup", wallUp, true); $("plan").addEventListener("pointercancel", wallUp, true);
 $("plan").addEventListener("click", e => { if (wallMode) e.stopImmediatePropagation(); }, true);
+/* Podiums: add (top buttons), tap to open Floor Alerts, and in Edit table position: drag, ⟳ turn, ✕ remove. */
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-addpod]"); if (!a) return;
+  const vb = $("plan").viewBox.baseVal, id = "pod" + Date.now().toString(36), p = { kind: a.dataset.addpod, x: Math.round(vb.x + vb.width / 2 - 60), y: Math.round(vb.y + vb.height / 2 - 60), rot: 0, room: ROOM === "main" ? "" : ROOM };
+  pods[id] = p; setDoc(PODREF, { [id]: p }, { merge: true }).catch(fail);
+  if (!moveMode) $("moveMode").click(); else draw();   // straight into moving it where it goes
+});
+$("plan").addEventListener("pointerdown", e => {
+  const g = e.target.closest(".ppod"); if (!g) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const id = g.dataset.pod, p = pods[id]; if (!p) return;
+  if (moveMode && e.target.closest("[data-podrot]")) { p.rot = ((p.rot || 0) + 45) % 360; setDoc(PODREF, { [id]: { rot: p.rot } }, { merge: true }).catch(fail); draw(); return; }
+  if (moveMode && e.target.closest("[data-podx]")) { if (confirm("Remove this podium?")) { delete pods[id]; setDoc(PODREF, { [id]: deleteField() }, { merge: true }).catch(fail); draw(); } return; }
+  if (!moveMode) { const u = withCasino("./floor-alerts.html" + (p.kind === "runner" ? "?runner" : "")); if (window.self !== window.top) window.open(u, "_blank"); else location.href = u; return; }
+  $("plan").setPointerCapture(e.pointerId); const q = planPt(e); podDrag = { id, g, dx: q.x - p.x, dy: q.y - p.y };
+}, true);
+$("plan").addEventListener("pointermove", e => { const d = podDrag; if (!d) return; e.stopImmediatePropagation();
+  const q = planPt(e), p = pods[d.id]; p.x = Math.round(q.x - d.dx); p.y = Math.round(q.y - d.dy);
+  d.g.setAttribute("transform", `translate(${p.x} ${p.y}) rotate(${p.rot || 0} 60 60)`); }, true);
+const podUp = e => { const d = podDrag; if (!d) return; e.stopImmediatePropagation(); podDrag = null; const p = pods[d.id];
+  setDoc(PODREF, { [d.id]: { x: p.x, y: p.y } }, { merge: true }).catch(fail); draw(); };
+$("plan").addEventListener("pointerup", podUp, true); $("plan").addEventListener("pointercancel", podUp, true);
 $("plan").addEventListener("pointerdown", e => {
   const g = e.target.closest(".ptbl"); if (!g || e.target.closest("a")) return;
   e.preventDefault(); $("plan").setPointerCapture(e.pointerId);
@@ -986,7 +1046,11 @@ onAuthStateChanged(getAuth(app), u => {
   const on = (ref, set) => onSnapshot(ref, snap => { $("warn").style.display = "none"; set(snap.exists() ? snap.data() : {}); loaded.add(ref.path); draw(); },
     () => { loaded.add(ref.path); fail(); draw(); });   // a doc that can't load doesn't hold the page up
   on(REF, v => state = v); on(TBLREF, v => tables = v); on(CALLREF, v => calls = v); on(WAITREF, v => wait = v);
-  on(GAMESREF, v => games = v); on(PLANREF, v => plan = v);
+  on(GAMESREF, v => games = v); on(PLANREF, v => plan = v); on(PODREF, v => pods = v);
+  onSnapshot(doc(db, "playerTracker", "dealerSched"), s => { sched = s.exists() ? s.data() : {}; draw(); }, () => {});   // who's on, for the podiums
+  watchAlerts({ db, doc, onSnapshot, nameOf, cb: list => {   // podium alert counts: the chip runner gets fills and chip calls, the floor gets the rest
+    const r = list.filter(a => a.kind === "fill" || a.kind === "cage").length, chips = Object.values(calls).filter(c => c && c.kind === "chips" && Date.now() - (c.at || 0) < 30 * 60000).length;
+    const f = list.length - r, rr = r + chips; if (f !== floorAlertN || rr !== runnerAlertN) { floorAlertN = f; runnerAlertN = rr; draw(); } } });
   on(LISTREF, v => { list = v; buildTables(); if (selT && !TABLES[selT]) selT = 0; });
   on(PGREF, setPg);
   on(BLDREF, v => { try { building = v.sketch ? JSON.parse(v.sketch) : null; } catch (e) { building = null; } });
