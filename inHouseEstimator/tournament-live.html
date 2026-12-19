@@ -51,7 +51,7 @@
   <datalist id="players"></datalist>
 </div>
 <script type="module">
-import { CASINO, casinoDoc, DEALERS } from "./pt-people.js";
+import { CASINO, casinoDoc, DEALERS, tLbl, seatLbl, setLabels } from "./pt-people.js";
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { db, TREF, CLOCKREF, ROSTREF, PROFREF, ROSTER, setDoc, deleteField, sub, esc, money, chips, entries, left, shownLeft, withCounts, bubbleRows, bubTakes, pool, avgStack, rebuys, addons, houseTake, chipsInPlay, dealerTake, dealerApps,
   occurrences, pickDefault, view, playerPatch, keyLabel, levelsOf, levelNo, anteText, levelMs, timeLeft, fmtClock, $ } from "./tourney.js";
@@ -401,7 +401,7 @@ function breakPlan(t, n) {   // { n, moves } for table n (default: the shortest 
   for (const e of who) {
     const tgt = rest.filter(T => open[T.n].length).sort((a, b) => cnt[a.n] - cnt[b.n] || Math.random() - .5)[0]; if (!tgt) break;
     const k = Math.floor(Math.random() * open[tgt.n].length), to = open[tgt.n].splice(k, 1)[0]; cnt[tgt.n]++;
-    moves.push({ c: e[0], name: nmOf(e), from: e[1].seat, to, why: "Table " + n + " breaks" });
+    moves.push({ c: e[0], name: nmOf(e), from: e[1].seat, to, why: tLbl(n) + " breaks" });
   }
   return { n, moves };
 }
@@ -416,7 +416,7 @@ function balancePlan(t) {   // one move from the fullest table to the shortest, 
 /* Dealer Control buttons: one per tournament table (it shows the blinds and the clock there). */
 function drawDC() {
   const el = $("dcLinks"); if (!el) return; const tabs = ttList();
-  el.innerHTML = `<div class="lbl" style="margin-bottom:6px">Dealer Control</div>` + (tabs.length ? `<div style="display:flex;flex-wrap:wrap;gap:8px">${tabs.map(T => `<a class="btn ghost sm" href="./dealer-table.html?t=${T.n}&casino=${encodeURIComponent(CASINO)}">Table ${T.n}</a>`).join("")}</div><div class="hint" style="margin-top:6px">Each shows the poker table with the blinds, level and time left.</div>` : `<div class="hint">Pick the tournament tables first.</div>`);
+  el.innerHTML = `<div class="lbl" style="margin-bottom:6px">Dealer Control</div>` + (tabs.length ? `<div style="display:flex;flex-wrap:wrap;gap:8px">${tabs.map(T => `<a class="btn ghost sm" href="./dealer-table.html?t=${T.n}&casino=${encodeURIComponent(CASINO)}">${esc(tLbl(T.n))}</a>`).join("")}</div><div class="hint" style="margin-top:6px">Each shows the poker table with the blinds, level and time left.</div>` : `<div class="hint">Pick the tournament tables first.</div>`);
 }
 /* ---- Dealer report: per dealer, the downs they dealt at tournament tables and what they sold (and undid), from
    playerTracker/tLog { key: { id: { k: "sale"|"down", what, undo, d (dealer), t (table), c, name, at } } }.
@@ -505,9 +505,9 @@ function soonBreak(t, k = 1) {   // the table that breaks after k more busts or 
 }
 function drawPop(t, br, bal) {
   const el = $("tdPop"); if (!el) return; const it = [];
-  if (bal) it.push(["bal|" + bal.id, "#f97316", "Move a player", "Table " + bal.fromT + " → Table " + bal.toT + " (open seat " + esc(bal.to) + ")"]);
-  if (br) it.push(["brk|" + br.n + "|" + seatState(t).alive.length, "#ef4444", "Table can break", "Table " + br.n + " can break now"]);
-  else { const s1 = soonBreak(t, 1), sb = s1 || soonBreak(t, 2); if (sb) it.push(["soon|" + sb + "|" + seatState(t).alive.length, "#eab308", "Breaking soon", "Table " + sb + " is " + (s1 ? "one player" : "two players") + " away from breaking"]); }
+  if (bal) it.push(["bal|" + bal.id, "#f97316", "Move a player", tLbl(bal.fromT) + " → " + tLbl(bal.toT) + " (open seat " + esc(seatLbl(bal.to)) + ")"]);
+  if (br) it.push(["brk|" + br.n + "|" + seatState(t).alive.length, "#ef4444", "Table can break", tLbl(br.n) + " can break now"]);
+  else { const s1 = soonBreak(t, 1), sb = s1 || soonBreak(t, 2); if (sb) it.push(["soon|" + sb + "|" + seatState(t).alive.length, "#eab308", "Breaking soon", tLbl(sb) + " is " + (s1 ? "one player" : "two players") + " away from breaking"]); }
   const show = it.filter(x => !popHid.has(x[0]));
   el.innerHTML = show.map(([id, c, h, b]) => `<div style="display:flex;align-items:center;gap:10px;background:#0b1220;border:2px solid ${c};border-radius:12px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.5)">
       <div style="flex:1"><b style="color:${c}">${h}</b><div>${b}</div></div><button class="btn sm ghost" data-popgo>Seating</button><button class="btn sm ghost" data-pophide="${esc(id)}">&times;</button></div>`).join("");
@@ -529,13 +529,13 @@ function drawSeating() {
   drawPop(t, br, bal);
   const row = (title, sub, btn) => `<div class="row"><div class="nm"><b>${title}</b><div class="hint">${sub}</div></div>${btn}</div>`;
   let body = "";
-  if (alt.length) body += row(alt.length + (alt.length === 1 ? " alternate" : " alternates") + " to seat", alt.map(m => esc(m.name) + " → " + esc(m.to)).join("<br>"), `<button class="btn sm" data-sq="alt">Seat</button>`);
+  if (alt.length) body += row(alt.length + (alt.length === 1 ? " alternate" : " alternates") + " to seat", alt.map(m => esc(m.name) + " → " + esc(seatLbl(m.to))).join("<br>"), `<button class="btn sm" data-sq="alt">Seat</button>`);
   if (br) { const can = seatState(t).used.filter(T => canBreak(t, T.n)).map(T => T.n);
     body += row("A table can break", "Suggested: Table " + br.n + (((clocks.breakOrder || {})[key] || []).map(Number).includes(br.n) ? " (break order)" : " (shortest)") + ". Its players are drawn into open seats at random. Or pick another table:",
       `<div style="display:flex;gap:6px;flex-wrap:wrap">${can.map(n => `<button class="btn sm${n === br.n ? "" : " ghost"}" data-brk="${n}">Break ${n}</button>`).join("")}</div>`); }
   /* Balance: which table a player moves from (the floor or dealer picks who), and the open seat they go to. */
   if (bal) { const at = seatState(t).by[bal.fromT] || [];
-    body += row("Move a player from Table " + bal.fromT + " to Table " + bal.toT, esc(bal.why) + " &middot; open seat " + esc(bal.to) + (on && !bal.last2 ? (cancelled ? " &middot; dealer cancelled" : " &middot; light on at Table " + bal.fromT + "'s Dealer Control") : ""),
+    body += row("Move a player from " + tLbl(bal.fromT) + " to " + tLbl(bal.toT), esc(seatLbl(bal.why)) + " &middot; open seat " + esc(seatLbl(bal.to)) + (on && !bal.last2 ? (cancelled ? " &middot; dealer cancelled" : " &middot; light on at Table " + bal.fromT + "'s Dealer Control") : ""),
       `<select id="balWho"><option value="">Who moved?</option>${at.slice().sort((a, b) => seatOf(a[1].seat)[1] - seatOf(b[1].seat)[1]).map(([c, p]) => `<option value="${esc(c)}">Seat ${seatOf(p.seat)[1]} &middot; ${esc(p.name || nameOf(c))}</option>`).join("")}</select>`); }
   el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><div class="lbl" style="flex:1">Seating</div>
       <button class="btn sm ${on ? "ok" : "ghost"}" id="autoSeat">Auto seating: ${on ? "On" : "Off"}</button><button class="btn sm ghost" id="balGear" title="Seating settings" style="min-width:36px">&#9881;</button></div>
@@ -543,10 +543,10 @@ function drawSeating() {
       : `<div class="hint" style="margin-bottom:8px">Balance tables within ${balWithin()} player${balWithin() === 1 ? "" : "s"} (change it under &#9881;)</div>`}
     ${(() => { const ord0 = ((clocks.breakOrder || {})[key] || []).map(Number), tabs = ttList();
         return `<div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap"><span class="hint">Break order:</span>
-          ${ord0.length ? ord0.map((k, i) => `<b>${i + 1}.</b> Table ${k}`).join(" &nbsp;") : `<span class="hint">shortest table first</span>`}
+          ${ord0.length ? ord0.map((k, i) => `<b>${i + 1}.</b> ${esc(tLbl(k))}`).join(" &nbsp;") : `<span class="hint">shortest table first</span>`}
           <span class="hint">(set it with the Break order switch on the tables plan)</span>${ord0.length ? ` <button class="btn sm ghost" data-bord="clear">Clear</button>` : ""}</div>`; })()}
     ${body || `<div class="hint">Tables are balanced.</div>`}
-    ${brkUndo() ? `<div class="row"><div class="nm"><b>Table ${brkUndo().n} broke</b><div class="hint">${new Date(brkUndo().at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} &middot; ${brkUndo().moves.length} players moved</div></div><button class="btn sm ghost" id="undoBrk">Undo break</button></div>` : ""}
+    ${brkUndo() ? `<div class="row"><div class="nm"><b>${esc(tLbl(brkUndo().n))} broke</b><div class="hint">${new Date(brkUndo().at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} &middot; ${brkUndo().moves.length} players moved</div></div><button class="btn sm ghost" id="undoBrk">Undo break</button></div>` : ""}
     <div class="hint" style="margin-top:6px">${on ? "On: alternates take open seats by themselves; once there are enough open seats the shortest table breaks by itself; when tables get more than that apart, the dealer at the full table gets a light to move a player (the last two tables are the floor's)." : "Off: moves are only suggested here."}</div>
     ${seatLog.length ? `<div class="hint" style="margin-top:8px">${seatLog.map(esc).join("<br>")}</div>` : ""}`;
 }
@@ -579,7 +579,7 @@ document.addEventListener("click", e => {
   if (e.target.id === "autoSeat") { const on = !autoOn(); clocks.seatAuto = { ...(clocks.seatAuto || {}), [key]: on };
     setDoc(CLOCKREF, { seatAuto: { [key]: on } }, { merge: true }).catch(fail); drawSeating(); return; }
   const bk = e.target.closest("[data-brk]");
-  if (bk) { const t = T(), b = t && breakPlan(t, +bk.dataset.brk); if (b && confirm("Break Table " + b.n + "? Its " + b.moves.length + " players get new seats drawn at random, and the table closes.")) { applyMoves(b.moves); TTB.release(b.n); saveBrkUndo(b); simMsg && simMsg("Table " + b.n + " broke: " + b.moves.map(m => m.name + " → " + m.to).join(", ")); } drawSeating(); return; }
+  if (bk) { const t = T(), b = t && breakPlan(t, +bk.dataset.brk); if (b && confirm("Break " + tLbl(b.n) + "? Its " + b.moves.length + " players get new seats drawn at random, and the table closes.")) { applyMoves(b.moves); TTB.release(b.n); saveBrkUndo(b); simMsg && simMsg("Table " + b.n + " broke: " + b.moves.map(m => m.name + " → " + m.to).join(", ")); } drawSeating(); return; }
   if (e.target.id === "undoBrk") { undoBreak(); drawSeating(); return; }
   const q = e.target.closest("[data-sq]"); if (!q) return; const t = T(); if (!t) return;
   if (q.dataset.sq === "alt") applyMoves(altMoves(t));
@@ -624,6 +624,7 @@ document.addEventListener("click", e => {
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "rin") signup(); });
 $("pick").onchange = () => { simStop(); key = $("pick").value; q = ""; draw(); };
 draw();
+sub(casinoDoc(fsDoc)(db, "playerTracker", "tablelist"), v => { setLabels(v); draw(); });   // table labels
 sub(TREF, v => { tours = v; draw(); }, fail); sub(CLOCKREF, v => { clocks = v; drawClock(); drawSeating(); drawTT(); });   // drawTT: break order badges
 sub(TLOGREF, v => { tlog = v || {}; drawReport(); }); sub(POCREF, v => { poc = v || {}; logDowns(); });
 sub(ROSTREF, v => { roster = v; }); sub(PROFREF, v => { profiles = v; });

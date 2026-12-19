@@ -3,7 +3,8 @@
    tournament table (blue), tap again to give it back: its game, stakes and seats come back. Seats follow the
    tournament's players per table (Tournament Creator; 9 if blank), a half-moon / table-game table never more than 7.
    On a tournament table, tap a seat (Sign-ups uses this to seat players and block seats). */
-import { CASINO, casinoDoc, DEALERS } from "./pt-people.js";
+import { CASINO, casinoDoc, DEALERS, tLbl } from "./pt-people.js";
+const feltNo = n => String(tLbl(n)).replace(/^Table /, "");   // the label on the felt (BJ1), or just the number
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { db, setDoc, deleteField, sub, esc, entries } from "./tourney.js";
 import { tgPath, tgRailPath, rrPt, evenAng } from "./pt-tables.js";
@@ -60,12 +61,12 @@ export function tourTables(getT, { elId = "ttbl", onList, onSeat, onOpenSeat, se
     let s = "";
     if (!halfMoon(x)) {
       s += `<g data-tt="${n}" style="cursor:pointer"><rect x="12" y="24" width="176" height="76" rx="38" fill="#0a0a0a"/><rect x="21" y="32" width="158" height="60" rx="30" fill="${felt}"/>`
-        + `<text x="100" y="72" fill="#fff" font-size="26" font-weight="700" text-anchor="middle">${n}</text>${busy ? `<text x="100" y="88" fill="#facc15" font-size="11" font-weight="800" text-anchor="middle">IN USE</text>` : ""}</g>`;
+        + `<text x="100" y="72" fill="#fff" font-size="26" font-weight="700" text-anchor="middle">${feltNo(n)}</text>${busy ? `<text x="100" y="88" fill="#facc15" font-size="11" font-weight="800" text-anchor="middle">IN USE</text>` : ""}</g>`;
       x.seats.forEach((st, k) => { const a = evenAng((k + 1) / (x.seats.length + 1), 96, 50, 50), [px, py] = rrPt(a, 96, 50, 50); s += seat(100 + px, 62 + py, st); });
       s += dSeat(100, 10);   // dealer in the open spot at the top
     } else {
       s += `<g data-tt="${n}" style="cursor:pointer"><path d="${tgRailPath(100, 16, 77.5)}" fill="none" stroke="#0a0a0a" stroke-width="9"/><path d="${tgPath(100, 16, 73)}" fill="${felt}"/>`
-        + `<text x="100" y="56" fill="#fff" font-size="26" font-weight="700" text-anchor="middle">${n}</text>${busy ? `<text x="100" y="72" fill="#facc15" font-size="11" font-weight="800" text-anchor="middle">IN USE</text>` : ""}</g>`;
+        + `<text x="100" y="56" fill="#fff" font-size="26" font-weight="700" text-anchor="middle">${feltNo(n)}</text>${busy ? `<text x="100" y="72" fill="#facc15" font-size="11" font-weight="800" text-anchor="middle">IN USE</text>` : ""}</g>`;
       x.seats.forEach((st, k) => { const a = Math.PI * ((k + 1) / (x.seats.length + 1)); s += seat(100 + Math.cos(a) * 94, 16 + Math.sin(a) * 94, st); });
       s += dSeat(100, 0);   // dealer behind the flat rail
     }

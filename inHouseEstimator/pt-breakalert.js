@@ -4,7 +4,7 @@
    watch(onClock): subscribe to the tclock doc and call back with its data. table(): this screen's table number.
    nameOf(c, key): a player's name. isOut(c, key): busted already? bust(c, key): bust them (busted on the last hand
    here: they don't go to the new seat). */
-import { tLbl } from "./pt-people.js";
+import { tLbl, seatLbl } from "./pt-people.js";
 export function breakAlert({ watch, table, nameOf, isOut, bust }) {
   let clocks = {}, seenAt = 0, holding = false;
   try { seenAt = +localStorage.getItem("ptBrkSeen") || 0; } catch (e) {}
@@ -25,7 +25,7 @@ export function breakAlert({ watch, table, nameOf, isOut, bust }) {
       <div style="font-size:clamp(16px,3vw,24px);opacity:.8;margin-bottom:14px">${tLbl(T)} is breaking. Send each player to their new seat:</div>
       <div style="max-height:60vh;overflow:auto;text-align:left;font-size:clamp(20px,3.6vw,34px)">${rows.map(m => `<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 6px;border-top:1px solid rgba(255,255,255,.15)">
         <b style="flex:1${isOut && isOut(m.c, key) ? ";opacity:.4;text-decoration:line-through" : ""}">${esc(nameOf(m.c, key) || m.c)}</b>
-        ${isOut && isOut(m.c, key) ? `<span style="color:#f87171;font-weight:800">Busted</span>` : `<span style="color:#facc15;font-weight:800">${esc(String(m.to).replace(", seat ", " · Seat "))}</span>
+        ${isOut && isOut(m.c, key) ? `<span style="color:#f87171;font-weight:800">Busted</span>` : `<span style="color:#facc15;font-weight:800">${esc(seatLbl(m.to).replace(", seat ", " · Seat "))}</span>
         ${bust ? `<button data-bbust="${esc(m.c)}" style="position:relative;overflow:hidden;padding:6px 14px;border:0;border-radius:10px;background:#b91c1c;color:#fff;font:800 16px system-ui;touch-action:none;user-select:none;-webkit-user-select:none"><span class="bf" style="position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(255,255,255,.35)"></span><span style="position:relative">Bust</span></button>` : ""}`}</div>`).join("")}</div>
       ${bust ? `<div style="margin-top:6px;opacity:.6;font-size:14px">Busted on the last hand? Hold Bust 3 seconds.</div>` : ""}
       <div style="margin-top:10px;opacity:.6;font-size:14px">Hold the X for 3 seconds to close</div></div>

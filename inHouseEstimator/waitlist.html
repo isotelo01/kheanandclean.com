@@ -216,6 +216,7 @@ body.free .wdg[data-w="floor"].rot iframe{position:absolute;flex:none;transform-
   <div id="lyBar"><span class="lyOnly" style="display:contents"><span class="wlbl" style="margin:0">Layout</span><select id="lySel" aria-label="Layout"></select>
     <button class="btn ghost sm" id="lyEdit" type="button">Edit</button><button class="btn ghost sm" id="lyNew" type="button">+ New layout</button>
     <span id="lyTop" hidden><span class="wlbl" style="margin:0 0 0 10px">Add</span><span id="lyAdds" style="display:contents"></span><button class="btn sm ok" id="lySaveF" type="button" title="Done: open it as a clean page to work from">&#10003; Save</button><button class="btn ghost sm" id="lyDelF" type="button" style="color:var(--bad);border-color:var(--bad)">Delete layout</button></span></span>
+    <button class="btn ghost sm" id="lyPickF" type="button" style="display:none" title="Switch layouts">&#8644; Layout</button>
     <a class="btn ghost sm" id="lyEditF" style="display:none" title="Edit this layout (move, size, add or remove widgets)">&#9998; Edit layout</a>
     <a class="btn ghost sm" id="alBub" href="./floor-alerts.html" style="position:relative;text-decoration:none">Alerts<span id="alCount" hidden style="position:absolute;top:-8px;right:-8px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#ef4444;color:#fff;font:700 13px/22px Arial,Helvetica,sans-serif;text-align:center"></span></a></div>
   <div id="lyModal" hidden><div class="in"><b id="lyTitle" style="color:var(--gold);font-size:18px"></b><div id="lyBody" style="display:grid;gap:10px"></div></div></div>
@@ -1073,7 +1074,7 @@ function placeFree() {
   document.body.classList.toggle("free", free);
   document.querySelectorAll(".lyChrome").forEach(c => c.remove());
   WIDGETS.forEach(([k]) => { const el = freeEl(k); if (!el) return; el.classList.toggle("fw", free); if (!free) { ["left", "top", "width", "height"].forEach(p => el.style[p] = ""); } });
-  $("lyEditF").style.display = free && !edit ? "" : "none"; $("lyEditF").href = withCasino("./waitlist.html?layout");
+  $("lyEditF").style.display = free && !edit ? "" : "none"; $("lyPickF").style.display = !document.body.classList.contains("lyMode") && Object.keys(layouts).length ? "" : "none"; $("lyEditF").href = withCasino("./waitlist.html?layout");
   $("lyTop").hidden = !edit; $("lyEmpty").hidden = !(edit && !(l.w || []).length);
   if (!free) { const sc0 = $("lyScreen"); if (sc0) sc0.remove(); fitTurn(); const fe = freeEl("floor"); if (fe) turnFloor(fe, null); $("board").style.removeProperty("--nl"); return; }
   const top = $("lyBar").offsetTop + $("lyBar").offsetHeight + 10 + (edit && !(l.w || []).length ? 0 : 0);
@@ -1174,6 +1175,17 @@ document.addEventListener("pointerdown", e => {
     lyDragging = false; document.body.classList.remove("lyDrag"); saveFree(layId); applyLayout(); };
   addEventListener("pointermove", mv); addEventListener("pointerup", up); addEventListener("pointercancel", up);
 });
+/* Floor Control (not the Layout Creator): when it opens, ask which layout to show (Everything or a saved one). */
+function askLayout() {
+  const L = Object.entries(layouts).filter(([, l]) => l && l.name).sort((a, b) => a[1].name.localeCompare(b[1].name));
+  if (!L.length) return;
+  $("lyTitle").textContent = "Which layout?";
+  $("lyBody").innerHTML = `<div style="display:grid;gap:8px">${[["all", "Everything"], ...L.map(([id, l]) => [id, l.name])].map(([id, nm]) =>
+    `<button class="btn${id === layId ? "" : " ghost"}" type="button" data-lypick="${esc(id)}" style="text-align:left;font-size:17px">${esc(nm)}</button>`).join("")}</div>`;
+  $("lyModal").hidden = false;
+  $("lyBody").onclick = e => { const b = e.target.closest("[data-lypick]"); if (!b) return; $("lyModal").hidden = true; pickLayout(b.dataset.lypick); };
+}
+$("lyPickF").onclick = askLayout;
 $("lySaveF").onclick = () => {   // done laying out: this screen opens Floor Control on this layout, clean (no gold bars)
   if (!layouts[layId]) return; saveFree(layId); pickLayout(layId); location.href = withCasino("./waitlist.html");
 };
@@ -1235,7 +1247,8 @@ onAuthStateChanged(getAuth(app), u => {
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(doc(db, "playerTracker", "dealerSched"), snap => { dSched = snap.exists() ? snap.data() : {}; try { drawComing(); } catch (e) {} }, () => {});   // for Coming on shift
-  onSnapshot(LAYREF, snap => { if (lyDragging) return; layouts = snap.exists() ? snap.data() : {}; applyLayout(); }, () => {});   // the casino's saved layouts
+  onSnapshot(LAYREF, snap => { if (lyDragging) return; layouts = snap.exists() ? snap.data() : {}; applyLayout();
+    if (!window._lyAsked && !document.body.classList.contains("lyMode")) { window._lyAsked = true; askLayout(); } }, () => {});   // the casino's saved layouts
   setInterval(draw, 30000);   // keep the wait times ticking
   /* Must move pop-ups: newest on top, three at a time; the X clears it. */
   onSnapshot(MMREF, snap => {

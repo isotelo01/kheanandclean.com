@@ -211,6 +211,7 @@ export const casinoDoc = fsDoc => (db, col, name, ...rest) =>
    A page keeps them current with watchLabels(<its tablelist doc>, onSnapshot, redraw). */
 const T_LABELS = {};
 export const tLbl = n => T_LABELS[n] || "Table " + n, tShort = n => T_LABELS[n] || "T" + n;
+export const seatLbl = s => String(s == null ? "" : s).replace(/Table (\d+)/g, (m, n) => tLbl(n));   // "Table 5, seat 3" -> "BJ1, seat 3" (shown only; the saved seat keeps the number)
 export function setLabels(list) { for (const k of Object.keys(T_LABELS)) delete T_LABELS[k]; for (const [n, t] of Object.entries(list || {})) if (t && t.label) T_LABELS[n] = String(t.label); }
 export function watchLabels(ref, onSnap, cb) { return onSnap(ref, s => { setLabels(s.exists() ? s.data() : {}); try { cb && cb(); } catch (e) {} }, () => {}); }
 /* Links that go to a player's phone (QR codes, copied links) carry the casino. */
