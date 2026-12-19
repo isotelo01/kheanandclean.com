@@ -1056,12 +1056,10 @@ function hotrodBody(truck, t) {
     box(.1, .025, .03, chrome, cx0 + .7, cy + .52, sd * (cw / 2 + .075)); });
   const cowl = new THREE.Shape([[0, 0], [.42, 0], [.42, .3], [0, .55]].map(([x, y]) => new THREE.Vector2(x, y)));   // cowl in front of the windshield, sloping down toward the engine
   const cm = mesh(new THREE.ExtrudeGeometry(cowl, { depth: cw - .1, bevelEnabled: true, bevelSize: .04, bevelThickness: .04, bevelSegments: 2 }), paint); cm.position.set(cx1 + .05, cy, -(cw - .1) / 2); truck.add(cm);
-  box(.02, .36, cw - .16, glass, cx1 + .085, cy + .84, 0);   // upright windshield, flat on the front of the cab
+  box(.03, .38, cw - .14, std('#1d2a38', { metalness: .7, roughness: .05, emissive: '#0c1a2a', emissiveIntensity: .4 }), cx1 + .125, cy + .84, 0);   // upright windshield: tinted glass sitting just proud of the cab's front (it was buried inside the paint)
+  box(.035, .03, cw - .1, chrome, cx1 + .13, cy + .65, 0); box(.035, .03, cw - .1, chrome, cx1 + .13, cy + 1.03, 0);   // chrome frame top and bottom
   box(.2, .03, cw + .04, paint, cx1 + .14, cy + ch - .06, 0);   // sun visor over it
   [1, -1].forEach(sd => { box(.9, .05, .02, std('#f5f5f5'), cx0 + .75, cy + .42, sd * (cw / 2 + .065)); box(.9, .025, .02, std('#f5f5f5'), cx0 + .75, cy + .34, sd * (cw / 2 + .065)); });   // white pinstripes
-  { const redLamp = std('#e00000', { emissive: '#c00000', emissiveIntensity: .9 });   // a row of red lights on the roof
-    box(.12, .05, cw - .2, black, cx1 - .35, cy + ch + .085, 0);
-    for (let k = -2; k <= 2; k++) { const l = mesh(new THREE.SphereGeometry(.065, 12, 8), redLamp, false); l.scale.y = .8; l.position.set(cx1 - .35, cy + ch + .14, k * .2); truck.add(l); } }
   box(cx1 - cx0 + .1, .22, cw - .1, paint, (cx0 + cx1) / 2, y0 + .2, 0);   // the body's floor pan, lifting the cab up off the frame
   // old-school hot rod fenders: a curved red fender over each wheel, flared front ones, held on by chrome brackets
   [1.2, -1.2].forEach(ax => [1, -1].forEach(sd => {
