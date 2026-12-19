@@ -993,8 +993,17 @@ function hotrodBody(truck, t) {
   const blowM = mesh(blowG, chrome); blowM.position.set(ex, eb + .82, 0); truck.add(blowM);        // rounded chrome blower
   for (let k = -3; k <= 3; k++) { const rib = mesh(new THREE.TorusGeometry(.26, .018, 6, 20), chrome); rib.rotation.y = Math.PI / 2; rib.position.set(ex + k * .09, eb + .82, 0); rib.scale.set(1, 1.15, 1); truck.add(rib); }
   const pul = mesh(new THREE.CylinderGeometry(.14, .14, .06, 20), chrome); pul.rotation.z = Math.PI / 2; pul.position.set(ex + .5, eb + .74, 0); truck.add(pul);
+  const crank = mesh(new THREE.CylinderGeometry(.1, .1, .06, 20), chrome); crank.rotation.z = Math.PI / 2; crank.position.set(ex + .5, eb + .16, 0); truck.add(crank);
+  const beltM = std('#1a1a1a', { roughness: .8 }), bl = (eb + .74) - (eb + .16);
+  [[.14, .1], [-.14, -.1]].forEach(([zt, zb]) => { const b = mesh(new THREE.BoxGeometry(.05, Math.hypot(bl, zt - zb), .03), beltM); b.position.set(ex + .5, eb + .45, (zt + zb) / 2); b.rotation.x = -Math.atan2(zt - zb, bl); truck.add(b); });   // the belt's two runs
+  [[eb + .74, .145], [eb + .16, .105]].forEach(([y, r]) => { const wrap = mesh(new THREE.TorusGeometry(r, .016, 6, 24), beltM); wrap.rotation.y = Math.PI / 2; wrap.position.set(ex + .5, y, 0); truck.add(wrap); });   // wrapped around each pulley
   box(.5, .26, .46, paint, ex - .02, eb + 1.2, 0);
   [.12, -.12].forEach(z => box(.03, .16, .18, black, ex + .24, eb + 1.2, z));
+  { const hy = eb + .6, hx0 = -.1, hx1 = ex + .55;   // hood from the cowl to the grille
+    box(ex - .47 - hx0, .05, .82, paint, (hx0 + ex - .47) / 2, hy, 0);                           // behind the blower
+    box(hx1 - (ex + .47), .05, .82, paint, (ex + .47 + hx1) / 2, hy, 0);                        // in front of it
+    [1, -1].forEach(sd => box(.94, .05, .14, paint, ex, hy, sd * .34));                            // beside it
+    [1, -1].forEach(sd => box(hx1 - hx0, .03, .02, std('#f5f5f5'), (hx0 + hx1) / 2, hy + .03, sd * .41)); }   // pinstripe along each edge
   // radiator up front: a plain chrome shell with vertical bars, round headlights on stalks beside it
   // it sits right in front of the engine on its own red mount, with the radiator core behind it and a hose up to the engine
   const gx = ex + .62;
@@ -1010,15 +1019,17 @@ function hotrodBody(truck, t) {
     const lamp = mesh(new THREE.CylinderGeometry(.13, .1, .16, 18), chrome); lamp.rotation.z = Math.PI / 2; lamp.position.set(gx + .05, eb + .6, z * 1.3); truck.add(lamp);
     const lens = mesh(new THREE.CircleGeometry(.11, 18), std('#fff6c8', { emissive: '#ffe48a', emissiveIntensity: 1.2 }), false); lens.rotation.y = Math.PI / 2; lens.position.set(gx + .135, eb + .6, z * 1.3); truck.add(lens);
   });
+  const fireTips = []; truck.userData.fireTips = fireTips;
   // chrome headers: four short pipes out of each side of the block, sweeping back into a collector pipe
   const stacks = [];
   [1, -1].forEach(sd => {
     for (let k = 0; k < 4; k++) { const x = ex - .3 + k * .2;   // four pipes per side: straight out of the block, down, then sweeping back
-      const c = new THREE.CatmullRomCurve3([V(x, eb + .34, sd * .36), V(x + .02, eb + .3, sd * .75), V(x - .05, eb + .12, sd * 1.02), V(x - .3, eb + .08 + k * .03, sd * 1.1), V(x - .75, eb + .2 + k * .05, sd * (1.08 - k * .02))]);
+      const c = new THREE.CatmullRomCurve3([V(x, eb + .34, sd * .36), V(x + .02, eb + .38, sd * .72), V(x - .05, eb + .44, sd * .98), V(x - .3, eb + .48 + k * .03, sd * 1.06), V(x - .72, eb + .58 + k * .05, sd * (1.04 - k * .02))]);   // up and over the fender, not through it
       truck.add(mesh(new THREE.TubeGeometry(c, 20, .05, 10), chrome));
       const end = c.getPoint(1), lip = mesh(new THREE.TorusGeometry(.055, .015, 6, 12), chrome); lip.position.copy(end); lip.rotation.y = Math.PI / 2; truck.add(lip);
       const hole = mesh(new THREE.CircleGeometry(.045, 12), std('#050505', { roughness: 1 }), false); hole.position.copy(end).add(V(-.005, 0, 0)); hole.rotation.y = -Math.PI / 2; truck.add(hole);   // each pipe is open: four separate dumps, not one collector
-      if (k === 1) { const tip = new THREE.Object3D(); tip.position.copy(end); truck.add(tip); stacks.push(tip); } }
+      if (k === 1) { const tip = new THREE.Object3D(); tip.position.copy(end); truck.add(tip); stacks.push(tip); }
+      fireTips.push({ position: end.clone(), dir: c.getTangent(1).normalize() }); }
   });
   // the cab: a little chopped coupe over the back wheels, short slot windows, rounded roof
   const cx0 = -1.55, cx1 = -.15, cy = y0 + .3, ch = 1.0, cw = 1.12;
@@ -1026,10 +1037,18 @@ function hotrodBody(truck, t) {
   side.quadraticCurveTo(cx1 - .02, ch, cx1 - .2, ch); side.lineTo(cx0 + .35, ch); side.quadraticCurveTo(cx0, ch, cx0, ch - .4); side.lineTo(cx0, 0);   // rounded roof and back
   const cab = mesh(new THREE.ExtrudeGeometry(side, { depth: cw, bevelEnabled: true, bevelSize: .06, bevelThickness: .06, bevelSegments: 3 }), paint);
   cab.position.set(0, cy, -cw / 2); truck.add(cab);
-  const win = new THREE.Shape([[cx0 + .35, .6], [cx1 - .12, .6], [cx1 - .14, .86], [cx0 + .38, .86]].map(([x, y]) => new THREE.Vector2(x, y)));
-  const wm = mesh(new THREE.ExtrudeGeometry(win, { depth: cw + .14, bevelEnabled: false }), glass, false); wm.position.set(0, cy, -(cw + .14) / 2); truck.add(wm);
+  [[[cx0 + .62, .6], [cx1 - .12, .6], [cx1 - .14, .86], [cx0 + .64, .86]], [[cx0 + .3, .62], [cx0 + .52, .62], [cx0 + .52, .84], [cx0 + .36, .84]]].forEach(wp => {   // door window and little rear quarter window
+    const wm = mesh(new THREE.ExtrudeGeometry(new THREE.Shape(wp.map(([x, y]) => new THREE.Vector2(x, y))), { depth: cw + .14, bevelEnabled: false }), glass, false); wm.position.set(0, cy, -(cw + .14) / 2); truck.add(wm); });
+  [1, -1].forEach(sd => {   // door seam and a chrome door handle
+    box(.018, .5, .01, black, cx0 + .58, cy + .3, sd * (cw / 2 + .065)); box(.018, .5, .01, black, cx1 - .05, cy + .3, sd * (cw / 2 + .065));
+    box(.1, .025, .03, chrome, cx0 + .7, cy + .52, sd * (cw / 2 + .075)); });
+  const cowl = new THREE.Shape([[0, 0], [.42, 0], [.42, .3], [0, .55]].map(([x, y]) => new THREE.Vector2(x, y)));   // cowl in front of the windshield, sloping down toward the engine
+  const cm = mesh(new THREE.ExtrudeGeometry(cowl, { depth: cw - .1, bevelEnabled: true, bevelSize: .04, bevelThickness: .04, bevelSegments: 2 }), paint); cm.position.set(cx1 + .05, cy, -(cw - .1) / 2); truck.add(cm);
   box(.02, .24, cw - .16, glass, cx1 + .12, cy + .74, 0, .06);   // windshield, flat on the front of the cab
   [1, -1].forEach(sd => { box(.9, .05, .02, std('#f5f5f5'), cx0 + .75, cy + .42, sd * (cw / 2 + .065)); box(.9, .025, .02, std('#f5f5f5'), cx0 + .75, cy + .34, sd * (cw / 2 + .065)); });   // white pinstripes
+  { const redLamp = std('#e00000', { emissive: '#c00000', emissiveIntensity: .9 });   // a row of red lights on the roof
+    box(.12, .05, cw - .2, black, cx1 - .35, cy + ch + .085, 0);
+    for (let k = -2; k <= 2; k++) { const l = mesh(new THREE.SphereGeometry(.065, 12, 8), redLamp, false); l.scale.y = .8; l.position.set(cx1 - .35, cy + ch + .14, k * .2); truck.add(l); } }
   box(cx1 - cx0 + .1, .22, cw - .1, paint, (cx0 + cx1) / 2, y0 + .2, 0);   // the body's floor pan, lifting the cab up off the frame
   // old-school hot rod fenders: a curved red fender over each wheel, flared front ones, held on by chrome brackets
   [1.2, -1.2].forEach(ax => [1, -1].forEach(sd => {
@@ -1471,13 +1490,14 @@ export function buildTruck(t) {
 
   truck.userData.wheels = wheels;
   truck.userData.stacks = stacks;
-  if (t.deco === 'flames') stacks.forEach((tip, k) => {   // Flame Fang shoots fire out of his stacks every so often
+  (t.deco === 'flames' ? stacks : t.deco === 'hotrod' ? truck.userData.fireTips : []).forEach((tip, k) => {   // Flame Fang shoots fire out of his stacks every so often (Rumble Shaker out of all eight pipes)
     const fire = new THREE.Group(); fire.position.copy(tip.position); truck.add(fire);
+    if (tip.dir) { fire.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tip.dir); fire.userData.small = .6; }
     const outer = mesh(new THREE.ConeGeometry(.13, .7, 12), new THREE.MeshBasicMaterial({ color: '#ff6a00', transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false }), false);
     const inner = mesh(new THREE.ConeGeometry(.07, .42, 10), new THREE.MeshBasicMaterial({ color: '#fff27a', transparent: true, opacity: .95, blending: THREE.AdditiveBlending, depthWrite: false }), false);
     outer.position.y = .35; inner.position.y = .21; fire.add(outer, inner);
     outer.onBeforeRender = () => { const tt = performance.now() / 1000 + k * .13, ph = tt % 2.2, on = ph < .45;
-      const sc = on ? (.6 + Math.sin(ph / .45 * Math.PI) * .9) * (.85 + Math.random() * .3) : .001; fire.scale.set(on ? .8 + Math.random() * .3 : .001, sc, on ? .8 + Math.random() * .3 : .001); };
+      const m = fire.userData.small || 1, sc = on ? (.6 + Math.sin(ph / .45 * Math.PI) * .9) * (.85 + Math.random() * .3) * m : .001; fire.scale.set(on ? (.8 + Math.random() * .3) * m : .001, sc, on ? (.8 + Math.random() * .3) * m : .001); };
   });
   if (t.deco === 'rainbow' || t.deco === 'lavender') truck.userData.sparkle = true;
   if (t.deco === 'lavender') { truck.userData.sparkColors = ['#c9a8f0', '#a66bff', '#ff8fc8', '#e6d6ff', '#ffffff']; truck.userData.trail = '#a66bff'; }   // purple sparkles and a purple trail behind her   // Rainbow's exhaust is rainbow sparkles, not smoke
