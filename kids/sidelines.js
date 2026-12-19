@@ -18,7 +18,7 @@
 // race picker is open, so the picker has the graphics chip to itself.
 // Add ?sides=0 to the address to switch all of it off (to compare).
 import * as THREE from "three";
-import { dinoCorner } from "./dino.js?v=4";
+import { dinoCorner } from "./dino.js?v=5";
 import { zayZayFan } from "./zay-zay3d.js?v=1";
 import { makeKawaii } from "./kawaii-figures3d.js?v=8";
 

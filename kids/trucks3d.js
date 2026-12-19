@@ -58,7 +58,17 @@ export function svgTexture(svg, w, h) {
   const img = new Image(), cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-  img.onload = () => { cv.getContext('2d').drawImage(img, 0, 0, w, h); tex.needsUpdate = true; };
+  // iPhone (Safari) can say the picture is loaded before it has really finished drawing it, so a truck came out with no lettering or
+  // graphics on it: wait until it is fully ready, draw it, check that something really landed, and try again a few times if it came out blank
+  let tries = 0, alt = false;
+  const blank = c => { try { const d = c.getImageData(0, 0, w, h).data; for (let i = 3; i < d.length; i += 4 * 61) if (d[i]) return false; return true; } catch (e) { return false; } };
+  const paint = () => {
+    const c = cv.getContext('2d'); if (!c) return;
+    c.clearRect(0, 0, w, h); c.drawImage(img, 0, 0, w, h); tex.needsUpdate = true;
+    if (++tries < 6 && blank(c)) setTimeout(paint, 250 * tries);
+  };
+  img.onload = () => (img.decode ? img.decode().catch(() => {}) : Promise.resolve()).then(paint);
+  img.onerror = () => { if (alt) return; alt = true; img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svg))); };   // second way of handing it the picture
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   return tex;
 }

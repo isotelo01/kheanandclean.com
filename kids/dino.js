@@ -94,6 +94,25 @@ export function dinoCorner({ home, face, makeCar, onCrunch, onRoar, rest = [10, 
   const spray = (at, color) => { for (let i = 0; i < 10; i++) { const m = mesh(bitGeo, std(color)); m.position.copy(at); g.add(m);
     bits.push({ m, v: new THREE.Vector3((Math.random() - .5) * 4, 2 + Math.random() * 3, (Math.random() - .5) * 4), life: 1.4 }); } };
 
+  // fire breath (tap on Dino): glowing puffs that pour out of his mouth, grow, go from yellow to orange to red and fade away
+  const FIRE_COLS = ['#ffe066', '#ffb020', '#ff7a10', '#f04a0c', '#b8240a'], flames = [], flameGeo = new THREE.SphereGeometry(.22, 10, 8);
+  const flameMats = FIRE_COLS.map(c => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: .7, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const mouthAt = new THREE.Vector3(), aim = new THREE.Vector3(), q = new THREE.Quaternion();
+  const puff = () => {
+    U.head.updateWorldMatrix(true, false);
+    mouthAt.set(0, -.25, 1.45); U.head.localToWorld(mouthAt); g.worldToLocal(mouthAt);
+    U.head.getWorldQuaternion(q); aim.set((Math.random() - .5) * .25, -.05 + (Math.random() - .5) * .2, 1).applyQuaternion(q).normalize();
+    const m = new THREE.Mesh(flameGeo, flameMats[0]); m.position.copy(mouthAt); g.add(m);
+    flames.push({ m, v: aim.clone().multiplyScalar(10 + Math.random() * 4), age: 0, life: .7 + Math.random() * .3 });
+  };
+  const fireTick = dt => {
+    for (let i = flames.length - 1; i >= 0; i--) {
+      const f = flames[i]; f.age += dt; const k = f.age / f.life;
+      if (k >= 1) { g.remove(f.m); flames.splice(i, 1); continue; }
+      f.v.y += 2.5 * dt; f.v.multiplyScalar(1 - dt * 1.5); f.m.position.addScaledVector(f.v, dt);   // slows down and floats up as it burns out
+      f.m.scale.setScalar(1 + k * 4); f.m.material = flameMats[Math.min(FIRE_COLS.length - 1, Math.floor(k * FIRE_COLS.length))];
+    }
+  };
   let t = 0, state = 'idle', st = 0, next = Math.min(6, rest[0]) + Math.random() * 5, target = null, yaw = face, blinkAt = 2;
   const ease = x => x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x);
   const turnTo = (a, k) => { let dlt = a - yaw; while (dlt > Math.PI) dlt -= Math.PI * 2; while (dlt < -Math.PI) dlt += Math.PI * 2; yaw += dlt * k; };
@@ -118,6 +137,7 @@ export function dinoCorner({ home, face, makeCar, onCrunch, onRoar, rest = [10, 
       const c = s.car; if (c && c.userData.pop < 1) { c.userData.pop = Math.min(1, c.userData.pop + dt * 2.2); const k = c.userData.pop; c.scale.setScalar(k < 1 ? k * (1 + Math.sin(k * Math.PI) * .25) : 1); } });
     bits.forEach(b => { b.life -= dt; b.v.y -= 12 * dt; b.m.position.addScaledVector(b.v, dt); if (b.m.position.y < .05) { b.m.position.y = .05; b.v.set(0, 0, 0); } b.m.rotation.x += dt * 6; if (b.life < 0) g.remove(b.m); });
     for (let i = bits.length - 1; i >= 0; i--) if (bits[i].life < 0) bits.splice(i, 1);
+    fireTick(dt);
 
     if (state === 'idle') {
       turnTo(face, Math.min(1, dt * 2)); step += (0 - step) * Math.min(1, dt * 3); walk += step > .05 ? dt * 7 : 0;
@@ -150,9 +170,16 @@ export function dinoCorner({ home, face, makeCar, onCrunch, onRoar, rest = [10, 
       turnTo(face, Math.min(1, dt * 5)); lunge = -.5 * Math.sin(Math.min(1, st / 1.3) * Math.PI); jaw = Math.sin(Math.min(1, st / 1.3) * Math.PI);
       if (st > .25 && !target.roared) { target.roared = true; if (onRoar) onRoar(); }
       if (st > 1.4) { target.roared = false; state = 'idle'; st = 0; next = t + rest[0] + Math.random() * (rest[1] - rest[0]); }
+    } else if (state === 'fire') {        // tapped: rear back, then breathe fire out toward the track for a couple of seconds
+      turnTo(face, Math.min(1, dt * 5)); step += (0 - step) * Math.min(1, dt * 3);
+      if (st < .35) { lunge = -.4 * ease(st / .35); jaw = ease(st / .35); }
+      else { lunge = -.4 + .5 * ease((st - .35) / .3) + Math.sin(st * 20) * .03; jaw = 1; if (st < 2.3) for (let n = 0; n < 3; n++) puff(); }
+      if (st > 2.6) { state = 'idle'; st = 0; next = Math.max(next, t + 4); }
     }
     pose(lunge, jaw, step, walk);
   }
+  // a tap on Dino: he breathes fire (only while he's just standing there, so he never drops a car mid-chomp)
+  g.userData.breathe = () => { if (state !== 'idle') return false; state = 'fire'; st = 0; if (onRoar) onRoar(); return true; };
   g.userData.update = update;
   g.userData.dino = dino; g.userData.state = () => state;
   return g;
