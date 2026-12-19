@@ -270,7 +270,7 @@ html.phone body{padding-left:max(56px,env(safe-area-inset-left));padding-right:m
       <button class="mini" id="trayBtn" title="Tap to change the tray total" style="margin-left:auto;background:none;border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:8px;padding:2px 8px;cursor:pointer;font:600 12px system-ui,sans-serif;text-transform:none;letter-spacing:0">Tray total $5,000</button>
       <div id="dAddList" hidden></div><div id="dSchList" hidden></div><select id="dPick" hidden></select><button id="dNext" hidden></button></div>   <!-- no Rotate button: the push happens on its own every 40 minutes -->
     <div id="dComing"></div>   <!-- dealers coming on shift in the next 1.5 hours (and any late), on top of the rotation -->
-    <div class="drow dhead"><span></span><span></span><span class="dw">Rotation</span><span class="dc" style="justify-content:flex-start">Tray</span><span></span><span></span><span style="text-align:center">Here</span></div><div id="dRot"></div>
+    <div class="drow dhead"><span></span><span></span><span class="dw">Rotation <button type="button" id="rotDir" title="Which way the rotation moves: tap to flip" style="background:none;border:1px solid var(--gold);color:var(--gold);border-radius:6px;padding:0 5px;font:800 13px system-ui,sans-serif;cursor:pointer;line-height:1.3">&darr;</button></span><span class="dc" style="justify-content:flex-start">Tray</span><span></span><span></span><span style="text-align:center">Here</span></div><div id="dRot"></div>
   </div>
   <!-- Promotions: players given a promotion today (from the Promotions page), newest first. -->
   <div class="wdg" data-w="mtl" id="mtlW" style="display:none;flex-direction:column;gap:8px;overflow:auto">
@@ -614,6 +614,8 @@ document.addEventListener("click", e => {
 
 /* ---- Dealers box: active dealers (logged in at a table) and the rotation list (playerTracker/rotation { order: [ids] }). ---- */
 const ROTREF = doc(db, "playerTracker", "rotation");
+let rotUp = false;   // rotation direction (arrow next to "Rotation"): down = each dealer moves to the spot below
+$("rotDir").onclick = () => { rotUp = !rotUp; $("rotDir").innerHTML = rotUp ? "&uarr;" : "&darr;"; setDoc(ROTREF, { dir: rotUp ? "up" : "down" }, { merge: true }).catch(fail); };
 let rot = [];
 const dName = d => DEALERS[d] || nameOf(d);
 /* Rotation box: first names only; a last initial only when two dealers share a first name (Bruno R., Bruno N.). */
@@ -764,7 +766,7 @@ document.addEventListener("click", e => {
 $("dNext").onclick = () => {
   const spot = d => { const p = state[d] || {}; return p.status === "seated" ? (tables[p.table || 1] && tables[p.table || 1].open ? "T" + (p.table || 1) : "B") : p.status === "break" && !p.redBrk ? "B" : ""; };   // a closed table needs no dealer: that spot is a break; a red break (table closed) is out of the rotation until the floor puts them back
   const idx = rot.map((d, i) => spot(d) ? i : -1).filter(i => i >= 0); if (idx.length < 2) return;
-  const spots = idx.map(i => spot(rot[i])), ds = idx.map(i => rot[i]); ds.unshift(ds.pop());
+  const spots = idx.map(i => spot(rot[i])), ds = idx.map(i => rot[i]); if (rotUp) ds.push(ds.shift()); else ds.unshift(ds.pop());   // down: each moves to the spot below (last to the top); up: the other way
   const now = Date.now(), upd = {};
   idx.forEach((i, k) => {
     const d = ds[k], sp = spots[k], p = state[d] || {}; rot[i] = d;
@@ -1446,7 +1448,7 @@ onAuthStateChanged(getAuth(app), u => {
   });
   draw();
   const on = (ref, set) => onSnapshot(ref, snap => { $("warn").style.display = "none"; set(snap.exists() ? snap.data() : {}); draw(); }, fail);
-  on(REF, v => state = v); on(doc(db, "playerTracker", "guests"), v => guests = v); on(ROTREF, v => rot = Array.isArray(v.order) ? v.order.filter(d => DEALERS[d]) : []); on(GIVEREF, v => given = v); on(AVAILREF, v => avail = v); on(PROMREF, v => promos = v); on(WAITREF, v => wait = v); on(GAMESREF, v => games = v); on(TBLREF, v => tables = v); on(LISTREF, v => tlist = v); on(PGREF, setPg);
+  on(REF, v => state = v); on(doc(db, "playerTracker", "guests"), v => guests = v); on(ROTREF, v => { rot = Array.isArray(v.order) ? v.order.filter(d => DEALERS[d]) : []; rotUp = v.dir === "up"; $("rotDir").innerHTML = rotUp ? "&uarr;" : "&darr;"; }); on(GIVEREF, v => given = v); on(AVAILREF, v => avail = v); on(PROMREF, v => promos = v); on(WAITREF, v => wait = v); on(GAMESREF, v => games = v); on(TBLREF, v => tables = v); on(LISTREF, v => tlist = v); on(PGREF, setPg);
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(doc(db, "playerTracker", "dealerSched"), snap => { dSched = snap.exists() ? snap.data() : {}; try { drawComing(); } catch (e) {} }, () => {});   // for Coming on shift

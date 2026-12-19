@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121901;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026121902;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -837,7 +837,7 @@ export function startSim(dbIn, onStatus) {
         if (!rot.lastPush) { rot.lastPush = now; setDoc(R("rotation"), { lastPush: now }, { merge: true }).catch(fail); }
         else if (now - rot.lastPush >= DOWN && live.length >= 2 && live.some(dn => sp(dn) === "B")) {
           const slots = live.map(sp);
-          live.forEach((dn, i) => { const to = slots[(i + 1) % slots.length], q = state[dn] || {};
+          live.forEach((dn, i) => { const to = slots[(i + (rot.dir === "up" ? slots.length - 1 : 1)) % slots.length], q = state[dn] || {};   // the floor's arrow: down = to the spot below, up = the spot above
             if (to === "B") { save(dn, { ...q, status: "break", seat: null, table: q.table, since: null, breakAt: now, redBrk: null, totalMs: (q.totalMs || 0) + (q.since ? now - q.since : 0) }); log(dn, "Push: on break"); }
             else { save(dn, { ...q, status: "seated", seat: 0, table: to, since: now, breakAt: null, redBrk: null, sim: true }); log(dn, "Push: to table " + to, { tb: to }); } });
           rot.lastPush = now; setDoc(R("rotation"), { lastPush: now }, { merge: true }).catch(fail);
@@ -847,7 +847,7 @@ export function startSim(dbIn, onStatus) {
       if (!(rot.order || []).length || rot.sim) {
         const onT = Object.keys(T).map(n => Object.keys(DEALERS).find(x => state[x] && state[x].status === "seated" && (state[x].table || 1) === +n)).filter(Boolean);
         const order = [...onT, ...[...shift].filter(x => !onT.includes(x)).slice(0, Math.max(1, Math.ceil(onT.length / 3)))];
-        if (order.join() !== (rot.order || []).join()) { rot = { order, sim: true }; setDoc(R("rotation"), rot, { merge: true }).catch(fail); }
+        if (order.join() !== (rot.order || []).join()) { rot = { ...rot, order, sim: true }; setDoc(R("rotation"), { order, sim: true }, { merge: true }).catch(fail); }
       }
       dealHands(now, T);   // poker hands and their drop
       /* Keep the log under Firestore's size limit: keep the newest 4000 when it passes 6000. */
