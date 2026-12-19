@@ -1059,7 +1059,6 @@ function hotrodBody(truck, t) {
   box(.03, .38, cw - .14, std('#1d2a38', { metalness: .7, roughness: .05, emissive: '#0c1a2a', emissiveIntensity: .4 }), cx1 + .125, cy + .84, 0);   // upright windshield: tinted glass sitting just proud of the cab's front (it was buried inside the paint)
   box(.035, .03, cw - .1, chrome, cx1 + .13, cy + .65, 0); box(.035, .03, cw - .1, chrome, cx1 + .13, cy + 1.03, 0);   // chrome frame top and bottom
   box(.2, .03, cw + .04, paint, cx1 + .14, cy + ch - .06, 0);   // sun visor over it
-  [1, -1].forEach(sd => { box(.9, .05, .02, std('#f5f5f5'), cx0 + .75, cy + .42, sd * (cw / 2 + .065)); box(.9, .025, .02, std('#f5f5f5'), cx0 + .75, cy + .34, sd * (cw / 2 + .065)); });   // white pinstripes
   box(cx1 - cx0 + .1, .22, cw - .1, paint, (cx0 + cx1) / 2, y0 + .2, 0);   // the body's floor pan, lifting the cab up off the frame
   // old-school hot rod fenders: a curved red fender over each wheel, flared front ones, held on by chrome brackets
   [1.2, -1.2].forEach(ax => [1, -1].forEach(sd => {
@@ -1069,13 +1068,16 @@ function hotrodBody(truck, t) {
     f.position.set(ax, TIRE_R, sd * (W / 2 + TIRE_W / 2 + .05) - fw / 2); truck.add(f);
     tube(V(ax, y0 + .06, sd * .55), V(ax, TIRE_R + r1 + .02, sd * (W / 2 + .25)), .035, chrome);   // fender bracket off the frame
   }));
-  // crossed bones on both doors and on the roof
-  { const bone = a => `<g transform="rotate(${a} 50 50)"><rect x="14" y="44" width="72" height="12" rx="6" fill="#f5f5f0" stroke="#111" stroke-width="3"/>` +
-      [[14, 42], [14, 58], [86, 42], [86, 58]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="8" fill="#f5f5f0" stroke="#111" stroke-width="3"/>`).join('') + `<rect x="16" y="46" width="68" height="8" fill="#f5f5f0"/></g>`;
+  // black crossed bones on both doors and on the roof
+  { const bone = a => `<g transform="rotate(${a} 50 50)"><rect x="14" y="44" width="72" height="12" rx="6" fill="#141414" stroke="#000" stroke-width="3"/>` +
+      [[14, 42], [14, 58], [86, 42], [86, 58]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="8" fill="#141414" stroke="#000" stroke-width="3"/>`).join('') + `<rect x="16" y="46" width="68" height="8" fill="#141414"/></g>`;
     const tex = svgTexture(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256">${bone(45)}${bone(-45)}</svg>`, 256, 256);
     const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: .4, depthWrite: false }), sz = .52;
     [1, -1].forEach(sd => { const d = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz), mat); d.position.set(cx0 + .78, cy + .3, sd * (cw / 2 + .068)); if (sd < 0) d.rotation.y = Math.PI; d.renderOrder = 2; truck.add(d); });
-    const r = new THREE.Mesh(new THREE.PlaneGeometry(.62, .62), mat); r.rotation.x = -Math.PI / 2; r.rotation.z = Math.PI / 2; r.position.set(cx0 + .55, cy + ch + .07, 0); r.renderOrder = 2; truck.add(r); }
+    const ring = (txt, path, size) => [[6, '#1a1a1a'], [3, '#d62828'], [0, '#ffffff']].map(([d, c]) => `<text font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="${size}" fill="${c}" text-anchor="middle" transform="translate(${d * .5} ${d * .5})"><textPath href="#${path}" startOffset="50%">${txt}</textPath></text>`).join('');
+    const logo = svgTexture(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="512" height="512"><defs><path id="up" d="M 28 100 A 72 72 0 0 1 172 100"/><path id="dn" d="M 18 100 A 82 82 0 0 0 182 100"/></defs>` +
+      ring("WHISTLER'S", 'up', 24) + ring('MONSTER TRUCKS', 'dn', 19) + `<g transform="translate(55 55) scale(.9)">${bone(45)}${bone(-45)}</g></svg>`, 512, 512);   // the game's logo lettering (white, red and black shadow) around the crossbones
+    const r = new THREE.Mesh(new THREE.PlaneGeometry(.95, .95), new THREE.MeshStandardMaterial({ map: logo, transparent: true, roughness: .4, depthWrite: false })); r.rotation.x = -Math.PI / 2; r.rotation.z = Math.PI / 2; r.position.set(cx0 + .7, cy + ch + .07, 0); r.renderOrder = 2; truck.add(r); }
   // a tall black box on the very back (fuel cell), and a roll bar behind the seat
   box(.4, .9, 1.15, black, X0 + .12, y0 + .5, 0);
   return stacks;
