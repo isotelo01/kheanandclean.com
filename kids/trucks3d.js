@@ -1164,7 +1164,7 @@ export function buildTruck(t) {
     // the realistic bodies sit up high: lift posts, X-braces and frame rails tie them down to the chassis so they don't float
     const top = t.real === 'firetruck' ? 2.12 : BODY_Y + .32, base = BODY_Y - .1, h = top - base;
     const xs = t.real === 'firetruck' ? [-1.7, -.55, .55, 1.7] : [-1.45, -.25, .95];
-    const steelM = std('#3c3c3c', { metalness: .7, roughness: .35 });
+    const steelM = t.real === 'hotrod' ? std('#b3121f', { metalness: .6, roughness: .3 }) : std('#3c3c3c', { metalness: .7, roughness: .35 });   // T-Bone's side lattice is red to match his valve covers
     const tube = (a, b, r) => { const m = mesh(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 10), steelM); m.position.copy(a).add(b).multiplyScalar(.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); truck.add(m); };
     [.46, -.46].forEach(z => {
       xs.forEach(x => { const post = mesh(new THREE.BoxGeometry(.12, h, .12), steelM); post.position.set(x, base + h / 2, z); truck.add(post); });
@@ -1505,7 +1505,7 @@ export function buildTruck(t) {
   const WX = [-1.2, 1.2];
   const unsprung = new Set(), coils = [], shocks = [], shafts = [];   // the parts that stay with the wheels when the body moves on its springs
   WX.forEach(x => {
-    const axle = mesh(new THREE.CylinderGeometry(.09, .09, 2.5, 12), std('#555', { metalness: .7 }));
+    const axle = mesh(new THREE.CylinderGeometry(.09, .09, 2.5, 12), t.real === 'hotrod' ? std('#e6e6e6', { metalness: .95, roughness: .12 }) : std('#555', { metalness: .7 }));
     axle.rotation.x = Math.PI / 2; axle.position.set(x, TIRE_R, 0); truck.add(axle); unsprung.add(axle);
     [1, -1].forEach(side => {
       const spring = mesh(new THREE.TubeGeometry(new Helix(.12, BODY_Y - .2 - TIRE_R, 6), 80, .03, 6), accentMat);
@@ -1518,7 +1518,7 @@ export function buildTruck(t) {
   });
 
   // drivetrain: axle housings, a differential on each axle, driveshafts to a transmission tucked under the body
-  const iron = std('#808080', { metalness: .55, roughness: .4 });
+  const iron = t.real === 'hotrod' ? std('#e6e6e6', { metalness: .95, roughness: .12 }) : std('#808080', { metalness: .55, roughness: .4 });   // T-Bone's axle housings and differentials are chrome
   const steel = std('#c8c8c8', { metalness: .7, roughness: .25 });
   const rod = (a, b, r, mat) => {
     const d = new THREE.Vector3().subVectors(b, a), m = mesh(new THREE.CylinderGeometry(r, r, d.length(), 14), mat);
