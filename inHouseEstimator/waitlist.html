@@ -117,6 +117,8 @@ body.seam .fw.wdg,body.seam .fw .wdg,body.seam .fw.board{border-radius:6px;borde
 #dgT thead th{position:sticky;top:0;background:#0b1220;color:var(--gold);z-index:2}
 #dgT th.nm{position:sticky;left:0;background:#0b1220;text-align:left;z-index:1}#dgT thead th.nm{z-index:3}
 #dgT td.b{color:#93c5fd}#dgT td.o{color:rgba(255,255,255,.25)}#dgT td.now{outline:1px solid var(--gold)}
+.scM{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}.scM[hidden]{display:none}
+.scM .sm-in{background:#0b1220;border:1px solid var(--gold);border-radius:14px;padding:14px 16px;max-width:620px;width:100%}.scM .sm-h{display:flex;align-items:center;margin-bottom:8px}.scM .sm-h b{flex:1;color:var(--gold);font-size:18px}.scM .x{background:none;border:0;color:rgba(255,255,255,.7);font-size:26px;cursor:pointer}
 #wModal{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}#wModal[hidden]{display:none}
 #wModal .sm-in{background:#0b1220;border:1px solid var(--gold);border-radius:14px;padding:14px 16px;max-width:560px;width:100%;max-height:90vh;overflow:auto}
 #wModal .sm-h{display:flex;align-items:center;margin-bottom:8px}#wModal .sm-h b{flex:1;color:var(--gold);font-size:18px}#wModal .x{background:none;border:0;color:rgba(255,255,255,.7);font-size:26px;line-height:1;cursor:pointer}
@@ -283,6 +285,7 @@ html.phone body{padding-left:max(56px,env(safe-area-inset-left));padding-right:m
   <div class="wdg" data-w="promos" style="display:flex;flex-direction:column;gap:10px">
     <!-- One tidy row: the title, then small icon buttons (hover for what each does) -->
     <div class="wlbl" style="margin:0;display:flex;align-items:center;gap:6px"><span style="flex:1">Active players</span>
+      <button class="rico" id="scOpen" type="button" title="Scan a player's card or QR code" aria-label="Scan a player's card"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M16 8v8"/></svg></button>
       <button class="rico" id="npOpen" type="button" title="New player" aria-label="New player"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/></svg></button>
       <button class="rico" id="wOpen" type="button" title="Add to wait list" aria-label="Add to wait list"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h11M4 12h11M4 18h7M18 14v6M15 17h6"/></svg></button>
       <a class="rico" href="./player-tracker.html?guests" target="_blank" title="Fix player time" aria-label="Fix player time"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></a>
@@ -1110,6 +1113,48 @@ $("npScan").onclick = async () => {
     }, 350);
   } catch (e) { $("npCamMsg").textContent = "Couldn't load the ID reader. Type the name instead."; }
 };
+/* Scan a player: their player's card barcode or the QR code on their phone (it holds their card number). Found: the
+   same choices as the search (Table games / Wait list), or they show in the list if they're already in. */
+let scStream = null, scLoop = 0;
+function scStop() { cancelAnimationFrame(scLoop); clearInterval(scLoop); if (scStream) scStream.getTracks().forEach(t => t.stop()); scStream = null; $("scModal").hidden = true; }
+function scFound(raw) {
+  let t = String(raw || "").trim(); if (!t) return false;
+  try { const u = new URL(t); t = u.searchParams.get("card") || u.searchParams.get("c") || u.pathname.split("/").pop() || t; } catch (e) {}
+  const all = [...new Set([...Object.keys(ROSTER), ...Object.keys(roster)])], d = t.replace(/\D/g, "");
+  const c = all.find(k => k.toLowerCase() === t.toLowerCase()) || (d.length >= 4 && all.find(k => k.replace(/\D/g, "") === d))
+    || (d.length >= 7 && all.find(k => String((profiles[k] && profiles[k].phone) || TEST_PHONES[k] || "").replace(/\D/g, "").endsWith(d.slice(-10))));
+  if (!c) { $("scMsg").textContent = "No player with card # " + t + ". Try again or search by name."; return false; }
+  scStop();
+  if (state[c] && (state[c].status === "seated" || state[c].status === "break")) { $("prSearch").value = nameOf(c); drawPromos(); }
+  else { plinFor = c; plinNew = ""; plinStep = "choose"; plinT0 = ""; drawPlin(); }
+  return true;
+}
+$("scClose").onclick = scStop;
+$("scOpen").onclick = async () => {
+  if (scStream) { scStop(); return; }
+  $("scModal").hidden = false; $("scMsg").textContent = "Hold the player's card barcode or their phone's QR code up to the camera.";
+  try { scStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); }
+  catch (e) { $("scMsg").textContent = "Couldn't open the camera."; return; }
+  const v = $("scVid"); v.srcObject = scStream; await v.play().catch(() => {});
+  const FMT = ["qr_code", "code_128", "code_39", "ean_13", "upc_a", "itf", "pdf417"];
+  if ("BarcodeDetector" in window) { const ok = (await BarcodeDetector.getSupportedFormats().catch(() => [])).filter(f => FMT.includes(f));
+    if (ok.length) { const bd = new BarcodeDetector({ formats: ok }); let last = "";
+      const tick = async () => { if (!scStream) return; try { const r = await bd.detect(v); if (r[0] && r[0].rawValue !== last) { last = r[0].rawValue; if (scFound(last)) return; } } catch (e) {} scLoop = requestAnimationFrame(tick); };
+      tick(); return; } }
+  try {   // no built-in reader (Safari, desktop Chrome): ZXing, all the usual card codes
+    if (!window.ZXing) await new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"; sc.onload = ok; sc.onerror = no; document.head.appendChild(sc); });
+    const B = ZXing.BarcodeFormat, rd = new ZXing.MultiFormatReader();
+    rd.setHints(new Map([[ZXing.DecodeHintType.POSSIBLE_FORMATS, [B.QR_CODE, B.CODE_128, B.CODE_39, B.EAN_13, B.UPC_A, B.ITF, B.PDF_417]], [ZXing.DecodeHintType.TRY_HARDER, true]]));
+    const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true }); let last = "";
+    scLoop = setInterval(() => {
+      if (!scStream || !v.videoWidth) return;
+      cv.width = v.videoWidth; cv.height = v.videoHeight; cx.drawImage(v, 0, 0);
+      const px = cx.getImageData(0, 0, cv.width, cv.height).data, g = new Uint8ClampedArray(cv.width * cv.height);
+      for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (px[j] * 77 + px[j + 1] * 150 + px[j + 2] * 29) >> 8;
+      try { const txt = rd.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.RGBLuminanceSource(g, cv.width, cv.height)))).getText(); if (txt !== last) { last = txt; scFound(txt); } } catch (e) {}
+    }, 300);
+  } catch (e) { $("scMsg").textContent = "Couldn't load the card reader. Search by name instead."; }
+};
 $("npName").oninput = e => { const i = e.target, a = i.selectionStart; i.value = npCap(i.value); try { i.setSelectionRange(a, a); } catch (x) {} };
 $("npPhone").oninput = e => { const d = e.target.value.replace(/\D/g, "").replace(/^1/, "").slice(0, 10);
   e.target.value = d.length > 6 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : d.length > 3 ? `(${d.slice(0, 3)}) ${d.slice(3)}` : d; };
@@ -1564,6 +1609,9 @@ onAuthStateChanged(getAuth(app), u => {
 <!-- Add to wait list (from the button under Active players): the whole wait list entry (name, Phoned in, History, games, duplicates) -->
 <!-- Today's downs (square button on the Rotation box): dealers down the side, push times across the top -->
 <div id="dgModal" hidden><div class="sm-in"><div class="sm-h"><b id="dgTtl">Today's downs</b><input type="date" id="dgDay" title="Pick a day" style="margin-right:10px;background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:8px;padding:4px 8px;font:14px system-ui,sans-serif;color-scheme:dark"><button class="x" id="dgClose" type="button" aria-label="Close">&times;</button></div><div id="dgWrap"><div class="hint">Loading...</div></div></div></div>
+<!-- Scan a player's card or the QR code on their phone (camera button on Active players) -->
+<div id="scModal" class="scM" hidden><div class="sm-in"><div class="sm-h"><b>Scan player's card</b><button class="x" id="scClose" type="button" aria-label="Close">&times;</button></div>
+  <video id="scVid" playsinline muted style="width:100%;max-height:60vh;object-fit:cover;border-radius:10px;background:#000"></video><div class="hint" id="scMsg" style="margin-top:6px">Hold the player's card barcode or their phone's QR code up to the camera.</div></div></div>
 <div id="wModal" hidden><div class="sm-in"><div class="sm-h"><b>Add to wait list</b><button class="x" id="wClose" type="button" aria-label="Close">&times;</button></div><div id="wSlot"></div></div></div>
 <div id="seatModal" hidden><div class="sm-in"><div class="sm-h"><b id="smTitle"></b><button class="x" id="smClose" aria-label="Close">&times;</button></div><div id="smBody"></div></div></div>
 <script src="pt-logo.js"></script>
