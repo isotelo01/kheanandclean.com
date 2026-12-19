@@ -108,16 +108,30 @@ const TABLE_F = [["minBet", "Min bet per spot", "$10"], ["maxBet", "Max bet per 
    Saved as actTiers [{ from, upTo, fee }]: action from $from to $upTo pays $fee (e.g. $100 to $200 = $3); a blank "to" means and up. */
 const ACT0 = [{ from: "", upTo: "", fee: "" }];
 /* Table game drop: Flat rate (the default, one amount per hand) or By action. Saved as tgMode "flat" | "action", flatDrop. */
+/* Drop schedules: a table game can have up to 3 collection charts (e.g. Day, Night, Discount), each with an optional time window.
+   Saved as actScheds [{ name, start: "HH:MM", end: "HH:MM", tiers: [{ from, upTo, fee }] }] and actShow: "auto" (by time) or the chart number.
+   Auto shows the chart whose window has the time now (it flips by itself); a chart with no window is the fallback. */
+const schedsOf = p => p.actScheds && p.actScheds.length ? p.actScheds : [{ name: "Drop 1", start: "", end: "", tiers: p.actTiers && p.actTiers.length ? p.actTiers : ACT0 }];
+const editIdx = {};   // which chart is open for editing, per game
+const fmtT = t => { if (!t) return ""; const [h, m] = t.split(":").map(Number); return ((h % 12) || 12) + (m ? ":" + String(m).padStart(2, "0") : "") + (h < 12 ? "am" : "pm"); };
 function actionBlock(key, p) {
-  const T = p.actTiers && p.actTiers.length ? p.actTiers : ACT0, mode = p.tgMode || "flat";
+  const S = schedsOf(p), ei = Math.min(editIdx[key] || 0, S.length - 1), sc = S[ei];
+  const T = sc.tiers && sc.tiers.length ? sc.tiers : ACT0, mode = p.tgMode || "flat", show = p.actShow == null ? "auto" : String(p.actShow);
+  const schedUI = `<div class="seg" style="margin:6px 0;flex-wrap:wrap">${S.map((x, i) => `<button type="button" class="${i === ei ? "on" : ""}" data-sch="${esc(key)}" data-i="${i}">${esc(x.name || "Drop " + (i + 1))}</button>`).join("")}${S.length < 3 ? `<button type="button" data-schadd="${esc(key)}">+ Add drop</button>` : ""}</div>
+    <div class="pct" style="flex-wrap:wrap;gap:6px"><input data-k="${esc(key)}" data-sk="${esc(key)}" data-si="${ei}" data-sf="name" value="${esc(sc.name)}" placeholder="Drop ${ei + 1}" style="width:120px">
+      <span>from</span><input type="time" data-k="${esc(key)}" data-sk="${esc(key)}" data-si="${ei}" data-sf="start" value="${esc(sc.start || "")}" style="width:120px">
+      <span>to</span><input type="time" data-k="${esc(key)}" data-sk="${esc(key)}" data-si="${ei}" data-sf="end" value="${esc(sc.end || "")}" style="width:120px">
+      ${S.length > 1 ? `<button type="button" class="x" data-schx="${esc(key)}" data-i="${ei}" title="Remove this drop">&times;</button>` : ""}</div>
+    <div class="hint" style="font-size:12px">Leave the times blank for a drop that runs any time. A drop with times takes over during them.</div>`;
+  const showUI = S.length > 1 ? `<div class="dh" style="margin-top:8px"><span class="dl" style="font-size:12px">Showing</span><div class="seg" style="flex-wrap:wrap"><button type="button" class="${show === "auto" ? "on" : ""}" data-show="${esc(key)}" data-v="auto">Auto by time</button>${S.map((x, i) => `<button type="button" class="${show === String(i) ? "on" : ""}" data-show="${esc(key)}" data-v="${i}">${esc(x.name || "Drop " + (i + 1))}${x.start && x.end ? " " + fmtT(x.start) + "–" + fmtT(x.end) : ""}</button>`).join("")}</div></div>` : "";
   return `<div class="w drop"><div class="dh"><span class="dl">Drop</span><div class="seg"><button type="button" class="${mode === "flat" ? "on" : ""}" data-tgm="${esc(key)}" data-v="flat">Flat rate</button><button type="button" class="${mode === "action" ? "on" : ""}" data-tgm="${esc(key)}" data-v="action">By action</button></div></div>
     ${mode === "flat" ? `<div class="pct"><span>$</span><input data-k="${esc(key)}" data-f="flatDrop" inputmode="decimal" value="${esc(p.flatDrop ?? "")}" placeholder="1"><span>per hand</span></div></div>` : `
-    <div class="tiers"><div class="tr th"><span>Action from $</span><span>To $</span><span>Collection $</span><span></span></div>${T.map((t, i) => `<div class="tr">
+    ${schedUI}<div class="tiers"><div class="tr th"><span>Action from $</span><span>To $</span><span>Collection $</span><span></span></div>${T.map((t, i) => `<div class="tr">
       <input data-k="${esc(key)}" data-ak="${esc(key)}" data-ai="${i}" data-af="from" inputmode="decimal" value="${esc(t.from)}" placeholder="100">
       <input data-k="${esc(key)}" data-ak="${esc(key)}" data-ai="${i}" data-af="upTo" inputmode="decimal" value="${esc(t.upTo)}" placeholder="${i === T.length - 1 && i ? "and up" : "200"}">
       <input data-k="${esc(key)}" data-ak="${esc(key)}" data-ai="${i}" data-af="fee" inputmode="decimal" value="${esc(t.fee)}" placeholder="3">
       <button type="button" class="x" data-ax="${esc(key)}" data-ai="${i}" title="Remove">&times;</button></div>`).join("")}
-    <button type="button" class="addt" data-aadd="${esc(key)}">+ Add bet row</button><div class="hint" style="font-size:12px">The collection goes by how much is bet, not how many players.</div></div></div>`}`;
+    <button type="button" class="addt" data-aadd="${esc(key)}">+ Add bet row</button><div class="hint" style="font-size:12px">The collection goes by how much is bet, not how many players.</div></div>${showUI}</div>`}`;
 }
 /* Drop for a poker game: a percent with a cap (e.g. 10% up to $5), or by players (e.g. 4 or fewer $1 no jackpot,
    5 players $2 + $1 jackpot, 6 players $4 + $1, 7+ $5 + $1). Saved as dropMode "pct" | "players", dropPct, dropCap, dropTiers [{ p, drop, jp }]. */
@@ -155,7 +169,7 @@ function blindBlock(key, p, stake) {
     <div class="hint" style="font-size:12px">Put an amount in To go (or a min bet higher than the biggest blind) and the name becomes e.g. 1/2 $4 to go.</div></div>`;
 }
 function card(key, name, stake, fields) {
-  const p = profs[key] || {}, set = fields.some(([k]) => p[k]) || p.notes || p.dropPct || p.dropTiers || p.actTiers || (p.blinds && p.blinds.length) || p.toGo || p.flatDrop || p.title;
+  const p = profs[key] || {}, set = fields.some(([k]) => p[k]) || p.notes || p.dropPct || p.dropTiers || p.actTiers || p.actScheds || (p.blinds && p.blinds.length) || p.toGo || p.flatDrop || p.title;
   const poker = fields === POKER_F, mode = p.dropMode || (p.dropPct ? "pct" : "players");
   const lbl = poker ? stakeLabel(name, stake, p) : stake, title = String(p.title || "").trim();   // his own title replaces the default name + stakes
   return `<div class="card${set ? " set" : ""}"><div class="hd">${title ? `<b>${esc(title)}</b>` : `<b>${esc(name)}</b>${stake ? `<span class="stk">${esc(lbl)}</span>` : ""}`}</div>
@@ -170,8 +184,9 @@ function card(key, name, stake, fields) {
 }
 /* Games by category (Hold'em, Omaha, other poker, table games). Tap a game: its profiles drop down under it. */
 const open = new Set();
+{ const g = new URLSearchParams(location.search).get("game"); if (g) { open.add(g); all = true; $("tAll").classList.add("on"); $("tFav").classList.remove("on"); } }   // from the Floor Plan's table menu: open that game's card
 const catOf = name => /omaha|plo|big o/i.test(name) ? "Omaha" : /hold.?em/i.test(name) ? "Hold'em" : "Other poker";
-const isSet = k => { const p = profs[k] || {}; return !!(p.drop || p.jp || p.minBuy || p.maxBuy || p.minBet || p.maxBet || p.notes || p.dropPct || p.dropTiers || p.actTiers || p.maxBuyMatch || (p.blinds && p.blinds.length) || p.toGo || p.flatDrop || p.title); };
+const isSet = k => { const p = profs[k] || {}; return !!(p.drop || p.jp || p.minBuy || p.maxBuy || p.minBet || p.maxBet || p.notes || p.dropPct || p.dropTiers || p.actTiers || p.actScheds || p.maxBuyMatch || (p.blinds && p.blinds.length) || p.toGo || p.flatDrop || p.title); };
 function gameRow(id, name, keys, inner, q) {
   const op = open.has(id) || !!q, set = keys.some(isSet);
   return `<div class="gr${op ? " open" : ""}${set ? " set" : ""}"><button type="button" data-gopen="${esc(id)}"><b>${esc(name)}</b>${keys.length > 1 ? `<span class="n">${keys.length} stakes</span>` : ""}<span class="car">&#9662;</span></button>
@@ -209,10 +224,14 @@ document.addEventListener("input", e => {
   } else if (i.dataset.bk) {   // an added blind
     const B = ((profs[k] && profs[k].blinds) || []).slice(); B[+i.dataset.bi] = i.value.slice(0, 10);
     profs[k] = { ...(profs[k] || {}), blinds: B, at: Date.now() };
-  } else if (i.dataset.ak) {   // a bet row in a table game's collection
-    const T = (profs[k] && profs[k].actTiers && profs[k].actTiers.length ? profs[k].actTiers : ACT0).map(t => ({ ...t }));
-    T[+i.dataset.ai][i.dataset.af] = i.value.slice(0, 12);
-    profs[k] = { ...(profs[k] || {}), actTiers: T, at: Date.now() };
+  } else if (i.dataset.ak) {   // a bet row in the open drop chart of a table game
+    const S = schedsOf(profs[k] || {}).map(x => ({ ...x, tiers: (x.tiers && x.tiers.length ? x.tiers : ACT0).map(t => ({ ...t })) })), ei = Math.min(editIdx[k] || 0, S.length - 1);
+    S[ei].tiers[+i.dataset.ai][i.dataset.af] = i.value.slice(0, 12);
+    profs[k] = { ...(profs[k] || {}), actScheds: S, actTiers: S[0].tiers, at: Date.now() };
+  } else if (i.dataset.sk) {   // a drop chart's name or time window
+    const S = schedsOf(profs[k] || {}).map(x => ({ ...x }));
+    S[+i.dataset.si][i.dataset.sf] = i.value.slice(0, 30);
+    profs[k] = { ...(profs[k] || {}), actScheds: S, actTiers: S[0].tiers, at: Date.now() };
   } else profs[k] = { ...(profs[k] || {}), [i.dataset.f]: i.value.slice(0, 200), at: Date.now() };
   saveSoon(k);
 });
@@ -230,10 +249,23 @@ document.addEventListener("click", e => {
 document.addEventListener("click", e => {
   const a = e.target.closest("[data-aadd]"), x = e.target.closest("[data-ax]"); if (!a && !x) return;
   const k = (a || x).dataset.aadd || (a || x).dataset.ax, p = profs[k] = { ...(profs[k] || {}) };
-  const T = (p.actTiers && p.actTiers.length ? p.actTiers : ACT0).map(t => ({ ...t }));
+  const S = schedsOf(p).map(s => ({ ...s })), ei = Math.min(editIdx[k] || 0, S.length - 1);
+  const T = (S[ei].tiers && S[ei].tiers.length ? S[ei].tiers : ACT0).map(t => ({ ...t }));
   const last = T[T.length - 1] || {};
   if (a) T.push({ from: last.upTo ? String(+last.upTo + 1) : "", upTo: "", fee: "" }); else { T.splice(+x.dataset.ai, 1); if (!T.length) T.push({ from: "", upTo: "", fee: "" }); }
-  p.actTiers = T; p.at = Date.now(); saveSoon(k); draw();
+  S[ei].tiers = T; p.actScheds = S; p.actTiers = S[0].tiers; p.at = Date.now(); saveSoon(k); draw();
+});
+/* Drop charts: open one, add one (up to 3, copying the open one's rows), remove one, pick which one shows (or Auto by time). */
+document.addEventListener("click", e => {
+  const o = e.target.closest("[data-sch]"), a = e.target.closest("[data-schadd]"), x = e.target.closest("[data-schx]"), sh = e.target.closest("[data-show]");
+  if (!o && !a && !x && !sh) return;
+  const k = (o || a || x || sh).dataset.sch || (o || a || x || sh).dataset.schadd || (o || a || x || sh).dataset.schx || (o || a || x || sh).dataset.show;
+  if (o) { editIdx[k] = +o.dataset.i; draw(); return; }
+  const p = profs[k] = { ...(profs[k] || {}) }, S = schedsOf(p).map(s => ({ ...s }));
+  if (a && S.length < 3) { const src = S[Math.min(editIdx[k] || 0, S.length - 1)]; S.push({ name: "Drop " + (S.length + 1), start: "", end: "", tiers: (src.tiers || ACT0).map(t => ({ ...t })) }); editIdx[k] = S.length - 1; }
+  if (x) { if (!confirm("Remove " + (S[+x.dataset.i].name || "this drop") + "?")) return; S.splice(+x.dataset.i, 1); editIdx[k] = 0; if (p.actShow != null && p.actShow !== "auto" && +p.actShow >= S.length) p.actShow = "auto"; }
+  if (sh) p.actShow = sh.dataset.v === "auto" ? "auto" : +sh.dataset.v;
+  p.actScheds = S; p.actTiers = S[0].tiers; p.at = Date.now(); saveSoon(k); draw();
 });
 /* Table game drop: Flat rate / By action. */
 document.addEventListener("click", e => { const b = e.target.closest("[data-tgm]"); if (!b) return; const k = b.dataset.tgm, p = profs[k] = { ...(profs[k] || {}) }; p.tgMode = b.dataset.v; p.at = Date.now(); saveSoon(k); draw(); });
