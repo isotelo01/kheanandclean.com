@@ -1293,15 +1293,17 @@ function placeFree() {
 /* The floor plan's cropped shape (width / height, turned with the box), from the plan inside its frame. */
 function planAspect(rot) { try { const v = $("floorFrame").contentDocument.getElementById("plan").viewBox.baseVal; if (v && v.width > 0 && v.height > 0) { const a = v.width / v.height; return (rot || 0) % 180 ? 1 / a : a; } } catch (e) {} return 0; }
 /* Tight fit: the floor plan widget is exactly the plan's shape (no empty room around it), keeping its width. */
-function fitFloor(b) { const a = planAspect(b.rot), fo = document.querySelector(".wdg[data-w='floor'] .fopen"), ex = fo ? fo.offsetHeight + 4 : 0;   // + the Open button under it
-  if (a) b.h = Math.max(150, Math.round(b.w / a) + ex); delete b.px; delete b.py; delete b.fz; return b; }
+function fitFloor(b, contain) { const a = planAspect(b.rot), fo = document.querySelector(".wdg[data-w='floor'] .fopen"), ex = fo ? fo.offsetHeight + 4 : 0;   // + the Open button under it
+  if (a && contain) {   // shrink whichever side has empty room (never grows the box)
+    const ih = b.h - ex; if (b.w / ih > a) b.w = Math.max(200, Math.round(ih * a)); else b.h = Math.max(150, Math.round(b.w / a) + ex);
+  } else if (a) b.h = Math.max(150, Math.round(b.w / a) + ex); delete b.px; delete b.py; delete b.fz; return b; }
 /* Keep the floor plan widget tight on the plan by itself: once the plan has loaded (and whenever its shape changes),
    its box's height is set to fit the cropped plan at the box's width. Saved from the Layout Creator. */
 setInterval(() => {
   const l = layouts[layId]; if (!l || !l.free || lyDragging || !(l.w || []).includes("floor")) return;
   const d = FREE_DEF.floor, b0 = (l.box || {}).floor || { x: d[0], y: d[1], w: d[2], h: d[3] };
   if (!planAspect(b0.rot)) return;
-  const b = fitFloor({ ...b0 }); if (Math.abs(b.h - b0.h) < 3 && !b0.px && !b0.py && !b0.fz) return;
+  const b = fitFloor({ ...b0 }, true); if (Math.abs(b.h - b0.h) < 3 && Math.abs(b.w - b0.w) < 3 && !b0.px && !b0.py && !b0.fz) return;
   l.box = { ...(l.box || {}), floor: b }; applyLayout(); if (document.body.classList.contains("lyMode")) saveFree(layId);
 }, 2000);
 function turnFloor(el, b) {
@@ -1339,7 +1341,7 @@ document.addEventListener("click", e => {
       if (a) { a.dataset.asked = "1"; a.click(); } else { saveFree(layId); applyLayout(); } };
     return;
   }
-  if (rt) { const d = FREE_DEF.floor, b = { ...((l.box || {}).floor || { x: d[0], y: d[1], w: d[2], h: d[3] }) }; b.rot = ((b.rot || 0) + 90) % 360; fitFloor(b);
+  if (rt) { const d = FREE_DEF.floor, b = { ...((l.box || {}).floor || { x: d[0], y: d[1], w: d[2], h: d[3] }) }; b.rot = ((b.rot || 0) + 90) % 360; [b.w, b.h] = [b.h, b.w]; fitFloor(b, true);   // turned: the box turns with it
     l.box = { ...(l.box || {}), floor: b }; saveFree(layId); applyLayout(); return; }
   if (a) {   // goes under what's already on the page
     const k = a.dataset.lyadd, d = FREE_DEF[k], low = Math.max(0, ...(l.w || []).map(j => { const b = (l.box || {})[j]; return b ? b.y + b.h + 10 : 0; }));
@@ -1391,13 +1393,12 @@ document.addEventListener("pointerdown", e => {
     } else {
       const r = pull(b0.x + b0.w + dx, [1600, ...others.flatMap(o => [o.x - GAP, o.x + o.w])]), bt = pull(b0.y + b0.h + dy, [900, ...others.flatMap(o => [o.y - GAP, o.y + o.h])]);
       b.w = Math.max(200, Math.min(1600 - b.x, r - b.x)); b.h = Math.max(150, bt - b.y);
-      if (k === "floor") fitFloor(b);   // the floor plan keeps the plan's own shape: tight on the cropped plan
+
       /* Bump: stretching stops at the next widget (12 px apart) instead of running over it. */
       for (const o of others) { const ovY = b.y < o.y + o.h + GAP && b.y + b.h + GAP > o.y, ovX = b.x < o.x + o.w + GAP && b.x + b.w + GAP > o.x;
         if (ovY && ovX && o.x >= b0.x + b0.w && b.x + b.w + GAP > o.x) b.w = Math.max(200, o.x - GAP - b.x);
         else if (ovY && ovX && o.y >= b0.y + b0.h && b.y + b.h + GAP > o.y) b.h = Math.max(150, o.y - GAP - b.y); }
-      if (k === "floor") { const a = planAspect(b.rot), fo = document.querySelector(".wdg[data-w='floor'] .fopen"), ex = fo ? fo.offsetHeight + 4 : 0;   // still the plan's shape after bumping
-        if (a && Math.round(b.w / a) + ex > b.h) b.w = Math.max(200, Math.round((b.h - ex) * a)); else fitFloor(b); }
+      if (k === "floor") fitFloor(b, true);   // the floor plan keeps the plan's own shape, tight inside the corner you dragged to
     }
     l.box = { ...(l.box || {}), [k]: b };
     [el, c].forEach(n => Object.assign(n.style, { left: b.x + "px", top: top + b.y + "px", width: b.w + "px", height: b.h + "px" }));
