@@ -944,34 +944,41 @@ function drawPromos() {
 let plinFor = null;
 /* A player picked from the search: first Log in or Wait list. Wait list: Poker (the wait list window with their name
    filled in: pick the poker lists) or Table games (the open table games: tap one, then pick the seat). */
-let plinStep = "login", plinT0 = "";
+let plinStep = "login", plinT0 = "", plinNew = "";   // plinNew: a typed name that isn't a saved player yet (they get a player file when logged in)
+const pName = () => plinNew ? plinNew + " (guest)" : nameOf(plinFor);
 const isPokerT = n => !!((tlist || {})[n] || {}).variant || /hold'?em|omaha|^poker$|stud/i.test(tblName(n));
 function drawPlin() {
   const B = $("plinBox"); if (!plinFor) { B.hidden = true; B.innerHTML = ""; return; }
   const head = t => `<div style="display:flex;align-items:center;gap:8px"><b style="flex:1">${t}</b><button class="btn ghost sm" type="button" id="plinX">&times;</button></div>`;
-  if (plinStep === "choose") { B.innerHTML = head(esc(nameOf(plinFor))) + `<div style="display:flex;gap:8px"><button class="btn sm ok" type="button" data-pstep="login" style="flex:1">Log in</button><button class="btn sm" type="button" data-pstep="wait" style="flex:1">Wait list</button></div>`; B.hidden = false; return; }
-  if (plinStep === "wait") { B.innerHTML = head("Wait list: " + esc(nameOf(plinFor))) + `<div style="display:flex;gap:8px"><button class="btn sm" type="button" data-pstep="poker" style="flex:1">Poker</button><button class="btn sm" type="button" data-pstep="tg" style="flex:1">Table games</button></div>`; B.hidden = false; return; }
+  if (plinStep === "choose") { B.innerHTML = head(esc(pName())) + `<div style="display:flex;gap:8px"><button class="btn sm ok" type="button" data-pstep="login" style="flex:1">Log in</button><button class="btn sm" type="button" data-pstep="wait" style="flex:1">Wait list</button></div>`; B.hidden = false; return; }
+  if (plinStep === "wait") { B.innerHTML = head("Wait list: " + esc(pName())) + `<div style="display:flex;gap:8px"><button class="btn sm" type="button" data-pstep="poker" style="flex:1">Poker</button><button class="btn sm" type="button" data-pstep="tg" style="flex:1">Table games</button></div>`; B.hidden = false; return; }
   if (plinStep === "tg") { const TG = allTables().filter(n => tables[n] && tables[n].open && !isPokerT(n));
-    B.innerHTML = head("Table games: " + esc(nameOf(plinFor))) + (TG.length ? `<div style="display:grid;gap:6px">${TG.map(n => { const open = seatsOf(n).filter(st => !whoAt(n, st)).length;
+    B.innerHTML = head("Table games: " + esc(pName())) + (TG.length ? `<div style="display:grid;gap:6px">${TG.map(n => { const open = seatsOf(n).filter(st => !whoAt(n, st)).length;
       return `<button class="btn sm ghost" type="button" data-ptg="${esc(n)}" style="text-align:left;display:flex;justify-content:space-between"><span>${esc(tLbl(n))} &middot; ${esc(tblName(n))}</span><span>${open} open</span></button>`; }).join("")}</div>` : `<div class="empty">No table games are open.</div>`); B.hidden = false; return; }
   const T = allTables().filter(n => tables[n] && tables[n].open), tSel = B.querySelector("#plinT"), cur = tSel ? tSel.value : (plinT0 && T.includes(plinT0) ? plinT0 : T[0] || "");
   const seatOpts = n => seatsOf(n).map(s => { const c = whoAt(n, s); return `<option value="${s}"${c ? ` data-taken="${esc(nameOf(c))}" style="color:#6b7280"` : ""}>Seat ${s}${c ? " (taken: " + esc(nameOf(c).split(" ")[0]) + ")" : ""}</option>`; }).join("");
-  B.innerHTML = `<div style="display:flex;align-items:center;gap:8px"><b style="flex:1">Log in ${esc(nameOf(plinFor))}</b><button class="btn ghost sm" type="button" id="plinX">&times;</button></div>` +
+  B.innerHTML = `<div style="display:flex;align-items:center;gap:8px"><b style="flex:1">Log in ${esc(pName())}</b><button class="btn ghost sm" type="button" id="plinX">&times;</button></div>` +
     (T.length ? `<select id="plinT">${T.map(n => `<option value="${esc(n)}"${String(n) === String(cur) ? " selected" : ""}>${esc(tLbl(n))} &middot; ${esc(tblName(n))}</option>`).join("")}</select>
       <select id="plinS">${seatOpts(cur)}</select><button class="btn sm ok" type="button" id="plinGo">Log in</button>` : `<div class="empty">No tables are open.</div>`);
   const firstOpen = seatsOf(cur).find(s => !whoAt(cur, s)); if ($("plinS") && firstOpen) $("plinS").value = firstOpen;
   B.hidden = false;
 }
 document.addEventListener("click", e => {
-  const b = e.target.closest("[data-plin]"); if (b) { plinFor = b.dataset.plin; plinStep = "login"; plinT0 = ""; drawPlin(); return; }
+  const b = e.target.closest("[data-plin]"); if (b) { plinFor = b.dataset.plin; plinNew = ""; plinStep = "login"; plinT0 = ""; drawPlin(); return; }
   const ps = e.target.closest("[data-pstep]");
   if (ps && plinFor) { const st = ps.dataset.pstep;
-    if (st === "poker") { const nm = nameOf(plinFor); plinFor = null; drawPlin(); $("wModal").hidden = false; $("wName").value = nm; $("wName").dispatchEvent(new Event("input")); return; }   // the wait list window, name filled in: tap the poker lists
+    if (st === "poker") { const nm = plinNew || nameOf(plinFor); plinFor = null; drawPlin(); $("wModal").hidden = false; $("wName").value = nm; $("wName").dispatchEvent(new Event("input")); return; }   // the wait list window, name filled in: tap the poker lists
     plinStep = st; plinT0 = ""; drawPlin(); return; }
   const tg = e.target.closest("[data-ptg]"); if (tg && plinFor) { plinStep = "login"; plinT0 = tg.dataset.ptg; drawPlin(); return; }   // that table game: pick the seat
   if (e.target.id === "plinX") { plinFor = null; drawPlin(); return; }
   if (e.target.id !== "plinGo" || !plinFor) return;
-  const n = $("plinT").value, opt = $("plinS").selectedOptions[0], s = +$("plinS").value, c = plinFor;
+  const n = $("plinT").value, opt = $("plinS").selectedOptions[0], s = +$("plinS").value;
+  const c = plinFor;
+  if (plinNew) {   // a typed name that isn't a player: seated as a guest (no player file), like a dealer seating a guest
+    if ((opt && opt.dataset.taken) || Object.values(guests).some(g => g && !g.end && +g.t === +n && +g.s === s)) { alert("Seat " + s + " is taken. Pick an open seat for a guest."); return; }
+    const gid = "g" + Date.now(), g = { t: +n, s, chair: +n === 1 ? s : +n * 100 + s, start: Date.now(), end: null, to: null, n: plinNew };   // n: the guest's name (shows on Dealer Control)
+    guests[gid] = g; setDoc(doc(db, "playerTracker", "guests"), { [gid]: g }, { merge: true }).catch(fail); logEvent(gid, "Guest " + plinNew + " seated by the floor: table " + n + " seat " + s);
+    plinFor = null; plinNew = ""; drawPlin(); $("prSearch").value = ""; draw(); return; }
   if (opt && opt.dataset.taken && !confirm("Are you sure? Seat " + s + " is taken by " + opt.dataset.taken + ". They'll be logged out and " + nameOf(c) + " gets the seat.")) return;
   const old = opt && opt.dataset.taken ? whoAt(n, s) : null;
   if (old && old !== c) {   // override: the player in that seat is logged out (their time so far is kept)
@@ -1002,12 +1009,15 @@ function drawDrop() {
 }
 $("prSearch").addEventListener("input", drawDrop);
 $("prSearch").addEventListener("focus", drawDrop);
-$("prSearch").addEventListener("keydown", e => { if (e.key !== "Enter") return; const b = $("prDrop").querySelector("[data-drop]"); if (b && !$("prDrop").hidden) { e.preventDefault(); b.click(); } });   // Enter: the top match
+$("prSearch").addEventListener("keydown", e => { if (e.key !== "Enter") return; e.preventDefault();   // Enter: the top match; a name that isn't a player yet still gets Log in / Wait list
+  const b = $("prDrop").querySelector("[data-drop]"); if (b && !$("prDrop").hidden) { b.click(); return; }
+  const nm = $("prSearch").value.trim().replace(/\s+/g, " "); if (!nm || /^[\d\s()+-]+$/.test(nm)) return;   // a phone or card # that matched nobody: nothing to add
+  $("prDrop").hidden = true; $("prSearch").value = ""; plinFor = "new"; plinNew = nm.replace(/\b\w/g, ch => ch.toUpperCase()); plinStep = "choose"; plinT0 = ""; drawPlin(); drawPromos(); });
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-drop]");
   if (b) { const c = b.dataset.drop; $("prDrop").hidden = true;
     if (state[c] && (state[c].status === "seated" || state[c].status === "break")) { $("prSearch").value = nameOf(c); drawPromos(); }
-    else { $("prSearch").value = ""; plinFor = c; plinStep = "choose"; plinT0 = ""; drawPlin(); drawPromos(); }
+    else { $("prSearch").value = ""; plinFor = c; plinNew = ""; plinStep = "choose"; plinT0 = ""; drawPlin(); drawPromos(); }
     return; }
   if (!e.target.closest("#prSearch") && !e.target.closest("#prDrop")) $("prDrop").hidden = true;
 });
