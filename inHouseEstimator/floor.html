@@ -260,6 +260,14 @@ const BASE_TABLES = CASINO !== "edh" ? {} : {   // starter tables are EDH's; ano
   5: { game: "Ultimate Texas Hold'em", seats: [1, 2, 3, 4, 5, 6, 7], shape: "half" }
 };
 let TABLES = { ...BASE_TABLES }, list = {}, panelFor = 0;   // tables 1-5 + added/edited/deleted ones (tablelist); table whose pop-up is open
+/* Seat numbers for a table: 1, 2, 3 ... except Baccarat tables, which have no seat 4 (1, 2, 3, 5, 6, 7, 8). */
+function seatNums(game, count) { const out = [], skip = /baccarat/i.test(game || "") ? [4] : []; for (let k = 1; out.length < count; k++) if (!skip.includes(k)) out.push(k); return out; }
+let bacFixed = false;
+function fixBaccarat() {   // Baccarat tables already made with a seat 4: renumber them once (same number of seats, no 4)
+  if (bacFixed) return; bacFixed = true; const w = {};
+  for (const [n, t] of Object.entries(list)) if (t && !t.deleted && /baccarat/i.test(t.game || "") && Array.isArray(t.seats) && t.seats.map(Number).includes(4)) { w[n] = { seats: seatNums(t.game, t.seats.length) }; list[n] = { ...t, ...w[n] }; }
+  if (Object.keys(w).length) { setDoc(LISTREF, w, { merge: true }).catch(fail); buildTables(); }
+}
 function buildTables() {   // tables 1-5, changed by the floor's edits, plus added tables, minus deleted ones
   const T = { ...BASE_TABLES };
   for (const [n, t] of Object.entries(list)) {
@@ -858,7 +866,7 @@ function saveTableEdit(n) {
   if (!(m >= 1 && m <= 99)) { say("Pick a number from 1 to 99."); return; }
   if (!game) { say("Type the game."); return; }
   if (m !== n && TABLES[m]) { say("Table " + m + " is already used."); return; }
-  const count = +$("eSeats").value, seats = count === TABLES[n].seats.length ? TABLES[n].seats : Array.from({ length: count }, (_, i) => i + 1);
+  const count = +$("eSeats").value, want = seatNums(game, count), seats = count === TABLES[n].seats.length && TABLES[n].seats.join() === want.join() ? TABLES[n].seats : want;
   const lost = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && (p.table || 1) === n && p.seat && !seats.includes(p.seat));
   if (lost.length) { say("Seat " + lost.map(([, p]) => p.seat).join(", ") + " is taken. Move " + (lost.length > 1 ? "them" : "that player") + " first."); return; }
   const label = (($("eLabel") || {}).value || "").trim().slice(0, 16);   // blank = just its number
@@ -896,7 +904,7 @@ $("tCancel").onclick = () => { $("tGame").value = ""; $("addTblBox").hidden = tr
 $("tCreate").onclick = () => {
   const game = $("tGame").value.trim(); if (!game) { $("tGame").focus(); return; }
   const n = Math.max(0, ...Object.keys(TABLES).map(Number)) + 1, count = +$("tSeats").value;
-  const t = { game: game.slice(0, 40), seats: Array.from({ length: count }, (_, i) => i + 1), shape: $("tShape").value, deleted: false, ...(ROOM !== "main" ? { room: ROOM } : {}) };   // added to this room
+  const t = { game: game.slice(0, 40), seats: seatNums(game, count), shape: $("tShape").value, deleted: false, ...(ROOM !== "main" ? { room: ROOM } : {}) };   // added to this room
   list[n] = t; buildTables();
   setDoc(LISTREF, { [n]: t }, { merge: true }).catch(fail);
   $("tGame").value = ""; $("addTblBox").hidden = true; selT = n; draw();
@@ -1002,6 +1010,7 @@ addEventListener("pointerup", e => { const d = seatDrag; if (!d) return; seatDra
   if (!(tables[tn] && tables[tn].open)) { alert(tLbl(tn) + " is closed. Open it first."); return; }
   const other = ch.dataset.pc, now = Date.now(), upd = {}, log = [];
   if (ch.dataset.pg) { alert("A guest is in that seat."); return; }
+  if (TABLES[tn] && +TABLES[tn].corpSeat === ts) { alert("Seat " + ts + " is the corporation seat (third-party player). A player can't sit there."); return; }
   if (other && !confirm(shortNm(other) + " is in seat " + ts + ". Swap " + shortNm(d.c) + " and " + shortNm(other) + "?")) return;
   const mv = (c, n, st, was) => { const p = state[c] || {};   // their time keeps running (still playing, just in another seat)
     state[c] = { ...p, table: +n, seat: +st }; upd[c] = state[c];
@@ -1133,7 +1142,7 @@ onAuthStateChanged(getAuth(app), u => {
     const ra = [...list.filter(a => a.kind === "fill" || a.kind === "cage").map(short), ...Object.values(calls).filter(c => c && c.kind === "chips" && Date.now() - (c.at || 0) < 30 * 60000).map(c => ({ n: tLbl(c.t), k: "Chips", at: c.at || 0 }))].sort((a, b) => b.at - a.at);
     const sig = JSON.stringify([fa.slice(0, 3), ra.slice(0, 3), f, rr]);
     if (sig !== window._podSig) { window._podSig = sig; floorAlertN = f; runnerAlertN = rr; floorAl = fa; runnerAl = ra; draw(); } } });
-  on(LISTREF, v => { list = v; buildTables(); if (selT && !TABLES[selT]) selT = 0; });
+  on(LISTREF, v => { list = v; buildTables(); fixBaccarat(); if (selT && !TABLES[selT]) selT = 0; });
   on(PGREF, setPg);
   on(BLDREF, v => { try { building = v.sketch ? JSON.parse(v.sketch) : null; } catch (e) { building = null; } });
   on(ROOMSREF, v => { rooms = v || {}; drawRooms(); });
