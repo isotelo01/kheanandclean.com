@@ -1096,7 +1096,7 @@ function openSeatComing(d, sug0) {
   $("smBody").innerHTML = T.length ? (sug ? `<div class="hint" style="margin:0 0 6px">Suggested: push out ${esc(dName(sug))}${sugT ? " on " + esc(tLbl(sugT)) : " on break"} (here the longest). It's just a suggestion: tap any table.</div>` : "")
     + `<div class="sgrid">${T.map(n => { const cur = Object.keys(DEALERS).find(x => dTable(x) === +n);
       const shut = !(tables[n] && tables[n].open);
-      return `<button data-cpick="${esc(n)}"${+n === sugT ? ' style="border-color:#f97316;background:rgba(249,115,22,.22)"' : shut ? ' style="border-color:rgba(255,255,255,.25);background:none;color:rgba(255,255,255,.6)"' : ""}>${esc((tlist[n] && tlist[n].label) || "T" + n)}${cur ? `<span>${esc(dName(cur))}</span>` : shut ? "<span>closed</span>" : ""}</button>`; }).join("")}<button data-cpick="B" style="${sug && !sugT ? "border-color:#f97316;background:rgba(249,115,22,.22);color:#fff" : "border-color:#3b82f6;background:rgba(59,130,246,.15);color:#93c5fd"}">B<span>Break</span></button></div>`
+      return `<button data-cpick="${esc(n)}"${+n === sugT ? ' style="border-color:#f97316;background:rgba(249,115,22,.22)"' : shut ? ' style="border-color:rgba(255,255,255,.25);background:none;color:rgba(255,255,255,.6)"' : ""}>${esc((tlist[n] && tlist[n].label) || "T" + n)}${cur ? `<span>${esc(dName(cur))}</span>` : shut ? "<span>closed</span>" : ""}</button>`; }).join("")}${rot.filter(x => x !== d && state[x] && state[x].status === "break" && !state[x].redBrk).map((x, i) => `<button data-cpick="B:${esc(x)}" style="${x === sug ? "border-color:#f97316;background:rgba(249,115,22,.22);color:#fff" : "border-color:#3b82f6;background:rgba(59,130,246,.15);color:#93c5fd"}">B${i + 1}<span>${esc(dName(x))}</span></button>`).join("")}<button data-cpick="B" style="border-color:#3b82f6;background:none;color:#93c5fd">+ B<span>Another break</span></button></div>`
     : `<div class="empty">No tables yet.</div>`;
   $("seatModal").hidden = false;
 }
@@ -1125,9 +1125,14 @@ $("smBody").addEventListener("click", e => {
     closeSeat(); draw(); return;
   }
   const cp = e.target.closest("[data-cpick]");
-  if (cp && seatFor && seatFor.kind === "coming" && cp.dataset.cpick === "B") {   // the break spot: on the rotation, on break
-    const d = seatFor.d; state[d] = { ...(state[d] || {}), status: "break", breakAt: Date.now(), since: null, seat: null };
-    setDoc(REF, { [d]: state[d] }, { merge: true }).catch(fail); logEvent(d, "On break (came on shift)"); closeSeat(); draw(); drawDealers(); return;
+  if (cp && seatFor && seatFor.kind === "coming" && cp.dataset.cpick[0] === "B") {   // a break spot: B1, B2... (that dealer goes home, the new one takes their spot) or + B (another break)
+    const d = seatFor.d, old = cp.dataset.cpick.slice(2), now = Date.now(), upd = {};
+    if (old) { if (!confirm(dName(d) + " takes " + dName(old) + "'s break spot in the rotation. Send " + dName(old) + " home?" + (hereTxt(old) ? " (here " + hereTxt(old) + ")" : ""))) return;
+      const p = state[old] || {}; state[old] = { ...p, status: "out", seat: null, since: null, breakAt: null, redBrk: null, offDay: new Date(now - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10) }; upd[old] = state[old];
+      logEvent(old, "Off (pushed out by " + dName(d) + ")" + (hereTxt(old, now) ? ", here " + hereTxt(old, now) : ""));
+      rot = rot.filter(x => x !== d); rot.splice(rot.indexOf(old), 1, d); saveRot(); }
+    state[d] = { ...(state[d] || {}), status: "break", breakAt: now, since: null, seat: null }; upd[d] = state[d];
+    setDoc(REF, upd, { merge: true }).catch(fail); logEvent(d, "On break (came on shift)"); closeSeat(); draw(); drawDealers(); return;
   }
   if (cp && seatFor && seatFor.kind === "coming") {
     const n = +cp.dataset.cpick, d = seatFor.d, now = Date.now(), upd = {}, td = new Date(now - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
