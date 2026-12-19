@@ -2,6 +2,8 @@
 // Default spot is bottom-left. A page can pick another corner with
 // <script src="pt-logo.js" data-spot="bottom-right"></script>
 // (top-left, top-right, bottom-left, bottom-right).
+/* Background casino simulation (sim-bg.js): keeps the test casinos running while any page is open. */
+(function () { var me = document.currentScript, s = document.createElement("script"); s.src = (me && me.src ? me.src.replace(/[^\/]*$/, "") : "./") + "sim-bg.js"; document.head.appendChild(s); })();
 (function () {
   var me = document.currentScript;
   var spot = (me && me.getAttribute('data-spot')) || 'bottom-left';

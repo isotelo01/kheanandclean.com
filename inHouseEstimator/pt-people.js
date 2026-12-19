@@ -201,7 +201,7 @@ export function jobCurfew(c, d = new Date()) {
 export const CASINOS = { edh: "EDH Casino", capitol: "Capitol Casino", parkwest: "Park West Cordova Casino" };   // a new casino starts blank
 const qsCasino = new URLSearchParams(location.search).get("casino");
 let pick = CASINOS[qsCasino] ? qsCasino : null;
-try { if (pick) localStorage.setItem("playerTracker.casino", pick); else pick = localStorage.getItem("playerTracker.casino"); } catch (e) {}
+try { if (pick && !new URLSearchParams(location.search).has("bg")) localStorage.setItem("playerTracker.casino", pick); else if (!pick) pick = localStorage.getItem("playerTracker.casino"); } catch (e) {}
 export const CASINO = CASINOS[pick] ? pick : "edh", CASINO_NAME = CASINOS[CASINO];
 const SHARED = ["roster", "profiles", "phoneIndex", "simPersonas", "dealerProfiles"];
 /* Use in place of Firestore's doc(): only playerTracker documents change. */
@@ -455,4 +455,28 @@ export const DEALER_PERSONA = {};
       bio: `${DEALERS[d].split(" ")[0]}. ${yrs ? yrs + (yrs === 1 ? " year" : " years") + " in the business, " + (from === "dealer school" ? "started out of dealer school." : "came over from " + from + ".") : "Brand new, fresh out of dealer school."} Deals ${games.join(", ")}.`
     };
   }
+}
+
+/* ---- Park West Cordova colors: the same pages in Cordova's green (gold stays). Swaps the navy blues for greens in the
+   page's styles, and in anything drawn later (style, fill and stroke). Other casinos are untouched. ---- */
+if (CASINO === "parkwest" && typeof document !== "undefined" && !new URLSearchParams(location.search).has("bg")) {
+  const MAP = [["#172239", "#0f3b2c"], ["#0b1220", "#062019"], ["#0e1628", "#08261c"], ["#101a2e", "#0a2c20"], ["#0f172a", "#072a1d"],
+    ["rgb(23, 34, 57)", "rgb(15, 59, 44)"], ["rgb(11, 18, 32)", "rgb(6, 32, 25)"], ["rgb(14, 22, 40)", "rgb(8, 38, 28)"], ["rgb(16, 26, 46)", "rgb(10, 44, 32)"], ["rgb(15, 23, 42)", "rgb(7, 42, 29)"], ["rgba(20,24,40,", "rgba(6,32,25,"], ["rgba(20, 24, 40,", "rgba(6, 32, 25,"]];
+  const RX = new RegExp(MAP.map(([a]) => a.replace(/[()]/g, "\\$&")).join("|"), "gi"), TO = Object.fromEntries(MAP.map(([a, b]) => [a.toLowerCase(), b]));
+  const swap = s => s.replace(RX, m => TO[m.toLowerCase()] || m);
+  const has = s => s && (RX.lastIndex = 0, RX.test(s));
+  const sheets = () => { for (const sh of document.styleSheets) { let rules; try { rules = sh.cssRules; } catch (e) { continue; } if (!rules || sh.__pw) continue; sh.__pw = 1;
+    const walk = rs => { for (const r of rs) { if (r.style && has(r.style.cssText)) r.style.cssText = swap(r.style.cssText); if (r.cssRules) walk(r.cssRules); } }; walk(rules); } };
+  const fix = el => { if (!el || el.nodeType !== 1) return;
+    const st = el.getAttribute("style"); if (has(st)) el.setAttribute("style", swap(st));
+    for (const a of ["fill", "stroke", "stop-color", "bgcolor"]) { const v = el.getAttribute(a); if (has(v)) el.setAttribute(a, swap(v)); } };
+  const deep = el => { if (!el || el.nodeType !== 1) return; fix(el); el.querySelectorAll("[style],[fill],[stroke],[stop-color]").forEach(fix); };
+  const start = () => {
+    document.documentElement.style.setProperty("--navy", "#0f3b2c");
+    sheets(); deep(document.body);
+    const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute("content", "#0f3b2c");
+    new MutationObserver(ms => { for (const m of ms) { if (m.type === "attributes") fix(m.target); else m.addedNodes.forEach(n => { if (n.nodeName === "STYLE" || n.nodeName === "LINK") setTimeout(sheets, 50); else deep(n); }); } })
+      .observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["style", "fill", "stroke"] });
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 }
