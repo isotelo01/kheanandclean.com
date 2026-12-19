@@ -93,6 +93,9 @@ select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-r
 .board{transform:rotateX(180deg)}.board>.wdg{transform:rotateX(180deg)}
 .board>.wdg{flex:0 0 calc((100% - 48px) / 5);min-height:360px}
 .board>.wdg.mt{flex-basis:calc((100% - 48px) / 10);min-height:0;align-self:flex-end}   /* nobody on the list: half width, short (board is flipped, so flex-end = top) */
+.board{scroll-snap-type:x mandatory}.board>.wdg{scroll-snap-align:start}   /* swiping the lists snaps to a list's edge */
+#bDots{position:fixed;transform:translateX(-50%);z-index:30;display:flex;gap:7px;padding:4px 9px;border-radius:10px;background:rgba(0,0,0,.55)}#bDots[hidden]{display:none}
+#bDots i{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.3);cursor:pointer}#bDots i.on{background:var(--gold);box-shadow:0 0 6px var(--gold)}
 .board::-webkit-scrollbar{height:12px}.board::-webkit-scrollbar-thumb{background:rgba(227,182,74,.5);border-radius:6px}.board::-webkit-scrollbar-track{background:rgba(255,255,255,.06);border-radius:6px}
 .wdg{position:relative;background:#0b1220;border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:10px 12px;overflow:auto;min-width:0}
 body.seam .fw.wdg,body.seam .fw .wdg,body.seam .fw.board{border-radius:6px;border-color:rgba(255,255,255,.07);background:#0b1220}   /* Seamless: one look for every box */
@@ -309,7 +312,7 @@ html.phone body{padding-left:max(56px,env(safe-area-inset-left));padding-right:m
   <div id="lyEmpty" hidden>Blank layout. Add widgets from the menu at the top.</div>
   <div id="pgBox" hidden></div>   <!-- the Games menu (pg-menu.js, same as the Floor page) -->
   <!-- The game lists, underneath. -->
-  <div class="board" id="board"></div>
+  <div class="board" id="board"></div><div id="bDots" hidden></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
@@ -468,9 +471,22 @@ function draw() {
   });
   board.querySelectorAll(".wdg").forEach(el => { if (!keep.has(el.dataset.w)) el.remove(); });
   items.forEach((it, i) => { const el = board.querySelector(`.wdg[data-w="${CSS.escape(it.id)}"]`); if (el && board.children[i] !== el) board.insertBefore(el, board.children[i] || null); });   // keep the order (a game going live moves up)
-  layoutApply(); fitNames();
+  layoutApply(); fitNames(); drawDots();
   phoneLists(names);
 }
+/* More wait lists than fit: a dot for each list along the bottom; the ones on screen are lit. Tap a dot to go to that list. */
+function drawDots() {
+  const b = $("board"), d = $("bDots"), ws = [...b.children].filter(e => e.classList.contains("wdg"));
+  if (!b.offsetParent || b.scrollWidth <= b.clientWidth + 4) { d.hidden = true; return; }
+  const r = b.getBoundingClientRect();
+  const h = ws.map((e, i) => { const q = e.getBoundingClientRect(); return `<i data-bdot="${i}"${Math.min(q.right, r.right) - Math.max(q.left, r.left) > q.width / 2 ? ' class="on"' : ""}></i>`; }).join("");
+  if (d.dataset.h !== h) { d.dataset.h = h; d.innerHTML = h; }
+  d.hidden = false; d.style.left = (r.left + r.width / 2) + "px"; d.style.top = (r.bottom - 20) + "px";
+}
+$("board").addEventListener("scroll", drawDots, { passive: true });
+addEventListener("resize", drawDots); addEventListener("scroll", drawDots, { passive: true }); setInterval(drawDots, 1000);
+$("bDots").onclick = e => { const i = e.target.dataset.bdot; if (i == null) return; const b = $("board"), el = [...b.children].filter(x => x.classList.contains("wdg"))[+i];
+  if (el) b.scrollTo({ left: b.scrollLeft + el.getBoundingClientRect().left - b.getBoundingClientRect().left, behavior: "smooth" }); };
 /* ---- Players' phones (Join the list on their card page). Phones can't open the wait list itself, so:
    1) this page posts a summary (games running, interest lists, how many on each, and card order) in playerTracker/layout
       under "lists", which phones can read;
