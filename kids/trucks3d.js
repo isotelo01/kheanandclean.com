@@ -32,7 +32,7 @@ export const TRUCKS = [
   // Khean & Clean: Israel's white work van (Chevy Express style cargo van) lifted onto monster truck wheels, lettered just like the real one
   { name: 'Khean & Clean', body: '#f3f3f1', accent: '#1f2a44', rim: '#c9cdd1', deco: 'van', real: 'van', btn: '#2b3a5c' },
   // T-Bone (a Model T hot rod, so T-Bone): a candy red hot rod on monster truck legs: open trussed frame, engine out front with a tall chrome blower, little chopped coupe cab
-  { name: 'T-Bone', body: '#b3121f', accent: '#d42a2a', rim: '#1b1b1b', tireInk: '#1f8f3c', deco: 'hotrod', real: 'hotrod' }
+  { name: 'T-Bone', body: '#2a1038', accent: '#d42a2a', rim: '#1b1b1b', tireInk: '#1f8f3c', deco: 'hotrod', real: 'hotrod' }
 ];
 // Big Tow: a good-guy tow truck monster truck (boom, hook, light bar). Not pickable yet; he watches races from the infield
 export const BIG_TOW = { name: 'Big Tow', body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' };
@@ -1102,9 +1102,9 @@ function hotrodBody(truck, t) {
       fl.position.copy(f.position); fl.renderOrder = 2; truck.add(fl); }
     tube(V(ax, y0 + .06, sd * .55), V(ax, TIRE_R + r1 + .02, sd * (W / 2 + .25)), .035, chrome);   // fender bracket off the frame
   }));
-  // black crossed bones on both doors and on the roof
-  { const bone = a => `<g transform="rotate(${a} 50 50)"><rect x="14" y="44" width="72" height="12" rx="6" fill="#141414" stroke="#000" stroke-width="3"/>` +
-      [[14, 42], [14, 58], [86, 42], [86, 58]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="8" fill="#141414" stroke="#000" stroke-width="3"/>`).join('') + `<rect x="16" y="46" width="68" height="8" fill="#141414"/></g>`;
+  // white crossed bones on both doors and on the roof
+  { const bone = a => `<g transform="rotate(${a} 50 50)"><rect x="14" y="44" width="72" height="12" rx="6" fill="#f5f5f0" stroke="#000" stroke-width="3"/>` +
+      [[14, 42], [14, 58], [86, 42], [86, 58]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="8" fill="#f5f5f0" stroke="#000" stroke-width="3"/>`).join('') + `<rect x="16" y="46" width="68" height="8" fill="#f5f5f0"/></g>`;
     const tex = svgTexture(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256">${bone(45)}${bone(-45)}</svg>`, 256, 256);
     const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: .4, depthWrite: false }), sz = .52;
     [1, -1].forEach(sd => { const d = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz), mat); d.position.set(cx0 + .78, cy + .3, sd * (cw / 2 + .068)); if (sd < 0) d.rotation.y = Math.PI; d.renderOrder = 2; truck.add(d); });
