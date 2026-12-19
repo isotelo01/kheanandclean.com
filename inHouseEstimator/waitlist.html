@@ -95,6 +95,7 @@ select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-r
 .board>.wdg.mt{flex-basis:calc((100% - 48px) / 10);min-height:0;align-self:flex-end}   /* nobody on the list: half width, short (board is flipped, so flex-end = top) */
 .board::-webkit-scrollbar{height:12px}.board::-webkit-scrollbar-thumb{background:rgba(227,182,74,.5);border-radius:6px}.board::-webkit-scrollbar-track{background:rgba(255,255,255,.06);border-radius:6px}
 .wdg{position:relative;background:#0b1220;border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:10px 12px;overflow:auto;min-width:0}
+body.seam .fw.wdg,body.seam .fw .wdg,body.seam .fw.board{border-radius:6px;border-color:rgba(255,255,255,.07);background:#0b1220}   /* Seamless: one look for every box */
 .wdg button,.wdg a,.wdg input{cursor:pointer}.wdg input{cursor:text}
 .wdg[data-w="floor"]{display:flex;flex-direction:column;padding-bottom:6px}
 .wdg[data-w="floor"] iframe{flex:1;width:100%;border:0;border-radius:8px;background:transparent;min-height:0;overflow:hidden}
@@ -231,7 +232,7 @@ html.phone body{padding-left:max(56px,env(safe-area-inset-left));padding-right:m
   <!-- Layout: which widgets this screen shows. Each floor person can make their own and name it. -->
   <div id="lyBar"><span class="lyOnly" style="display:contents"><span class="wlbl" style="margin:0">Layout</span><select id="lySel" aria-label="Layout"></select>
     <button class="btn ghost sm" id="lyEdit" type="button">Edit</button><button class="btn ghost sm" id="lyNew" type="button">+ New layout</button>
-    <span id="lyTop" hidden><span class="wlbl" style="margin:0 0 0 10px">Add</span><span id="lyAdds" style="display:contents"></span><button class="btn sm ok" id="lySaveF" type="button" title="Done: open it as a clean page to work from">&#10003; Save</button><button class="btn ghost sm" id="lyDelF" type="button" style="color:var(--bad);border-color:var(--bad)">Delete layout</button></span></span>
+    <span id="lyTop" hidden><span class="wlbl" style="margin:0 0 0 10px">Add</span><span id="lyAdds" style="display:contents"></span><button class="btn ghost sm" id="lySeam" type="button" title="Seamless: the boxes stretch to meet each other and share one look, like one page">Seamless: Off</button><button class="btn sm ok" id="lySaveF" type="button" title="Done: open it as a clean page to work from">&#10003; Save</button><button class="btn ghost sm" id="lyDelF" type="button" style="color:var(--bad);border-color:var(--bad)">Delete layout</button></span></span>
     <button class="btn ghost sm" id="lyPickF" type="button" style="display:none" title="Switch layouts">&#8644; Layout</button>
     <a class="btn ghost sm" id="lyEditF" style="display:none" title="Edit this layout (move, size, add or remove widgets)">&#9998; Edit layout</a>
     <a class="btn ghost sm" id="alBub" href="./floor-alerts.html" hidden style="display:none;position:relative;text-decoration:none">Alerts<span id="alCount" hidden style="position:absolute;top:-8px;right:-8px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#ef4444;color:#fff;font:700 13px/22px Arial,Helvetica,sans-serif;text-align:center"></span></a></div>
@@ -1267,10 +1268,12 @@ function placeFree() {
   if (!free) { const sc0 = $("lyScreen"); if (sc0) sc0.remove(); fitTurn(); const fe = freeEl("floor"); if (fe) turnFloor(fe, null); $("board").style.removeProperty("--nl"); return; }
   const top = $("lyBar").offsetTop + $("lyBar").offsetHeight + 10 + (edit && !(l.w || []).length ? 0 : 0);
   let bottom = 0;
+  const seam = !!l.seam && !edit, SB = seam ? seamBoxes(l, (l.w || []).filter(k => k !== "form")) : null;
+  document.body.classList.toggle("seam", seam); if ($("lySeam")) $("lySeam").textContent = "Seamless: " + (l.seam ? "On" : "Off");
   WIDGETS.forEach(([k, nm]) => {
     const el = freeEl(k); if (!el) return;
     const on = k !== "form" && (l.w || []).includes(k); el.style.display = on ? "" : "none"; if (!on) return;
-    const b = (l.box || {})[k] || { x: FREE_DEF[k][0], y: FREE_DEF[k][1], w: FREE_DEF[k][2], h: FREE_DEF[k][3] };
+    const b = (SB && SB[k]) || (l.box || {})[k] || { x: FREE_DEF[k][0], y: FREE_DEF[k][1], w: FREE_DEF[k][2], h: FREE_DEF[k][3] };
     Object.assign(el.style, { left: b.x + "px", top: top + b.y + "px", width: b.w + "px", height: b.h + "px", zIndex: b.z || 1 });
     bottom = Math.max(bottom, b.y + b.h);
     const past = b.y + b.h > 900 || b.x + b.w > 1600;   // hangs off the widescreen: you'd have to scroll to see it
@@ -1314,7 +1317,25 @@ function turnFloor(el, b) {
   const side = rot % 180 !== 0, fw = side ? H : W, fh = side ? W : H;
   Object.assign(f.style, { width: fw + "px", height: fh + "px", left: parseFloat(cs.paddingLeft) + (W - fw) / 2 + "px", top: parseFloat(cs.paddingTop) + (H - fh) / 2 + "px", transform: `translate(${px}px, ${py}px) rotate(${rot}deg) scale(${fz})` });
 }
-function saveFree(id) { const l = layouts[id]; if (l) setDoc(LAYREF, { [id]: { name: l.name, free: 1, w: l.w || [], box: l.box || {}, lists: l.lists || 5 } }, { merge: true }).catch(fail); }
+function saveFree(id) { const l = layouts[id]; if (l) setDoc(LAYREF, { [id]: { name: l.name, free: 1, w: l.w || [], box: l.box || {}, lists: l.lists || 5, seam: !!l.seam } }, { merge: true }).catch(fail); }
+/* Seamless switch (Layout Creator bar): on Floor Control the boxes stretch to close the gaps between them and to the
+   screen's edges, with one even thin gap and one look, so the layout reads like one page. The saved boxes don't change. */
+$("lySeam").onclick = () => { const l = layouts[layId]; if (!l) return; l.seam = !l.seam; saveFree(layId); applyLayout(); };
+function seamBoxes(l, keys) {
+  const G = 6, B = {}; keys.forEach(k => { const d = FREE_DEF[k]; B[k] = { ...((l.box || {})[k] || { x: d[0], y: d[1], w: d[2], h: d[3] }) }; });
+  const ov = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  for (const k of keys) { if (k === "floor") continue;   // the floor plan keeps its plan shape; the others grow to meet it
+    const b = B[k], others = keys.filter(j => j !== k && !ov(B[j], b)).map(j => B[j]);
+    const right = others.filter(o => o.x >= b.x + b.w && o.y < b.y + b.h && o.y + o.h > b.y).reduce((m, o) => Math.min(m, o.x), 1600);
+    b.w = Math.max(b.w, right - (right < 1600 ? G : 0) - b.x);
+    const below = others.filter(o => o.y >= b.y + b.h && o.x < b.x + b.w && o.x + o.w > b.x).reduce((m, o) => Math.min(m, o.y), 900);
+    b.h = Math.max(b.h, below - (below < 900 ? G : 0) - b.y);
+    const left = others.filter(o => o.x + o.w <= b.x && o.y < b.y + b.h && o.y + o.h > b.y).reduce((m, o) => Math.max(m, o.x + o.w), 0);
+    const nx = left ? left + G : 0; if (nx < b.x) { b.w += b.x - nx; b.x = nx; }
+    const above = others.filter(o => o.y + o.h <= b.y && o.x < b.x + b.w && o.x + o.w > b.x).reduce((m, o) => Math.max(m, o.y + o.h), 0);
+    const ny = above ? above + G : 0; if (ny < b.y) { b.h += b.y - ny; b.y = ny; } }
+  return B;
+}
 document.addEventListener("click", e => {
   const a = e.target.closest("[data-lyadd]"), x = e.target.closest("[data-lyx]"), rt = e.target.closest("[data-lyrot]"), nl = e.target.closest("[data-lynl]"), l = layouts[layId];
   const zb = e.target.closest("[data-lyz]");
