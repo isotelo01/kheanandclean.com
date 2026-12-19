@@ -397,15 +397,19 @@ function onShift(role, P) {   // who's on that role's shift right now, from the 
 function podSvg(id, p) {
   const fl = p.kind !== "runner", who = onShift(fl ? "floor" : "runner", fl ? FLOOR : RUNNERS), n = fl ? floorAlertN : runnerAlertN;
   const felt = fl ? "#0f6b3a" : "#1d4e9e", nm = who.length ? who.map(w => String(w).split(/\s+/)[0]).join(", ") : "Nobody on";
-  return `<g class="ppod${moveMode ? " mv" : ""}" data-pod="${esc(id)}" transform="translate(${p.x} ${p.y}) rotate(${p.rot || 0} 60 60)" style="cursor:${moveMode ? "move" : "pointer"}">`
+  const sc = p.scale || 1, cb = (a, ch, col, cx) => `<g data-podact="${a}" style="cursor:pointer"><circle cx="${cx}" cy="0" r="12" fill="#000" stroke="${col}" stroke-width="2"/><text x="${cx}" y="5" fill="${col}" font-size="14" font-weight="800" text-anchor="middle">${ch}</text></g>`;
+  return `<g class="ppod${moveMode ? " mv" : ""}" data-pod="${esc(id)}" transform="translate(${p.x} ${p.y})" style="cursor:${moveMode ? "move" : "pointer"}">`
+    + `<g transform="translate(60 60) rotate(${p.rot || 0}) scale(${sc}) translate(-60 -60)">`
     + `<rect x="10" y="10" width="100" height="100" rx="10" fill="#0a0a0a"/><rect x="16" y="16" width="88" height="88" rx="7" fill="${felt}"/>`
     + `<g transform="translate(60 124)"><rect x="-9" y="-7" width="18" height="13" rx="3" fill="#E3B64A" stroke="rgba(255,255,255,.55)" stroke-width="1.2"/><rect x="-10" y="6" width="20" height="4" rx="2" fill="#E3B64A"/></g>`
     + `<text x="60" y="42" fill="#fff" font-size="12" font-weight="800" text-anchor="middle" letter-spacing="1">${fl ? "FLOOR" : "CHIP RUNNER"}</text>`
     + `<text x="60" y="62" fill="#E3B64A" font-size="13" font-weight="700" text-anchor="middle">${esc(nm.length > 16 ? nm.slice(0, 15) + "…" : nm)}</text>`
     + (n ? `<rect x="22" y="72" width="76" height="22" rx="11" fill="#ef4444"/><text x="60" y="88" fill="#fff" font-size="13" font-weight="800" text-anchor="middle">${n} ${n === 1 ? "alert" : "alerts"}</text>`
          : `<text x="60" y="88" fill="rgba(255,255,255,.55)" font-size="11" text-anchor="middle">No alerts</text>`)
-    + (moveMode ? `<g data-podrot="${esc(id)}" style="cursor:pointer"><circle cx="112" cy="8" r="11" fill="#000" stroke="#E3B64A" stroke-width="2"/><text x="112" y="13" fill="#E3B64A" font-size="14" text-anchor="middle">&#10227;</text></g>`
-        + `<g data-podx="${esc(id)}" style="cursor:pointer"><circle cx="8" cy="8" r="11" fill="#000" stroke="#ef4444" stroke-width="2"/><text x="8" y="13" fill="#ef4444" font-size="14" text-anchor="middle">&#10005;</text></g>` : "")
+    + `</g>`
+    /* Edit table position on floor: the same controls as a table (turn 5 degrees each way, smaller, bigger, reset) and remove, in a row above it. */
+    + (moveMode ? `<g transform="translate(0 ${Math.round(60 - 64 * sc - 20)})">${cb("rl", "&#10226;", "#E3B64A", 0)}${cb("rr", "&#10227;", "#E3B64A", 28)}${cb("sm", "&minus;", "#E3B64A", 56)}${cb("lg", "+", "#E3B64A", 84)}${cb("reset", "&#8634;", "#9ca3af", 112)}${cb("del", "&#10005;", "#ef4444", 140)}</g>`
+        + `<text x="60" y="${Math.round(60 + 70 * sc + 22)}" fill="rgba(255,255,255,.6)" font-size="11" text-anchor="middle">${Math.round(((p.rot || 0) % 360 + 360) % 360)}&deg; &middot; ${Math.round(sc * 100)}%</text>` : "")
     + `</g>`;
 }
 let moveMode = false;  // tables only move (drag, rotate, size) after "Edit table position on floor"
@@ -955,14 +959,19 @@ $("plan").addEventListener("pointerdown", e => {
   const g = e.target.closest(".ppod"); if (!g) return;
   e.preventDefault(); e.stopImmediatePropagation();
   const id = g.dataset.pod, p = pods[id]; if (!p) return;
-  if (moveMode && e.target.closest("[data-podrot]")) { p.rot = ((p.rot || 0) + 45) % 360; setDoc(PODREF, { [id]: { rot: p.rot } }, { merge: true }).catch(fail); draw(); return; }
-  if (moveMode && e.target.closest("[data-podx]")) { if (confirm("Remove this podium?")) { delete pods[id]; setDoc(PODREF, { [id]: deleteField() }, { merge: true }).catch(fail); draw(); } return; }
+  const act = moveMode && e.target.closest("[data-podact]");
+  if (act) { const a = act.dataset.podact;
+    if (a === "del") { if (confirm("Remove this podium?")) { delete pods[id]; setDoc(PODREF, { [id]: deleteField() }, { merge: true }).catch(fail); draw(); } return; }
+    if (a === "rl") p.rot = ((p.rot || 0) - 5) % 360; if (a === "rr") p.rot = ((p.rot || 0) + 5) % 360;
+    if (a === "sm") p.scale = Math.max(.4, Math.round(((p.scale || 1) - .1) * 10) / 10); if (a === "lg") p.scale = Math.min(1.6, Math.round(((p.scale || 1) + .1) * 10) / 10);
+    if (a === "reset") { p.rot = 0; p.scale = 1; }
+    setDoc(PODREF, { [id]: { rot: p.rot || 0, scale: p.scale || 1 } }, { merge: true }).catch(fail); draw(); return; }
   if (!moveMode) { const u = withCasino("./floor-alerts.html" + (p.kind === "runner" ? "?runner" : "")); if (window.self !== window.top) window.open(u, "_blank"); else location.href = u; return; }
   $("plan").setPointerCapture(e.pointerId); const q = planPt(e); podDrag = { id, g, dx: q.x - p.x, dy: q.y - p.y };
 }, true);
 $("plan").addEventListener("pointermove", e => { const d = podDrag; if (!d) return; e.stopImmediatePropagation();
   const q = planPt(e), p = pods[d.id]; p.x = Math.round(q.x - d.dx); p.y = Math.round(q.y - d.dy);
-  d.g.setAttribute("transform", `translate(${p.x} ${p.y}) rotate(${p.rot || 0} 60 60)`); }, true);
+  d.g.setAttribute("transform", `translate(${p.x} ${p.y})`); }, true);
 const podUp = e => { const d = podDrag; if (!d) return; e.stopImmediatePropagation(); podDrag = null; const p = pods[d.id];
   setDoc(PODREF, { [d.id]: { x: p.x, y: p.y } }, { merge: true }).catch(fail); draw(); };
 $("plan").addEventListener("pointerup", podUp, true); $("plan").addEventListener("pointercancel", podUp, true);
