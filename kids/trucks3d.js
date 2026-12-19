@@ -964,12 +964,12 @@ const LIT = std('#fff6c8', { emissive: '#ffe48a', emissiveIntensity: 2.2 });
 // Rumble Shaker: a hot rod on monster truck legs (taken from the toy's layout): a long trussed tube frame, the engine sitting out
 // in the open up front with a tall chrome blower, a little chopped coupe cab over the back wheels, a tall box on the very back
 let _fFlame = null;
-function fenderFlameTex() {   // classic hot rod flames: yellow at the base turning orange then red at the tips, black pinstripe edge
+function fenderFlameTex() {   // classic hot rod flames: one connected flame, solid at the front of the fender, splitting into curling tongues, yellow to red, black pinstripe edge
   if (_fFlame) return _fFlame;
-  const tongue = (y0, len, w, fill, stroke) => `<path d="M0 ${y0 - w} C ${len * .35} ${y0 - w - 6}, ${len * .55} ${y0 - w * .2}, ${len} ${y0 - w * .9} C ${len * .7} ${y0 - w * .1}, ${len * .45} ${y0 + w * .4}, ${len * .62} ${y0 + w * .3} C ${len * .45} ${y0 + w * 1.1}, ${len * .2} ${y0 + w}, 0 ${y0 + w} Z" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>`;
-  const rows = [[22, 330, 16], [64, 420, 20], [106, 300, 16]];
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 128" width="1024" height="256"><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#ffe14a"/><stop offset=".45" stop-color="#ff8a1a"/><stop offset="1" stop-color="#e01b1b"/></linearGradient></defs>` +
-    rows.map(([y, l, w]) => tongue(y, l, w, 'url(#g)', '#111')).join('') + `</svg>`;
+  const outer = 'M0 4 C 110 0 190 8 300 10 C 236 22 214 34 258 44 C 330 50 400 54 450 64 C 372 74 310 82 272 88 C 306 98 338 108 352 122 C 250 126 120 126 0 124 Z';
+  const inner = 'M0 34 C 80 30 140 34 190 40 C 160 50 160 60 200 66 C 160 74 150 84 170 94 C 110 96 60 96 0 94 Z';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 128" width="1024" height="256"><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#ffd23a"/><stop offset=".45" stop-color="#ff7a14"/><stop offset="1" stop-color="#d81414"/></linearGradient></defs>` +
+    `<path d="${outer}" fill="url(#g)" stroke="#111" stroke-width="4" stroke-linejoin="round"/><path d="${inner}" fill="#fff27a" opacity=".85"/></svg>`;
   return (_fFlame = svgTexture(svg, 1024, 256));
 }
 function hotrodBody(truck, t) {
