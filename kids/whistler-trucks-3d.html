@@ -277,7 +277,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { dinoCorner } from "./dino.js?v=4";
 import { makeSidelines } from "./sidelines.js?v=1";
 import { zayZayFan } from "./zay-zay3d.js?v=1";
-import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=69";
+import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=70";
 import { makeFlipper, BUILDS, COURSE, ground as flipGround } from "./flip-physics.js?v=11";
 import { bakeFrame } from "./bake.js?v=1";
 const ALL = [...TRUCKS, BIG_TOW];   // Big Tow is pickable here too (last one)
@@ -574,13 +574,20 @@ function startEngine() {
   try {
     actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume();
     const t = actx.currentTime, lp = actx.createBiquadFilter(), g = actx.createGain();
-    lp.type = 'lowpass'; lp.frequency.value = 320; lp.Q.value = 4; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.4, t + .1);
-    const oscs = [0, 70].map(d => { const o = actx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 40; o.detune.value = d; o.connect(lp); o.start(); return o; });
-    lp.connect(g).connect(actx.destination);
+    lp.type = 'lowpass'; lp.frequency.value = 1400; lp.Q.value = 2; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.45, t + .1);
+    // phone speakers can't play the deep 40-100 Hz rumble, so a growl an octave and two octaves up carries the engine sound,
+    // and a "chug" (the cylinders firing) pulses it faster as he revs
+    const oscs = [[0, 1, 'sawtooth'], [70, 1, 'sawtooth'], [0, 2, 'square'], [15, 4, 'sawtooth']].map(([d, mul, type]) => {
+      const o = actx.createOscillator(); o.type = type; o.frequency.value = 40 * mul; o.detune.value = d; o.mul = mul;
+      const og = actx.createGain(); og.gain.value = mul === 1 ? .4 : mul === 2 ? 1 : .8; o.connect(og).connect(lp); o.start(); return o; });
+    const chug = actx.createGain(); chug.gain.value = .7;
+    const lfo = actx.createOscillator(), lfoAmt = actx.createGain(); lfo.frequency.value = 10; lfoAmt.gain.value = .3; lfo.connect(lfoAmt).connect(chug.gain); lfo.start(); lfo.mul = .25;
+    oscs.push(lfo);
+    lp.connect(chug).connect(g).connect(actx.destination);
     engine = { oscs, g };
   } catch (e) { engine = null; }
 }
-function engineRev(f) { if (engine) engine.oscs.forEach(o => o.frequency.setTargetAtTime(f, actx.currentTime, .15)); }
+function engineRev(f) { if (engine) engine.oscs.forEach(o => o.frequency.setTargetAtTime(f * (o.mul || 1), actx.currentTime, .15)); }
 function stopEngine() { if (!engine) return; const t = actx.currentTime; engine.g.gain.setTargetAtTime(.0001, t, .2); engine.oscs.forEach(o => o.stop(t + 1)); engine = null; }
 // iPhone: sound effects need the audio started by a tap, and it goes to sleep after a lock or app switch
 // iPad/iPhone: play through the speaker even with the silent switch on (must be set before the first sound is made)
