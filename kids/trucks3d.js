@@ -1058,6 +1058,13 @@ function hotrodBody(truck, t) {
     f.position.set(ax, TIRE_R, sd * (W / 2 + TIRE_W / 2 + .05) - fw / 2); truck.add(f);
     tube(V(ax, y0 + .06, sd * .55), V(ax, TIRE_R + r1 + .02, sd * (W / 2 + .25)), .035, chrome);   // fender bracket off the frame
   }));
+  // crossed bones on both doors and on the roof
+  { const bone = a => `<g transform="rotate(${a} 50 50)"><rect x="14" y="44" width="72" height="12" rx="6" fill="#f5f5f0" stroke="#111" stroke-width="3"/>` +
+      [[14, 42], [14, 58], [86, 42], [86, 58]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="8" fill="#f5f5f0" stroke="#111" stroke-width="3"/>`).join('') + `<rect x="16" y="46" width="68" height="8" fill="#f5f5f0"/></g>`;
+    const tex = svgTexture(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256">${bone(45)}${bone(-45)}</svg>`, 256, 256);
+    const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: .4, depthWrite: false }), sz = .52;
+    [1, -1].forEach(sd => { const d = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz), mat); d.position.set(cx0 + .78, cy + .3, sd * (cw / 2 + .068)); if (sd < 0) d.rotation.y = Math.PI; d.renderOrder = 2; truck.add(d); });
+    const r = new THREE.Mesh(new THREE.PlaneGeometry(.62, .62), mat); r.rotation.x = -Math.PI / 2; r.rotation.z = Math.PI / 2; r.position.set(cx0 + .55, cy + ch + .07, 0); r.renderOrder = 2; truck.add(r); }
   // a tall black box on the very back (fuel cell), and a roll bar behind the seat
   box(.4, .9, 1.15, black, X0 + .12, y0 + .5, 0);
   return stacks;
