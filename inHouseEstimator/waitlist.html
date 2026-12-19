@@ -1170,11 +1170,22 @@ document.addEventListener("pointerdown", e => {
   e.preventDefault(); lyDragging = true; document.body.classList.add("lyDrag");
   const z = parseFloat(document.body.style.zoom) || 1, sx = e.clientX, sy = e.clientY;
   const b0 = { ...((l.box || {})[k] || { x: FREE_DEF[k][0], y: FREE_DEF[k][1], w: FREE_DEF[k][2], h: FREE_DEF[k][3] }) }, el = freeEl(k), top = parseFloat(c.style.top) - b0.y;
-  const snap = v => Math.round(v / 10) * 10;
+  const snap = v => Math.round(v / 10) * 10, GAP = 12, NEAR = 16;
+  /* Neat spacing: edges pull to the screen edges and to the other widgets, with an even 12-pixel gap between them. */
+  const others = (l.w || []).filter(j => j !== k).map(j => (l.box || {})[j] || { x: FREE_DEF[j][0], y: FREE_DEF[j][1], w: FREE_DEF[j][2], h: FREE_DEF[j][3] });
+  const pull = (v, c) => { let best = null; for (const t of c) if (Math.abs(t - v) <= NEAR && (best === null || Math.abs(t - v) < Math.abs(best - v))) best = t; return best === null ? snap(v) : best; };
+  const xs = o => [o.x, o.x + o.w + GAP, o.x + o.w], ys = o => [o.y, o.y + o.h + GAP, o.y + o.h];
   const mv = ev => {
     const dx = (ev.clientX - sx) / z, dy = (ev.clientY - sy) / z, b = { ...b0 };
-    if (g) { b.x = Math.max(0, Math.min(1600 - b.w, snap(b0.x + dx))); b.y = Math.max(0, snap(b0.y + dy)); }
-    else { b.w = Math.max(200, Math.min(1600 - b.x, snap(b0.w + dx))); b.h = Math.max(150, snap(b0.h + dy)); }
+    if (g) {
+      const x = b0.x + dx, y = b0.y + dy, w = b.w, h = b.h;
+      const lx = pull(x, [0, ...others.flatMap(xs)]), rx = pull(x + w, [1600, ...others.flatMap(o => [o.x - GAP, o.x + o.w, o.x])]) - w;
+      const ty = pull(y, [0, ...others.flatMap(ys)]), by = pull(y + h, [900, ...others.flatMap(o => [o.y - GAP, o.y + o.h, o.y])]) - h;
+      b.x = Math.max(0, Math.min(1600 - w, Math.abs(lx - x) <= Math.abs(rx - x) ? lx : rx)); b.y = Math.max(0, Math.abs(ty - y) <= Math.abs(by - y) ? ty : by);
+    } else {
+      const r = pull(b0.x + b0.w + dx, [1600, ...others.flatMap(o => [o.x - GAP, o.x + o.w])]), bt = pull(b0.y + b0.h + dy, [900, ...others.flatMap(o => [o.y - GAP, o.y + o.h])]);
+      b.w = Math.max(200, Math.min(1600 - b.x, r - b.x)); b.h = Math.max(150, bt - b.y);
+    }
     l.box = { ...(l.box || {}), [k]: b };
     [el, c].forEach(n => Object.assign(n.style, { left: b.x + "px", top: top + b.y + "px", width: b.w + "px", height: b.h + "px" }));
     const sz = c.querySelector(".hint"); if (sz) sz.innerHTML = b.w + " &times; " + b.h;
