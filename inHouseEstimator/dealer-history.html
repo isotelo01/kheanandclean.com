@@ -42,7 +42,7 @@ select{background:#0b1220;color:#fff;border:1px solid rgba(255,255,255,.25);bord
 <body style="visibility:hidden">
 <div class="wrap">
   <div class="top"><a class="btn ghost sm" href="./waitlist.html">&lsaquo; Floor Control</a><h1>Dealer rotation history</h1></div>
-  <div style="margin-top:12px"><select id="who"><option value="">All dealers</option></select></div>
+  <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><select id="who"><option value="">All dealers</option></select><input type="date" id="day" title="Pick a day (clear it for every day)" style="background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:10px;padding:8px 10px;font:15px system-ui,sans-serif;color-scheme:dark"></div>
   <div class="warn" id="warn">Not syncing with the server.</div>
   <div style="margin-top:10px;font-size:15px">Next push in <b id="pushIn"></b></div>
   <div id="shifts"></div>
@@ -73,13 +73,17 @@ const fail = () => { $("warn").style.display = "block"; };
 let events = [];
 $("who").innerHTML += Object.entries(DEALERS).sort((a, b) => a[1].localeCompare(b[1])).map(([c, n]) => `<option value="${esc(c)}">${esc(n)}</option>`).join("");
 $("who").onchange = draw;
+/* Calendar: pick a day to see just that day (blank = every day). */
+const dayRange = () => { const v = $("day").value; if (!v) return null; const [y, m, d] = v.split("-").map(Number), a = new Date(y, m - 1, d).getTime(); return [a, a + 864e5]; };
+const inDay = t => { const r = dayRange(); return !r || (t >= r[0] && t < r[1]); };
+$("day").onchange = draw;
 
 /* Shifts: for each day and dealer, when they started, then each table and break in order (from the same log). */
 setInterval(() => { const el = $("pushIn"); if (!el) return;   // next dealer push (every 40 min from 1 AM)
   const d = new Date(Date.now() - 60 * 60000), m = d.getHours() * 60 + d.getMinutes(), ms = ((40 - m % 40) * 60 - d.getSeconds()) * 1000;
   el.textContent = Math.floor(ms / 60000) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0"); el.style.color = ms < 120000 ? "#f87171" : ""; }, 1000);
 function drawShifts(w) {
-  const E = events.filter(e => e && DEALERS[e.c] && (!w || e.c === w)).sort((a, b) => a.t - b.t), days = {};
+  const E = events.filter(e => e && DEALERS[e.c] && (!w || e.c === w) && inDay(e.t)).sort((a, b) => a.t - b.t), days = {};
   for (const e of E) { const dk = new Date(e.t).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
     ((days[dk] = days[dk] || { t: e.t, d: {} }).d[e.c] = days[dk].d[e.c] || []).push(e); days[dk].t = Math.max(days[dk].t, e.t); }
   const tm = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -99,7 +103,7 @@ function drawShifts(w) {
 function draw() {
   const w = $("who").value;
   drawShifts(w);
-  const E = events.filter(e => e && DEALERS[e.c] && (!w || e.c === w)).sort((a, b) => b.t - a.t).slice(0, 500);
+  const E = events.filter(e => e && DEALERS[e.c] && (!w || e.c === w) && inDay(e.t)).sort((a, b) => b.t - a.t).slice(0, 500);
   let day = "", out = "";
   for (const e of E) {
     const d = new Date(e.t), dk = d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });

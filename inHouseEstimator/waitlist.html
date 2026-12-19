@@ -694,7 +694,10 @@ $("dAdd").onclick = () => {
 async function drawDownGrid() {
   const W = $("dgWrap"); let ev = [];
   try { const s = await getDoc(LOGREF); ev = (s.exists() && Array.isArray(s.data().events)) ? s.data().events : []; } catch (e) { W.innerHTML = '<div class="hint">Couldn\'t load the dealer history.</div>'; return; }
-  const now = Date.now(), from = now - 24 * 3600000;
+  /* The calendar picks the day: today = the last 24 hours; another day = that whole day (midnight to midnight). */
+  const dv = $("dgDay").value, [yy, mm, dd] = (dv || "").split("-").map(Number), d0 = dv ? new Date(yy, mm - 1, dd).getTime() : 0, isToday = !dv || new Date(d0).toDateString() === new Date().toDateString();
+  const now = isToday ? Date.now() : d0 + 864e5 - 1, from = isToday ? now - 24 * 3600000 : d0;
+  $("dgTtl").textContent = isToday ? "Today's downs" : "Downs: " + new Date(d0).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
   const E = ev.filter(e => e && DEALERS[e.c] && e.t >= from - 12 * 3600000).sort((a, b) => a.t - b.t);
   const kind = a => /break/i.test(a) && !/back from break|break over|end(ed)? break/i.test(a) ? "B" : /^EO\b/.test(a) || /log(ged)? ?out|went home|sent home|off the table|^off\b|off$|^off \(|pushed out/i.test(a) ? "" : (m => m ? (((tlist || {})[m[1]] || {}).label || "T" + m[1]) : null)(String(a).match(/table (\d+)/i));
   /* the push times: 1:00, 1:40, 2:20 ... (same clock as the rotation) */
@@ -707,11 +710,12 @@ async function drawDownGrid() {
   const R = Object.entries(rows).filter(([, r]) => K.some(k => r[k])).sort((a, b) => DEALERS[a[0]].localeCompare(DEALERS[b[0]]));
   W.innerHTML = R.length && K.length ? `<table id="dgT"><thead><tr><th class="nm">Dealer</th>${K.map(k => `<th>${tm(cols[k])}</th>`).join("")}</tr></thead><tbody>`
     + R.map(([c, r]) => `<tr><th class="nm">${esc(DEALERS[c])}</th>${K.map((k, j) => `<td class="${r[k] === "B" ? "b" : r[k] ? "" : "o"}${j === K.length - 1 ? " now" : ""}">${esc(r[k] || "-")}</td>`).join("")}</tr>`).join("") + `</tbody></table>`
-    : '<div class="hint">No dealer downs in the last 24 hours.</div>';
+    : '<div class="hint">No dealer downs ' + (isToday ? "in the last 24 hours." : "that day.") + '</div>';
   W.scrollLeft = W.scrollWidth;   // start at the latest push
 }
 $("dGrid").onclick = () => { $("dgModal").hidden = false; $("dgWrap").innerHTML = '<div class="hint">Loading...</div>'; drawDownGrid(); };
 $("dgClose").onclick = () => { $("dgModal").hidden = true; };
+$("dgDay").onchange = () => { $("dgWrap").innerHTML = '<div class="hint">Loading...</div>'; drawDownGrid(); };
 $("dgModal").addEventListener("click", e => { if (e.target === $("dgModal")) $("dgModal").hidden = true; });
 /* Coming on shift: dealers due in the next 1.5 hours who aren't here yet, with a countdown; late ones (shift
    started, not in) in red. Top of the rotation box, from the Dealer Schedule. */
@@ -1538,7 +1542,7 @@ onAuthStateChanged(getAuth(app), u => {
 <div id="mmPop"></div>
 <!-- Add to wait list (from the button under Active players): the whole wait list entry (name, Phoned in, History, games, duplicates) -->
 <!-- Today's downs (square button on the Rotation box): dealers down the side, push times across the top -->
-<div id="dgModal" hidden><div class="sm-in"><div class="sm-h"><b>Today's downs</b><button class="x" id="dgClose" type="button" aria-label="Close">&times;</button></div><div id="dgWrap"><div class="hint">Loading...</div></div></div></div>
+<div id="dgModal" hidden><div class="sm-in"><div class="sm-h"><b id="dgTtl">Today's downs</b><input type="date" id="dgDay" title="Pick a day" style="margin-right:10px;background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:8px;padding:4px 8px;font:14px system-ui,sans-serif;color-scheme:dark"><button class="x" id="dgClose" type="button" aria-label="Close">&times;</button></div><div id="dgWrap"><div class="hint">Loading...</div></div></div></div>
 <div id="wModal" hidden><div class="sm-in"><div class="sm-h"><b>Add to wait list</b><button class="x" id="wClose" type="button" aria-label="Close">&times;</button></div><div id="wSlot"></div></div></div>
 <div id="seatModal" hidden><div class="sm-in"><div class="sm-h"><b id="smTitle"></b><button class="x" id="smClose" aria-label="Close">&times;</button></div><div id="smBody"></div></div></div>
 <script src="pt-logo.js"></script>
