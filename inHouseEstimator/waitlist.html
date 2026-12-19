@@ -108,6 +108,15 @@ select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-r
 [hidden]{display:none!important}
 #prDrop{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:40;background:#0b1220;border:1px solid var(--gold);border-radius:10px;max-height:300px;overflow:auto;box-shadow:0 8px 24px rgba(0,0,0,.6)}
 #prDrop button{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;background:none;border:0;color:#fff;font:600 14px system-ui,sans-serif;padding:8px 10px;cursor:pointer}#prDrop button:hover{background:rgba(227,182,74,.15)}#prDrop .hint{font-weight:500}
+#dgModal{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
+#dgModal .sm-in{background:#0b1220;border:1px solid var(--gold);border-radius:14px;padding:14px 16px;max-width:95vw;width:100%;max-height:90vh;display:flex;flex-direction:column}
+#dgModal .sm-h{display:flex;align-items:center;margin-bottom:8px}#dgModal .sm-h b{flex:1;color:var(--gold);font-size:18px}#dgModal .x{background:none;border:0;color:rgba(255,255,255,.7);font-size:26px;line-height:1;cursor:pointer}
+#dgWrap{overflow:auto;flex:1;min-height:0}
+#dgT{border-collapse:separate;border-spacing:0;font:600 13px system-ui,sans-serif}
+#dgT th,#dgT td{padding:5px 8px;border-bottom:1px solid rgba(255,255,255,.08);border-right:1px solid rgba(255,255,255,.06);white-space:nowrap;text-align:center}
+#dgT thead th{position:sticky;top:0;background:#0b1220;color:var(--gold);z-index:2}
+#dgT th.nm{position:sticky;left:0;background:#0b1220;text-align:left;z-index:1}#dgT thead th.nm{z-index:3}
+#dgT td.b{color:#93c5fd}#dgT td.o{color:rgba(255,255,255,.25)}#dgT td.now{outline:1px solid var(--gold)}
 #wModal{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}#wModal[hidden]{display:none}
 #wModal .sm-in{background:#0b1220;border:1px solid var(--gold);border-radius:14px;padding:14px 16px;max-width:560px;width:100%;max-height:90vh;overflow:auto}
 #wModal .sm-h{display:flex;align-items:center;margin-bottom:8px}#wModal .sm-h b{flex:1;color:var(--gold);font-size:18px}#wModal .x{background:none;border:0;color:rgba(255,255,255,.7);font-size:26px;line-height:1;cursor:pointer}
@@ -255,6 +264,7 @@ html.phone body{padding-left:max(56px,env(safe-area-inset-left));padding-right:m
   <div class="wdg" data-w="dealers" style="display:flex;flex-direction:column;gap:8px">
     <div class="wlbl rothd" style="position:relative"><span id="dCount" style="font-weight:700"></span><span id="pushIn" title="Next dealer push (every 40 minutes)" style="font-weight:700;color:#fff;text-transform:none;letter-spacing:0"></span>
       <a class="rico" href="./dealer-history.html" title="Dealer history: every table, break and push" aria-label="Dealer history"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg></a>
+      <button class="rico" id="dGrid" type="button" title="Today's downs: which dealer had which table, push by push" aria-label="Today's downs"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg></button>
       <button class="rico" id="dAdd" title="Add a dealer to the rotation" aria-label="Add a dealer">+</button>
       <button class="rico" id="dSch" title="Today's dealer schedule: who's coming in" aria-label="Today's dealer schedule"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
       <button class="mini" id="trayBtn" title="Tap to change the tray total" style="margin-left:auto;background:none;border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:8px;padding:2px 8px;cursor:pointer;font:600 12px system-ui,sans-serif;text-transform:none;letter-spacing:0">Tray total $5,000</button>
@@ -671,6 +681,30 @@ $("dAdd").onclick = () => {
   L.innerHTML = pick.length ? pick.map(d => `<button data-dadd="${esc(d)}">${esc(dName(d))}</button>`).join("") : `<div style="padding:8px 10px;color:var(--muted)">Everyone's on the rotation.</div>`;
   L.hidden = false;
 };
+/* Today's downs: one row per dealer, one column per push (every 40 minutes from 1 AM, the last 24 hours); each box is
+   where that dealer was right after that push: a table, B (break) or blank (not on). Built from the dealer history log. */
+async function drawDownGrid() {
+  const W = $("dgWrap"); let ev = [];
+  try { const s = await getDoc(LOGREF); ev = (s.exists() && Array.isArray(s.data().events)) ? s.data().events : []; } catch (e) { W.innerHTML = '<div class="hint">Couldn\'t load the dealer history.</div>'; return; }
+  const now = Date.now(), from = now - 24 * 3600000;
+  const E = ev.filter(e => e && DEALERS[e.c] && e.t >= from - 12 * 3600000).sort((a, b) => a.t - b.t);
+  const kind = a => /break/i.test(a) && !/back from break|break over|end(ed)? break/i.test(a) ? "B" : /^EO\b/.test(a) || /log(ged)? ?out|went home|sent home|off the table|^off\b|off$|^off \(|pushed out/i.test(a) ? "" : (m => m ? (((tlist || {})[m[1]] || {}).label || "T" + m[1]) : null)(String(a).match(/table (\d+)/i));
+  /* the push times: 1:00, 1:40, 2:20 ... (same clock as the rotation) */
+  const cols = []; { const d = new Date(from - 60 * 60000), m = d.getHours() * 60 + d.getMinutes(); let t = from + (ROT_MIN - m % ROT_MIN) * 60000 - d.getSeconds() * 1000 - d.getMilliseconds(); for (; t <= now; t += ROT_MIN * 60000) cols.push(t); }
+  const rows = {}; for (const c of new Set(E.filter(e => e.t >= from).map(e => e.c))) rows[c] = cols.map(() => "");
+  for (const c of Object.keys(rows)) { let cur = "", i = 0; const L = E.filter(e => e.c === c);
+    cols.forEach((t, k) => { while (i < L.length && L[i].t <= t + 90000) { const x = kind(L[i].a); if (x !== null) cur = x; i++; } rows[c][k] = cur; }); }
+  const used = cols.map((_, k) => Object.values(rows).some(r => r[k]));   // only pushes where someone was on
+  const K = cols.map((_, k) => k).filter(k => used[k]), tm = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const R = Object.entries(rows).filter(([, r]) => K.some(k => r[k])).sort((a, b) => DEALERS[a[0]].localeCompare(DEALERS[b[0]]));
+  W.innerHTML = R.length && K.length ? `<table id="dgT"><thead><tr><th class="nm">Dealer</th>${K.map(k => `<th>${tm(cols[k])}</th>`).join("")}</tr></thead><tbody>`
+    + R.map(([c, r]) => `<tr><th class="nm">${esc(DEALERS[c])}</th>${K.map((k, j) => `<td class="${r[k] === "B" ? "b" : r[k] ? "" : "o"}${j === K.length - 1 ? " now" : ""}">${esc(r[k] || "-")}</td>`).join("")}</tr>`).join("") + `</tbody></table>`
+    : '<div class="hint">No dealer downs in the last 24 hours.</div>';
+  W.scrollLeft = W.scrollWidth;   // start at the latest push
+}
+$("dGrid").onclick = () => { $("dgModal").hidden = false; $("dgWrap").innerHTML = '<div class="hint">Loading...</div>'; drawDownGrid(); };
+$("dgClose").onclick = () => { $("dgModal").hidden = true; };
+$("dgModal").addEventListener("click", e => { if (e.target === $("dgModal")) $("dgModal").hidden = true; });
 /* Coming on shift: dealers due in the next 1.5 hours who aren't here yet, with a countdown; late ones (shift
    started, not in) in red. Top of the rotation box, from the Dealer Schedule. */
 let dSched = {}, comeSug = {};   // comeSug: coming dealer -> the dealer they're suggested to push out
@@ -1415,6 +1449,8 @@ onAuthStateChanged(getAuth(app), u => {
 <!-- Seat picker (players from a wait list, dealers from the rotation) -->
 <div id="mmPop"></div>
 <!-- Add to wait list (from the button under Active players): the whole wait list entry (name, Phoned in, History, games, duplicates) -->
+<!-- Today's downs (square button on the Rotation box): dealers down the side, push times across the top -->
+<div id="dgModal" hidden><div class="sm-in"><div class="sm-h"><b>Today's downs</b><button class="x" id="dgClose" type="button" aria-label="Close">&times;</button></div><div id="dgWrap"><div class="hint">Loading...</div></div></div></div>
 <div id="wModal" hidden><div class="sm-in"><div class="sm-h"><b>Add to wait list</b><button class="x" id="wClose" type="button" aria-label="Close">&times;</button></div><div id="wSlot"></div></div></div>
 <div id="seatModal" hidden><div class="sm-in"><div class="sm-h"><b id="smTitle"></b><button class="x" id="smClose" aria-label="Close">&times;</button></div><div id="smBody"></div></div></div>
 <script src="pt-logo.js"></script>
