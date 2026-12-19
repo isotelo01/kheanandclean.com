@@ -106,6 +106,8 @@ select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-r
 .tb.seat{background:rgba(74,222,128,.15);color:var(--ok)}
 /* Favorite games under the Games button: live (a table open running it) = green, not live = clear. */
 [hidden]{display:none!important}
+#prDrop{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:40;background:#0b1220;border:1px solid var(--gold);border-radius:10px;max-height:300px;overflow:auto;box-shadow:0 8px 24px rgba(0,0,0,.6)}
+#prDrop button{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;background:none;border:0;color:#fff;font:600 14px system-ui,sans-serif;padding:8px 10px;cursor:pointer}#prDrop button:hover{background:rgba(227,182,74,.15)}#prDrop .hint{font-weight:500}
 #wModal{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}#wModal[hidden]{display:none}
 #wModal .sm-in{background:#0b1220;border:1px solid var(--gold);border-radius:14px;padding:14px 16px;max-width:560px;width:100%;max-height:90vh;overflow:auto}
 #wModal .sm-h{display:flex;align-items:center;margin-bottom:8px}#wModal .sm-h b{flex:1;color:var(--gold);font-size:18px}#wModal .x{background:none;border:0;color:rgba(255,255,255,.7);font-size:26px;line-height:1;cursor:pointer}
@@ -284,7 +286,7 @@ html.phone body{padding-left:max(56px,env(safe-area-inset-left));padding-right:m
       <div id="npMsg" style="font-size:13px;min-height:1em"></div>
       <div style="display:flex;justify-content:space-between;gap:6px"><button class="btn ghost sm" id="npClose">Close</button><button class="btn sm ok" id="npSave">Create player</button></div>
     </div></div>
-    <input id="prSearch" type="search" placeholder="Search all players: name, phone or card #" autocomplete="off" style="padding:8px 10px;font-size:14px;width:100%;box-sizing:border-box;margin-top:4px">
+    <div style="position:relative"><input id="prSearch" type="search" placeholder="Search all players: name, phone or card #" autocomplete="off" style="padding:8px 10px;font-size:14px;width:100%;box-sizing:border-box;margin-top:4px"><div id="prDrop" hidden></div></div>
     <div id="plinBox" hidden style="border:1px solid var(--gold);border-radius:10px;padding:8px 10px;display:grid;gap:6px"></div>   <!-- Log player in: table, then seat -->
     <div id="prList"></div>
   </div>
@@ -681,7 +683,7 @@ function drawComing() {
     const [h, m] = sh.start.split(":").map(Number), st = new Date(now); st.setHours(h, m, 0, 0);
     const mins = Math.round((st - now) / 60000);
     if (mins > 90 || mins < -60) continue;   // due within 1.5 hours, or up to an hour late
-    out.push({ num, mins, h: `<div style="display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:2px 0"><button class="mini" data-dcome="${esc(num)}" data-tip="Tap to put them on a table" style="width:auto;padding:0 8px;font-size:14px">${esc(dName(num))}</button><b style="color:${mins < 0 ? "#f87171" : "#facc15"}">${mins < 0 ? "late " + (-mins) + " min" : mins === 0 ? "now" : "in " + (mins >= 60 ? Math.floor(mins / 60) + "h " + (mins % 60) + "m" : mins + " min")}</b></div>` });
+    out.push({ num, mins, h: `<div style="display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:2px 0"><button class="mini" data-dcome="${esc(num)}" data-tip="Tap to put them on a table" style="width:auto;padding:0 8px;font-size:14px">${esc(dName(num))}</button><span style="display:flex;gap:6px;align-items:center"><button class="mini" data-darr="${esc(num)}" data-tip="They're here: check them in (end of the rotation)" style="width:auto;padding:0 8px;border-color:#4ade80;color:#4ade80">Arrived</button><b style="color:${mins < 0 ? "#f87171" : "#facc15"}">${mins < 0 ? "late " + (-mins) + " min" : mins === 0 ? "now" : "in " + (mins >= 60 ? Math.floor(mins / 60) + "h " + (mins % 60) + "m" : mins + " min")}</b></span></div>` });
   }
   /* Who each one pushes out: the first one in pushes the dealer here the longest, the next one the next longest...
      and takes that dealer's spot in the rotation. */
@@ -927,6 +929,29 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("change", e => { if (e.target.id === "plinT") drawPlin(); });
 $("prSearch").addEventListener("input", drawPromos);
+/* Search drop-down: all players (name, phone or card #), narrowing with every letter. Tap one: a player who's in shows on
+   their own; one who isn't gets Log player in. */
+const dropPhone = c => String((profiles[c] && profiles[c].phone) || TEST_PHONES[c] || "").replace(/\D/g, "");
+function drawDrop() {
+  const q = $("prSearch").value.trim().toLowerCase(), D = $("prDrop"); if (!q) { D.hidden = true; return; }
+  const dq = q.replace(/\D/g, ""), isIn = c => state[c] && (state[c].status === "seated" || state[c].status === "break");
+  const M = [...new Set([...Object.keys(ROSTER), ...Object.keys(roster)])].filter(c => isPlayer(c)
+    && (nameOf(c).toLowerCase().includes(q) || String(c).toLowerCase().includes(q) || (dq.length >= 3 && dropPhone(c).includes(dq))))
+    .sort((a, b) => !!isIn(b) - !!isIn(a) || nameOf(a).localeCompare(nameOf(b))).slice(0, 12);
+  D.innerHTML = M.length ? M.map(c => `<button type="button" data-drop="${esc(c)}"><span>${esc(nameOf(c))} <span class="hint">#${esc(c)}</span></span><span class="hint">${isIn(c) ? esc(tLbl(state[c].table || 1)) : "not in"}</span></button>`).join("")
+    : `<div class="hint" style="padding:8px 10px">No player by that name, phone or card #.</div>`;
+  D.hidden = false;
+}
+$("prSearch").addEventListener("input", drawDrop);
+$("prSearch").addEventListener("focus", drawDrop);
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-drop]");
+  if (b) { const c = b.dataset.drop; $("prDrop").hidden = true;
+    if (state[c] && (state[c].status === "seated" || state[c].status === "break")) { $("prSearch").value = nameOf(c); drawPromos(); }
+    else { $("prSearch").value = ""; plinFor = c; drawPlin(); drawPromos(); }
+    return; }
+  if (!e.target.closest("#prSearch") && !e.target.closest("#prDrop")) $("prDrop").hidden = true;
+});
 /* Which tables are dropped down (kept across redraws). */
 const prOpen = new Set();
 $("prList").addEventListener("toggle", e => { const d = e.target; if (!d.matches || !d.matches("details.ptbl")) return; d.open ? prOpen.add(d.dataset.t) : prOpen.delete(d.dataset.t); }, true);
@@ -1088,6 +1113,10 @@ document.addEventListener("click", e => {
   const sb = e.target.closest("[data-seat]"); if (sb) { openSeatPlayer(sb.dataset.seat); return; }
   const ds = e.target.closest("[data-dseat]"); if (ds) { openSeatDealer(ds.dataset.dseat); return; }
   const dc = e.target.closest("[data-dcome]"); if (dc) { openSeatComing(dc.dataset.dcome); return; }
+  const da = e.target.closest("[data-darr]");   // Coming on shift: Arrived = checked in, on the end of the rotation (no table yet)
+  if (da) { const d = da.dataset.darr; if (rot.includes(d)) return; const now = Date.now(), td = new Date(now - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+    rot.push(d); state[d] = { ...(state[d] || {}), inAt: now, handAdd: td }; setDoc(REF, { [d]: { inAt: now, handAdd: td } }, { merge: true }).catch(fail);
+    logEvent(d, "Arrived (checked in by the floor)"); saveRot(); drawDealers(); return; }
   const db = e.target.closest("[data-dbrk]");   // dealer break on / off
   if (db) {
     const d = db.dataset.dbrk, p = state[d] || {};
