@@ -202,7 +202,7 @@ import { autoPayHourly, waitingFor, hourlyAmt, autoTopPlayers } from "./promo-au
 import { cashTotals } from "./pt-cash.js";   // promotions on the floor
 import { tgPath, tgBackPath, tgRailPath, rrPt, evenAng } from "./pt-tables.js";   // master table shapes
 import { FLOOR, RUNNERS } from "./pt-people.js";
-import { watchAlerts } from "./pt-alerts.js";
+import { watchAlerts, ALERTS_DOC } from "./pt-alerts.js";
 import { ROSTER, TEST_ALIAS, DEALERS, CASINO, casinoDoc, tLbl, watchLabels, withCasino, openGameNames, liveLists, expired } from "./pt-people.js";
 import { startSim } from "./pt-sim.js";
 import { pg, setPg, pgName, pgAll, stakesFor, STAKES_NL, mountPgMenu, TABLE_GAMES, tableGames } from "./pg-menu.js";   // the Games menu (poker and table games)   // 200 test players, 10 test dealers
@@ -450,7 +450,7 @@ function podSvg(id, p) {
     + `<text x="60" y="152" fill="#e5e7eb" stroke="#000" stroke-width="3" paint-order="stroke" font-size="14" font-weight="700" text-anchor="middle">${esc(nm.length > 18 ? nm.slice(0, 17) + "…" : nm)}</text>`
     /* The whole felt is the alert board (the notification center): the count, then the newest three. Who's on sits behind the chair, like a dealer's name. */
     + (n ? `<rect x="22" y="19" width="76" height="20" rx="10" fill="#ef4444"/><text x="60" y="33.5" fill="#fff" font-size="12.5" font-weight="800" text-anchor="middle">${n} ${n === 1 ? "ALERT" : "ALERTS"}</text>`
-        + (fl ? floorAl : runnerAl).slice(0, 3).map((a, i) => `<text x="22" y="${55 + i * 15}" fill="#fff" font-size="9.5" font-weight="700">${esc(a.k)}<tspan fill="#E3B64A" font-weight="600"> ${esc(a.n.length > 9 ? a.n.slice(0, 8) + "…" : a.n)}</tspan></text>`).join("")
+        + (fl ? floorAl : runnerAl).slice(0, 3).map((a, i) => `<text${a.key ? ` data-ack="${esc(a.key)}" style="cursor:pointer"` : ""} x="22" y="${55 + i * 15}" fill="${a.red ? "#f87171" : "#fff"}" font-size="9.5" font-weight="700">${esc(a.k)}<tspan fill="#E3B64A" font-weight="600"> ${esc(a.n.length > (a.w ? 7 : 9) ? a.n.slice(0, a.w ? 6 : 8) + "…" : a.n)}</tspan>${a.w ? `<tspan fill="#cbd5e1" font-weight="600"> ${esc(a.w)}</tspan>` : ""}</text>`).join("")
         + (n > 3 ? `<text x="98" y="98" fill="rgba(255,255,255,.6)" font-size="9" text-anchor="end">+${n - 3} more</text>` : "")
       : `<text x="60" y="56" fill="rgba(255,255,255,.6)" font-size="14" font-weight="700" text-anchor="middle">No alerts</text>`
         + `<text x="60" y="76" fill="rgba(255,255,255,.4)" font-size="10" font-weight="700" text-anchor="middle" letter-spacing=".5">${fl ? "FLOOR" : "CHIP RUNNER"}</text>`)
@@ -1049,6 +1049,8 @@ $("plan").addEventListener("pointerdown", e => {
     if (a === "sm") p.scale = Math.max(.4, Math.round(((p.scale || 1) - .1) * 10) / 10); if (a === "lg") p.scale = Math.min(1.6, Math.round(((p.scale || 1) + .1) * 10) / 10);
     if (a === "reset") { p.rot = 0; p.scale = 1; }
     setDoc(PODREF, { [id]: { rot: p.rot || 0, scale: p.scale || 1 } }, { merge: true }).catch(fail); draw(); return; }
+  const ack = !moveMode && e.target.closest("[data-ack]");   // tap a ★ big buy-in line: the floor knows, "Okay" clears it
+  if (ack) { if (confirm("Okay, the floor knows about this big buy-in?")) setDoc(doc(db, "playerTracker", ALERTS_DOC), { ["ack_" + ack.dataset.ack]: Date.now() }, { merge: true }).catch(fail); return; }
   if (!moveMode) { const u = withCasino("./floor-alerts.html" + (p.kind === "runner" ? "?runner" : "")); if (window.self !== window.top) window.open(u, "_blank"); else location.href = u; return; }
   $("plan").setPointerCapture(e.pointerId); const q = planPt(e); podDrag = { id, g, dx: q.x - p.x, dy: q.y - p.y };
 }, true);
@@ -1145,14 +1147,21 @@ onAuthStateChanged(getAuth(app), u => {
   on(REF, v => state = v); on(TBLREF, v => tables = v); on(CALLREF, v => calls = v); on(WAITREF, v => wait = v);
   on(GAMESREF, v => games = v); on(PLANREF, v => plan = v); on(PODREF, v => pods = v);
   onSnapshot(doc(db, "playerTracker", "dealerSched"), s => { sched = s.exists() ? s.data() : {}; draw(); }, () => {});   // who's on, for the podiums
-  watchAlerts({ db, doc, onSnapshot, nameOf, cb: list => {   // podium alert counts: the chip runner gets fills and chip calls, the floor gets the rest
+  let lastAl = [], mmAl = {};   // must moves ("Move a player" pop-ups) show on the floor podium too, as MM
+  onSnapshot(doc(db, "playerTracker", "mmalerts"), s => { mmAl = s.exists() ? s.data() : {}; podAlerts(lastAl); }, () => {});
+  const podAlerts = list => { lastAl = list;
     const r = list.filter(a => a.kind === "fill" || a.kind === "cage").length, chips = Object.values(calls).filter(c => c && c.kind === "chips" && Date.now() - (c.at || 0) < 30 * 60000).length;
-    const f = list.length - r, rr = r + chips, KIND = { dispute: "Dispute", mtl: "MTL", reward: "Rewards", dcash: "Dealer cash", fill: "Fill", cage: "Fill sent" };
-    const short = a => ({ n: String(a.n || ""), k: KIND[a.kind] || "Alert", at: a.at || 0 });
-    const fa = list.filter(a => a.kind !== "fill" && a.kind !== "cage").map(short).sort((a, b) => b.at - a.at);
+    const mm = Object.values(mmAl).filter(a => a && a.name).map(a => ({ n: String(a.name), k: "MM", at: a.at || 0 }));
+    const f = list.length - r + mm.length, rr = r + chips, KIND = { dispute: "Dispute", mtl: "⚠", reward: "Rewards", dcash: "$", fill: "Fill", cage: "Fill sent" };   // $ dealer cash (dealer's name), ⚠ big buy-in (player's name), MM must move
+    /* Big buy-in: ★ and the player's name for a carded player (just acknowledge it), ⚠ Guest for a guest (red while the report is owed); then table/seat. */
+    const where = c => { const p = state[c]; return p && p.table ? tLbl(p.table) + (p.seat ? "/" + p.seat : "") : ""; };
+    const short = a => a.kind === "mtl" ? { n: a.guest ? "Guest" : String(a.n || ""), k: a.guest ? "⚠" : "★", w: where(a.c), at: a.at || 0, red: !!a.needDesc, key: a.needDesc ? "" : a.key }
+      : { n: String(a.n || ""), k: KIND[a.kind] || "Alert", at: a.at || 0 };
+    const fa = [...list.filter(a => a.kind !== "fill" && a.kind !== "cage").map(short), ...mm].sort((a, b) => b.at - a.at);
     const ra = [...list.filter(a => a.kind === "fill" || a.kind === "cage").map(short), ...Object.values(calls).filter(c => c && c.kind === "chips" && Date.now() - (c.at || 0) < 30 * 60000).map(c => ({ n: tLbl(c.t), k: "Chips", at: c.at || 0 }))].sort((a, b) => b.at - a.at);
     const sig = JSON.stringify([fa.slice(0, 3), ra.slice(0, 3), f, rr]);
-    if (sig !== window._podSig) { window._podSig = sig; floorAlertN = f; runnerAlertN = rr; floorAl = fa; runnerAl = ra; draw(); } } });
+    if (sig !== window._podSig) { window._podSig = sig; floorAlertN = f; runnerAlertN = rr; floorAl = fa; runnerAl = ra; draw(); } };
+  watchAlerts({ db, doc, onSnapshot, nameOf, cb: podAlerts });
   on(LISTREF, v => { list = v; buildTables(); fixBaccarat(); if (selT && !TABLES[selT]) selT = 0; });
   on(PGREF, setPg);
   on(BLDREF, v => { try { building = v.sketch ? JSON.parse(v.sketch) : null; } catch (e) { building = null; } });

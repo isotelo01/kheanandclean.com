@@ -21,6 +21,10 @@
     b.innerHTML = '<img src="' + src + '" alt="" style="width:24px;height:24px;display:block">' +
       '<span>Player <span style="color:#0EA5A4">Tracker</span></span>';
     document.body.appendChild(b);
+    /* Phone: the badge sits in the footer at the end of the page instead of floating over the tiles. */
+    var st = document.createElement('style');
+    st.textContent = '@media (max-width:760px){#pt-logo-badge{position:static!important;width:max-content;margin:24px 0 calc(14px + env(safe-area-inset-bottom)) 16px}}';
+    document.head.appendChild(st);
   }
   if (document.body) add(); else document.addEventListener('DOMContentLoaded', add);
 })();
