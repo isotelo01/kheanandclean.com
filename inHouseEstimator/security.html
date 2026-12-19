@@ -102,6 +102,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { ROSTER, casinoDoc, withCasino } from "./pt-people.js";
 import { askDesc } from "./pt-desc.js";
+import { shiftOf } from "./pt-shifts.js";
 const doc = casinoDoc(fsDoc);
 const app = initializeApp({
   apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg",
@@ -124,7 +125,7 @@ const fmtT = t => new Date(t).toLocaleString([], { month: "short", day: "numeric
 const fmtHM = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const localNow = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 $("back").href = withCasino("./player-tracker-hub.html");
-let sec = {}, rnd = {}, roster = {}, profiles = {};
+let sec = {}, rnd = {}, roster = {}, profiles = {}, shifts = null;
 const nameOf = c => (profiles[c] && profiles[c].name) || (roster[c] && roster[c].name) || ROSTER[c] || c;
 
 /* Tabs (remembered) */
@@ -168,7 +169,7 @@ $("iDay").onchange = () => { iDay = $("iDay").value; drawInc(); };
 $("iAll").onclick = () => { iDay = ""; $("iDay").value = ""; drawInc(); };
 function drawInc() {
   const L = Object.entries(sec).filter(([k, v]) => k.startsWith("i_") && v && (!iDay || isoDay(v.t) === iDay)).sort((a, b) => b[1].t - a[1].t);
-  $("iList").innerHTML = L.length ? L.map(([k, v]) => `<div class="item"><div class="h"><b>${esc(v.type)}</b><span class="tag ${/Police|Banned|Removed/.test(v.act) ? "red" : ""}">${esc(v.act)}</span><span class="note">${fmtT(v.t)}${v.where ? " · " + esc(v.where) : ""}</span></div>
+  $("iList").innerHTML = L.length ? L.map(([k, v]) => `<div class="item"><div class="h"><b>${esc(v.type)}</b><span class="tag ${/Police|Banned|Removed/.test(v.act) ? "red" : ""}">${esc(v.act)}</span><span class="note">${fmtT(v.t)}${shiftOf(shifts, "Incidents", v.t) ? " · " + esc(shiftOf(shifts, "Incidents", v.t)) + " shift" : ""}${v.where ? " · " + esc(v.where) : ""}</span></div>
     ${(v.who || []).length ? `<div class="note">Involved: ${v.who.map(w => esc(w.n) + (w.c ? " #" + esc(w.c) : "")).join(", ")}</div>` : ""}<div>${esc(v.what)}</div>${v.by ? `<div class="note">Reported by ${esc(v.by)}</div>` : ""}</div>`).join("")
     : `<div class="note">No incidents${iDay ? " this day" : ""}.</div>`;
 }
@@ -227,6 +228,7 @@ setInterval(drawRnd, 30000);   // turns spots red when they go overdue
 
 onSnapshot(SECREF, s => { $("warn").style.display = "none"; sec = s.exists() ? s.data() : {}; drawInc(); drawBan(); }, fail);
 onSnapshot(RNDREF, s => { rnd = s.exists() ? s.data() : {}; drawRnd(); }, fail);
+onSnapshot(doc(db, "playerTracker", "shifts"), s => { shifts = s.exists() ? s.data().depts : null; drawInc(); }, () => {});
 onSnapshot(ROSTREF, s => { roster = s.exists() ? s.data() : {}; }, () => {});
 onSnapshot(PROFREF, s => { profiles = s.exists() ? s.data() : {}; }, () => {});
 drawInc(); drawBan(); drawRnd();
