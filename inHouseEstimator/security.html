@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Security</title>
+<style>
+/* Security (Player Tracker): physical security for the casino.
+   Incidents: fights, theft, cheating, drunk, medical... who, where, what happened, what was done.
+   Banned: players and people not allowed in (Floor Control warns when a banned player is picked).
+   Guard rounds: the spots guards check, tap Checked at each one; a spot not checked in time turns red.
+   Data: playerTracker/security { i_<id>: incident, b_<id>: ban } and playerTracker/securityRounds { spots, every, r_<id>: check }. */
+:root{--navy:#172239;--gold:#E3B64A;--ok:#4ade80;--bad:#f87171}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--navy);color:#fff;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top) + 12px) 16px 40px}
+.wrap{max-width:1000px;margin:0 auto}
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{margin:0;font-size:26px;color:var(--gold)}
+.btn{display:inline-block;background:var(--gold);color:#000;border:0;border-radius:999px;padding:10px 16px;font:700 15px system-ui,sans-serif;cursor:pointer;text-decoration:none;text-align:center}
+.btn.ghost{background:none;color:var(--gold);border:1px solid var(--gold)}
+.btn.ok{background:var(--ok)}.btn.bad{background:var(--bad)}
+.btn.sm{padding:6px 12px;font-size:14px}
+.tabs{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.tabs button{background:none;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:8px 16px;font:700 15px system-ui,sans-serif;cursor:pointer}
+.tabs button.on{background:var(--gold);color:#000;border-color:var(--gold)}
+.box{background:#0b1220;border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:12px 14px;margin-top:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+label{display:grid;gap:3px;font-size:13px;color:var(--gold);font-weight:700}
+input,select,textarea{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:8px;padding:9px;font:15px system-ui,sans-serif;width:100%}
+textarea{min-height:70px;resize:vertical}
+.note{color:rgba(255,255,255,.7);font-size:14px}
+.item{border-bottom:1px solid rgba(255,255,255,.1);padding:10px 0}.item:last-child{border-bottom:0}
+.item .h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.item .h b{flex:1}
+.tag{font-size:12px;font-weight:700;border-radius:999px;padding:2px 10px;background:rgba(255,255,255,.15);white-space:nowrap}
+.tag.red{background:var(--bad);color:#000}.tag.gold{background:var(--gold);color:#000}.tag.green{background:var(--ok);color:#000}
+.spots{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.spot{border:2px solid var(--ok);border-radius:12px;padding:10px;display:grid;gap:6px}
+.spot.late{border-color:var(--bad);background:rgba(248,113,113,.1)}
+.spot b{font-size:17px}
+.drop{position:relative}.dd{position:absolute;left:0;right:0;top:100%;background:#0b1220;border:1px solid var(--gold);border-radius:8px;z-index:5;max-height:220px;overflow:auto}
+.dd div{padding:7px 10px;cursor:pointer}.dd div:hover{background:rgba(227,182,74,.2)}
+.warn{background:#5a1d1d;border:1px solid var(--bad);border-radius:10px;padding:10px;font-size:14px;margin-top:12px;display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><a class="btn ghost sm" id="back" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a><h1>Security</h1></div>
+  <div class="warn" id="warn">Not syncing with the server.</div>
+  <div class="tabs"><button data-tab="inc" class="on">Incidents</button><button data-tab="ban">Banned</button><button data-tab="rnd">Guard rounds</button></div>
+
+  <!-- Incidents -->
+  <section id="tab-inc">
+    <div class="box"><b>New incident</b>
+      <div class="grid" style="margin-top:8px">
+        <label>What kind<select id="iType"><option>Fight</option><option>Theft</option><option>Cheating</option><option>Drunk / disorderly</option><option>Threats</option><option>Medical</option><option>Trespass (banned person)</option><option>Property damage</option><option>Other</option></select></label>
+        <label>Where<input id="iWhere" placeholder="Table 4, parking lot, cage…"></label>
+        <label>When<input id="iWhen" type="datetime-local"></label>
+        <label>What was done<select id="iAct"><option>Warning</option><option>Asked to leave</option><option>Removed</option><option>Police called</option><option>Medical called</option><option>Banned</option><option>Nothing needed</option></select></label>
+      </div>
+      <label style="margin-top:10px">Who was involved <span class="note" style="font-weight:400">(type a player's name, or anyone)</span>
+        <div class="drop"><input id="iWho" placeholder="Name, card # or 'unknown man'" autocomplete="off"><div class="dd" id="iDD" hidden></div></div></label>
+      <div class="note" id="iWhoList" style="margin-top:4px"></div>
+      <label style="margin-top:10px">What happened<textarea id="iWhat" placeholder="In your words"></textarea></label>
+      <label style="margin-top:10px">Reported by<input id="iBy" placeholder="Your name"></label>
+      <div style="margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn ok" id="iSave">Save incident</button><span class="note" id="iMsg"></span></div>
+    </div>
+    <div class="box"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="flex:1">Incidents</b><input id="iDay" type="date" style="width:auto"><button class="btn ghost sm" id="iAll">All days</button></div><div id="iList"></div></div>
+  </section>
+
+  <!-- Banned -->
+  <section id="tab-ban" hidden>
+    <div class="box"><b>Ban someone</b>
+      <div class="grid" style="margin-top:8px">
+        <label>Name / player<div class="drop"><input id="bWho" placeholder="Name or card #" autocomplete="off"><div class="dd" id="bDD" hidden></div></div></label>
+        <label>How long<select id="bLen"><option value="0">For good</option><option value="1">1 day</option><option value="7">1 week</option><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option></select></label>
+        <label>Why<input id="bWhy" placeholder="Fight, cheating, threats…"></label>
+      </div>
+      <div style="margin-top:8px"><button class="btn ghost sm" id="bDescBtn">+ Description (ID style)</button> <span class="note" id="bDesc"></span></div>
+      <div style="margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn bad" id="bSave">Ban</button><span class="note" id="bMsg"></span></div>
+    </div>
+    <div class="box"><div style="display:flex;align-items:center;gap:10px"><b style="flex:1">Banned now</b><input id="bQ" type="search" placeholder="Search" style="width:200px"></div><div id="bList"></div></div>
+  </section>
+
+  <!-- Guard rounds -->
+  <section id="tab-rnd" hidden>
+    <div class="box"><div class="grid">
+      <label>Guard on duty<input id="rGuard" placeholder="Your name"></label>
+      <label>Check each spot every<select id="rEvery"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="45">45 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option></select></label>
+    </div></div>
+    <div class="box"><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><b style="flex:1">Spots</b><button class="btn ghost sm" id="rEdit">Edit spots</button></div>
+      <div id="rEditBox" hidden style="margin-bottom:10px"><textarea id="rSpots" placeholder="One spot per line"></textarea><button class="btn sm ok" id="rSaveSpots" style="margin-top:6px">Save spots</button></div>
+      <div class="spots" id="rSpotsList"></div></div>
+    <div class="box"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="flex:1">Rounds log</b><input id="rDay" type="date" style="width:auto"></div><div id="rLog"></div></div>
+  </section>
+</div>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
+import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { ROSTER, casinoDoc, withCasino } from "./pt-people.js";
+import { askDesc } from "./pt-desc.js";
+const doc = casinoDoc(fsDoc);
+const app = initializeApp({
+  apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg",
+  authDomain: "khean-estimator-78f3e.firebaseapp.com",
+  projectId: "khean-estimator-78f3e",
+  storageBucket: "khean-estimator-78f3e.firebasestorage.app",
+  messagingSenderId: "581692353222",
+  appId: "1:581692353222:web:21f62f057ac5506bbb45c7"
+});
+const getFirestore = a => { try { return initializeFirestore(a, /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ? { experimentalForceLongPolling: true } : {}); } catch (e) { return fsGetFirestore(a); } };
+const db = getFirestore(app);
+const SECREF = doc(db, "playerTracker", "security"), RNDREF = doc(db, "playerTracker", "securityRounds");
+const ROSTREF = doc(db, "playerTracker", "roster"), PROFREF = doc(db, "playerTracker", "profiles");
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const fail = () => { $("warn").style.display = "block"; };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const isoDay = t => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const fmtT = t => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const fmtHM = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const localNow = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+$("back").href = withCasino("./player-tracker-hub.html");
+let sec = {}, rnd = {}, roster = {}, profiles = {};
+const nameOf = c => (profiles[c] && profiles[c].name) || (roster[c] && roster[c].name) || ROSTER[c] || c;
+
+/* Tabs (remembered) */
+let tab = localStorage.getItem("secTab") || "inc";
+function showTab() { document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab)); ["inc", "ban", "rnd"].forEach(t => $("tab-" + t).hidden = t !== tab); }
+document.querySelector(".tabs").onclick = e => { const t = e.target.dataset.tab; if (!t) return; tab = t; try { localStorage.setItem("secTab", t); } catch (x) {} showTab(); };
+showTab();
+
+/* Player look-up for the name boxes: a drop-down of players as you type; anything typed still counts. */
+function lookup(inp, dd, pick) {
+  inp.addEventListener("input", () => {
+    const q = inp.value.trim().toLowerCase(); if (q.length < 2) { dd.hidden = true; return; }
+    const all = [...new Set([...Object.keys(ROSTER), ...Object.keys(roster)])].filter(c => c.toLowerCase().includes(q) || nameOf(c).toLowerCase().includes(q)).slice(0, 12);
+    dd.innerHTML = all.map(c => `<div data-c="${esc(c)}">${esc(nameOf(c))} <span class="note">#${esc(c)}</span></div>`).join(""); dd.hidden = !all.length;
+  });
+  dd.onclick = e => { const d = e.target.closest("[data-c]"); if (!d) return; dd.hidden = true; pick(d.dataset.c); };
+  document.addEventListener("pointerdown", e => { if (!e.target.closest(".drop")) dd.hidden = true; });
+}
+
+/* ---- Incidents ---- */
+let who = [];   // [{n, c?}]
+$("iWhen").value = localNow();
+$("iBy").value = localStorage.getItem("secName") || "";
+const drawWho = () => { $("iWhoList").innerHTML = who.map((w, i) => `<span class="tag gold" style="margin:2px">${esc(w.n)}${w.c ? " #" + esc(w.c) : ""} <a data-wx="${i}" style="cursor:pointer">&times;</a></span>`).join(""); };
+$("iWhoList").onclick = e => { const i = e.target.dataset.wx; if (i != null) { who.splice(+i, 1); drawWho(); } };
+lookup($("iWho"), $("iDD"), c => { who.push({ n: nameOf(c), c }); $("iWho").value = ""; drawWho(); });
+$("iWho").addEventListener("keydown", e => { if (e.key === "Enter" && $("iWho").value.trim()) { e.preventDefault(); who.push({ n: $("iWho").value.trim() }); $("iWho").value = ""; $("iDD").hidden = true; drawWho(); } });
+$("iSave").onclick = async () => {
+  if ($("iWho").value.trim()) { who.push({ n: $("iWho").value.trim() }); $("iWho").value = ""; }
+  const what = $("iWhat").value.trim(), by = $("iBy").value.trim();
+  if (!what) { $("iMsg").textContent = "Say what happened."; return; }
+  const inc = { type: $("iType").value, where: $("iWhere").value.trim().slice(0, 80), t: new Date($("iWhen").value || Date.now()).getTime() || Date.now(),
+    act: $("iAct").value, who: who.slice(0, 20), what: what.slice(0, 3000), by: by.slice(0, 60), at: Date.now() };
+  try { localStorage.setItem("secName", by); } catch (x) {}
+  try { await setDoc(SECREF, { ["i_" + uid()]: inc }, { merge: true }); } catch (e) { $("iMsg").textContent = "Couldn't save. Try again."; return; }
+  if (inc.act === "Banned" && who.length) { tab = "ban"; showTab(); $("bWho").value = who[0].n; bCard = who[0].c || ""; $("bWhy").value = inc.type; $("bMsg").textContent = "Finish the ban here."; }
+  who = []; drawWho(); $("iWhat").value = $("iWhere").value = ""; $("iWhen").value = localNow(); $("iMsg").textContent = "Saved.";
+};
+let iDay = isoDay(Date.now()); $("iDay").value = iDay;
+$("iDay").onchange = () => { iDay = $("iDay").value; drawInc(); };
+$("iAll").onclick = () => { iDay = ""; $("iDay").value = ""; drawInc(); };
+function drawInc() {
+  const L = Object.entries(sec).filter(([k, v]) => k.startsWith("i_") && v && (!iDay || isoDay(v.t) === iDay)).sort((a, b) => b[1].t - a[1].t);
+  $("iList").innerHTML = L.length ? L.map(([k, v]) => `<div class="item"><div class="h"><b>${esc(v.type)}</b><span class="tag ${/Police|Banned|Removed/.test(v.act) ? "red" : ""}">${esc(v.act)}</span><span class="note">${fmtT(v.t)}${v.where ? " · " + esc(v.where) : ""}</span></div>
+    ${(v.who || []).length ? `<div class="note">Involved: ${v.who.map(w => esc(w.n) + (w.c ? " #" + esc(w.c) : "")).join(", ")}</div>` : ""}<div>${esc(v.what)}</div>${v.by ? `<div class="note">Reported by ${esc(v.by)}</div>` : ""}</div>`).join("")
+    : `<div class="note">No incidents${iDay ? " this day" : ""}.</div>`;
+}
+
+/* ---- Banned ---- */
+let bCard = "", bDescTxt = "";
+lookup($("bWho"), $("bDD"), c => { bCard = c; $("bWho").value = nameOf(c); });
+$("bWho").addEventListener("input", () => { bCard = ""; });
+$("bDescBtn").onclick = async () => { const d = await askDesc($("bWho").value.trim(), bDescTxt); if (d != null) { bDescTxt = d; $("bDesc").textContent = d; } };
+$("bSave").onclick = async () => {
+  const n = $("bWho").value.trim(); if (!n) { $("bMsg").textContent = "Who is banned?"; return; }
+  const days = +$("bLen").value, ban = { n: n.slice(0, 60), why: $("bWhy").value.trim().slice(0, 200), at: Date.now(), until: days ? Date.now() + days * 864e5 : 0, by: localStorage.getItem("secName") || "" };
+  if (bCard) ban.c = bCard; if (bDescTxt) ban.desc = bDescTxt;
+  try { await setDoc(SECREF, { ["b_" + uid()]: ban }, { merge: true }); } catch (e) { $("bMsg").textContent = "Couldn't save. Try again."; return; }
+  $("bWho").value = $("bWhy").value = ""; bCard = bDescTxt = ""; $("bDesc").textContent = ""; $("bMsg").textContent = n + " is banned.";
+};
+$("bQ").oninput = () => drawBan();
+function drawBan() {
+  const q = $("bQ").value.trim().toLowerCase(), now = Date.now();
+  const L = Object.entries(sec).filter(([k, v]) => k.startsWith("b_") && v && !v.lifted && (!v.until || v.until > now) && (!q || (v.n + " " + (v.c || "") + " " + (v.why || "") + " " + (v.desc || "")).toLowerCase().includes(q))).sort((a, b) => b[1].at - a[1].at);
+  $("bList").innerHTML = L.length ? L.map(([k, v]) => `<div class="item"><div class="h"><b>${esc(v.n)}${v.c ? ` <span class="note">#${esc(v.c)}</span>` : ""}</b><span class="tag red">${v.until ? "Until " + new Date(v.until).toLocaleDateString() : "For good"}</span><button class="btn ghost sm" data-lift="${k}">Lift ban</button></div>
+    ${v.why ? `<div>${esc(v.why)}</div>` : ""}${v.desc ? `<div class="note">${esc(v.desc)}</div>` : ""}<div class="note">Since ${fmtT(v.at)}${v.by ? " · by " + esc(v.by) : ""}</div></div>`).join("")
+    : `<div class="note">Nobody is banned.</div>`;
+}
+$("bList").onclick = e => { const k = e.target.dataset.lift; if (!k || !confirm("Lift the ban on " + sec[k].n + "?")) return; setDoc(SECREF, { [k]: { lifted: Date.now() } }, { merge: true }).catch(fail); };
+
+/* ---- Guard rounds ---- */
+const SPOTS0 = ["Front door", "Parking lot", "Cage", "Restrooms", "Poker room", "Table games pit", "Back door"];
+$("rGuard").value = localStorage.getItem("secName") || "";
+$("rGuard").onchange = () => { try { localStorage.setItem("secName", $("rGuard").value.trim()); } catch (x) {} };
+$("rEvery").onchange = () => setDoc(RNDREF, { every: +$("rEvery").value }, { merge: true }).catch(fail);
+const spots = () => rnd.spots || SPOTS0;
+$("rEdit").onclick = () => { $("rEditBox").hidden = !$("rEditBox").hidden; $("rSpots").value = spots().join("\n"); };
+$("rSaveSpots").onclick = () => { const s = $("rSpots").value.split("\n").map(x => x.trim()).filter(Boolean).slice(0, 40); setDoc(RNDREF, { spots: s }, { merge: true }).catch(fail); $("rEditBox").hidden = true; };
+const checks = () => Object.entries(rnd).filter(([k, v]) => k.startsWith("r_") && v).map(([, v]) => v);
+function drawRnd() {
+  const every = (rnd.every || 30) * 60000, now = Date.now(), C = checks();
+  $("rEvery").value = String(rnd.every || 30);
+  $("rSpotsList").innerHTML = spots().map((s, i) => {
+    const last = C.filter(c => c.spot === s).sort((a, b) => b.t - a.t)[0], late = !last || now - last.t > every;
+    return `<div class="spot${late ? " late" : ""}"><b>${esc(s)}</b><span class="note">${last ? "Last checked " + fmtHM(last.t) + " by " + esc(last.g || "?") + (late ? " — overdue" : "") : "Not checked yet"}</span>
+      <input data-rn="${i}" placeholder="Note (optional)"><button class="btn sm ok" data-rc="${i}">Checked</button></div>`;
+  }).join("");
+  const d = $("rDay").value || isoDay(now);
+  const L = C.filter(c => isoDay(c.t) === d).sort((a, b) => b.t - a.t);
+  $("rLog").innerHTML = L.length ? L.map(c => `<div class="item"><div class="h"><b>${esc(c.spot)}</b><span class="note">${fmtHM(c.t)} · ${esc(c.g || "?")}</span></div>${c.note ? `<div class="note">${esc(c.note)}</div>` : ""}</div>`).join("") : `<div class="note">No checks this day.</div>`;
+}
+$("rDay").value = isoDay(Date.now()); $("rDay").onchange = drawRnd;
+$("rSpotsList").onclick = e => {
+  const i = e.target.dataset.rc; if (i == null) return;
+  const g = $("rGuard").value.trim(); if (!g) { $("rGuard").focus(); $("rGuard").placeholder = "Enter your name first"; return; }
+  const note = (document.querySelector(`[data-rn="${i}"]`).value || "").trim().slice(0, 200), c = { spot: spots()[+i], g, t: Date.now() }; if (note) c.note = note;
+  setDoc(RNDREF, { ["r_" + uid()]: c }, { merge: true }).catch(fail);
+};
+setInterval(drawRnd, 30000);   // turns spots red when they go overdue
+
+onSnapshot(SECREF, s => { $("warn").style.display = "none"; sec = s.exists() ? s.data() : {}; drawInc(); drawBan(); }, fail);
+onSnapshot(RNDREF, s => { rnd = s.exists() ? s.data() : {}; drawRnd(); }, fail);
+onSnapshot(ROSTREF, s => { roster = s.exists() ? s.data() : {}; }, () => {});
+onSnapshot(PROFREF, s => { profiles = s.exists() ? s.data() : {}; }, () => {});
+drawInc(); drawBan(); drawRnd();
+</script>
+</body>
+</html>

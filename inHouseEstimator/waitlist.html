@@ -992,9 +992,15 @@ let plinFor = null;
 let plinStep = "login", plinT0 = "", plinNew = "";   // plinNew: a typed name that isn't a saved player yet (they get a player file when logged in)
 const pName = () => plinNew ? plinNew + " (guest)" : nameOf(plinFor);
 const isPokerT = n => !!((tlist || {})[n] || {}).variant || /hold'?em|omaha|^poker$|stud/i.test(tblName(n));
+/* Banned list (Security page): warn when a banned player is picked. */
+let secBans = {};
+onSnapshot(doc(db, "playerTracker", "security"), s => { secBans = s.exists() ? s.data() : {}; }, () => {});
+function banOf(c, n) { const now = Date.now(), nm = String(n || "").toLowerCase();
+  return Object.entries(secBans).map(([k, v]) => k.startsWith("b_") && v && !v.lifted && (!v.until || v.until > now) && ((c && v.c === c) || (!v.c && nm && v.n.toLowerCase() === nm)) ? v : null).find(Boolean) || null; }
 function drawPlin() {
   const B = $("plinBox"); if (!plinFor) { B.hidden = true; B.innerHTML = ""; return; }
-  const head = t => `<div style="display:flex;align-items:center;gap:8px"><b style="flex:1">${t}</b><button class="btn ghost sm" type="button" id="plinX">&times;</button></div>`;
+  const bn = banOf(plinFor, pName());
+  const head = t => (bn ? `<div style="background:#f87171;color:#000;border-radius:8px;padding:6px 10px;font-weight:700;margin-bottom:6px">&#9888; BANNED${bn.until ? " until " + new Date(bn.until).toLocaleDateString() : ""}${bn.why ? ": " + esc(bn.why) : ""}</div>` : "") + `<div style="display:flex;align-items:center;gap:8px"><b style="flex:1">${t}</b><button class="btn ghost sm" type="button" id="plinX">&times;</button></div>`;
   if (plinStep === "choose") { B.innerHTML = head(esc(pName())) + `<div style="display:flex;gap:8px"><button class="btn sm ok" type="button" data-pstep="tg" style="flex:1">Table games</button><button class="btn sm" type="button" data-pstep="poker" style="flex:1">Wait list</button></div>`; B.hidden = false; return; }
   if (plinStep === "wait") { B.innerHTML = head("Wait list: " + esc(pName())) + `<div style="display:flex;gap:8px"><button class="btn sm" type="button" data-pstep="poker" style="flex:1">Poker</button><button class="btn sm" type="button" data-pstep="tg" style="flex:1">Table games</button></div>`; B.hidden = false; return; }
   if (plinStep === "tg") { const TG = allTables().filter(n => tables[n] && tables[n].open && !isPokerT(n));
