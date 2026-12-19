@@ -1004,15 +1004,16 @@ function hotrodBody(truck, t) {
   // it sits right in front of the engine on its own red mount, with the radiator core behind it and a hose up to the engine
   const gx = ex + .62;
   // a classic old hot rod grille: tall chrome shell, rounded on top, narrowing toward the bottom, leaned back a little, packed with thin bars
-  { const g = new THREE.Group(); g.position.set(gx + .02, eb + .3, 0); g.rotation.z = .12; truck.add(g);
-    const outline = (w, h, r) => { const sh = new THREE.Shape(); sh.moveTo(-w * .62, -h / 2); sh.lineTo(w * .62, -h / 2); sh.lineTo(w, h / 2 - r); sh.quadraticCurveTo(w, h / 2, w - r, h / 2); sh.lineTo(-w + r, h / 2); sh.quadraticCurveTo(-w, h / 2, -w, h / 2 - r); sh.closePath(); return sh; };
-    const shellS = outline(.36, .9, .16); shellS.holes.push(new THREE.Path(outline(.29, .78, .12).getPoints(24)));
+  { const g = new THREE.Group(); g.position.set(gx + .02, eb + .36, 0); truck.add(g);   // Model T style: tall, upright, straight sides
+    const outline = (w, h, r) => { const sh = new THREE.Shape(); sh.moveTo(-w, -h / 2); sh.lineTo(w, -h / 2); sh.lineTo(w, h / 2 - r); sh.quadraticCurveTo(w, h / 2, w - r, h / 2); sh.lineTo(-w + r, h / 2); sh.quadraticCurveTo(-w, h / 2, -w, h / 2 - r); sh.closePath(); return sh; };
+    const shellS = outline(.34, 1.0, .08); shellS.holes.push(new THREE.Path(outline(.27, .88, .05).getPoints(24)));
     const shellG = new THREE.ExtrudeGeometry(shellS, { depth: .1, bevelEnabled: true, bevelSize: .025, bevelThickness: .025, bevelSegments: 3, curveSegments: 16 }); shellG.rotateY(Math.PI / 2);
     g.add(mesh(shellG, chrome));                                                                       // chrome shell
-    const backG = new THREE.ShapeGeometry(outline(.29, .78, .12), 16); backG.rotateY(Math.PI / 2);
+    const backG = new THREE.ShapeGeometry(outline(.27, .88, .05), 16); backG.rotateY(Math.PI / 2);
     const back = mesh(backG, black, false); back.position.x = .02; g.add(back);                         // dark behind the bars
-    for (let k = -9; k <= 9; k++) { const z = k * .03, top = .39, bot = -.39, w = .29 * (.62 + .38 * (1 - Math.abs(z) / .29));   // thin chrome bars, shorter toward the narrow bottom corners
-      const bar = mesh(new THREE.BoxGeometry(.02, top - bot - (Math.abs(z) > .17 ? .1 : 0), .012), chrome, false); bar.position.set(.06, Math.abs(z) > .17 ? .05 : 0, z); g.add(bar); }
+    for (let k = -9; k <= 9; k++) { const z = k * .03, w = .27;   // thin chrome bars
+      const bar = mesh(new THREE.BoxGeometry(.02, .86, .012), chrome, false); bar.position.set(.06, 0, z); g.add(bar); }
+    const cap = mesh(new THREE.CylinderGeometry(.06, .07, .08, 14), chrome); cap.position.set(.02, .56, 0); g.add(cap);   // radiator cap on top
     box(.3, .6, .5, black, gx - .16, eb + .32, 0); }                                                     // radiator core behind it
   box(.14, .14, .7, frameM, gx - .05, y0 + .1, 0);                                                     // mount: cross bar between the frame rails
   tube(V(gx - .2, eb + .62, 0), V(ex + .45, eb + .5, 0), .045, black);                                 // upper radiator hose
@@ -1036,19 +1037,20 @@ function hotrodBody(truck, t) {
       fireTips.push({ position: end.clone(), dir: c.getTangent(1).normalize() }); }
   });
   // the cab: a little chopped coupe over the back wheels, short slot windows, rounded roof
-  const cx0 = -1.55, cx1 = -.15, cy = y0 + .3, ch = 1.0, cw = 1.12;
-  const side = new THREE.Shape(); side.moveTo(cx0, 0); side.lineTo(cx1 + .05, 0); side.lineTo(cx1 + .05, .55); side.lineTo(cx1, ch - .12);
-  side.quadraticCurveTo(cx1 - .02, ch, cx1 - .2, ch); side.lineTo(cx0 + .35, ch); side.quadraticCurveTo(cx0, ch, cx0, ch - .4); side.lineTo(cx0, 0);   // rounded roof and back
+  const cx0 = -1.55, cx1 = -.15, cy = y0 + .3, ch = 1.18, cw = 1.12;
+  const side = new THREE.Shape(); side.moveTo(cx0, 0); side.lineTo(cx1 + .05, 0); side.lineTo(cx1 + .05, ch - .06);
+  side.quadraticCurveTo(cx1 + .05, ch, cx1 - .01, ch); side.lineTo(cx0 + .08, ch); side.quadraticCurveTo(cx0, ch, cx0, ch - .1); side.lineTo(cx0, 0);   // tall upright Model T coupe: flat roof, straight back
   const cab = mesh(new THREE.ExtrudeGeometry(side, { depth: cw, bevelEnabled: true, bevelSize: .06, bevelThickness: .06, bevelSegments: 3 }), paint);
   cab.position.set(0, cy, -cw / 2); truck.add(cab);
-  [[[cx0 + .62, .6], [cx1 - .12, .6], [cx1 - .14, .86], [cx0 + .64, .86]], [[cx0 + .3, .62], [cx0 + .52, .62], [cx0 + .52, .84], [cx0 + .36, .84]]].forEach(wp => {   // door window and little rear quarter window
+  [[[cx0 + .62, .66], [cx1 - .12, .66], [cx1 - .12, 1.02], [cx0 + .62, 1.02]], [[cx0 + .25, .7], [cx0 + .5, .7], [cx0 + .5, .98], [cx0 + .25, .98]]].forEach(wp => {   // door window and little rear quarter window
     const wm = mesh(new THREE.ExtrudeGeometry(new THREE.Shape(wp.map(([x, y]) => new THREE.Vector2(x, y))), { depth: cw + .14, bevelEnabled: false }), glass, false); wm.position.set(0, cy, -(cw + .14) / 2); truck.add(wm); });
   [1, -1].forEach(sd => {   // door seam and a chrome door handle
     box(.018, .5, .01, black, cx0 + .58, cy + .3, sd * (cw / 2 + .065)); box(.018, .5, .01, black, cx1 - .05, cy + .3, sd * (cw / 2 + .065));
     box(.1, .025, .03, chrome, cx0 + .7, cy + .52, sd * (cw / 2 + .075)); });
   const cowl = new THREE.Shape([[0, 0], [.42, 0], [.42, .3], [0, .55]].map(([x, y]) => new THREE.Vector2(x, y)));   // cowl in front of the windshield, sloping down toward the engine
   const cm = mesh(new THREE.ExtrudeGeometry(cowl, { depth: cw - .1, bevelEnabled: true, bevelSize: .04, bevelThickness: .04, bevelSegments: 2 }), paint); cm.position.set(cx1 + .05, cy, -(cw - .1) / 2); truck.add(cm);
-  box(.02, .24, cw - .16, glass, cx1 + .12, cy + .74, 0, .06);   // windshield, flat on the front of the cab
+  box(.02, .36, cw - .16, glass, cx1 + .085, cy + .84, 0);   // upright windshield, flat on the front of the cab
+  box(.2, .03, cw + .04, paint, cx1 + .14, cy + ch - .06, 0);   // sun visor over it
   [1, -1].forEach(sd => { box(.9, .05, .02, std('#f5f5f5'), cx0 + .75, cy + .42, sd * (cw / 2 + .065)); box(.9, .025, .02, std('#f5f5f5'), cx0 + .75, cy + .34, sd * (cw / 2 + .065)); });   // white pinstripes
   { const redLamp = std('#e00000', { emissive: '#c00000', emissiveIntensity: .9 });   // a row of red lights on the roof
     box(.12, .05, cw - .2, black, cx1 - .35, cy + ch + .085, 0);
