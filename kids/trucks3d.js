@@ -30,8 +30,8 @@ export const TRUCKS = [
   { name: 'Rotorhead', body: '#3a4048', accent: '#5b636e', rim: '#6a717a', deco: 'heli', real: 'heli' },
   // Khean & Clean: Israel's white work van (Chevy Express style cargo van) lifted onto monster truck wheels, lettered just like the real one
   { name: 'Khean & Clean', body: '#f3f3f1', accent: '#1f2a44', rim: '#c9cdd1', deco: 'van', real: 'van', btn: '#2b3a5c' },
-  // Rumble Shaker: a candy red hot rod on monster truck legs: open trussed frame, engine out front with a tall chrome blower, little chopped coupe cab
-  { name: 'Rumble Shaker', body: '#b3121f', accent: '#d42a2a', rim: '#1b1b1b', deco: 'hotrod', real: 'hotrod' }
+  // T-Bone (a Model T hot rod, so T-Bone): a candy red hot rod on monster truck legs: open trussed frame, engine out front with a tall chrome blower, little chopped coupe cab
+  { name: 'T-Bone', body: '#b3121f', accent: '#d42a2a', rim: '#1b1b1b', deco: 'hotrod', real: 'hotrod' }
 ];
 // Big Tow: a good-guy tow truck monster truck (boom, hook, light bar). Not pickable yet; he watches races from the infield
 export const BIG_TOW = { name: 'Big Tow', body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' };
@@ -95,7 +95,7 @@ export function decoSVG(t) {
   else if (t.deco === 'backhoe') d = `<rect x="34" y="66" width="156" height="7" fill="#1a1a1a"/><text x="110" y="92" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="14" fill="#1a1a1a" stroke="#f2a900" stroke-width="2" paint-order="stroke" letter-spacing="1">STINGER</text>`;
   else if (t.deco === 'hotrod') {   // two white racing stripes, a checker band and the name
     let ch = ''; for (let i = 0; i < 39; i++) for (let r = 0; r < 2; r++) ch += `<rect x="${34 + i * 4}" y="${90 + r * 4}" width="4" height="4" fill="${(i + r) % 2 ? '#fff' : '#111'}"/>`;
-    d = `<rect x="34" y="60" width="156" height="4" fill="#f5f5f5"/><rect x="34" y="67" width="156" height="2" fill="#f5f5f5"/>` + ch + `<text x="110" y="84" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="13" fill="#f5f5f5" stroke="#111" stroke-width="2.5" paint-order="stroke" letter-spacing="1">RUMBLE SHAKER</text>`;
+    d = `<rect x="34" y="60" width="156" height="4" fill="#f5f5f5"/><rect x="34" y="67" width="156" height="2" fill="#f5f5f5"/>` + ch + `<text x="110" y="84" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="13" fill="#f5f5f5" stroke="#111" stroke-width="2.5" paint-order="stroke" letter-spacing="1">T-BONE</text>`;
   }
   else if (t.deco === 'tow') {   // black and white checker stripe and the name
     let ch = ''; for (let i = 0; i < 39; i++) for (let r = 0; r < 2; r++) ch += `<rect x="${34 + i * 4}" y="${66 + r * 4}" width="4" height="4" fill="${(i + r) % 2 ? '#fff' : '#111'}"/>`;
@@ -982,6 +982,7 @@ function hotrodBody(truck, t) {
   box(X1 - X0, .1, .9, frameM, (X0 + X1) / 2, y0 + .02, 0);   // floor under it all
   [X0 + .05, -.9, .3, 1.2, X1 - .05].forEach(x => box(.08, .08, 1.1, frameM, x, y0 + .06, 0));
   // engine, out in the open over the front axle: block, chrome valve covers, a tall ribbed chrome blower, a scoop on top
+  const engStart = truck.children.length;
   const ex = 1.15, eb = y0 + .12;
   box(.9, .26, .42, black, ex, eb + .13, 0);                                                    // oil pan / lower block
   [1, -1].forEach(sd => {                                                                          // the V: two cylinder banks leaning out
@@ -1000,6 +1001,12 @@ function hotrodBody(truck, t) {
   [[eb + .74, .145], [eb + .16, .105]].forEach(([y, r]) => { const wrap = mesh(new THREE.TorusGeometry(r, .016, 6, 24), beltM); wrap.rotation.y = Math.PI / 2; wrap.position.set(ex + .5, y, 0); truck.add(wrap); });   // wrapped around each pulley
   box(.5, .26, .46, paint, ex - .02, eb + 1.2, 0);
   [.12, -.12].forEach(z => box(.03, .16, .18, black, ex + .24, eb + 1.2, z));
+  // the motor rumbles: everything from the block up shakes a little on its mounts, quicker and harder when he revs
+  { const eng = new THREE.Group(), parts = truck.children.slice(engStart); parts.forEach(o => eng.add(o)); truck.add(eng);
+    const drive = parts.find(o => o.isMesh); let last = 0;
+    if (drive) drive.onBeforeRender = () => { const tt = performance.now() / 1000; if (tt === last) return; last = tt;
+      const rev = truck.userData.rev || 1, a = .012 * rev;
+      eng.position.set(Math.sin(tt * 47) * a * .4, Math.abs(Math.sin(tt * 31 * rev)) * a, Math.sin(tt * 53) * a * .6); eng.rotation.x = Math.sin(tt * 37 * rev) * a * 1.5; }; }
   // radiator up front: a plain chrome shell with vertical bars, round headlights on stalks beside it
   // it sits right in front of the engine on its own red mount, with the radiator core behind it and a hose up to the engine
   const gx = ex + .62;
