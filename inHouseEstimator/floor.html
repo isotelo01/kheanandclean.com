@@ -588,7 +588,16 @@ function draw() {
   putCarpet();   // the same carpet node goes back in (no reloading it on every redraw: that made it flicker)
   /* Waitlist (embed): zoom to just the tables and inside walls, so the plan fills its spot instead of sitting small in empty floor. */
   if (EMBED && !planDrag) {
-    const g = $("plan").firstElementChild; let bb = null; try { bb = g.getBBox(); } catch (e) {}
+    /* Crop to what you can see: hidden things (the wall-drawing guide line parked at 0,0, hidden outside walls) don't count. */
+    const g = $("plan").firstElementChild; let bb = null;
+    try { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const el of g.children) { if (el.id === "wallPrev" || el.getAttribute("visibility") === "hidden" || el.tagName === "defs" || getComputedStyle(el).display === "none" || getComputedStyle(el).visibility === "hidden") continue;
+        const r = el.getBBox(); if (!r.width && !r.height) continue;
+        const t = el.transform && el.transform.baseVal && el.transform.baseVal.consolidate(), M = t ? t.matrix : null;   // the piece's own move/turn
+        for (const [px, py] of [[r.x, r.y], [r.x + r.width, r.y], [r.x, r.y + r.height], [r.x + r.width, r.y + r.height]]) {
+          const X = M ? M.a * px + M.c * py + M.e : px, Y = M ? M.b * px + M.d * py + M.f : py;
+          x0 = Math.min(x0, X); y0 = Math.min(y0, Y); x1 = Math.max(x1, X); y1 = Math.max(y1, Y); } }
+      if (x1 > x0) bb = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }; } catch (e) {}
     if (bb && bb.width > 0 && bb.height > 0) {
       const H = Math.round(vbH), pad = 3;   // no padding: the plan runs right to its edges (3 keeps the edge lines from being cut in half)
       $("plan").setAttribute("viewBox", PLAN_ROT   // turned: a point (x, y) lands at (H - y, x)
