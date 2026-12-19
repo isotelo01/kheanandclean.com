@@ -1080,15 +1080,29 @@ function hotrodBody(truck, t) {
     const r = new THREE.Mesh(new THREE.PlaneGeometry(.95, .95), new THREE.MeshStandardMaterial({ map: logo, transparent: true, roughness: .4, depthWrite: false })); r.rotation.x = -Math.PI / 2; r.rotation.z = Math.PI / 2; r.position.set(cx0 + .7, cy + ch + .07, 0); r.renderOrder = 2; truck.add(r); }
   // a tall black box on the very back (fuel cell), and a roll bar behind the seat
   box(.4, .9, 1.15, black, X0 + .12, y0 + .5, 0);
-  { // a little Christmas tree riding on the back, strapped down to the box
-    const tg = new THREE.Group(); tg.position.set(X0 + .12, y0 + .95, 0); truck.add(tg); truck.userData.xmasTree = tg;   // it can get knocked loose in a race (see the game)
-    const green = std('#1f7a34', { roughness: .8 }), trunk = mesh(new THREE.CylinderGeometry(.05, .06, .14, 8), std('#5a3a1e')); trunk.position.y = .07; tg.add(trunk);
-    [[.36, .38, .3], [.29, .33, .52], [.2, .28, .72]].forEach(([r, h, y]) => { const c = mesh(new THREE.ConeGeometry(r, h, 12), green); c.position.y = y; tg.add(c); });
-    const star = mesh(new THREE.OctahedronGeometry(.07), std('#ffd60a', { emissive: '#ffb300', emissiveIntensity: 1, metalness: .4 }), false); star.position.y = .92; tg.add(star);
-    const cols = ['#ff2a2a', '#ffd60a', '#3f9be0', '#ff6fb1', '#ffffff'];
-    for (let i = 0; i < 16; i++) { const a = i * 2.4, y = .2 + (i % 8) * .075, rr = .34 - (y - .2) * .45;   // ornaments and lights around it
-      const b = mesh(new THREE.SphereGeometry(.03, 8, 6), std(cols[i % 5], { emissive: cols[i % 5], emissiveIntensity: .5 }), false); b.position.set(Math.cos(a) * rr, y, Math.sin(a) * rr); tg.add(b); }
-    [-.12, .12].forEach(x => box(.02, .02, 1.17, black, X0 + .12 + x, y0 + .96, 0));   // tie-down straps
+  { // a big decorated, lit-up Christmas tree just sitting in the back, leaning over (not strapped, so hard hits can knock it out)
+    const tg = new THREE.Group(); tg.position.set(X0 + .02, y0 + .9, .05); tg.scale.setScalar(1.7); tg.rotation.set(.2, 0, 1.05); truck.add(tg);   // a big tree laid in the back, leaning over to the side with its top hanging off the tail, like one just brought home from the lot truck.userData.xmasTree = tg;   // it can get knocked loose in a race (see the game)
+    // a full, bushy tree: five layers of drooping branches, gold garland spiralling down, glowing lights, ornaments and a big star
+    const green = std('#1b6b2e', { roughness: .85, flatShading: true }), dark = std('#124d20', { roughness: .9, flatShading: true });
+    const trunk = mesh(new THREE.CylinderGeometry(.06, .08, .16, 8), std('#5a3a1e')); trunk.position.y = .08; tg.add(trunk);
+    const tiers = [[.46, .4, .3], [.39, .38, .5], [.31, .34, .7], [.23, .3, .88], [.14, .26, 1.04]];
+    tiers.forEach(([r, h, y], i) => { const g = new THREE.ConeGeometry(r, h, 14, 2), pos = g.attributes.position;
+      for (let v = 0; v < pos.count; v++) if (pos.getY(v) < -h / 2 + .01) { const a = Math.atan2(pos.getZ(v), pos.getX(v)); pos.setY(v, pos.getY(v) + Math.sin(a * 7) * .04); }   // ragged, drooping branch tips
+      g.computeVertexNormals(); const c = mesh(g, i % 2 ? dark : green); c.position.y = y; c.rotation.y = i * .4; tg.add(c); });
+    const surf = (f, ang) => { const t = tiers[Math.min(4, Math.floor(f * 5))], ff = (f * 5) % 1 * .75 + .1, rr = t[0] * (1 - ff) + .015; return new THREE.Vector3(Math.cos(ang) * rr, t[2] - t[1] / 2 + ff * t[1], Math.sin(ang) * rr); };
+    const gpts = []; for (let i = 0; i <= 80; i++) { const f = i / 80; gpts.push(surf(f * .98, f * 18).multiply(new THREE.Vector3(1.04, 1, 1.04))); }
+    tg.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(gpts), 160, .016, 6), std('#ffcf3a', { metalness: .9, roughness: .25 }), false));   // gold garland
+    const cols = ['#ff2a2a', '#ffd60a', '#3f9be0', '#ff6fb1', '#ffffff', '#7cff5a'];
+    const lightMats = cols.map(c => std(c, { emissive: c, emissiveIntensity: 2.2 }));   // shared so they can twinkle together
+    for (let i = 0; i < 70; i++) { const f = (i * .618) % 1, ang = i * 2.39996, big = i % 4 === 0;   // lots of glowing lights and some bigger shiny balls
+      const c = cols[i % cols.length], b = mesh(new THREE.SphereGeometry(big ? .036 : .024, 10, 8), big ? std(c, { metalness: .6, roughness: .2 }) : lightMats[i % cols.length], false);
+      b.position.copy(surf(f * .95, ang)); tg.add(b);
+      if (i === 1) b.onBeforeRender = () => { const tt = performance.now() / 1000; lightMats.forEach((m, k) => { m.emissiveIntensity = 1.2 + 1.4 * (.5 + .5 * Math.sin(tt * 3 + k * 1.7)); }); };   // the lights twinkle
+    }
+    const glow = new THREE.PointLight('#ffd27a', 1.2, 2.5); glow.position.y = .6; tg.add(glow);   // it lights up the back of the truck a little
+    const starS = new THREE.Shape(); for (let k = 0; k < 10; k++) { const rr = k % 2 ? .05 : .12, a = Math.PI / 2 + k * Math.PI / 5; k ? starS.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : starS.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+    const star = mesh(new THREE.ExtrudeGeometry(starS, { depth: .03, bevelEnabled: true, bevelSize: .01, bevelThickness: .01, bevelSegments: 1 }), std('#ffd60a', { emissive: '#ffb300', emissiveIntensity: 1.2, metalness: .5 }), false);
+    star.position.set(0, 1.27, -.015); star.rotation.y = Math.PI / 2; tg.add(star);
   }
   return stacks;
 }
