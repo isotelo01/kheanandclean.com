@@ -30,8 +30,8 @@ export const TRUCKS = [
   { name: 'Rotorhead', body: '#3a4048', accent: '#5b636e', rim: '#6a717a', deco: 'heli', real: 'heli' },
   // Khean & Clean: Israel's white work van (Chevy Express style cargo van) lifted onto monster truck wheels, lettered just like the real one
   { name: 'Khean & Clean', body: '#f3f3f1', accent: '#1f2a44', rim: '#c9cdd1', deco: 'van', real: 'van', btn: '#2b3a5c' },
-  // Rumble Rod: a candy red hot rod on monster truck legs: open trussed frame, engine out front with a tall chrome blower, little chopped coupe cab
-  { name: 'Rumble Rod', body: '#b3121f', accent: '#d42a2a', rim: '#1b1b1b', deco: 'hotrod', real: 'hotrod' }
+  // Rumble Shaker: a candy red hot rod on monster truck legs: open trussed frame, engine out front with a tall chrome blower, little chopped coupe cab
+  { name: 'Rumble Shaker', body: '#b3121f', accent: '#d42a2a', rim: '#1b1b1b', deco: 'hotrod', real: 'hotrod' }
 ];
 // Big Tow: a good-guy tow truck monster truck (boom, hook, light bar). Not pickable yet; he watches races from the infield
 export const BIG_TOW = { name: 'Big Tow', body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' };
@@ -95,7 +95,7 @@ export function decoSVG(t) {
   else if (t.deco === 'backhoe') d = `<rect x="34" y="66" width="156" height="7" fill="#1a1a1a"/><text x="110" y="92" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="14" fill="#1a1a1a" stroke="#f2a900" stroke-width="2" paint-order="stroke" letter-spacing="1">STINGER</text>`;
   else if (t.deco === 'hotrod') {   // two white racing stripes, a checker band and the name
     let ch = ''; for (let i = 0; i < 39; i++) for (let r = 0; r < 2; r++) ch += `<rect x="${34 + i * 4}" y="${90 + r * 4}" width="4" height="4" fill="${(i + r) % 2 ? '#fff' : '#111'}"/>`;
-    d = `<rect x="34" y="60" width="156" height="4" fill="#f5f5f5"/><rect x="34" y="67" width="156" height="2" fill="#f5f5f5"/>` + ch + `<text x="110" y="84" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="13" fill="#f5f5f5" stroke="#111" stroke-width="2.5" paint-order="stroke" letter-spacing="1">RUMBLE ROD</text>`;
+    d = `<rect x="34" y="60" width="156" height="4" fill="#f5f5f5"/><rect x="34" y="67" width="156" height="2" fill="#f5f5f5"/>` + ch + `<text x="110" y="84" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="13" fill="#f5f5f5" stroke="#111" stroke-width="2.5" paint-order="stroke" letter-spacing="1">RUMBLE SHAKER</text>`;
   }
   else if (t.deco === 'tow') {   // black and white checker stripe and the name
     let ch = ''; for (let i = 0; i < 39; i++) for (let r = 0; r < 2; r++) ch += `<rect x="${34 + i * 4}" y="${66 + r * 4}" width="4" height="4" fill="${(i + r) % 2 ? '#fff' : '#111'}"/>`;
@@ -961,7 +961,7 @@ function tailgateTex(t) {
 }
 const LIT = std('#fff6c8', { emissive: '#ffe48a', emissiveIntensity: 2.2 });
 
-// Rumble Rod: a hot rod on monster truck legs (taken from the toy's layout): a long trussed tube frame, the engine sitting out
+// Rumble Shaker: a hot rod on monster truck legs (taken from the toy's layout): a long trussed tube frame, the engine sitting out
 // in the open up front with a tall chrome blower, a little chopped coupe cab over the back wheels, a tall box on the very back
 function hotrodBody(truck, t) {
   const y0 = BODY_Y + .32;                                     // top of the lift posts
@@ -982,13 +982,19 @@ function hotrodBody(truck, t) {
   [X0 + .05, -.9, .3, 1.2, X1 - .05].forEach(x => box(.08, .08, 1.1, frameM, x, y0 + .06, 0));
   // engine, out in the open over the front axle: block, chrome valve covers, a tall ribbed chrome blower, a scoop on top
   const ex = 1.15, eb = y0 + .12;
-  box(.95, .4, .62, black, ex, eb + .2, 0);
-  [.25, -.25].forEach(z => box(.9, .1, .2, chrome, ex, eb + .45, z * 1.15));
-  box(.7, .5, .5, chrome, ex, eb + .78, 0);
-  for (let k = -2; k <= 2; k++) box(.72, .04, .04, chrome, ex, eb + .78, k * .11, 0).rotation.x = Math.PI / 4;
-  const pul = mesh(new THREE.CylinderGeometry(.14, .14, .06, 20), chrome); pul.rotation.z = Math.PI / 2; pul.position.set(ex + .4, eb + .72, 0); truck.add(pul);
-  box(.6, .3, .6, paint, ex - .02, eb + 1.18, 0);
-  [.14, -.14].forEach(z => box(.03, .18, .22, black, ex + .29, eb + 1.18, z));
+  box(.9, .26, .42, black, ex, eb + .13, 0);                                                    // oil pan / lower block
+  [1, -1].forEach(sd => {                                                                          // the V: two cylinder banks leaning out
+    const bank = box(.86, .3, .26, chrome, ex, eb + .36, sd * .2); bank.rotation.x = sd * .55;
+    const cover = box(.9, .07, .2, std('#b3121f', { metalness: .6, roughness: .3 }), ex, eb + .48, sd * .3); cover.rotation.x = sd * .55;   // red valve covers
+    for (let k = 0; k < 4; k++) { const plug = mesh(new THREE.CylinderGeometry(.025, .025, .12, 6), black); plug.position.set(ex - .3 + k * .2, eb + .4, sd * .4); plug.rotation.x = sd * .9; truck.add(plug); }
+  });
+  box(.7, .12, .36, chrome, ex, eb + .52, 0);                                                      // intake between the banks
+  const blowG = new THREE.CapsuleGeometry(.24, .42, 6, 16); blowG.rotateZ(Math.PI / 2); blowG.scale(1, 1.15, 1);
+  const blowM = mesh(blowG, chrome); blowM.position.set(ex, eb + .82, 0); truck.add(blowM);        // rounded chrome blower
+  for (let k = -3; k <= 3; k++) { const rib = mesh(new THREE.TorusGeometry(.26, .018, 6, 20), chrome); rib.rotation.y = Math.PI / 2; rib.position.set(ex + k * .09, eb + .82, 0); rib.scale.set(1, 1.15, 1); truck.add(rib); }
+  const pul = mesh(new THREE.CylinderGeometry(.14, .14, .06, 20), chrome); pul.rotation.z = Math.PI / 2; pul.position.set(ex + .5, eb + .74, 0); truck.add(pul);
+  box(.5, .26, .46, paint, ex - .02, eb + 1.2, 0);
+  [.12, -.12].forEach(z => box(.03, .16, .18, black, ex + .24, eb + 1.2, z));
   // radiator up front: a plain chrome shell with vertical bars, round headlights on stalks beside it
   box(.12, .62, .6, chrome, X1 - .05, eb + .32, 0);
   for (let k = -3; k <= 3; k++) box(.14, .52, .03, black, X1 - .04, eb + .32, k * .075);
@@ -1000,21 +1006,32 @@ function hotrodBody(truck, t) {
   // chrome headers: four short pipes out of each side of the block, sweeping back into a collector pipe
   const stacks = [];
   [1, -1].forEach(sd => {
-    for (let k = 0; k < 4; k++) { const x = ex - .33 + k * .22;
-      const c = new THREE.CatmullRomCurve3([V(x, eb + .25, sd * .3), V(x, eb + .22, sd * .58), V(x - .15, eb + .05, sd * .7), V(ex - .55, eb - .02, sd * .72)]);
-      truck.add(mesh(new THREE.TubeGeometry(c, 14, .045, 8), chrome)); }
-    tube(V(ex - .55, eb - .02, sd * .72), V(-.6, eb - .05, sd * .72), .07, chrome);
-    const tip = new THREE.Object3D(); tip.position.set(-.62, eb - .05, sd * .72); truck.add(tip); stacks.push(tip);
+    for (let k = 0; k < 4; k++) { const x = ex - .3 + k * .2;   // four pipes per side: straight out of the block, down, then sweeping back
+      const c = new THREE.CatmullRomCurve3([V(x, eb + .34, sd * .36), V(x + .02, eb + .3, sd * .75), V(x - .05, eb + .12, sd * 1.02), V(x - .3, eb + .08 + k * .03, sd * 1.1), V(x - .75, eb + .2 + k * .05, sd * (1.08 - k * .02))]);
+      truck.add(mesh(new THREE.TubeGeometry(c, 20, .05, 10), chrome));
+      const end = c.getPoint(1), lip = mesh(new THREE.TorusGeometry(.055, .015, 6, 12), chrome); lip.position.copy(end); lip.rotation.y = Math.PI / 2; truck.add(lip);
+      const hole = mesh(new THREE.CircleGeometry(.045, 12), std('#050505', { roughness: 1 }), false); hole.position.copy(end).add(V(-.005, 0, 0)); hole.rotation.y = -Math.PI / 2; truck.add(hole);   // each pipe is open: four separate dumps, not one collector
+      if (k === 1) { const tip = new THREE.Object3D(); tip.position.copy(end); truck.add(tip); stacks.push(tip); } }
   });
   // the cab: a little chopped coupe over the back wheels, short slot windows, rounded roof
-  const cx0 = -1.55, cx1 = -.15, cy = y0 + .1, ch = 1.0, cw = 1.12;
-  const side = new THREE.Shape([[cx0, 0], [cx1 + .1, 0], [cx1 + .1, .45], [cx1, .62], [cx1 - .12, ch], [cx0 + .25, ch], [cx0, ch - .2]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const cx0 = -1.55, cx1 = -.15, cy = y0 + .3, ch = 1.0, cw = 1.12;
+  const side = new THREE.Shape(); side.moveTo(cx0, 0); side.lineTo(cx1 + .05, 0); side.lineTo(cx1 + .05, .55); side.lineTo(cx1, ch - .12);
+  side.quadraticCurveTo(cx1 - .02, ch, cx1 - .2, ch); side.lineTo(cx0 + .35, ch); side.quadraticCurveTo(cx0, ch, cx0, ch - .4); side.lineTo(cx0, 0);   // rounded roof and back
   const cab = mesh(new THREE.ExtrudeGeometry(side, { depth: cw, bevelEnabled: true, bevelSize: .06, bevelThickness: .06, bevelSegments: 3 }), paint);
   cab.position.set(0, cy, -cw / 2); truck.add(cab);
-  const win = new THREE.Shape([[cx0 + .3, .6], [cx1 - .08, .6], [cx1 - .17, .88], [cx0 + .32, .88]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const win = new THREE.Shape([[cx0 + .35, .6], [cx1 - .12, .6], [cx1 - .14, .86], [cx0 + .38, .86]].map(([x, y]) => new THREE.Vector2(x, y)));
   const wm = mesh(new THREE.ExtrudeGeometry(win, { depth: cw + .14, bevelEnabled: false }), glass, false); wm.position.set(0, cy, -(cw + .14) / 2); truck.add(wm);
-  const ws = box(.04, .3, cw - .1, glass, cx1 + .02, cy + .78, 0, -.38);
+  box(.02, .24, cw - .16, glass, cx1 + .12, cy + .74, 0, .06);   // windshield, flat on the front of the cab
   [1, -1].forEach(sd => { box(.9, .05, .02, std('#f5f5f5'), cx0 + .75, cy + .42, sd * (cw / 2 + .065)); box(.9, .025, .02, std('#f5f5f5'), cx0 + .75, cy + .34, sd * (cw / 2 + .065)); });   // white pinstripes
+  box(cx1 - cx0 + .1, .22, cw - .1, paint, (cx0 + cx1) / 2, y0 + .2, 0);   // the body's floor pan, lifting the cab up off the frame
+  // old-school hot rod fenders: a curved red fender over each wheel, flared front ones, held on by chrome brackets
+  [1.2, -1.2].forEach(ax => [1, -1].forEach(sd => {
+    const r1 = TIRE_R + .2, r2 = r1 + .06, a0 = ax > 0 ? .75 : .55, a1 = ax > 0 ? 2.55 : 2.4, sh = new THREE.Shape();   // narrow cycle fenders hugging the top of the tire
+    sh.absarc(0, 0, r2, a0, a1, false); sh.absarc(0, 0, r1, a1, a0, true);
+    const fw = TIRE_W * .7, f = mesh(new THREE.ExtrudeGeometry(sh, { depth: fw, bevelEnabled: true, bevelSize: .03, bevelThickness: .03, bevelSegments: 2, curveSegments: 24 }), paint);
+    f.position.set(ax, TIRE_R, sd * (W / 2 + TIRE_W / 2 + .05) - fw / 2); truck.add(f);
+    tube(V(ax, y0 + .06, sd * .55), V(ax, TIRE_R + r1 + .02, sd * (W / 2 + .25)), .035, chrome);   // fender bracket off the frame
+  }));
   // a tall black box on the very back (fuel cell), and a roll bar behind the seat
   box(.4, .9, 1.15, black, X0 + .12, y0 + .5, 0);
   return stacks;
