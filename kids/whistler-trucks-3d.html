@@ -277,7 +277,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { dinoCorner } from "./dino.js?v=4";
 import { makeSidelines } from "./sidelines.js?v=1";
 import { zayZayFan } from "./zay-zay3d.js?v=1";
-import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=81";
+import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=83";
 import { makeFlipper, BUILDS, COURSE, ground as flipGround } from "./flip-physics.js?v=13";
 import { bakeFrame } from "./bake.js?v=1";
 const ALL = [...TRUCKS, BIG_TOW];   // Big Tow is pickable here too (last one)
@@ -1216,6 +1216,21 @@ function hurt(r, i, amt) {
   r.hp = r.hp || [100, 100, 100, 100];
   r.hp[i] -= amt * (.8 + Math.random() * .4);
   if (r.hp[i] <= 0) popWheel(r, i);
+  treeKnock(r, amt);
+}
+// T-Bone's Christmas tree is strapped down tight: it takes a lot of hard hits before it can shake loose, then flies off the back and respawns
+function treeKnock(r, amt) {
+  const tree = r.truck.userData.xmasTree; if (!tree || !tree.visible) return;
+  r.treeHits = (r.treeHits || 0) + amt;
+  if (r.treeHits < 28 || Math.random() > .3) return;   // the straps hold for the first several hard knocks, then only sometimes give
+  r.truck.updateMatrixWorld(true);
+  const m = tree.clone(); tree.getWorldPosition(m.position); tree.getWorldQuaternion(m.quaternion); scene.add(m);
+  const yaw = r.truck.rotation.y, fx = Math.cos(yaw), fz = -Math.sin(yaw), sd = Math.random() < .5 ? -1 : 1;
+  race.loose.push({ m, vx: fx * r.v * .5 - fz * sd * 1.5, vz: fz * r.v * .5 + fx * sd * 1.5, vy: 4.5, r: .2, life: 9 });
+  tree.visible = false; thud(.6);
+  const thisRace = race;   // a fresh tree pops back on the back a few seconds later (same race only)
+  setTimeout(() => { if (race === thisRace && !tree.visible) { tree.visible = true; r.treeHits = 0; tree.scale.setScalar(.01);
+    const t0 = performance.now(), grow = () => { const k = Math.min(1, (performance.now() - t0) / 400); tree.scale.setScalar(.01 + k * .99); if (k < 1) requestAnimationFrame(grow); }; grow(); } }, 5000);
 }
 // Bone Crusher with his nitro on: whoever he slams loses a wheel and skids into a roll (5-lap races only)
 function boneHit(hitter, victim, i) {
@@ -1373,7 +1388,7 @@ function raceStep(dt) {
         if (k >= 1) {
           if (!f.down) { f.down = 1; thud(); suspKick(r.truck, 4); }
           r.flip = null; r.truck.visible = true; r.cool = 0; r.v = 0; r.lat = r.latT = r.d; r.latV = 0;
-          r.hp = [100, 100, 100, 100]; r.truck.userData.wheels.forEach(w => w.visible = true);
+          r.hp = [100, 100, 100, 100]; r.truck.userData.wheels.forEach(w => w.visible = true); r.treeHits = 0; if (r.truck.userData.xmasTree) r.truck.userData.xmasTree.visible = true;
         }
       }
       if (r.flip) {
@@ -1639,7 +1654,7 @@ function endRace() {
   race.loose.forEach(L => scene.remove(L.m)); pyroClear();
   Object.values(smokes).forEach(s => s.clear());   // race trucks' smoke/sparkles would otherwise hang in the air over the stands
   debris.forEach(d => scene.remove(d.m)); debris.length = 0;
-  race.racers.forEach(r => { r.truck.visible = true; r.truck.userData.wheels.forEach(w => w.visible = true); });
+  race.racers.forEach(r => { r.truck.visible = true; r.truck.userData.wheels.forEach(w => w.visible = true); r.treeHits = 0; if (r.truck.userData.xmasTree) r.truck.userData.xmasTree.visible = true; });
   race.racers.forEach(r => { r.truck.remove(r.flame); r.truck.rotation.order = 'XYZ'; scene.remove(r.truck); });
   ctl.maxDistance = 30; scene.remove(race.carSet); scene.remove(marks);
   scene.remove(ovalSet); ring.visible = true; ground.visible = true;
