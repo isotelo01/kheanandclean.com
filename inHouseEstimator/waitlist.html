@@ -258,6 +258,16 @@ html.phone body{padding-left:max(56px,env(safe-area-inset-left));padding-right:m
     <div class="drow dhead"><span></span><span></span><span class="dw">Rotation</span><span class="dc" style="justify-content:flex-start">Tray</span><span></span><span></span><span style="text-align:center">Here</span></div><div id="dRot"></div>
   </div>
   <!-- Promotions: players given a promotion today (from the Promotions page), newest first. -->
+  <div class="wdg" data-w="mtl" id="mtlW" style="display:none;flex-direction:column;gap:8px;overflow:auto">
+    <div style="display:flex;align-items:center;gap:8px"><span class="dl" style="font-size:13px">MTL</span><span class="hint" id="mtlLine" style="font-size:12px"></span>
+      <button class="btn sm" type="button" id="sarOpen" style="margin-left:auto">File SAR</button></div>
+    <div id="sarBox" hidden style="display:none;flex-direction:column;gap:6px;padding:8px;border:1px solid rgba(255,255,255,.15);border-radius:10px">
+      <input id="sarP" placeholder="Player (name or card #)" autocomplete="off"><input id="sarA" inputmode="decimal" placeholder="Amount (if there is one)" autocomplete="off">
+      <textarea id="sarN" rows="3" placeholder="What happened" style="resize:vertical"></textarea><input id="sarW" placeholder="Your name" autocomplete="off">
+      <div style="display:flex;gap:8px;align-items:center"><button class="btn sm" type="button" id="sarSave">Save SAR</button><button class="btn ghost sm" type="button" id="sarCancel">Cancel</button><span class="hint" id="sarMsg"></span></div></div>
+    <div id="mtlList"></div>
+    <div class="hint" style="font-size:12px" id="sarCount"></div>
+  </div>
   <div class="wdg" data-w="promos" style="display:flex;flex-direction:column;gap:10px">
     <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px"><div class="wlbl" style="flex:1;margin:0">Active players</div><a class="btn ghost sm" href="./player-tracker.html?guests" target="_blank" title="Give guest time to a player">Fix player time</a><a class="btn ghost sm" href="./promotions.html" target="_blank">Promotions &rsaquo;</a></div>
     <button class="btn sm" id="npOpen" style="align-self:flex-start">+ New player</button>
@@ -288,7 +298,8 @@ import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, deleteField, arrayUnion, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { ROSTER, TEST_ALIAS, TEST_PHONES, DEALERS, CASINO, casinoDoc, withCasino, liveLists, openGameNames, expired, CALL_MS, clockStart } from "./pt-people.js";   // 200 test players, 10 test dealers
 import { startSim } from "./pt-sim.js";
-import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";   // Floor Alerts: the red count on the Alerts button
+import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";
+import { gameDay, cashDocName, cashTotals, usd } from "./pt-cash.js";   // MTL / SAR widget   // Floor Alerts: the red count on the Alerts button
 import { pg, setPg, pgName, pgAll, stakesFor, TABLE_GAMES, tableGames, mountPgMenu } from "./pg-menu.js";   // the Games menu (poker and table games)
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 const BASE_W = 1600;   // big-screen layout width: a smaller screen shrinks the whole page, same proportions
@@ -1050,7 +1061,52 @@ document.addEventListener("click", e => {
    Saved for the whole casino in playerTracker/floorLayouts { id: { name, w: ["floor", "dealers", ...] } }, so any screen can
    pull up any layout; which one this screen is showing is remembered on this device. "Everything" is always there. ---- */
 const LAYREF = doc(db, "playerTracker", "floorLayouts");
-const WIDGETS = [["floor", "Floor plan"], ["dealers", "Dealer rotation"], ["promos", "Active players / promotions"], ["board", "Wait lists"], ["form", "Wait list entry"]];
+/* ---- MTL / SAR widget (Floor Layout Creator): everyone whose buy-ins this game day reach the MTL line (Cage settings, $3,000).
+   A guest needs a description written (saved like the Floor Alerts one: desc_<key> on floorAlerts). File SAR writes a
+   suspicious activity note into the day's cash document, the same list as the Cage page's Suspicious activity tab. ---- */
+let mtlData = null;
+function drawMtl() {
+  const d = mtlData; if (!d || !$("mtlList")) return;
+  const S = d.S || {}, line = S.mtl || 3000, day = gameDay(Date.now(), S.dayStart), A = d.alerts || {};
+  $("mtlLine").textContent = "buy-ins today over " + usd(line);
+  const rows = Object.values(cashTotals(d.tx)).filter(p => p.in >= line).sort((a, b) => b.in - a.in);
+  if (document.activeElement && document.activeElement.closest && document.activeElement.closest("#mtlList")) return;   // don't redraw while a description is being typed
+  $("mtlList").innerHTML = rows.length ? rows.map(p => {
+    const guest = /^guest_/.test(p.c || ""), key = "b_" + day + "_" + p.c, ds = A["desc_" + key], st = state[p.c] || {};
+    const where = st.table ? tLbl(st.table) + (st.seat ? "/" + st.seat : "") : "";
+    const tm = p.last ? new Date(p.last).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+    return `<div style="padding:7px 0;border-bottom:1px solid rgba(255,255,255,.1)"><div style="display:flex;gap:8px;align-items:baseline">
+      <b style="color:${guest && !ds ? "#f87171" : "#fff"}">${guest ? "&#9888; Guest" : "&#9733; " + esc(p.n || p.c)}</b><span class="hint">${esc(where)}</span>
+      <span style="margin-left:auto;font-weight:800">${usd(p.in)}</span><span class="hint">${esc(tm)}</span></div>`
+      + (guest ? (ds ? `<div class="hint" style="font-size:12px">${esc(ds.d || "")}${ds.by ? " &middot; " + esc(ds.by) : ""}</div>`
+        : `<div style="display:flex;gap:6px;margin-top:4px"><input data-mtld="${esc(key)}" data-c="${esc(p.c)}" placeholder="Describe the guest (look, clothes, ID)" style="flex:1;min-width:0"><button class="btn sm" type="button" data-mtls="${esc(key)}">Save</button></div>`) : "")
+      + `</div>`;
+  }).join("") : `<div class="hint">No one over ${usd(line)} yet today.</div>`;
+  $("sarCount").innerHTML = `<a href="${withCasino("./cage.html")}" style="color:inherit">Suspicious activity notes &rsaquo;</a>`;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-mtls]"); if (!b || !mtlData) return;
+  const key = b.dataset.mtls, i = document.querySelector(`[data-mtld="${CSS.escape(key)}"]`), t = (i && i.value.trim()) || "";
+  if (!t) { i && i.focus(); return; }
+  const by = (localStorage.getItem("ptFloorName") || prompt("Your name?") || "").trim().slice(0, 40); if (by) localStorage.setItem("ptFloorName", by);
+  const now = Date.now(); b.disabled = true;
+  setDoc(doc(db, "playerTracker", ALERTS_DOC), { ["desc_" + key]: { d: t.slice(0, 500), by, at: now, c: i.dataset.c, n: "Guest" }, ["ack_" + key]: now }, { merge: true })
+    .then(() => { i.blur(); }, () => { b.disabled = false; alert("Couldn't save. Check the connection."); });
+});
+$("sarOpen").onclick = () => { $("sarBox").hidden = !$("sarBox").hidden; $("sarBox").style.display = $("sarBox").hidden ? "none" : "flex"; $("sarW").value = localStorage.getItem("ptFloorName") || ""; if (!$("sarBox").hidden) $("sarP").focus(); };
+$("sarCancel").onclick = () => { $("sarBox").hidden = true; $("sarBox").style.display = "none"; };
+$("sarSave").onclick = () => {
+  const n = $("sarP").value.trim().slice(0, 80), note = $("sarN").value.trim().slice(0, 2000), amt = Math.round(+String($("sarA").value).replace(/[^\d.]/g, "") || 0), w = $("sarW").value.trim().slice(0, 40);
+  if (!note) { $("sarMsg").textContent = "Write what happened first."; $("sarN").focus(); return; }
+  if (w) localStorage.setItem("ptFloorName", w);
+  const S = (mtlData && mtlData.S) || {}, day = gameDay(Date.now(), S.dayStart), id = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const c = Object.keys(state).find(k => k === n.replace(/^#/, "") || String(nameOf(k)).toLowerCase() === n.toLowerCase()) || "";
+  const v = { c, n: n || "No player named", note, at: Date.now(), from: "floor" }; if (amt) v.amt = amt; if (w) v.who = w;
+  setDoc(doc(db, "playerTracker", cashDocName(day)), { sar: { [id]: v } }, { merge: true })
+    .then(() => { $("sarMsg").textContent = "Saved."; $("sarP").value = $("sarA").value = $("sarN").value = ""; setTimeout(() => { $("sarMsg").textContent = ""; $("sarBox").hidden = true; $("sarBox").style.display = "none"; }, 1200); },
+      () => { $("sarMsg").textContent = "Couldn't save. Try again."; });
+};
+const WIDGETS = [["floor", "Floor plan"], ["dealers", "Dealer rotation"], ["promos", "Active players / promotions"], ["board", "Wait lists"], ["form", "Wait list entry"], ["mtl", "MTL / SAR"]];
 const COLS = { form: "minmax(260px,3fr)", dealers: "minmax(230px,3fr)", promos: "minmax(230px,3fr)", floor: "minmax(460px,4fr)" };
 let layouts = {}, layId = (() => { try { return localStorage.getItem("ptLayout") || "all"; } catch (e) { return "all"; } })();
 const layOf = id => id !== "all" && layouts[id] ? layouts[id] : { name: "Everything", w: WIDGETS.map(x => x[0]) };
@@ -1067,13 +1123,14 @@ function applyLayout(){
   const shown = order.filter(k => w.has(k));
   hdr.style.display = shown.length ? "" : "none";
   hdr.style.gridTemplateColumns = shown.length === 4 ? "" : shown.map(k => COLS[k]).join(" ");   // the widgets left spread out to fill the row
+  if (!layOf(layId).free) $("mtlW").style.display = "none";   // MTL / SAR is a Floor Layout Creator widget
   if (layOf(layId).free) { $("lyEdit").hidden = true; hdr.style.display = ""; $("board").style.display = w.has("board") ? "" : "none"; }
   placeFree();
 }
 /* ---- Free layouts: { name, free: 1, w: [ids], box: { id: { x, y, w, h } } } in page pixels (1600 wide). On the
    Floor Layout Creator each widget gets a gold bar to drag it, a corner to size it and an X to take it off; the Add menu
    at the top puts widgets on. Other screens show it the same way, without the bars. ---- */
-const FREE_DEF = { form: [0, 0, 380, 440], dealers: [390, 0, 380, 440], promos: [780, 0, 380, 440], floor: [1170, 0, 430, 440], board: [0, 450, 1600, 440] };   // two rows fit the 900-high screen
+const FREE_DEF = { form: [0, 0, 380, 440], dealers: [390, 0, 380, 440], promos: [780, 0, 380, 440], floor: [1170, 0, 430, 440], board: [0, 450, 1600, 440], mtl: [1170, 450, 430, 440] };   // two rows fit the 900-high screen
 const freeEl = k => k === "form" ? document.querySelector(".hdr .hl") : k === "board" ? $("board") : document.querySelector(`.hdr > .wdg[data-w="${k}"]`);
 let lyDragging = false, floorPan = false;   // floorPan: Move plan is on (drag the plan inside its box)
 function placeFree() {
@@ -1257,7 +1314,7 @@ applyLayout();
 onAuthStateChanged(getAuth(app), u => {
   /* No login for now (Player Tracker is open to anyone with the link while testing). */
   startSim(db);   // the always-running test casino (pt-sim.js)
-  if (!window._alWatch) window._alWatch = watchAlerts({ db, doc, onSnapshot, nameOf, cb: (list, d) => { const n = $("alCount"); n.textContent = list.length; n.hidden = !list.length; dCash = dealerCash(d.tx, d.alerts); trayRed = (d.S && d.S.trayRed) || 2000; trayMax = (d.S && d.S.trayMax) || 5000; $("trayBtn").textContent = "Tray total $" + trayMax.toLocaleString(); drawDealers(); } });
+  if (!window._alWatch) window._alWatch = watchAlerts({ db, doc, onSnapshot, nameOf, cb: (list, d) => { const n = $("alCount"); n.textContent = list.length; n.hidden = !list.length; dCash = dealerCash(d.tx, d.alerts); trayRed = (d.S && d.S.trayRed) || 2000; trayMax = (d.S && d.S.trayMax) || 5000; $("trayBtn").textContent = "Tray total $" + trayMax.toLocaleString(); drawDealers(); mtlData = d; drawMtl(); } });
   document.body.style.visibility = "visible";
   const FLOOR_SRC = withCasino("./floor.html?embed=1");
   $("floorFrame").src = FLOOR_SRC;   // the floor plan, live, inside its box
