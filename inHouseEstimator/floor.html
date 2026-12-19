@@ -291,7 +291,7 @@ function planTable(n, tb, open, bySeat, dealer, nSeated, nBreak, pos) {
     }
     const f = !p ? "#0b1220" : p.guest ? "#a855f7" : p.breakAt ? (Date.now() - p.breakAt > 30 * 60000 ? "#ef4444" : Date.now() - p.breakAt > 10 * 60000 ? "#facc15" : "#3b82f6") : "#E3B64A";
     const rot = Math.atan2(y - cy, x - cx) * 180 / Math.PI - 90;
-    return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)})"${p && p._c ? ` data-pc="${esc(p._c)}"` : p && p.guest ? ` data-pg="1"` : ""}>`
+    return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)})" data-st="${n}|${s}"${p && p._c ? ` data-pc="${esc(p._c)}"` : p && p.guest ? ` data-pg="1"` : ""}>`
       + `<rect x="-8" y="-6" width="16" height="12" rx="3" fill="${f}" stroke="rgba(255,255,255,.55)" stroke-width="1.2"/>`
       + `<rect x="-9" y="6" width="18" height="4" rx="2" fill="${f}" stroke="rgba(255,255,255,.55)" stroke-width="1"/></g>`;
   };
@@ -982,6 +982,35 @@ const wallUp = e => { if (!wallMode) return; e.stopImmediatePropagation();
   if (w && w.b && Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) >= 20) { walls = [...walls, { x1: w.a.x, y1: w.a.y, x2: w.b.x, y2: w.b.y }]; saveWalls(); draw(); } };
 $("plan").addEventListener("pointerup", wallUp, true); $("plan").addEventListener("pointercancel", wallUp, true);
 $("plan").addEventListener("click", e => { if (wallMode) e.stopImmediatePropagation(); }, true);
+/* Drag a seated player to another chair (this table or any open table) to move them. Dropped on a taken chair: asks, then
+   swaps the two. Not while Edit table position is on. */
+let seatDrag = null;
+const seatGhost = document.createElement("div"); seatGhost.style.cssText = "position:fixed;z-index:95;pointer-events:none;background:#E3B64A;color:#000;font:800 13px system-ui,sans-serif;padding:5px 10px;border-radius:999px;box-shadow:0 6px 16px rgba(0,0,0,.5);display:none";
+document.body.appendChild(seatGhost);
+$("plan").addEventListener("pointerdown", e => {
+  const ch = !moveMode && !wallMode && e.target.closest && e.target.closest("[data-pc]"); if (!ch) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  seatDrag = { c: ch.dataset.pc, from: ch.dataset.st, x0: e.clientX, y0: e.clientY, moved: false }; hoverTip.hidden = true;
+}, true);
+addEventListener("pointermove", e => { const d = seatDrag; if (!d) return;
+  if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 6) return;
+  d.moved = true; seatGhost.textContent = shortNm(d.c); seatGhost.style.display = "block"; seatGhost.style.left = e.clientX + 12 + "px"; seatGhost.style.top = e.clientY + 12 + "px"; });
+addEventListener("pointerup", e => { const d = seatDrag; if (!d) return; seatDrag = null; seatGhost.style.display = "none";
+  if (!d.moved) return;
+  const tgt = document.elementFromPoint(e.clientX, e.clientY), ch = tgt && tgt.closest && tgt.closest("[data-st]"); if (!ch || ch.dataset.st === d.from) return;
+  const [tn, ts] = ch.dataset.st.split("|").map(Number), [fn, fs] = d.from.split("|").map(Number);
+  if (!(tables[tn] && tables[tn].open)) { alert(tLbl(tn) + " is closed. Open it first."); return; }
+  const other = ch.dataset.pc, now = Date.now(), upd = {}, log = [];
+  if (ch.dataset.pg) { alert("A guest is in that seat."); return; }
+  if (other && !confirm(shortNm(other) + " is in seat " + ts + ". Swap " + shortNm(d.c) + " and " + shortNm(other) + "?")) return;
+  const mv = (c, n, st, was) => { const p = state[c] || {};   // their time keeps running (still playing, just in another seat)
+    state[c] = { ...p, table: +n, seat: +st }; upd[c] = state[c];
+    log.push({ c, a: "Moved by the floor: " + tLbl(was[0]) + " seat " + was[1] + " → " + tLbl(n) + " seat " + st, t: now }); };
+  mv(d.c, tn, ts, [fn, fs]); if (other) mv(other, fn, fs, [tn, ts]);
+  setDoc(REF, upd, { merge: true }).catch(fail);
+  setDoc(doc(db, "playerTracker", "log"), { events: arrayUnion(...log) }, { merge: true }).catch(fail);
+  draw();
+});
 /* Podiums: add (top buttons), tap to open Floor Alerts, and in Edit table position: drag, ⟳ turn, ✕ remove. */
 document.addEventListener("click", e => {
   const a = e.target.closest("[data-addpod]"); if (!a) return;
