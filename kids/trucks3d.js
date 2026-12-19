@@ -31,7 +31,7 @@ export const TRUCKS = [
   // Khean & Clean: Israel's white work van (Chevy Express style cargo van) lifted onto monster truck wheels, lettered just like the real one
   { name: 'Khean & Clean', body: '#f3f3f1', accent: '#1f2a44', rim: '#c9cdd1', deco: 'van', real: 'van', btn: '#2b3a5c' },
   // T-Bone (a Model T hot rod, so T-Bone): a candy red hot rod on monster truck legs: open trussed frame, engine out front with a tall chrome blower, little chopped coupe cab
-  { name: 'T-Bone', body: '#b3121f', accent: '#d42a2a', rim: '#1b1b1b', deco: 'hotrod', real: 'hotrod' }
+  { name: 'T-Bone', body: '#b3121f', accent: '#d42a2a', rim: '#1b1b1b', tireInk: '#1f8f3c', deco: 'hotrod', real: 'hotrod' }
 ];
 // Big Tow: a good-guy tow truck monster truck (boom, hook, light bar). Not pickable yet; he watches races from the infield
 export const BIG_TOW = { name: 'Big Tow', body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' };
@@ -269,9 +269,9 @@ function treadGeo(ROUT, hw) {
   treadCache.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   return treadCache;
 }
-let swTex = null;
-function sidewallTex(outerR) {
-  if (swTex) return swTex;
+const swTex = {};
+function sidewallTex(outerR, ink = '#ffffff') {
+  if (swTex[ink]) return swTex[ink];
   const S = 1024, cv = document.createElement('canvas'); cv.width = cv.height = S;
   const c = cv.getContext('2d'), px = S / 2 / outerR;                      // pixels per unit (ring UVs span the outer circle)
   c.fillStyle = '#1c1c1c'; c.fillRect(0, 0, S, S);
@@ -280,7 +280,7 @@ function sidewallTex(outerR) {
   [.47, outerR - .03].forEach(r => { c.beginPath(); c.arc(0, 0, r * px, 0, 7); c.stroke(); });
   const text = 'WHISTLER  ★  MONSTER TIRES  ★  WHISTLER  ★  MONSTER TIRES  ★  ';
   const rad = (.47 + outerR) / 2 * px;
-  c.font = `900 ${Math.round(.15 * px)}px Arial Black, Arial, sans-serif`; c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = `900 ${Math.round(.15 * px)}px Arial Black, Arial, sans-serif`; c.fillStyle = ink; c.textAlign = 'center'; c.textBaseline = 'middle';
   const total = [...text].reduce((w, ch) => w + c.measureText(ch).width, 0), squeeze = (Math.PI * 2 * rad) / total;
   let ang = -Math.PI / 2;
   [...text].forEach(ch => {
@@ -288,8 +288,8 @@ function sidewallTex(outerR) {
     c.save(); c.rotate(a); c.translate(0, -rad); c.scale(squeeze > 1 ? 1 : squeeze, 1); c.fillText(ch, 0, 0); c.restore();
     ang += w / rad;
   });
-  swTex = new THREE.CanvasTexture(cv); swTex.colorSpace = THREE.SRGBColorSpace; swTex.anisotropy = 8;
-  return swTex;
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8; swTex[ink] = tx;
+  return swTex[ink];
 }
 export function tire(t) {
   const g = new THREE.Group();
@@ -305,7 +305,7 @@ export function tire(t) {
   const rubber = mesh(new THREE.LatheGeometry(prof, 56), rubberMat);
   rubber.rotation.x = Math.PI / 2; g.add(rubber);
   // white "WHISTLER" lettering around both sidewalls
-  const SW_OUT = ROUT - .17, swGeo = new THREE.RingGeometry(.44, SW_OUT, 64), swMat = new THREE.MeshStandardMaterial({ map: sidewallTex(SW_OUT), roughness: .85 });
+  const SW_OUT = ROUT - .17, swGeo = new THREE.RingGeometry(.44, SW_OUT, 64), swMat = new THREE.MeshStandardMaterial({ map: sidewallTex(SW_OUT, t.tireInk), roughness: .85 });
   const YS = t.rimStyle === 'ystar';   // Diablo: black Y-spoke wheels with pink brake calipers, like the Diablo in Molly's Wonderland
   const SPLIT = t.rimStyle === 'split' || YS, RR = SPLIT ? SW_OUT : .42;   // Tyda Mad and Diablo: no lettering, the rim fills that space (low-profile look)
   if (!SPLIT) [1, -1].forEach(side => {
@@ -963,6 +963,15 @@ const LIT = std('#fff6c8', { emissive: '#ffe48a', emissiveIntensity: 2.2 });
 
 // Rumble Shaker: a hot rod on monster truck legs (taken from the toy's layout): a long trussed tube frame, the engine sitting out
 // in the open up front with a tall chrome blower, a little chopped coupe cab over the back wheels, a tall box on the very back
+let _fFlame = null;
+function fenderFlameTex() {   // classic hot rod flames: yellow at the base turning orange then red at the tips, black pinstripe edge
+  if (_fFlame) return _fFlame;
+  const tongue = (y0, len, w, fill, stroke) => `<path d="M0 ${y0 - w} C ${len * .35} ${y0 - w - 6}, ${len * .55} ${y0 - w * .2}, ${len} ${y0 - w * .9} C ${len * .7} ${y0 - w * .1}, ${len * .45} ${y0 + w * .4}, ${len * .62} ${y0 + w * .3} C ${len * .45} ${y0 + w * 1.1}, ${len * .2} ${y0 + w}, 0 ${y0 + w} Z" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>`;
+  const rows = [[22, 330, 16], [64, 420, 20], [106, 300, 16]];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 128" width="1024" height="256"><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#ffe14a"/><stop offset=".45" stop-color="#ff8a1a"/><stop offset="1" stop-color="#e01b1b"/></linearGradient></defs>` +
+    rows.map(([y, l, w]) => tongue(y, l, w, 'url(#g)', '#111')).join('') + `</svg>`;
+  return (_fFlame = svgTexture(svg, 1024, 256));
+}
 function hotrodBody(truck, t) {
   const y0 = BODY_Y + .32;                                     // top of the lift posts
   const paint = std(t.body, { metalness: .45, roughness: .3 }), frameM = std(t.accent, { metalness: .5, roughness: .35 });
@@ -1066,6 +1075,13 @@ function hotrodBody(truck, t) {
     sh.absarc(0, 0, r2, a0, a1, false); sh.absarc(0, 0, r1, a1, a0, true);
     const fw = TIRE_W * .7, f = mesh(new THREE.ExtrudeGeometry(sh, { depth: fw, bevelEnabled: true, bevelSize: .03, bevelThickness: .03, bevelSegments: 2, curveSegments: 24 }), paint);
     f.position.set(ax, TIRE_R, sd * (W / 2 + TIRE_W / 2 + .05) - fw / 2); truck.add(f);
+    { // flames painted on, starting at the front of the fender and licking up over the top
+      const N = 24, pos = [], uv = [], idx = [], R = r2 + .032;
+      for (let k = 0; k <= N; k++) { const a = a0 + (a1 - a0) * k / N; [0, 1].forEach(j => { pos.push(Math.cos(a) * R, Math.sin(a) * R, j * fw); uv.push(k / N, j); }); }
+      for (let k = 0; k < N; k++) { const q = k * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
+      const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); fg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); fg.setIndex(idx); fg.computeVertexNormals();
+      const fl = new THREE.Mesh(fg, new THREE.MeshStandardMaterial({ map: fenderFlameTex(), transparent: true, roughness: .35, metalness: .2, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+      fl.position.copy(f.position); fl.renderOrder = 2; truck.add(fl); }
     tube(V(ax, y0 + .06, sd * .55), V(ax, TIRE_R + r1 + .02, sd * (W / 2 + .25)), .035, chrome);   // fender bracket off the frame
   }));
   // black crossed bones on both doors and on the roof
