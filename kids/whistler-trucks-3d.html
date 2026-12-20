@@ -2049,8 +2049,31 @@ const clock = new THREE.Clock();
 const bakeOn = qs.get('nobake') !== '1', bakeKeep = r => trucks.includes(r) || r === arena || r === ovalSet || r === flipSet || r === stuntSet || r === pyroSet;
 function draw() { if (bakeOn) bakeFrame(scene, { keep: bakeKeep }); ren.render(scene, cam); }
 const bannerEl = document.getElementById('banner');   // it pops up when a trick lands: that's when the sidelines cheer
+// the game checks how well this phone keeps up and turns the picture down if it struggles (and remembers it for next time):
+// level 0 = everything maxed, 1 = a little less sharp + smaller shadows, 2 = no shadows, 3 = lowest sharpness, half the snow
+const QUAL = { lvl: 0, acc: 0, n: 0, good: 0 };
+try { QUAL.lvl = Math.min(3, Math.max(0, +localStorage.getItem('wmt_quality') || 0)); } catch (e) {}
+function applyQuality() {
+  const L = QUAL.lvl, dpr = Math.min(devicePixelRatio, 2);
+  ren.setPixelRatio(L === 0 ? dpr : L === 1 ? Math.min(dpr, 1.5) : L === 2 ? Math.min(dpr, 1.25) : 1);
+  const shadows = L < 2;
+  if (sun.castShadow !== shadows) { sun.castShadow = shadows; scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); }); }
+  sun.shadow.mapSize.set(L === 0 ? 2048 : 1024, L === 0 ? 2048 : 1024); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  if (snow) snow.pts.geometry.setDrawRange(0, L >= 3 ? 1500 : Infinity);
+  try { localStorage.setItem('wmt_quality', String(L)); } catch (e) {}
+}
+function watchQuality(rawDt) {
+  if (document.hidden || rawDt > .5) return;   // ignore the jump after switching apps
+  QUAL.acc += rawDt; QUAL.n++;
+  if (QUAL.acc < 3) return;
+  const fps = QUAL.n / QUAL.acc; QUAL.acc = 0; QUAL.n = 0;
+  if (fps < 42 && QUAL.lvl < 3) { QUAL.lvl++; QUAL.good = 0; applyQuality(); }
+  else if (fps > 58 && QUAL.lvl > 0 && ++QUAL.good >= 4) { QUAL.lvl--; QUAL.good = 0; applyQuality(); }   // smooth for a good while: try one step sharper
+}
+if (QUAL.lvl) applyQuality();
 function loop() {
-  const dt = Math.min(clock.getDelta(), .12), t = clock.elapsedTime;
+  const raw = clock.getDelta(), dt = Math.min(raw, .12), t = clock.elapsedTime;
+  if (race) watchQuality(raw);
   arena.userData.update(t, cam);
   if (race) { raceStep(dt); if (mud) mud.update(dt); draw(); requestAnimationFrame(loop); return; }
   if (stunt) { (stunt.kind === 'crush' ? crushStep : stunt.kind === 'flip' ? flipStep : stuntStep)(dt); smoke.update(dt, current, 24); if (buddy && smoke2) smoke2.update(dt, buddy, 24); sides.update(dt, current.position, bannerEl.classList.contains('show')); draw(); requestAnimationFrame(loop); return; }
