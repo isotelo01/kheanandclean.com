@@ -122,6 +122,18 @@ body.seam .fw.wdg,body.seam .fw .wdg,body.seam .fw.board{border-radius:6px;borde
 #dgT td.b{color:#93c5fd}#dgT td.o{color:rgba(255,255,255,.25)}#dgT td.now{outline:1px solid var(--gold)}
 .scM{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}.scM[hidden]{display:none}
 .scM .sm-in{background:#0b1220;border:1px solid var(--gold);border-radius:14px;padding:14px 16px;max-width:620px;width:100%}.scM .sm-h{display:flex;align-items:center;margin-bottom:8px}.scM .sm-h b{flex:1;color:var(--gold);font-size:18px}.scM .x{background:none;border:0;color:rgba(255,255,255,.7);font-size:26px;cursor:pointer}
+/* Player pop-up (search a player): one big box with everything for that player. */
+#ppModal{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:45;display:flex;align-items:center;justify-content:center;padding:16px}#ppModal[hidden]{display:none}
+#ppModal .pp-in{background:#0b1220;border:1px solid var(--gold);border-radius:14px;padding:16px 18px;max-width:860px;width:100%;max-height:92vh;overflow:auto}
+#ppModal .sm-h{display:flex;align-items:center;margin-bottom:6px}#ppModal .sm-h b{flex:1;color:var(--gold);font-size:22px}#ppModal .x{background:none;border:0;color:rgba(255,255,255,.7);font-size:28px;line-height:1;cursor:pointer}
+.ppIds{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;color:rgba(255,255,255,.75);margin-bottom:10px}.ppIds b{color:#fff}
+.ppGrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ppSec{border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.ppSec h4{margin:0;color:var(--gold);font-size:15px;display:flex;align-items:center;gap:8px}.ppSec h4 span{margin-left:auto;color:#fff;font-size:15px}
+.ppBtns{display:flex;gap:6px;flex-wrap:wrap}
+.ppLog{font-size:12px;color:rgba(255,255,255,.65);max-height:90px;overflow:auto}
+.ppSug{background:rgba(227,182,74,.12);border:1px solid var(--gold);border-radius:10px;padding:6px 10px;font-size:14px}
+#ppSlot #plinBox{margin-top:12px}
 #wModal{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}#wModal[hidden]{display:none}
 #wModal .sm-in{background:#0b1220;border:1px solid var(--gold);border-radius:14px;padding:14px 16px;max-width:560px;width:100%;max-height:90vh;overflow:auto}
 #wModal .sm-h{display:flex;align-items:center;margin-bottom:8px}#wModal .sm-h b{flex:1;color:var(--gold);font-size:18px}#wModal .x{background:none;border:0;color:rgba(255,255,255,.7);font-size:26px;line-height:1;cursor:pointer}
@@ -303,7 +315,7 @@ html.phone body{padding-left:max(56px,env(safe-area-inset-left));padding-right:m
       <div id="npMsg" style="font-size:13px;min-height:1em"></div>
       <div style="display:flex;justify-content:space-between;gap:6px"><button class="btn ghost sm" id="npClose">Close</button><button class="btn sm ok" id="npSave">Create player</button></div>
     </div></div>
-    <div style="position:relative"><input id="prSearch" type="search" placeholder="Search all players: name, phone or card #" autocomplete="off" style="padding:8px 10px;font-size:14px;width:100%;box-sizing:border-box;margin-top:4px"><div id="prDrop" hidden></div></div>
+    <div style="position:relative"><input id="prSearch" type="search" placeholder="Search players: name, phone, Casino ID or Player ID" autocomplete="off" style="padding:8px 10px;font-size:14px;width:100%;box-sizing:border-box;margin-top:4px"><div id="prDrop" hidden></div></div>
     <div id="plinBox" hidden style="border:1px solid var(--gold);border-radius:10px;padding:8px 10px;display:grid;gap:6px"></div>   <!-- Log player in: table, then seat -->
     <div id="prList"></div>
   </div>
@@ -323,7 +335,8 @@ import { startSim } from "./pt-sim.js";
 import { watchNums, keyOfNum } from "./pt-nums.js";   // casino numbers (1001...) next to the universal number
 import { askDesc } from "./pt-desc.js";   // the describe-a-player form (hair, height, clothes...)
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";
-import { gameDay, cashDocName, cashTotals, usd } from "./pt-cash.js";   // MTL / SAR widget   // Floor Alerts: the red count on the Alerts button
+import { gameDay, cashDocName, cashTotals, usd, newId, parseAmount, cashLevel, cashSettings, LEVEL_TEXT, LEVEL_COLOR } from "./pt-cash.js";
+import { askPin, floorApproved, signedIn } from "./pt-pin.js";   // floor PIN: adding time to a player, MTL / SAR   // MTL / SAR widget   // Floor Alerts: the red count on the Alerts button
 import { pg, setPg, pgName, pgAll, stakesFor, TABLE_GAMES, tableGames, mountPgMenu } from "./pg-menu.js";   // the Games menu (poker and table games)
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 const BASE_W = 1600;   // big-screen layout width: a smaller screen shrinks the whole page, same proportions
@@ -999,19 +1012,20 @@ onSnapshot(doc(db, "playerTracker", "security"), s => { secBans = s.exists() ? s
 function banOf(c, n) { const now = Date.now(), nm = String(n || "").toLowerCase();
   return Object.entries(secBans).map(([k, v]) => k.startsWith("b_") && v && !v.lifted && (!v.until || v.until > now) && ((c && v.c === c) || (!v.c && nm && v.n.toLowerCase() === nm)) ? v : null).find(Boolean) || null; }
 function drawPlin() {
-  const B = $("plinBox"); if (!plinFor) { B.hidden = true; B.innerHTML = ""; return; }
+  const B = $("plinBox"); if (!plinFor || plinStep === "none") { B.hidden = true; B.innerHTML = ""; return; }   // "none": player pop-up open, nothing picked yet
   const bn = banOf(plinFor, pName());
   const head = t => (bn ? `<div style="background:#f87171;color:#000;border-radius:8px;padding:6px 10px;font-weight:700;margin-bottom:6px">&#9888; BANNED${bn.until ? " until " + new Date(bn.until).toLocaleDateString() : ""}${bn.why ? ": " + esc(bn.why) : ""}</div>` : "") + `<div style="display:flex;align-items:center;gap:8px"><b style="flex:1">${t}</b><button class="btn ghost sm" type="button" id="plinX">&times;</button></div>`;
   if (plinStep === "choose") { B.innerHTML = head(esc(pName())) + `<div style="display:flex;gap:8px"><button class="btn sm ok" type="button" data-pstep="tg" style="flex:1">Table games</button><button class="btn sm" type="button" data-pstep="poker" style="flex:1">Wait list</button></div>`; B.hidden = false; return; }
   if (plinStep === "wait") { B.innerHTML = head("Wait list: " + esc(pName())) + `<div style="display:flex;gap:8px"><button class="btn sm" type="button" data-pstep="poker" style="flex:1">Poker</button><button class="btn sm" type="button" data-pstep="tg" style="flex:1">Table games</button></div>`; B.hidden = false; return; }
-  if (plinStep === "tg") { const TG = allTables().filter(n => tables[n] && tables[n].open && !isPokerT(n));
-    B.innerHTML = head("Table games: " + esc(pName())) + (TG.length ? `<div style="display:grid;gap:6px">${TG.map(n => { const open = seatsOf(n).filter(st => !whoAt(n, st)).length;
-      return `<button class="btn sm ghost" type="button" data-ptg="${esc(n)}" style="text-align:left;display:flex;justify-content:space-between"><span>${esc(tLbl(n))} &middot; ${esc(tblName(n))}</span><span>${open} open</span></button>`; }).join("")}</div>` : `<div class="empty">No table games are open.</div>`); B.hidden = false; return; }
+  if (plinStep === "tg" || plinStep === "all") { const TG = allTables().filter(n => tables[n] && tables[n].open && (plinStep === "all" || !isPokerT(n)));   // "all": every open table, poker too (player pop-up)
+    B.innerHTML = head((plinStep === "all" ? "Seat: " : "Table games: ") + esc(pName())) + (TG.length ? `<div style="display:grid;gap:6px">${TG.map(n => { const open = seatsOf(n).filter(st => !whoAt(n, st)).length;
+      return `<button class="btn sm ghost" type="button" data-ptg="${esc(n)}" style="text-align:left;display:flex;justify-content:space-between"><span>${esc(tLbl(n))} &middot; ${esc(tblName(n))}</span><span>${open} open</span></button>`; }).join("")}</div>` : `<div class="empty">No ${plinStep === "all" ? "tables" : "table games"} are open.</div>`); B.hidden = false; return; }
   if (plinStep === "seat" && plinT0) {   // the table's seats as buttons: tap an open one to put them there
     const n = plinT0, gAt = st => Object.values(guests).find(g => g && !g.end && +g.t === +n && +g.s === +st);
     B.innerHTML = head(esc(pName()) + " &rarr; " + esc(tLbl(n))) + `<div class="sgrid" style="margin:4px 0 0">${seatsOf(n).map(st => { const c = whoAt(n, st), g = gAt(st), who = c ? nameOf(c).split(" ")[0] : g ? (g.n || "Guest").split(" ")[0] : "";
-      return who ? `<button type="button" disabled>${st}<span>${esc(who)}</span></button>` : `<button type="button" data-pseat="${esc(st)}" data-t="${esc(n)}">${st}<span>open</span></button>`; }).join("")}</div>`
-      + `<button class="btn ghost sm" type="button" data-pstep="tg" style="margin-top:6px">&lsaquo; Other tables</button>`;
+      return c && !plinNew ? `<button type="button" data-pseat="${esc(st)}" data-t="${esc(n)}" data-taken="${esc(nameOf(c))}" title="Force: ${esc(nameOf(c))} is logged out and this player gets the seat" style="opacity:.6">${st}<span>${esc(who)} &middot; force</span></button>`   // taken by a player: tap to force the seat (asks first)
+        : who ? `<button type="button" disabled>${st}<span>${esc(who)}</span></button>` : `<button type="button" data-pseat="${esc(st)}" data-t="${esc(n)}">${st}<span>open</span></button>`; }).join("")}</div>`
+      + `<button class="btn ghost sm" type="button" data-pstep="${ppFor ? "all" : "tg"}" style="margin-top:6px">&lsaquo; Other tables</button>`;
     B.hidden = false; return; }
   const T = allTables().filter(n => tables[n] && tables[n].open), tSel = B.querySelector("#plinT"), cur = tSel ? tSel.value : (plinT0 && T.includes(plinT0) ? plinT0 : T[0] || "");
   const seatOpts = n => seatsOf(n).map(s => { const c = whoAt(n, s); return `<option value="${s}"${c ? ` data-taken="${esc(nameOf(c))}" style="color:#6b7280"` : ""}>Seat ${s}${c ? " (taken: " + esc(nameOf(c).split(" ")[0]) + ")" : ""}</option>`; }).join("");
@@ -1022,8 +1036,9 @@ function drawPlin() {
   B.hidden = false;
 }
 document.addEventListener("click", e => {
-  const b = e.target.closest("[data-plin]"); if (b) { plinFor = b.dataset.plin; plinNew = ""; plinStep = "login"; plinT0 = ""; drawPlin(); return; }
+  const b = e.target.closest("[data-plin]"); if (b) { ppOpen(b.dataset.plin); return; }   // the player pop-up
   const ps = e.target.closest("[data-pstep]");
+  if (ps && !plinFor && ppFor) { plinFor = ppFor; plinNew = ppGuest; }   // player pop-up: Seat / Wait list again after closing the picker
   if (ps && plinFor) { const st = ps.dataset.pstep;
     if (st === "poker") { const nm = plinNew || nameOf(plinFor); plinFor = null; drawPlin(); $("wModal").hidden = false; $("wName").value = nm; $("wName").dispatchEvent(new Event("input")); return; }   // the wait list window, name filled in: tap the poker lists
     plinStep = st; plinT0 = ""; drawPlin(); return; }
@@ -1031,13 +1046,13 @@ document.addEventListener("click", e => {
   if (e.target.id === "plinX") { plinFor = null; drawPlin(); return; }
   const sb = e.target.closest("[data-pseat]");
   if ((e.target.id !== "plinGo" && !sb) || !plinFor) return;
-  const n = sb ? sb.dataset.t : $("plinT").value, opt = sb ? null : $("plinS").selectedOptions[0], s = sb ? +sb.dataset.pseat : +$("plinS").value;
+  const n = sb ? sb.dataset.t : $("plinT").value, opt = sb ? (sb.dataset.taken ? { dataset: { taken: sb.dataset.taken } } : null) : $("plinS").selectedOptions[0], s = sb ? +sb.dataset.pseat : +$("plinS").value;   // a taken seat button: force (same as picking a taken seat)
   const c = plinFor;
   if (plinNew) {   // a typed name that isn't a player: seated as a guest (no player file), like a dealer seating a guest
     if ((opt && opt.dataset.taken) || Object.values(guests).some(g => g && !g.end && +g.t === +n && +g.s === s)) { alert("Seat " + s + " is taken. Pick an open seat for a guest."); return; }
     const gid = "g" + Date.now(), g = { t: +n, s, chair: +n === 1 ? s : +n * 100 + s, start: Date.now(), end: null, to: null, n: plinNew };   // n: the guest's name (shows on Dealer Control)
     guests[gid] = g; setDoc(doc(db, "playerTracker", "guests"), { [gid]: g }, { merge: true }).catch(fail); logEvent(gid, "Guest " + plinNew + " seated by the floor: table " + n + " seat " + s);
-    plinFor = null; plinNew = ""; drawPlin(); $("prSearch").value = ""; draw(); return; }
+    plinFor = null; plinNew = ""; drawPlin(); $("prSearch").value = ""; draw(); ppClose(); return; }
   if (opt && opt.dataset.taken && !confirm("Are you sure? Seat " + s + " is taken by " + opt.dataset.taken + ". They'll be logged out and " + nameOf(c) + " gets the seat.")) return;
   const old = opt && opt.dataset.taken ? whoAt(n, s) : null;
   if (old && old !== c) {   // override: the player in that seat is logged out (their time so far is kept)
@@ -1049,11 +1064,11 @@ document.addEventListener("click", e => {
   state[c] = { ...p, status: "seated", seat: s, table: +n, since: clockStart(tables, +n), waitAt: null, breakAt: null, page: null, sim: null };
   setDoc(REF, { [c]: state[c] }, { merge: true }).catch(fail);
   logEvent(c, "Logged in by the floor: table " + n + " seat " + s + (opt && opt.dataset.taken ? " (override: seat was taken)" : ""));
-  plinFor = null; drawPlin(); $("prSearch").value = ""; draw();
+  plinFor = null; drawPlin(); $("prSearch").value = ""; draw(); if (ppFor) drawPP();   // player pop-up: shows them seated
 });
 document.addEventListener("change", e => { if (e.target.id === "plinT") drawPlin(); });
 document.addEventListener("pointerdown", e => {   // click anywhere else: the pick-a-player box closes
-  if (!plinFor || e.target.closest("#plinBox,#prSearch,#prDrop,[data-plin],#wModal")) return; plinFor = null; plinNew = ""; drawPlin(); });
+  if (!plinFor || e.target.closest("#plinBox,#prSearch,#prDrop,[data-plin],#wModal,#ppModal")) return; plinFor = null; plinNew = ""; drawPlin(); });
 $("prSearch").addEventListener("input", drawPromos);
 /* Search drop-down: all players (name, phone or card #), narrowing with every letter. Tap one: a player who's in shows on
    their own; one who isn't gets Log player in. */
@@ -1073,13 +1088,10 @@ $("prSearch").addEventListener("focus", drawDrop);
 $("prSearch").addEventListener("keydown", e => { if (e.key !== "Enter") return; e.preventDefault();   // Enter: the top match; a name that isn't a player yet still gets Log in / Wait list
   const b = $("prDrop").querySelector("[data-drop]"); if (b && !$("prDrop").hidden) { b.click(); return; }
   const nm = $("prSearch").value.trim().replace(/\s+/g, " "); if (!nm || /^[\d\s()+-]+$/.test(nm)) return;   // a phone or card # that matched nobody: nothing to add
-  $("prDrop").hidden = true; $("prSearch").value = ""; plinFor = "new"; plinNew = nm.replace(/\b\w/g, ch => ch.toUpperCase()); plinStep = "choose"; plinT0 = ""; drawPlin(); drawPromos(); });
+  $("prDrop").hidden = true; $("prSearch").value = ""; drawPromos(); ppOpen("new", nm.replace(/\b\w/g, ch => ch.toUpperCase())); });   // a guest: the pop-up (seat or wait list)
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-drop]");
-  if (b) { const c = b.dataset.drop; $("prDrop").hidden = true;
-    if (state[c] && (state[c].status === "seated" || state[c].status === "break")) { $("prSearch").value = nameOf(c); drawPromos(); }
-    else { $("prSearch").value = ""; plinFor = c; plinNew = ""; plinStep = "choose"; plinT0 = ""; drawPlin(); drawPromos(); }
-    return; }
+  if (b) { const c = b.dataset.drop; $("prDrop").hidden = true; $("prSearch").value = ""; drawPromos(); ppOpen(c); return; }   // the player pop-up
   if (!e.target.closest("#prSearch") && !e.target.closest("#prDrop")) $("prDrop").hidden = true;
 });
 /* Which tables are dropped down (kept across redraws). */
@@ -1089,6 +1101,100 @@ $("prList").addEventListener("toggle", e => { const d = e.target; if (!d.matches
 const AVAILREF = doc(db, "playerTracker", "promoAvail"), PROMREF = doc(db, "playerTracker", "promos");
 let avail = {}, promos = {};
 const fpOf = c => Object.values(avail).filter(a => a && a.card === c && promos[a.promo] && promos[a.promo].type === "freeplay").map(a => ({ name: promos[a.promo].name, amt: +promos[a.promo].amount || 0 }));
+
+/* ---- Player pop-up: pick a player from the search (or scan them) and everything for them is in one big box:
+   who they are (Casino ID, Player ID, phone), where they are, Seat (any open table; a taken seat can be forced),
+   Wait list, buy-ins (the floor logs them like the dealer does), time (adding time needs a floor PIN and says who
+   added it; too much or too many too fast is flagged for review on Floor Alerts), and promos: what they have waiting,
+   what they got today, and a suggestion. A typed name that isn't a player gets the guest version (seat or wait list). */
+const TADDREF = doc(db, "playerTracker", "timeAdds");   // { id: { c, n, ms, by, byName, at, flag } }
+let tAdds = {}; onSnapshot(TADDREF, s => { tAdds = s.exists() ? s.data() : {}; if (ppFor) drawPP(); }, () => {});
+let ppFor = null, ppGuest = "";
+const ppMs = c => { const p = state[c] || {}; return (+p.totalMs || 0) + (p.status === "seated" && p.since ? Date.now() - p.since : 0); };
+const hm = ms => { const m = Math.max(0, Math.round(ms / 60000)); return Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
+const ppS = () => cashSettings((mtlData && mtlData.S) || {});
+const ppBuys = c => (cashTotals((mtlData && mtlData.tx) || {})[c] || { in: 0, list: [] });
+function ppOpen(c, guestName) {
+  ppFor = c; ppGuest = guestName || "";
+  plinFor = c; plinNew = ppGuest; plinStep = "none"; plinT0 = ""; drawPlin();   // the seat picker lives inside the pop-up
+  $("ppSlot").appendChild($("plinBox")); $("ppModal").hidden = false; drawPP();
+}
+function ppClose() {
+  if (!ppFor) return; ppFor = null; ppGuest = ""; $("ppModal").hidden = true;
+  const home = document.querySelector('[data-w="promos"] #prList'); if (home) home.parentNode.insertBefore($("plinBox"), home);   // the seat picker goes back where it was
+  plinFor = null; plinNew = ""; drawPlin();
+}
+$("ppClose").onclick = ppClose;
+$("ppModal").addEventListener("pointerdown", e => { if (e.target === $("ppModal")) ppClose(); });
+function drawPP() {
+  const c = ppFor; if (!c) return;
+  const guest = !!ppGuest, st = guest ? {} : state[c] || {}, pr = profiles[c] || {};
+  $("ppName").textContent = guest ? ppGuest + " (guest)" : nameOf(c);
+  const ph = String(pr.phone || TEST_PHONES[c] || "").replace(/\D/g, ""), phF = ph.length === 10 ? "(" + ph.slice(0, 3) + ") " + ph.slice(3, 6) + "-" + ph.slice(6) : ph;
+  const where = st.status === "seated" ? "Seated: " + tLbl(st.table || 1) + " seat " + st.seat : st.status === "break" ? "On break (" + tLbl(st.table || 1) + " seat " + st.seat + ")" : "Not logged in";
+  const bn = banOf(guest ? null : c, guest ? ppGuest : nameOf(c));
+  let h = (bn ? `<div style="background:#f87171;color:#000;border-radius:8px;padding:6px 10px;font-weight:700;margin-bottom:8px">&#9888; BANNED${bn.until ? " until " + new Date(bn.until).toLocaleDateString() : ""}${bn.why ? ": " + esc(bn.why) : ""}</div>` : "")
+    + (guest ? `<div class="ppIds"><span>Not a saved player yet: seats as a guest</span></div>`
+      : `<div class="ppIds"><span>Casino ID <b>${esc(pNums[c] || "not set yet")}</b></span><span>Player ID <b>${esc(c)}</b></span>${phF ? `<span>Phone <b>${esc(phF)}</b></span>` : ""}<span><b>${esc(where)}</b></span><a href="./player-tracker.html?profile=${encodeURIComponent(c)}" target="_blank" style="color:var(--gold)">Profile &rsaquo;</a></div>`);
+  h += `<div class="ppBtns" style="margin-bottom:10px"><button class="btn" type="button" data-pstep="all">Seat</button><button class="btn ghost" type="button" data-pstep="poker">Wait list</button></div>`;
+  if (!guest) {
+    const S = ppS(), B = ppBuys(c), lv = cashLevel(B.in, S);
+    const buys = B.list.filter(([, t]) => t.k !== "out").slice(0, 6).map(([, t]) => `<div>${new Date(t.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} &middot; ${usd(t.a)} &middot; ${esc(t.by === "floor" ? "floor" + (t.who ? " (" + t.who + ")" : "") : t.by === "dealer" ? "dealer" + (t.tb ? " " + tLbl(t.tb) : "") : t.by || "")}${t.void ? " (void)" : ""}</div>`).join("");
+    const adds = Object.values(tAdds).filter(a => a && a.c === c).sort((a, b) => b.at - a.at).slice(0, 6);
+    const day0 = new Date(); day0.setHours(0, 0, 0, 0);
+    const today = Object.values(given).filter(v => v && v.at >= day0.getTime() && (v.card === c || (!v.card && String(v.name || "").toLowerCase() === nameOf(c).toLowerCase())));
+    const fp = fpOf(c), hrs = ppMs(c) / 3600000;
+    const sug = [];   // a nice thing to do for them, from what they've done today
+    if (hrs >= 3 && !today.some(v => /food|comp|meal/i.test(v.promoName || ""))) sug.push("Food comp: " + hm(ppMs(c)) + " played and no food comp yet today");
+    if (B.in >= 1000 && !today.some(v => /free ?play/i.test(v.promoName || "")) && !fp.length) sug.push("$25 free play: bought in " + usd(B.in) + " today");
+    if (hrs >= 6) sug.push("Thank them: " + hm(ppMs(c)) + " today, one of the long sessions");
+    h += `<div class="ppGrid">
+      <div class="ppSec"><h4>Buy-ins today <span style="color:${LEVEL_COLOR[lv]}">${usd(B.in)}${lv ? " &middot; " + LEVEL_TEXT[lv] : ""}</span></h4>
+        <div class="ppBtns">${[500, 1000, 2000, 3000, 4000, 5000].map(a => `<button class="btn sm ghost" type="button" data-ppbuy="${a}">${usd(a)}</button>`).join("")}</div>
+        <div class="ppBtns"><input id="ppAmt" inputmode="decimal" placeholder="Other amount" autocomplete="off" style="flex:1;min-width:0"><button class="btn sm" type="button" data-ppbuy="typed">Log buy-in</button></div>
+        <div class="ppLog">${buys || "No buy-ins yet today."}</div></div>
+      <div class="ppSec"><h4>Time <span>${hm(ppMs(c))}</span></h4>
+        <div class="ppBtns">${[15, 30, 60, 120].map(m => `<button class="btn sm ghost" type="button" data-ppadd="${m}">+${m < 60 ? m + "m" : m / 60 + "h"}</button>`).join("")}</div>
+        <div class="ppBtns"><input id="ppMin" inputmode="numeric" placeholder="Minutes" autocomplete="off" style="flex:1;min-width:0"><button class="btn sm" type="button" data-ppadd="typed">Add time</button></div>
+        <div class="hint" style="font-size:12px">Adding time needs a floor PIN. It shows who added it.</div>
+        <div class="ppLog">${adds.map(a => `<div${a.flag ? ' style="color:#f87171"' : ""}>${new Date(a.at).toLocaleString([], { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" })} &middot; +${hm(a.ms)} by ${esc(a.byName || a.by)}${a.flag ? " &middot; flagged: " + esc(a.flag) : ""}</div>`).join("") || "No time added by the floor."}</div></div>
+      <div class="ppSec" style="grid-column:1 / -1"><h4>Promotions <a href="./promotions.html" target="_blank" style="margin-left:auto;color:var(--gold);font-size:13px">Promotions page &rsaquo;</a></h4>
+        <div class="ppBtns">${fp.map(a => `<span class="pp fp">Free play${a.amt ? " " + money(a.amt) : ""} waiting</span>`).join("")}${today.map(v => `<span class="pp">${esc(v.promoName || "Promo")}${v.amount ? " " + money(+v.amount) : ""} today</span>`).join("")}${!fp.length && !today.length ? `<span class="hint">Nothing waiting or given today.</span>` : ""}</div>
+        ${sug.length ? sug.map(s => `<div class="ppSug">&#9733; ${esc(s)}</div>`).join("") : `<div class="hint" style="font-size:13px">No suggestion right now.</div>`}</div>
+    </div>`;
+  }
+  $("ppBody").innerHTML = h;
+}
+setInterval(() => { if (ppFor && !document.activeElement.closest("#ppModal input")) drawPP(); }, 30000);   // keep the time ticking
+document.addEventListener("click", async e => {
+  if (!ppFor || ppGuest) return;
+  const c = ppFor, bb = e.target.closest("[data-ppbuy]"), ab = e.target.closest("[data-ppadd]");
+  if (bb) {   // floor logs a buy-in: on the game day's cash record (Cage, MTL) and in the player's log
+    const a = bb.dataset.ppbuy === "typed" ? parseAmount($("ppAmt").value) : +bb.dataset.ppbuy; if (!a) { $("ppAmt").focus(); return; }
+    if (a > 10000 && !confirm("Log a " + usd(a) + " buy-in for " + nameOf(c) + "?")) return;
+    const S = ppS(), st = state[c] || {}, me = signedIn(), id = newId();
+    const t = { c, n: nameOf(c), k: "in", a, at: Date.now(), by: "floor" }; if (st.table) { t.tb = +st.table; t.sn = st.seat; } if (me) t.who = me.name;
+    if (mtlData) { mtlData.tx = { ...(mtlData.tx || {}), [id]: t }; }
+    setDoc(doc(db, "playerTracker", cashDocName(gameDay(Date.now(), S.dayStart))), { tx: { [id]: t } }, { merge: true }).catch(fail);
+    logEvent(c, "Bought in " + usd(a) + " (logged by the floor" + (me ? ": " + me.name : "") + ")");
+    drawPP(); drawMtl(); return;
+  }
+  if (ab) {   // add time: a floor PIN first; who added it is saved; too much or too fast gets flagged for review
+    const m = ab.dataset.ppadd === "typed" ? Math.round(+$("ppMin").value) : +ab.dataset.ppadd; if (!(m > 0) || m > 24 * 60) { $("ppMin").focus(); return; }
+    const ok = await askPin({ db, doc, getDoc }, "Add " + hm(m * 60000) + " to " + nameOf(c)); if (!ok) return;
+    const ms = m * 60000, now = Date.now(), p = state[c] || {};
+    state[c] = { ...p, totalMs: (+p.totalMs || 0) + ms }; setDoc(REF, { [c]: { totalMs: state[c].totalMs } }, { merge: true }).catch(fail);
+    const day0 = new Date(); day0.setHours(0, 0, 0, 0);
+    const mine15 = Object.values(tAdds).filter(a => a && a.by === ok.id && now - a.at < 15 * 60000).length + 1;
+    const pToday = Object.values(tAdds).filter(a => a && a.c === c && a.at >= day0.getTime()).reduce((t, a) => t + (+a.ms || 0), 0) + ms;
+    const flag = ms > 2 * 3600000 ? "over 2 hours at once" : mine15 >= 3 ? mine15 + " time adds in 15 minutes by " + ok.name : pToday > 3 * 3600000 ? hm(pToday) + " added to this player today" : "";
+    const id = "ta" + now.toString(36) + Math.random().toString(36).slice(2, 5), rec = { c, n: nameOf(c), ms, by: ok.id, byName: ok.name, at: now }; if (flag) rec.flag = flag;
+    tAdds[id] = rec; setDoc(TADDREF, { [id]: rec }, { merge: true }).catch(fail);
+    logEvent(c, "Time added: +" + hm(ms) + " by " + ok.name + " (floor PIN)" + (flag ? " - FLAGGED for review: " + flag : ""));
+    if (flag) setDoc(doc(db, "playerTracker", ALERTS_DOC), { ["rv_" + id]: { k: "review", c, n: nameOf(c), at: now, text: "Time added +" + hm(ms) + " by " + ok.name + ": " + flag } }, { merge: true }).catch(fail);
+    $("ppMin") && ($("ppMin").value = ""); drawPP(); draw();
+  }
+});
 
 /* ---- Seat: a player from a wait list (their game's open tables, tap a seat) or a dealer from the rotation (tap a table).
    Seating writes to playerTracker/poc like the Player Tracker does; the player comes off that list. ---- */
@@ -1148,9 +1254,7 @@ function scFound(raw) {
   const c = keyOfNum(pNums, t) || all.find(k => k.toLowerCase() === t.toLowerCase()) || (d.length >= 4 && all.find(k => k.replace(/\D/g, "") === d))
     || (d.length >= 7 && all.find(k => String((profiles[k] && profiles[k].phone) || TEST_PHONES[k] || "").replace(/\D/g, "").endsWith(d.slice(-10))));
   if (!c) { $("scMsg").textContent = "No player with card # " + t + ". Try again or search by name."; return false; }
-  scStop();
-  if (state[c] && (state[c].status === "seated" || state[c].status === "break")) { $("prSearch").value = nameOf(c); drawPromos(); }
-  else { plinFor = c; plinNew = ""; plinStep = "choose"; plinT0 = ""; drawPlin(); }
+  scStop(); ppOpen(c);   // the player pop-up
   return true;
 }
 $("scClose").onclick = scStop;
@@ -1321,6 +1425,10 @@ function drawMtl() {
   const d = mtlData; if (!d || !$("mtlList")) return;
   const S = d.S || {}, line = S.mtl || 3000, day = gameDay(Date.now(), S.dayStart), A = d.alerts || {};
   $("mtlLine").textContent = "buy-ins today over " + usd(line);
+  if (!floorApproved()) {   // MTL / SAR: a floor PIN first (good for 10 minutes on this screen)
+    $("sarOpen").hidden = true; $("sarBox").hidden = true; $("sarBox").style.display = "none";
+    $("mtlList").innerHTML = `<button class="btn sm" type="button" id="mtlUnlock" style="margin-top:6px">&#128274; Floor PIN to open</button>`; $("sarCount").innerHTML = ""; return; }
+  $("sarOpen").hidden = false;
   const rows = Object.values(cashTotals(d.tx)).filter(p => p.in >= line).sort((a, b) => b.in - a.in);
   if (document.activeElement && document.activeElement.closest && document.activeElement.closest("#mtlList")) return;   // don't redraw while a description is being typed
   $("mtlList").innerHTML = rows.length ? rows.map(p => {
@@ -1348,6 +1456,8 @@ document.addEventListener("click", e => {
   setDoc(doc(db, "playerTracker", ALERTS_DOC), { ["desc_" + key]: { d: t.slice(0, 500), by, at: now, c: i.dataset.c, n: "Guest" }, ["ack_" + key]: now }, { merge: true })
     .then(() => { i.blur(); }, () => { b.disabled = false; alert("Couldn't save. Check the connection."); });
 });
+document.addEventListener("click", async e => { if (e.target.id !== "mtlUnlock") return; if (await askPin({ db, doc, getDoc }, "Open MTL / SAR")) drawMtl(); });
+setInterval(() => { if (mtlData && !floorApproved() && !$("sarOpen").hidden) drawMtl(); }, 30000);   // the 10 minutes are up: lock it again
 $("sarOpen").onclick = () => { $("sarBox").hidden = !$("sarBox").hidden; $("sarBox").style.display = $("sarBox").hidden ? "none" : "flex"; $("sarW").value = localStorage.getItem("ptFloorName") || ""; if (!$("sarBox").hidden) $("sarP").focus(); };
 $("sarCancel").onclick = () => { $("sarBox").hidden = true; $("sarBox").style.display = "none"; };
 $("sarSave").onclick = () => {
@@ -1637,6 +1747,8 @@ onAuthStateChanged(getAuth(app), u => {
 <!-- Scan a player's card or the QR code on their phone (camera button on Active players) -->
 <div id="scModal" class="scM" hidden><div class="sm-in"><div class="sm-h"><b>Scan player's card</b><button class="x" id="scClose" type="button" aria-label="Close">&times;</button></div>
   <video id="scVid" playsinline muted style="width:100%;max-height:60vh;object-fit:cover;border-radius:10px;background:#000"></video><div class="hint" id="scMsg" style="margin-top:6px">Hold the player's card barcode or their phone's QR code up to the camera.</div></div></div>
+<!-- Player pop-up: everything for one player from the search (seat, force a seat, wait list, buy-ins, time, promos). -->
+<div id="ppModal" hidden><div class="pp-in"><div class="sm-h"><b id="ppName"></b><button class="x" id="ppClose" type="button" aria-label="Close">&times;</button></div><div id="ppBody"></div><div id="ppSlot"></div></div></div>
 <div id="wModal" hidden><div class="sm-in"><div class="sm-h"><b>Add to wait list</b><button class="x" id="wClose" type="button" aria-label="Close">&times;</button></div><div id="wSlot"></div></div></div>
 <div id="seatModal" hidden><div class="sm-in"><div class="sm-h"><b id="smTitle"></b><button class="x" id="smClose" aria-label="Close">&times;</button></div><div id="smBody"></div></div></div>
 <script src="pt-logo.js"></script>

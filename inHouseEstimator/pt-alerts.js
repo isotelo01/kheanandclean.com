@@ -35,6 +35,10 @@ export function buildAlerts({ alerts = {}, tx = {}, given = {}, calls = {}, fill
     out.push({ key: id, kind: "dispute", c: a.c, n: a.n || nameOf(a.c), at: a.at || 0,
       text: "Disputes their hours" + (a.hrs ? " (showing " + a.hrs + ")" : "") });
   }
+  for (const [id, a] of Object.entries(alerts)) {   // time added to a player that looks off (too much, or too many too fast): a manager reviews it
+    if (!a || a.k !== "review" || acked(id)) continue;
+    out.push({ key: id, kind: "review", c: a.c, n: a.n || nameOf(a.c), at: a.at || 0, text: a.text || "Time added: review" });
+  }
   for (const p of Object.values(cashTotals(tx))) {
     const key = "b_" + day + "_" + p.c;
     const guest = /^guest_/.test(p.c || ""), line = guest ? Math.min(S.mtl, S.guestDesc) : S.mtl;   // guests: description needed at the floor's guest line
