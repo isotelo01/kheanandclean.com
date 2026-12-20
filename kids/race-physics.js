@@ -145,12 +145,13 @@ export function createPhysicsRace(opts) {
           T.quaternion.setFromEuler(T.rotation); t.body.setNextKinematicRotation({ x: T.quaternion.x, y: T.quaternion.y, z: T.quaternion.z, w: T.quaternion.w });
           return;
         }
-        if (t.heave) return; t.fwd = drive(t, dt, h);
+        if (t.heave) return; t.driving = true;
       });
-      const n = Math.max(1, Math.min(4, Math.round(dt / world.timestep)));
+      const n = Math.max(1, Math.min(8, Math.round(dt / world.timestep)));   // keeps up even on a phone running at 15 frames a second
       for (let k = 0; k < n; k++) {
-        trucks.forEach(t => { if (!t.kin && !t.heave) t.v.updateVehicle(world.timestep); });
+        trucks.forEach(t => { if (!t.kin && !t.heave) { t.fwd = drive(t, world.timestep, h); t.v.updateVehicle(world.timestep); } });   // the drivers react every physics step, not just every frame (slow phones drive as well as fast ones)
         world.step(events);
+        trucks.forEach(t => { if (!t.kin && !t.heave) launch(t); });
         events.drainContactForceEvents(e => {
           const a = byCol.get(e.collider1()), b = byCol.get(e.collider2()), f = e.totalForceMagnitude();
           [[a, b], [b, a]].forEach(([x, y]) => {
@@ -175,6 +176,9 @@ export function createPhysicsRace(opts) {
         const p = b.translation(), q = b.rotation(), lv = b.linvel();
         r.truck.position.set(p.x, p.y, p.z); r.truck.quaternion.set(q.x, q.y, q.z, q.w);
         const pr = progress(t); r.s = pr.s; r.lat = pr.lat; r.v = Math.max(0, t.fwd || 0); r.y = p.y;
+        const sm = ((h.s0 + r.s) % OV.P + OV.P) % OV.P;
+        // nosed up against a bus anyway (came off the jump slow): climb it
+        if (sm > OV.RAMP_S1 + 1 && sm < OV.RAMP_S1 + 9 && r.v < 4 && p.y < 1 && !t.heave && h.going) { const bus = props.find(pp => pp.kind === 'bus' && !pp.crushed); climbBus(bus || props.find(pp => pp.kind === 'bus'), t, h); }
         let touching = 0; for (let i = 0; i < 4; i++) if (t.v.wheelIsInContact(i)) touching++;
         const air = touching === 0; r.air = air && p.y > .4;
         if (air) t.airT += dt;
@@ -218,6 +222,17 @@ export function createPhysicsRace(opts) {
     world.removeCollider(p.col, false);
     p.col = world.createCollider(R.ColliderDesc.cuboid(p.hx, ny, p.hz).setTranslation(p.off.x, ny, p.off.z).setDensity(p.kind === 'bus' ? 1.2 : .25).setFriction(.8), p.body);
     if (h.onCrush) h.onCrush(p.m, p.kind);
+  }
+  // off the end of a jump: a real launch (like the old game: enough to clear the buses after the back-straight jump). Checked every physics step.
+  function launch(t) {
+    const b = t.body, p = b.translation(), o = ovalProject(OV, p.x, p.z), sm = o.s, r = t.r;
+    if (t.prevSm !== undefined && p.y > .3) [[OV.RAMP_S1, 12, 6.5], [OV.FR_S1, 12, 5.5]].forEach(([s1, vMin, vy]) => {
+      if (t.prevSm < s1 && sm >= s1 && sm < s1 + 3 && (t.fwd || 0) > 5) {
+        const yaw = yawOf(b.rotation()), lv = b.linvel(), vf = Math.max(vMin, t.fwd) * (r.lift || 1) ** .5;
+        b.setLinvel({ x: Math.cos(yaw) * vf, y: Math.max(lv.y, vy * (r.lift || 1)), z: -Math.sin(yaw) * vf }, true);
+      }
+    });
+    t.prevSm = sm;
   }
   // nose into the side of a bus: like the real ones, the driver floors it and the truck climbs up and over
   function climbBus(p, t, h) {
