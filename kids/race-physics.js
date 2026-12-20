@@ -1,0 +1,235 @@
+// Real physics for the race (Rapier). The trucks are actual vehicles now: a heavy body on four sprung wheels,
+// driven by a little AI driver that steers around the oval, throttles, brakes and hits the nitro. Everything they
+// touch is solid: the track walls, the ramps, the cars (which get shoved and crushed) and the school buses (heavy,
+// they rock and slide). Crashes, rollovers and the driver heaving the truck back onto its wheels all come from the
+// physics instead of being animated.
+//
+// The game (whistler-trucks-3d.html) still runs everything around it: the countdown, the race plan that keeps
+// races close, nitro and the kids' tap boost, damage (wheels popping, T-Bone's tree), the finish, the winner's
+// donuts and the camera. This file only moves things.
+import RAPIER from "rapier";
+
+let ready = null;
+export function loadPhysics() { return ready || (ready = RAPIER.init().then(() => RAPIER)); }
+
+// distance around the track (s) and lane (lat, + = outside) for any spot in the arena: the reverse of ovalAt
+export function ovalProject(OV, x, z) {
+  const { SL, R } = OV, h = SL / 2, arc = Math.PI * R;
+  if (x >= -h && x <= h) {
+    if (z >= 0) return { s: x + h, lat: z - R };
+    return { s: SL + arc + (h - x), lat: -z - R };
+  }
+  if (x > h) { const th = Math.atan2(x - h, z); return { s: SL + Math.max(0, Math.min(Math.PI, th)) * R, lat: Math.hypot(x - h, z) - R }; }
+  let th = Math.atan2(x + h, z); if (th <= 0) th += 2 * Math.PI;
+  return { s: 2 * SL + arc + Math.max(0, Math.min(Math.PI, th - Math.PI)) * R, lat: Math.hypot(x + h, z) - R };
+}
+
+const TUNE = {
+  G: 20, MASS: 6, COM_Y: .75,                           // a low center of mass: they lean and bounce, but don't roll over in every turn
+  REST: .75, K: 26, DAMP_C: 3.2, DAMP_R: 4.2, TRAVEL: .6, // springs: sag about .2 at rest, soak up landings
+  SLIP: 4, SIDE: 2.4,                                 // tire grip
+  ENGINE: 30, BRAKE: 1.2, STEER: .55,                   // per wheel (all four drive); max steer angle
+  CHASSIS: [2.05, .5, 1.05], CHASSIS_Y: 2.05,           // half sizes of the body box, and how high its middle sits
+};
+
+export function createPhysicsRace(opts) {
+  const { THREE, OV, ovalAt, racers, cars, buses, tireR } = opts;
+  const R = RAPIER, world = new R.World({ x: 0, y: -TUNE.G, z: 0 });
+  world.timestep = 1 / 60;
+  const events = new R.EventQueue(true);
+  const fixed = (desc, col) => world.createCollider(col, world.createRigidBody(desc));
+  const yawQ = yaw => { const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw); return { x: q.x, y: q.y, z: q.z, w: q.w }; };
+
+  // ground and the walls along both edges of the track (invisible: the dirt banks and the arena wall are already drawn)
+  fixed(R.RigidBodyDesc.fixed().setTranslation(0, -.5, 0), R.ColliderDesc.cuboid(90, .5, 90).setFriction(1.1));
+  const step = 2.2;
+  [-(OV.W / 2 + .5), OV.W / 2 + .5].forEach(lat => {
+    for (let s = 0; s < OV.P; s += step) {
+      const a = ovalAt(s, lat), b = ovalAt(s + step, lat), mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, len = Math.hypot(b.x - a.x, b.z - a.z);
+      fixed(R.RigidBodyDesc.fixed().setTranslation(mx, 1, mz).setRotation(yawQ(Math.atan2(-(b.z - a.z), b.x - a.x))), R.ColliderDesc.cuboid(len / 2 + .15, 1.4, .3).setFriction(.3).setRestitution(.2));
+    }
+  });
+  // the two jumps: wedges the full width of the track
+  const wedge = (s0, s1, H) => {
+    const pts = [];
+    [[s0, 0], [s1, 0], [s1, H]].forEach(([s, y]) => [-OV.W / 2, OV.W / 2].forEach(lat => { const p = ovalAt(s, lat); pts.push(p.x, y, p.z); }));
+    fixed(R.RigidBodyDesc.fixed(), R.ColliderDesc.convexHull(new Float32Array(pts)).setFriction(1));
+  };
+  wedge(OV.FR_S0, OV.FR_S1, OV.FR_H); wedge(OV.RAMP_S0, OV.RAMP_S1, OV.RAMP_H);
+
+  // cars and buses: real boxes the size of the models
+  const box = new THREE.Box3(), props = [];
+  const addProp = (m, density, kind) => {
+    const q = m.quaternion.clone(); m.quaternion.identity(); m.updateMatrixWorld(true); box.setFromObject(m); m.quaternion.copy(q); m.updateMatrixWorld(true);
+    const hx = (box.max.x - box.min.x) / 2, hz = (box.max.z - box.min.z) / 2, hy = kind === 'car' ? Math.min(.32, (box.max.y - box.min.y) / 2) : (box.max.y - box.min.y) / 2;   // cars: a low box the monster tires can climb (they get flattened anyway)
+    const off = new THREE.Vector3((box.max.x + box.min.x) / 2 - m.position.x, hy, (box.max.z + box.min.z) / 2 - m.position.z);
+    const body = world.createRigidBody((kind === 'bus' ? R.RigidBodyDesc.fixed() : R.RigidBodyDesc.dynamic()).setTranslation(m.position.x, m.position.y, m.position.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setLinearDamping(.6).setAngularDamping(.8));
+    const col = world.createCollider(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(off.x, off.y, off.z).setDensity(density).setFriction(.8).setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(40), body);
+    const p = { m, body, col, kind, hx, hy, hz, off, crushed: false }; props.push(p); return p;
+  };
+  cars.forEach(c => addProp(c, .25, 'car'));
+  buses.forEach(b => addProp(b, 1.2, 'bus'));
+
+  // the trucks: a heavy body box on four raycast wheels (all-wheel drive, all-wheel steer like a real monster truck)
+  const trucks = racers.map(r => {
+    const T = r.truck; T.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(T.matrixWorld).invert(), wl = T.userData.wheels.map(w => w.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv));
+    const q = T.quaternion;
+    const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(T.position.x, T.position.y + .05, T.position.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
+      .setLinearDamping(.05).setAngularDamping(.6).setCcdEnabled(true));
+    const C = TUNE.CHASSIS, mass = TUNE.MASS * (r.heavy ? 1.6 : 1);
+    const col = world.createCollider(R.ColliderDesc.cuboid(C[0], C[1], C[2]).setTranslation(0, TUNE.CHASSIS_Y, 0).setMass(mass * .3).setFriction(.4).setRestitution(.25)
+      .setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(25), body);
+    // tires are solid too (a ball at each wheel, slightly smaller than the tire) so trucks bump wheel to wheel and land on cars
+    const balls = wl.map(p => world.createCollider(R.ColliderDesc.ball(tireR * .8).setTranslation(p.x, TUNE.REST + tireR * .2, p.z).setMass(.01).setFriction(.2).setRestitution(.1)
+      .setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(25), body));
+    const m7 = mass * .7; body.setAdditionalMassProperties(m7, { x: 0, y: TUNE.COM_Y, z: 0 }, { x: m7 * .6, y: m7 * 1.8, z: m7 * 1.5 }, { x: 0, y: 0, z: 0, w: 1 }, true);   // most of the weight sits low (engine, axles)
+    const v = world.createVehicleController(body);
+    v.indexUpAxis = 1; v.setIndexForwardAxis = 0;
+    wl.forEach((p, i) => {
+      v.addWheel({ x: p.x, y: tireR + TUNE.REST - .2, z: p.z }, { x: 0, y: -1, z: 0 }, { x: 0, y: 0, z: -1 }, TUNE.REST, tireR);
+      v.setWheelSuspensionStiffness(i, TUNE.K); v.setWheelSuspensionCompression(i, TUNE.DAMP_C); v.setWheelSuspensionRelaxation(i, TUNE.DAMP_R);
+      v.setWheelMaxSuspensionTravel(i, TUNE.TRAVEL); v.setWheelFrictionSlip(i, TUNE.SLIP); v.setWheelSideFrictionStiffness(i, TUNE.SIDE);
+    });
+    const front = wl.map(p => p.x > 0);
+    return { r, body, col, balls, v, front, wl, raw: null, airT: 0, upsideT: 0, lastVy: 0, comp: [0, 0], kin: false, bestS: -1e9, bestT: 0 };
+  });
+  const byCol = new Map(); trucks.forEach(t => { byCol.set(t.col.handle, t); t.balls.forEach(c => byCol.set(c.handle, t)); }); props.forEach(p => byCol.set(p.col.handle, p));
+
+  const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _f = new THREE.Vector3();
+  const yawOf = q => { _f.set(1, 0, 0).applyQuaternion(_q.set(q.x, q.y, q.z, q.w)); return Math.atan2(-_f.z, _f.x); };
+  const upY = q => _v.set(0, 1, 0).applyQuaternion(_q.set(q.x, q.y, q.z, q.w)).y;
+
+  // how far each truck has gone around the track (keeps counting laps)
+  function progress(t) {
+    const p = t.body.translation(), o = ovalProject(OV, p.x, p.z);
+    if (t.raw === null) { t.raw = o.s; t.sAt = t.r.s; }
+    let d = o.s - t.raw; d -= Math.round(d / OV.P) * OV.P; t.raw = o.s;
+    return { s: t.sAt += d, lat: o.lat };
+  }
+
+  // drive: vDes from the game's race plan; steer for a spot ahead in the truck's own lane
+  function drive(t, dt, h) {
+    const { r } = t, b = t.body, q = b.rotation(), lv = b.linvel(), yaw = yawOf(q);
+    const fwd = Math.cos(yaw) * lv.x - Math.sin(yaw) * lv.z;
+    const look = 5 + Math.max(0, fwd) * .35, tgt = ovalAt(h.s0 + r.s + look, r.latT), p = b.translation();
+    let err = Math.atan2(-(tgt.z - p.z), tgt.x - p.x) - yaw; err = Math.atan2(Math.sin(err), Math.cos(err));
+    const steer = Math.max(-TUNE.STEER, Math.min(TUNE.STEER, err * 1.5 + (r.wob || 0)));
+    // slow for the turns, so they don't fly into the wall (a boost still goes a bit faster than is safe)
+    const sm = ((h.s0 + r.s) % OV.P + OV.P) % OV.P, inTurn = (sm > OV.SL - 4 && sm < OV.SL + Math.PI * OV.R + 2) || sm > 2 * OV.SL + Math.PI * OV.R - 4;
+    let vDes = r.vDes; if (inTurn) vDes = Math.min(vDes, (r.boost > 0 ? 21 : r.nitro > 0 ? 18.5 : 16.5) * Math.sqrt(Math.max(.5, (OV.R + r.lat) / OV.R)));
+    const pow = r.boost > 0 ? 2.3 : r.nitro > 0 ? 1.8 : 1, e = vDes - fwd;
+    let force = e > 0 ? Math.min(1, e * .5) * TUNE.ENGINE * pow * (r.extra || 1) : 0, brake = e < -1 ? Math.min(1, -e * .25) * TUNE.BRAKE : 0, st = steer;
+    // stuck (nose in the wall, wedged against another truck): back up with the wheels turned the other way, then go again
+    const inCars = sm > 1 && sm < OV.SL;   // on the front straight's car pile: no backing up (the hop gets it out)
+    if (h.going && !r.done && vDes > 3 && fwd < 1 && !t.revT && !inCars) { t.stillT = (t.stillT || 0) + dt; if (t.stillT > 1.2) { t.stillT = 0; t.revT = 1.1; } } else t.stillT = 0;
+    if (t.revT) { t.revT = Math.max(0, t.revT - dt); force = -TUNE.ENGINE * .8; brake = 0; st = -steer || TUNE.STEER; }
+    for (let i = 0; i < 4; i++) {
+      t.v.setWheelSteering(i, t.front[i] ? st : -st * .55);
+      t.v.setWheelEngineForce(i, -force * (r.heavy ? 1.6 : 1));   // (minus: this axle setup drives forward with negative force)
+      t.v.setWheelBrake(i, brake + (r.done && fwd < 1 ? .5 : 0));
+    }
+    return fwd;
+  }
+
+  return {
+    world, trucks, props, TUNE,
+    // one frame of the race. h = { going, s0, onHit(truck, otherTruckOrNull, strength), onLand(truck, strength), onCrush(prop) }
+    step(dt, h) {
+      // AI first (uses last frame's position), then the physics in fixed steps
+      trucks.forEach(t => {
+        const { r } = t;
+        if (r.vic) {                                    // the winner doing donuts: the game moves it; physics just follows (others bump into it)
+          if (!t.kin) { t.kin = true; t.body.setBodyType(R.RigidBodyType.KinematicPositionBased, true); }
+          const T = r.truck; t.body.setNextKinematicTranslation({ x: T.position.x, y: T.position.y, z: T.position.z });
+          T.quaternion.setFromEuler(T.rotation); t.body.setNextKinematicRotation({ x: T.quaternion.x, y: T.quaternion.y, z: T.quaternion.z, w: T.quaternion.w });
+          return;
+        }
+        if (t.heave) return; t.fwd = drive(t, dt, h);
+      });
+      const n = Math.max(1, Math.min(4, Math.round(dt / world.timestep)));
+      for (let k = 0; k < n; k++) {
+        trucks.forEach(t => { if (!t.kin && !t.heave) t.v.updateVehicle(world.timestep); });
+        world.step(events);
+        events.drainContactForceEvents(e => {
+          const a = byCol.get(e.collider1()), b = byCol.get(e.collider2()), f = e.totalForceMagnitude();
+          [[a, b], [b, a]].forEach(([x, y]) => {
+            if (x && x.r && h.onHit) h.onHit(x.r, y && y.r ? y.r : null, f);
+            if (x && x.kind && !x.crushed && y && y.r) checkCrush(x, y, h);
+            if (x && x.kind === 'bus' && y && y.r) climbBus(x, y, h);
+          });
+        });
+      }
+      // read everything back
+      trucks.forEach(t => {
+        const { r } = t, b = t.body;
+        if (t.kin) return;
+        if (t.heave) {
+          const H = t.heave; H.k = Math.min(1, H.k + dt / .8); const e = H.k * H.k * (3 - 2 * H.k), qq = H.q0.clone().slerp(H.q1, e);
+          const y = Math.max(0, H.p0.y * (1 - e)) + Math.sin(H.k * Math.PI) * 1.4;
+          b.setNextKinematicTranslation({ x: H.p0.x, y, z: H.p0.z }); b.setNextKinematicRotation({ x: qq.x, y: qq.y, z: qq.z, w: qq.w });
+          r.truck.position.set(H.p0.x, y, H.p0.z); r.truck.quaternion.copy(qq); r.v = 0; r.flipped = H.k < .6;
+          if (H.k >= 1) { t.heave = null; b.setBodyType(R.RigidBodyType.Dynamic, true); b.setLinvel({ x: 0, y: 0, z: 0 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true); if (h.onLand) h.onLand(r, 4); }
+          return;
+        }
+        const p = b.translation(), q = b.rotation(), lv = b.linvel();
+        r.truck.position.set(p.x, p.y, p.z); r.truck.quaternion.set(q.x, q.y, q.z, q.w);
+        const pr = progress(t); r.s = pr.s; r.lat = pr.lat; r.v = Math.max(0, t.fwd || 0); r.y = p.y;
+        let touching = 0; for (let i = 0; i < 4; i++) if (t.v.wheelIsInContact(i)) touching++;
+        const air = touching === 0; r.air = air && p.y > .4;
+        if (air) t.airT += dt;
+        else { if (t.airT > .25 && h.onLand) h.onLand(r, Math.max(0, -t.lastVy)); t.airT = 0; }
+        t.lastVy = lv.y;
+        // springs: feed the truck's own spring animation from the real suspension (so wings, ladders, the tree all react)
+        const su = r.truck.userData.susp;
+        if (su) {
+          let cF = 0, cR = 0; for (let i = 0; i < 4; i++) { const c = (TUNE.REST - (t.v.wheelSuspensionLength(i) || TUNE.REST)) / 2; if (t.front[i]) cF += c; else cR += c; }
+          const kick = (cF - t.comp[0]) / dt * .25, kickR = (cR - t.comp[1]) / dt * .25; t.comp = [cF, cR];
+          if (Number.isFinite(kick) && Number.isFinite(kickR)) { su.vF += kick; su.vR += kickR; }
+        }
+        // on its side or roof and barely moving: the driver guns it and rocks it back onto its wheels
+        const up = upY(q);
+        if (up < .45 && (Math.hypot(lv.x, lv.z) < 3 || t.upsideT > 0 || up < 0)) t.upsideT += dt; else t.upsideT = 0;   // on its roof: heave even if it's still sliding
+        r.flipped = up < .45;
+        if (t.upsideT > 1.2 && !t.heave) {   // heave: lift it and roll it back onto its wheels over a moment (it keeps facing the same way)
+          t.upsideT = 0; const yaw = yawOf(q);
+          t.heave = { k: 0, q0: new THREE.Quaternion(q.x, q.y, q.z, q.w), q1: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), p0: new THREE.Vector3(p.x, p.y, p.z) };
+          b.setBodyType(R.RigidBodyType.KinematicPositionBased, true); if (h.onHeave) h.onHeave(r);
+        }
+        if (p.y < -5 || !Number.isFinite(p.x)) reset(t);   // fell through something: put it back on the track
+        if (r.s > t.bestS + .5) { t.bestS = r.s; t.bestT = 0; } else if (h.going && !r.done && !t.heave) t.bestT += dt;
+        if (t.bestT > 1.6 && !t.hopped) { t.hopped = true; const m = b.mass(), yaw = yawOf(q); b.applyImpulse({ x: Math.cos(yaw) * m * 6, y: m * 11, z: -Math.sin(yaw) * m * 6 }, true); if (h.onHeave) h.onHeave(r); }   // hung up: hop it up and over
+        if (t.bestT > 3.8) { t.bestT = 0; t.hopped = false; t.bestS = r.s; t.r.s += 3; t.sAt = t.r.s; t.raw = null; reset(t); }   // still stuck: back on the track just ahead
+        if (t.bestT === 0) t.hopped = false;
+      });
+      props.forEach(pp => { const p = pp.body.translation(), q = pp.body.rotation(); pp.m.position.set(p.x, p.y, p.z); if (!pp.crushed || pp.kind === 'bus') pp.m.quaternion.set(q.x, q.y, q.z, q.w); });
+    },
+    wheelSpin(r) { const t = trucks.find(x => x.r === r); return t ? t.v.wheelRotation(0) : 0; },
+    dispose() { try { world.free(); } catch (e) {} },
+  };
+
+  // a truck on top of a car or bus squashes it (then it's flatter, so the box gets lower too)
+  function checkCrush(p, t, h) {
+    const tp = t.body.translation(), lv = t.body.linvel(), fast = Math.hypot(lv.x, lv.z) > 3;
+    // buses only crush from above (land on them off the jump); a car also gets flattened when a monster truck drives into it
+    if (p.kind === 'bus' ? tp.y < p.m.position.y + p.hy * 1.1 : !(fast || tp.y > p.m.position.y + p.hy * .9)) return;
+    p.crushed = true;
+    const keep = p.kind === 'bus' ? .35 : .6, ny = p.hy * keep;   // a smashed bus is flat enough to drive across
+    world.removeCollider(p.col, false);
+    p.col = world.createCollider(R.ColliderDesc.cuboid(p.hx, ny, p.hz).setTranslation(p.off.x, ny, p.off.z).setDensity(p.kind === 'bus' ? 1.2 : .25).setFriction(.8), p.body);
+    if (h.onCrush) h.onCrush(p.m, p.kind);
+  }
+  // nose into the side of a bus: like the real ones, the driver floors it and the truck climbs up and over
+  function climbBus(p, t, h) {
+    const tp = t.body.translation(), top = p.m.position.y + p.hy * 2;
+    if (tp.y + .3 > top || t.heave || (t.climbT && performance.now() - t.climbT < 900)) return;
+    t.climbT = performance.now(); const m = t.body.mass(), yaw = yawOf(t.body.rotation()), up = Math.sqrt(2 * TUNE.G * (top - tp.y + 1.2));
+    const lv = t.body.linvel(); t.body.setLinvel({ x: lv.x * .4, y: 0, z: lv.z * .4 }, true);
+    t.body.applyImpulse({ x: Math.cos(yaw) * m * 7, y: m * up, z: -Math.sin(yaw) * m * 7 }, true);
+    if (h.onHeave) h.onHeave(t.r);
+  }
+  function reset(t) {
+    const a = ovalAt(opts.s0 + t.r.s, t.r.latT || 0), q = yawQ(a.yaw);
+    t.body.setTranslation({ x: a.x, y: 2.5, z: a.z }, true); t.body.setRotation(q, true); t.body.setLinvel({ x: 0, y: 0, z: 0 }, true); t.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  }
+}
