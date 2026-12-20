@@ -9,7 +9,7 @@
 <title>Import players</title>
 <style>
 /* Import players (Player Tracker): bring a casino's existing player list in from a spreadsheet (.csv or .xlsx).
-   Their player's card number stays their card # here, so scanning their old card finds them. Writes the same
+   Each player gets a new universal number and the casino's next casino number (old card numbers are not kept). Writes the same
    records as + New player: playerTracker/roster, playerTracker/profiles, playerTracker/phoneIndex. Staff only. */
 :root{--navy:#172239;--gold:#E3B64A;--ok:#4ade80;--bad:#f87171}
 *{box-sizing:border-box}
@@ -40,7 +40,7 @@ td.skip{color:var(--bad)}
 <body>
 <div class="wrap">
   <div class="top"><a class="btn ghost sm" id="back" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a><h1>Import players</h1></div>
-  <p class="note">Bring in a casino's existing players from a spreadsheet. Their card number stays the same, so their old player's card scans right in.</p>
+  <p class="note">Bring in a casino's existing players from a spreadsheet. Each one gets a new universal number and a casino number; old card numbers aren't kept.</p>
   <div class="box"><div class="drop" id="drop">Tap to pick a file, or drop it here<br><span class="note">.csv or .xlsx (Excel), one player per row, column names in the first row</span></div>
     <input type="file" id="file" accept=".csv,.xlsx,.xls,text/csv" hidden></div>
   <div class="box" id="mapBox" hidden><b>Which column is which?</b> <span class="note">(picked for you; change any that are wrong)</span><div class="map" id="map"></div></div>
@@ -49,8 +49,9 @@ td.skip{color:var(--bad)}
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
-import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { ROSTER, casinoDoc, withCasino } from "./pt-people.js";
+import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { casinoDoc, withCasino } from "./pt-people.js";
+import { watchNums } from "./pt-nums.js";
 const doc = casinoDoc(fsDoc);
 const app = initializeApp({
   apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg",
@@ -68,13 +69,12 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&l
 $("back").href = withCasino("./player-tracker-hub.html");
 
 /* The fields we bring in, and the column names that usually mean them. */
-const F = [["card", "Card #", /card|acct|account|player ?(id|#|no|num)|member|club|^id$/i], ["name", "Full name", /^(full ?)?name$|player ?name|customer/i],
+const F = [["name", "Full name", /^(full ?)?name$|player ?name|customer/i],
   ["first", "First name", /first|fname|given/i], ["last", "Last name", /last|lname|surname|family/i], ["phone", "Phone", /phone|cell|mobile|tel/i],
   ["email", "Email", /e-?mail/i], ["birthday", "Birthday", /birth|dob/i], ["notes", "Notes", /note|comment/i]];
 let head = [], rows = [], pick = {};
 
 const cap = s => String(s || "").toLowerCase().replace(/(^|[\s\-'’.])([a-z])/g, (m, a, b) => a + b.toUpperCase()).trim();
-const cardId = v => String(v ?? "").trim().replace(/\.0+$/, "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 30);
 const digits = v => { const d = String(v ?? "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, ""); return d.length === 10 ? d : ""; };
 
 /* CSV with quotes, commas or tabs. */
@@ -116,7 +116,7 @@ function player(r) {
   let name = g("name");
   if (name && name.includes(",")) { const [l, f] = name.split(","); name = f.trim() + " " + l.trim(); }
   if (!name) name = (g("first") + " " + g("last")).trim();
-  const p = { card: cardId(g("card")), name: cap(name).slice(0, 60), phone: digits(g("phone")), email: g("email").slice(0, 120), birthday: g("birthday").slice(0, 20), notes: g("notes").slice(0, 300) };
+  const p = { name: cap(name).slice(0, 60), phone: digits(g("phone")), email: g("email").slice(0, 120), birthday: g("birthday").slice(0, 20), notes: g("notes").slice(0, 300) };
   return p;
 }
 let roster = null, idx = null, plan = [];
@@ -128,25 +128,24 @@ async function existing() {
 const sha = async d => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(d)))].map(x => x.toString(16).padStart(2, "0")).join("");
 async function drawPrev() {
   await existing();
-  const seenC = new Set(), seenP = new Set(); plan = [];
+  const seenP = new Set(); plan = [];
   for (const r of rows) {
     const p = player(r); let why = "";
     if (!p.name) why = "No name";
-    else if (!p.card) why = "No card #";
-    else if (ROSTER[p.card] || roster[p.card] || seenC.has(p.card)) why = "Card # already in";
     else if (p.phone && (seenP.has(p.phone) || idx["h_" + await sha(p.phone)])) why = "Phone already in";
-    if (!why) { seenC.add(p.card); if (p.phone) seenP.add(p.phone); }
+    if (!why && p.phone) seenP.add(p.phone);
     plan.push({ p, why });
   }
   const ok = plan.filter(x => !x.why).length, bad = plan.length - ok;
   $("prevBox").hidden = false;
   $("sum").innerHTML = `<b>${ok}</b> new players ready${bad ? ` &middot; <b>${bad}</b> skipped (shown in red)` : ""}${plan.length > 60 ? ` &middot; showing the first 60` : ""}`;
-  $("prev").innerHTML = `<tr><th>Card #</th><th>Name</th><th>Phone</th><th>Email</th><th></th></tr>` + plan.slice(0, 60).map(({ p, why }) =>
-    `<tr><td>${esc(p.card)}</td><td>${esc(p.name)}</td><td>${esc(p.phone)}</td><td>${esc(p.email)}</td><td class="skip">${esc(why)}</td></tr>`).join("");
+  $("prev").innerHTML = `<tr><th>Name</th><th>Phone</th><th>Email</th><th></th></tr>` + plan.slice(0, 60).map(({ p, why }) =>
+    `<tr><td>${esc(p.name)}</td><td>${esc(p.phone)}</td><td>${esc(p.email)}</td><td class="skip">${esc(why)}</td></tr>`).join("");
   $("go").disabled = !ok; $("go").textContent = ok ? `Import ${ok} players` : "Nothing to import";
 }
 $("go").onclick = async () => {
   const todo = plan.filter(x => !x.why).map(x => x.p); if (!todo.length) return;
+  const base = Date.now(); todo.forEach((p, i) => { p.card = "P" + (base + i).toString(36).toUpperCase(); });   // new universal numbers; casino numbers are handed out right after
   $("go").disabled = true; $("msg").textContent = "Importing…";
   try {
     for (let i = 0; i < todo.length; i += 500) {   // in chunks, so a big list doesn't stall
@@ -158,7 +157,7 @@ $("go").onclick = async () => {
       }
       for (const k of Object.keys(X)) if (k.startsWith("l4_")) X[k] = [...new Set([...(idx[k] || []), ...X[k]])];
       await Promise.all([setDoc(ROSTREF, R, { merge: true }), setDoc(PROFREF, P, { merge: true }), setDoc(IDXREF, X, { merge: true })]);
-      Object.assign(roster, R); Object.assign(idx, X);
+      Object.assign(roster, R); Object.assign(idx, X); numW.fill();
       $("msg").textContent = `Imported ${Math.min(i + 500, todo.length)} of ${todo.length}…`;
     }
     $("msg").innerHTML = `Done: ${todo.length} players imported. <a href="${withCasino("./players.html")}" style="color:var(--gold)">See them on Players</a>`;
@@ -166,6 +165,8 @@ $("go").onclick = async () => {
   drawPrev();
 };
 
+/* Casino numbers: each imported player gets the casino's next number (1001, 1002...). */
+const numW = watchNums({ db, ref: doc(db, "playerTracker", "casinoNums"), onSnapshot, runTransaction, keys: () => Object.keys(roster || {}), onChange: () => {} });
 $("drop").onclick = () => $("file").click();
 $("file").onchange = e => { const f = e.target.files[0]; if (f) load(f).catch(() => { $("drop").textContent = "Couldn't read that file."; }); };
 $("drop").ondragover = e => { e.preventDefault(); $("drop").classList.add("on"); };

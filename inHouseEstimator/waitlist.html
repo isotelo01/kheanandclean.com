@@ -320,6 +320,7 @@ import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, deleteField, arrayUnion, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { ROSTER, TEST_ALIAS, TEST_PHONES, DEALERS, CASINO, casinoDoc, withCasino, liveLists, openGameNames, expired, CALL_MS, clockStart } from "./pt-people.js";   // 200 test players, 10 test dealers
 import { startSim } from "./pt-sim.js";
+import { watchNums, keyOfNum } from "./pt-nums.js";   // casino numbers (1001...) next to the universal number
 import { askDesc } from "./pt-desc.js";   // the describe-a-player form (hair, height, clothes...)
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";
 import { gameDay, cashDocName, cashTotals, usd } from "./pt-cash.js";   // MTL / SAR widget   // Floor Alerts: the red count on the Alerts button
@@ -993,7 +994,7 @@ let plinStep = "login", plinT0 = "", plinNew = "";   // plinNew: a typed name th
 const pName = () => plinNew ? plinNew + " (guest)" : nameOf(plinFor);
 const isPokerT = n => !!((tlist || {})[n] || {}).variant || /hold'?em|omaha|^poker$|stud/i.test(tblName(n));
 /* Banned list (Security page): warn when a banned player is picked. */
-let secBans = {};
+let secBans = {}, pNums = {}, numW = null;
 onSnapshot(doc(db, "playerTracker", "security"), s => { secBans = s.exists() ? s.data() : {}; }, () => {});
 function banOf(c, n) { const now = Date.now(), nm = String(n || "").toLowerCase();
   return Object.entries(secBans).map(([k, v]) => k.startsWith("b_") && v && !v.lifted && (!v.until || v.until > now) && ((c && v.c === c) || (!v.c && nm && v.n.toLowerCase() === nm)) ? v : null).find(Boolean) || null; }
@@ -1061,9 +1062,9 @@ function drawDrop() {
   const q = $("prSearch").value.trim().toLowerCase(), D = $("prDrop"); if (!q) { D.hidden = true; return; }
   const dq = q.replace(/\D/g, ""), isIn = c => state[c] && (state[c].status === "seated" || state[c].status === "break");
   const M = [...new Set([...Object.keys(ROSTER), ...Object.keys(roster)])].filter(c => isPlayer(c)
-    && (nameOf(c).toLowerCase().includes(q) || String(c).toLowerCase().includes(q) || (dq.length >= 3 && dropPhone(c).includes(dq))))
+    && (nameOf(c).toLowerCase().includes(q) || String(c).toLowerCase().includes(q) || (dq && String(pNums[c] || "") === dq) || (dq.length >= 3 && dropPhone(c).includes(dq))))
     .sort((a, b) => !!isIn(b) - !!isIn(a) || nameOf(a).localeCompare(nameOf(b))).slice(0, 12);
-  D.innerHTML = M.length ? M.map(c => `<button type="button" data-drop="${esc(c)}"><span>${esc(nameOf(c))} <span class="hint">#${esc(c)}</span></span><span class="hint">${isIn(c) ? esc(tLbl(state[c].table || 1)) : "not in"}</span></button>`).join("")
+  D.innerHTML = M.length ? M.map(c => `<button type="button" data-drop="${esc(c)}"><span>${esc(nameOf(c))} <span class="hint">${pNums[c] ? "#" + pNums[c] + " &middot; " : ""}U#${esc(c)}</span></span><span class="hint">${isIn(c) ? esc(tLbl(state[c].table || 1)) : "not in"}</span></button>`).join("")
     : `<div class="hint" style="padding:8px 10px">No player by that name, phone or card #.</div>`;
   D.hidden = false;
 }
@@ -1144,7 +1145,7 @@ function scFound(raw) {
   let t = String(raw || "").trim(); if (!t) return false;
   try { const u = new URL(t); t = u.searchParams.get("card") || u.searchParams.get("c") || u.pathname.split("/").pop() || t; } catch (e) {}
   const all = [...new Set([...Object.keys(ROSTER), ...Object.keys(roster)])], d = t.replace(/\D/g, "");
-  const c = all.find(k => k.toLowerCase() === t.toLowerCase()) || (d.length >= 4 && all.find(k => k.replace(/\D/g, "") === d))
+  const c = keyOfNum(pNums, t) || all.find(k => k.toLowerCase() === t.toLowerCase()) || (d.length >= 4 && all.find(k => k.replace(/\D/g, "") === d))
     || (d.length >= 7 && all.find(k => String((profiles[k] && profiles[k].phone) || TEST_PHONES[k] || "").replace(/\D/g, "").endsWith(d.slice(-10))));
   if (!c) { $("scMsg").textContent = "No player with card # " + t + ". Try again or search by name."; return false; }
   scStop();
@@ -1612,7 +1613,8 @@ onAuthStateChanged(getAuth(app), u => {
   draw();
   const on = (ref, set) => onSnapshot(ref, snap => { $("warn").style.display = "none"; set(snap.exists() ? snap.data() : {}); draw(); }, fail);
   on(REF, v => state = v); on(doc(db, "playerTracker", "guests"), v => guests = v); on(ROTREF, v => { rot = Array.isArray(v.order) ? v.order.filter(d => DEALERS[d]) : []; rotUp = v.dir === "up"; $("rotDir").innerHTML = rotUp ? "&uarr;" : "&darr;"; }); on(GIVEREF, v => given = v); on(AVAILREF, v => avail = v); on(PROMREF, v => promos = v); on(WAITREF, v => wait = v); on(GAMESREF, v => games = v); on(TBLREF, v => tables = v); on(LISTREF, v => tlist = v); on(PGREF, setPg);
-  onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+  onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); if (numW) numW.fill(); }, () => {});
+  numW = watchNums({ db, ref: doc(db, "playerTracker", "casinoNums"), onSnapshot, runTransaction, keys: () => [...new Set([...Object.keys(ROSTER), ...Object.keys(roster)])], onChange: n => { pNums = n; } });
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(doc(db, "playerTracker", "dealerSched"), snap => { dSched = snap.exists() ? snap.data() : {}; try { drawComing(); } catch (e) {} }, () => {});   // for Coming on shift
   onSnapshot(LAYREF, snap => { if (lyDragging) return; layouts = snap.exists() ? snap.data() : {}; applyLayout();

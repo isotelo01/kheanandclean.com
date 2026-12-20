@@ -58,7 +58,8 @@ input{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-ra
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
-import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, arrayUnion } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, arrayUnion, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { watchNums } from "./pt-nums.js";
 import { ROSTER, TEST_PHONES, TEST_TYPE, PLAYER_TYPES, CASINO, casinoDoc, withCasino, tShort, watchLabels } from "./pt-people.js";
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 const app = initializeApp({
@@ -73,6 +74,7 @@ const STAFF = ["6lZy8VTy4gTBeLg4HrEGnTNPixg1", "eoYah1xNcaT7R4lAMOVFFMS7ITN2", "
 const getFirestore = a => { try { return initializeFirestore(a, /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ? { experimentalForceLongPolling: true } : {}); } catch (e) { return fsGetFirestore(a); } };
 const db = getFirestore(app);
 const REF = doc(db, "playerTracker", "poc"), LOGREF = doc(db, "playerTracker", "log"), PROFREF = doc(db, "playerTracker", "profiles");
+let numW = null;
 const ROSTREF = doc(db, "playerTracker", "roster"), IDXREF = doc(db, "playerTracker", "phoneIndex");
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
@@ -82,7 +84,7 @@ const fmtHrs = ms => { const m = Math.floor(ms / 60000); return Math.floor(m / 6
 const liveMs = p => (p.totalMs || 0) + (p.status === "seated" && p.since && !p.tourney ? Date.now() - p.since : 0);   // tournament play: no hours
 const digitsOf = v => String(v || "").replace(/\D/g, "");
 async function sha(t) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join(""); }
-let state = {}, roster = {}, profiles = {};
+let state = {}, roster = {}, profiles = {}, nums = {};
 const nameOf = c => (profiles[c] && profiles[c].name) || (roster[c] && roster[c].name) || ROSTER[c] || c;
 const shortNm = c => { const w = String(nameOf(c)).trim().split(/\s+/); return w.length > 1 ? w[0] + " " + w[w.length - 1][0].toUpperCase() + "." : w[0]; };   // list shows first name + last initial (search still finds full names)
 const phoneOf = c => digitsOf((profiles[c] && profiles[c].phone) || TEST_PHONES[c] || "");
@@ -90,7 +92,7 @@ const phoneOf = c => digitsOf((profiles[c] && profiles[c].phone) || TEST_PHONES[
 function draw() {
   const all = Object.keys(ROSTER).concat(Object.keys(roster).filter(k => !ROSTER[k]));
   const q = $("q").value.trim().toLowerCase(), qd = digitsOf(q);
-  const hits = all.filter(c => !q || nameOf(c).toLowerCase().includes(q) || (qd && (c.includes(qd) || phoneOf(c).includes(qd))))
+  const hits = all.filter(c => !q || nameOf(c).toLowerCase().includes(q) || (qd && (c.includes(qd) || String(nums[c] || "") === qd || phoneOf(c).includes(qd))))
     .sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
   $("cnt").textContent = (q ? hits.length + " of " : "") + all.length + " players";
   $("list").innerHTML = hits.length ? hits.map(c => {
@@ -98,7 +100,7 @@ function draw() {
     const tag = p.status === "seated" ? `<span class="tag seated">${esc(tShort(p.table || 1))} &middot; Seat ${p.seat}${p.breakAt ? " &middot; break" : ""}</span>`
       : p.status === "wait" ? `<span class="tag wait">Waiting</span>` : `<span class="tag out">Out</span>`;
     return `<div class="row"><div class="nm"><a href="./player-tracker.html?profile=${encodeURIComponent(c)}">${esc(shortNm(c))}</a>
-      <span>#${esc(c)}${ph ? " &middot; " + fmtPhone(ph) : ""} &middot; ${fmtHrs(liveMs(p))} today${PLAYER_TYPES[TEST_TYPE[c]] ? ` &middot; <b style="color:${PLAYER_TYPES[TEST_TYPE[c]].color}">${PLAYER_TYPES[TEST_TYPE[c]].name}</b>` : ""}</span></div>${tag}</div>`;
+      <span>${nums[c] ? "Casino #" + nums[c] + " &middot; " : ""}Universal #${esc(c)}${ph ? " &middot; " + fmtPhone(ph) : ""} &middot; ${fmtHrs(liveMs(p))} today${PLAYER_TYPES[TEST_TYPE[c]] ? ` &middot; <b style="color:${PLAYER_TYPES[TEST_TYPE[c]].color}">${PLAYER_TYPES[TEST_TYPE[c]].name}</b>` : ""}</span></div>${tag}</div>`;
   }).join("") : `<div class="note">No players match.</div>`;
 }
 $("q").oninput = draw;
@@ -138,7 +140,9 @@ onAuthStateChanged(getAuth(app), u => {
   document.body.style.visibility = "visible";
   draw();
   onSnapshot(REF, snap => { $("warn").style.display = "none"; state = snap.exists() ? snap.data() : {}; draw(); }, fail);
-  onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+  onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); if (numW) numW.fill(); }, () => {});
+  /* Casino numbers (1001, 1002...): anyone without one gets the next number. */
+  numW = watchNums({ db, ref: doc(db, "playerTracker", "casinoNums"), onSnapshot, runTransaction, keys: () => Object.keys(ROSTER).concat(Object.keys(roster).filter(k => !ROSTER[k])), onChange: n => { nums = n; draw(); } });
   watchLabels(doc(db, "playerTracker", "tablelist"), onSnapshot, draw);   // table labels
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   setInterval(draw, 60000);   // keep the hours ticking
