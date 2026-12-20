@@ -92,6 +92,12 @@
   #rpX { position: absolute; top: 8px; right: 8px; width: 40px; height: 40px; border-radius: 50%; border: none; background: #eee; font-size: 20px; font-weight: 900; cursor: pointer; }
   /* the trucks sit on a carousel: one big truck in the middle, its neighbors peeking in at the sides. Swipe it or use the arrows; tap a truck to pick it */
   #rpCar { display: flex; align-items: center; gap: 6px; }
+  #rpPicked { display: none; }   /* iPhone: the trucks already picked sit up here, spinning, with who has each one */
+  body.phone #rpPicked { display: flex; flex-wrap: wrap; gap: 4px; position: absolute; top: 8px; left: 10px; max-width: 28%; z-index: 2; }   /* small, in the top corner: doesn't push the trucks or the Go button down */
+  body.phone #rpPicked:empty { display: none; }
+  #rpPicked .pk { display: flex; flex-direction: column; align-items: center; border: 2px solid #ffd60a; border-radius: 9px; padding: 1px 2px 2px; background: #f4f4f4; font-weight: 900; font-size: 9px; line-height: 1.1; cursor: pointer; max-width: 64px; overflow: hidden; white-space: nowrap; }
+  #rpPicked .pk canvas { width: 52px; height: 39px; display: block; }
+  #racePick.count #rpPicked { display: none; }
   #rpWin { flex: 1; min-width: 0; overflow: hidden; padding: 8px 0; touch-action: none; cursor: grab; }
   #rpList { display: flex; gap: 12px; width: max-content; }
   #rpList button { position: relative; flex: none; font: inherit; font-size: 17px; font-weight: 800; padding: 6px 8px 8px; border-radius: 18px; border: 5px solid transparent; color: #fff; cursor: pointer; will-change: transform; display: flex; flex-direction: column; align-items: center; gap: 3px; line-height: 1.1; }   /* where each card sits and how big it is comes from the carousel code */
@@ -255,6 +261,7 @@ if (IS_PHONE) document.body.classList.add('phone');</script>
   <button id="rpX" aria-label="Close">✕</button>
   <h2 id="rpHead">🏁 Pick your racers</h2><p id="rpHint">Tap 2 to 6 trucks</p>
   <div id="rpCount"><button data-n="1">1</button><button data-n="2">2</button><button data-n="3">3</button><button data-n="4">4</button><button data-n="5">5</button><button data-n="6">6</button></div>
+  <div id="rpPicked"></div>
   <div id="rpCar"><button id="rpPrev" aria-label="Last truck">◀</button><div id="rpWin"><div id="rpList"></div></div><button id="rpNext" aria-label="Next truck">▶</button></div>
   <div id="rpDadBar"></div>
   <div id="rpBar">
@@ -426,7 +433,7 @@ function drawStats() {
 // ⚙️ Real physics: races run on the Rapier physics engine (real suspension, real crashes). Tap to switch back to the old driving.
 if (/[?&]debug/.test(location.search)) window.__race = () => race;   // ?debug: lets a test look at the race
 let PHYS = null; const physOn = () => { try { return localStorage.getItem('wmt_physics') !== '0'; } catch (e) { return true; } };   // on unless switched off with the button
-import('./race-physics.js?v=15').then(m => m.loadPhysics().then(() => { PHYS = m; })).catch(() => {});   // loads in the background; until it's ready races use the old driving
+import('./race-physics.js?v=16').then(m => m.loadPhysics().then(() => { PHYS = m; })).catch(() => {});   // loads in the background; until it's ready races use the old driving
 const physBtn = document.getElementById('rpPhys'), drawPhys = () => { physBtn.textContent = physOn() ? '⚙️ Real physics: On' : '⚙️ Real physics: Off'; physBtn.style.background = physOn() ? '#bfe6ff' : ''; };
 physBtn.onclick = () => { try { localStorage.setItem('wmt_physics', physOn() ? '0' : '1'); } catch (e) {} drawPhys(); }; drawPhys();
 document.getElementById('rpStats').onclick = () => { document.getElementById('statsPanel').classList.add('on'); drawStats(); pullShared(); };
@@ -1827,6 +1834,12 @@ function drawRp() {
   document.getElementById('rpHint').textContent = !IS_PHONE ? 'Tap 2 to 6 trucks' : rpN > 1 && !dad.on ? (turn ? 'Swipe to see the trucks, then tap yours' : 'Everybody has a truck!') : 'Swipe to see the trucks. Tap 2 to 6 to race';
   document.getElementById('rpPlayers').textContent = '👥 ' + rpN + (rpN === 1 ? ' player' : ' players');
   document.getElementById('rpUndo').style.display = !dad.on && rpN > 1 && rpSel.length ? '' : 'none';
+  if (IS_PHONE) {   // picked trucks leave the carousel and line up at the top, each with its player
+    const pk = document.getElementById('rpPicked'), key = rpSel.join(',') + '|' + rpN + '|' + dad.on;
+    if (pk.dataset.key !== key) { pk.dataset.key = key;
+      pk.innerHTML = rpSel.map((i, k) => { const col = rpN > 1 && !dad.on ? P_COL[k] : '#ffd60a', who = dad.on ? (k === 0 ? (dad.kid ? dad.kid.name : 'Kid') : 'Dad') : rpN > 1 ? 'Player ' + (k + 1) : ALL[i].name;
+        return `<div class="pk" data-i="${i}" style="border-color:${col};color:${rpN > 1 && !dad.on ? col : '#1a1a1a'}"><canvas width="160" height="120"></canvas>${who}</div>`; }).join(''); }
+  }
   rpGo.disabled = dad.on ? !(dad.kid && rpSel.length === 2) : rpSel.length < Math.max(2, rpN);
   drawDadBar();
 }
@@ -1878,7 +1891,7 @@ document.getElementById('race').onclick = () => {
   if (stunt || race) return;
   rpN = 1; rpSel = [curIdx, (curIdx + 1) % ALL.length]; dad.on = false; dad.kid = null; dad.match = null;
   rpList.innerHTML = ALL.map((t, i) => `<button data-i="${i}" style="background:${t.btn || t.body}"><canvas width="${RP_W}" height="${RP_H}"></canvas>${t.name}<span class="rpRec">${recShort(t.name)}</span></button>`).join('');
-  car.pos = car.to = curIdx; car.drag = null;   // the carousel opens on the truck you were looking at
+  car.pos = car.to = 0; car.drag = null; carTo(curIdx); car.pos = car.to;   // the carousel opens on the truck you were looking at (or the next one not picked)
   // iPhone: the first question is "How many players?"; iPad and computers go straight to picking trucks
   rp.classList.toggle('count', IS_PHONE); drawRp(); rp.classList.add('on'); sayVO(IS_PHONE ? 'race_players' : 'race_pick'); spinMinis();
 };
@@ -1900,6 +1913,11 @@ function rpTap(b) {   // a truck was tapped
     }, 700);
   }
 }
+document.getElementById('rpPicked').onclick = e => {
+  const d = e.target.closest('.pk'); if (!d) return; const i = +d.dataset.i;
+  if (rpN > 1 && !dad.on) { if (rpSel[rpSel.length - 1] === i) document.getElementById('rpUndo').click(); return; }   // players: only the last pick comes back (same as ↩)
+  rpSel = rpSel.filter(x => x !== i); drawRp(); carTo(i); thud();
+};
 rpList.onclick = e => { if (e.detail && IS_PHONE) return; const b = e.target.closest('button'); if (b) rpTap(b); };   // keyboard only: touches and the mouse go through the carousel below
 // 👥 Players: how many are playing, then they take turns picking
 document.getElementById('rpPlayers').onclick = () => { if (dad.on) return; clearTimeout(rpNextT); rp.classList.add('count'); drawRp(); sayVO('race_players'); };
@@ -1917,8 +1935,9 @@ document.getElementById('rpUndo').onclick = () => {   // take back the last pick
 const RP_W = IS_PHONE ? 480 : 200, RP_H = IS_PHONE ? 360 : 150, RP_GAP = 12;   // each truck's picture (4:3), and the gap between cards (same as the CSS)
 const car = { pos: 0, to: 0, drag: null };   // pos: which truck is in the middle right now (slides smoothly toward "to"); both just keep counting up or down as it goes around
 const carStep = () => { const b = rpList.children[0]; return b ? b.offsetWidth + RP_GAP : 1; };
-const carOff = i => { const n = ALL.length; return (((i - car.pos) % n) + n + n / 2) % n - n / 2; };   // how many cards truck i is from the middle (- = to the left), the short way around
-const carTo = i => { car.to = Math.round(car.pos + carOff(i)); };   // slide truck i to the middle, the short way around
+const carSlots = () => IS_PHONE ? ALL.map((t, i) => i).filter(i => !rpSel.includes(i)) : ALL.map((t, i) => i);   // iPhone: picked trucks leave the carousel
+const carOff = i => { const sl = carSlots(), n = sl.length, k = sl.indexOf(i); if (k < 0 || !n) return 99; return (((k - car.pos) % n) + n + n / 2) % n - n / 2; };   // how many cards truck i is from the middle (- = to the left), the short way around
+const carTo = i => { const sl = carSlots(); if (!sl.length) return; let j = i, g = 0; while (!sl.includes(j) && g++ < ALL.length) j = (j + 1) % ALL.length; car.to = Math.round(car.pos + carOff(j)); };   // slide truck i (or the next one not picked) to the middle
 rpWin.addEventListener('pointerdown', e => {
   if (!IS_PHONE) return;   // iPad and computers: no carousel, the trucks are just tapped
   car.drag = { id: e.pointerId, x: e.clientX, pos: car.pos, moved: false, vx: 0, lx: e.clientX, lt: performance.now() };
@@ -1979,7 +1998,9 @@ function spinMinis() {
     const d = new THREE.DirectionalLight('#ffffff', 2.4); d.position.set(4, 8, 6); miniScene.add(d);
     miniCam = new THREE.PerspectiveCamera(30, 4 / 3, .1, 100);
   }
-  const mini = i => minis[i] || (minis[i] = (() => { const t = buildTruck(ALL[i]); t.visible = false; miniScene.add(t); t.userData.fit = IS_PHONE ? fitMini(t) : null; return t; })());
+  const fitOf = (t, i) => { const key = 'wmt_fit1:' + ALL[i].name; try { const f = JSON.parse(localStorage.getItem(key)); if (f && f.d > 0) return f; } catch (e) {}
+    const f = fitMini(t); try { localStorage.setItem(key, JSON.stringify(f)); } catch (e) {} return f; };   // measured once per phone, then remembered
+  const mini = i => minis[i] || (minis[i] = (() => { const t = buildTruck(ALL[i]); t.visible = false; miniScene.add(t); t.userData.fit = IS_PHONE ? fitOf(t, i) : null; return t; })());
   let last = 0, frame = 0; const run = ++spinRun;   // (closing and opening the picker fast must not leave two of these going)
   const tick = now => {
     if (run !== spinRun || !rp.classList.contains('on')) return;
@@ -1997,17 +2018,18 @@ function spinMinis() {
       return;
     }
     if (!car.drag) { car.pos += (car.to - car.pos) * (1 - Math.exp(-dt * 12)); if (Math.abs(car.to - car.pos) < .002) car.pos = car.to; }   // glide to the truck it's settling on
-    const step = carStep(), mid = ((Math.round(car.pos) % n) + n) % n, x0 = rpWin.clientWidth / 2 - (step - RP_GAP) / 2;
+    const sl = carSlots(), ns = sl.length, step = carStep(), mid = ns ? sl[((Math.round(car.pos) % ns) + ns) % ns] : -1, x0 = rpWin.clientWidth / 2 - (step - RP_GAP) / 2;
     // build the little trucks one per frame, nearest the middle first, so a swipe never has to wait on one
     let todo = -1; for (let i = 0; i < n; i++) if (!minis[i] && (todo < 0 || Math.abs(carOff(i)) < Math.abs(carOff(todo)))) todo = i;
-    if (todo >= 0) mini(todo);
+    { const pk = rpSel.find(i => !minis[i]); if (pk !== undefined) todo = pk; }   // the picked ones at the top first
+    if (todo >= 0 && !car.drag) mini(todo);   // (never while a finger is swiping: that's what made it jerky)
     for (let i = 0; i < n; i++) {
-      const b = kids[i], off = carOff(i), a = Math.min(1, Math.abs(off)), seen = Math.abs(off) < 2.4;
+      const b = kids[i], k = sl.indexOf(i), off = carOff(i), a = Math.min(1, Math.abs(off)), seen = k >= 0 && Math.abs(off) < 2.4;
       b.classList.toggle('mid', i === mid);
       // the card's spot: the middle one is full size, the ones beside it a bit smaller and dimmer; cards out of sight are switched off
       b.style.visibility = seen ? '' : 'hidden';
       if (!seen) continue;
-      b.style.transform = `translateX(${(x0 + (off - i) * step).toFixed(1)}px) scale(${(1 - .14 * a).toFixed(3)})`;
+      b.style.transform = `translateX(${(x0 + (off - i) * step).toFixed(1)}px) scale(${(1 - .14 * a).toFixed(3)})`;   // (cards stay in their row; each is slid to its spot)
       b.style.opacity = rpSel.includes(i) ? 1 : (1 - .22 * a).toFixed(2);
       if (!minis[i]) continue;   // only the trucks you can see get drawn...
       if (i !== mid && b.dataset.drawn && (frame + i) % 3) continue;   // ...and the ones at the sides a little less often
@@ -2017,6 +2039,12 @@ function spinMinis() {
       miniRen.render(miniScene, miniCam);
       const c = b.querySelector('canvas').getContext('2d'); c.clearRect(0, 0, RP_W, RP_H); c.drawImage(miniRen.domElement, 0, 0); b.dataset.drawn = 1;
     }
+    if (frame % 2 === 0) [...document.querySelectorAll('#rpPicked .pk')].forEach(d => {   // the picked trucks at the top keep spinning
+      const i = +d.dataset.i, m = minis[i]; if (!m) return; const fit = m.userData.fit; minis.forEach(o => o.visible = o === m);
+      miniCam.position.set(.686 * fit.d, fit.cy + .242 * fit.d, .686 * fit.d); miniCam.lookAt(0, fit.cy, 0);
+      m.rotation.y = now / 1000 * 1.6 + i; miniRen.render(miniScene, miniCam);
+      const c = d.querySelector('canvas').getContext('2d'); c.clearRect(0, 0, 160, 120); c.drawImage(miniRen.domElement, 0, 0, 160, 120);
+    });
   };
   requestAnimationFrame(tick);
 }
@@ -2071,6 +2099,7 @@ function watchQuality(rawDt) {
   else if (fps > 58 && QUAL.lvl > 0 && ++QUAL.good >= 4) { QUAL.lvl--; QUAL.good = 0; applyQuality(); }   // smooth for a good while: try one step sharper
 }
 if (QUAL.lvl) applyQuality();
+let bgFrame = 0;
 function loop() {
   const raw = clock.getDelta(), dt = Math.min(raw, .12), t = clock.elapsedTime;
   if (race) watchQuality(raw);
@@ -2105,7 +2134,7 @@ function loop() {
   }
   sides.update(dt, current && current.position, !!wh, rp.classList.contains('on'));   // the sidelines watch the truck (and cheer a wheelie); they step out while the race picker is open
   ctl.update(); keepAboveGround();
-  draw();
+  if (!rp.classList.contains('on') || ++bgFrame % 30 === 0) draw();   // picker open: the stadium behind it only gets a fresh picture now and then (the picker gets the phone's full speed)
   if (!document.body.classList.contains('ready')) document.body.classList.add('ready');   // first frame drawn: show the buttons
   requestAnimationFrame(loop);
 }

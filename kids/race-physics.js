@@ -145,19 +145,18 @@ export function createPhysicsRace(opts) {
           T.quaternion.setFromEuler(T.rotation); t.body.setNextKinematicRotation({ x: T.quaternion.x, y: T.quaternion.y, z: T.quaternion.z, w: T.quaternion.w });
           return;
         }
-        if (t.heave) return; t.driving = true;
+        if (t.heave || t.spawn) return; t.driving = true;
       });
       const n = Math.max(1, Math.min(8, Math.round(dt / world.timestep)));   // keeps up even on a phone running at 15 frames a second
       for (let k = 0; k < n; k++) {
-        trucks.forEach(t => { if (!t.kin && !t.heave) { t.fwd = drive(t, world.timestep, h); t.v.updateVehicle(world.timestep); } });   // the drivers react every physics step, not just every frame (slow phones drive as well as fast ones)
+        trucks.forEach(t => { if (!t.kin && !t.heave && !t.spawn) { t.fwd = drive(t, world.timestep, h); t.v.updateVehicle(world.timestep); } });   // the drivers react every physics step, not just every frame (slow phones drive as well as fast ones)
         world.step(events);
-        trucks.forEach(t => { if (!t.kin && !t.heave) launch(t); });
+        trucks.forEach(t => { if (!t.kin && !t.heave && !t.spawn) launch(t); });
         events.drainContactForceEvents(e => {
           const a = byCol.get(e.collider1()), b = byCol.get(e.collider2()), f = e.totalForceMagnitude();
           [[a, b], [b, a]].forEach(([x, y]) => {
             if (x && x.r && h.onHit) h.onHit(x.r, y && y.r ? y.r : null, f);
             if (x && x.kind && !x.crushed && y && y.r) checkCrush(x, y, h);
-            if (x && x.kind === 'bus' && y && y.r) climbBus(x, y, h);
           });
         });
       }
@@ -165,6 +164,12 @@ export function createPhysicsRace(opts) {
       trucks.forEach(t => {
         const { r } = t, b = t.body;
         if (t.kin) return;
+        if (t.spawn) {   // respawned: sits on the track flashing (a ghost nobody can hit), then takes off
+          t.spawn.k -= dt; r.v = 0; r.air = false; r.flipped = false;
+          r.truck.visible = t.spawn.k <= 0 || Math.floor(t.spawn.k * 7) % 2 === 0;
+          if (t.spawn.k <= 0) { t.spawn = null; r.truck.visible = true; b.setBodyType(R.RigidBodyType.Dynamic, true); b.setLinvel({ x: 0, y: 0, z: 0 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true); t.col.setEnabled(true); t.balls.forEach(c => c.setEnabled(true)); t.bestT = 0; t.bestS = r.s; }
+          return;
+        }
         if (t.heave) {
           const H = t.heave; H.k = Math.min(1, H.k + dt / .8); const e = H.k * H.k * (3 - 2 * H.k), qq = H.q0.clone().slerp(H.q1, e);
           const y = Math.max(0, H.p0.y * (1 - e)) + Math.sin(H.k * Math.PI) * 1.4;
@@ -176,9 +181,6 @@ export function createPhysicsRace(opts) {
         const p = b.translation(), q = b.rotation(), lv = b.linvel();
         r.truck.position.set(p.x, p.y, p.z); r.truck.quaternion.set(q.x, q.y, q.z, q.w);
         const pr = progress(t); r.s = pr.s; r.lat = pr.lat; r.v = Math.max(0, t.fwd || 0); r.y = p.y;
-        const sm = ((h.s0 + r.s) % OV.P + OV.P) % OV.P;
-        // nosed up against a bus anyway (came off the jump slow): climb it
-        if (sm > OV.RAMP_S1 + 1 && sm < OV.RAMP_S1 + 9 && r.v < 4 && p.y < 1 && !t.heave && h.going) { const bus = props.find(pp => pp.kind === 'bus' && !pp.crushed); climbBus(bus || props.find(pp => pp.kind === 'bus'), t, h); }
         let touching = 0; for (let i = 0; i < 4; i++) if (t.v.wheelIsInContact(i)) touching++;
         const air = touching === 0; r.air = air && p.y > .4;
         if (air) t.airT += dt;
@@ -195,16 +197,9 @@ export function createPhysicsRace(opts) {
         const up = upY(q);
         if (up < .45 && (Math.hypot(lv.x, lv.z) < 3 || t.upsideT > 0 || up < 0)) t.upsideT += dt; else t.upsideT = 0;   // on its roof: heave even if it's still sliding
         r.flipped = up < .45;
-        if (t.upsideT > 1.2 && !t.heave) {   // heave: lift it and roll it back onto its wheels over a moment (it keeps facing the same way)
-          t.upsideT = 0; const yaw = yawOf(q);
-          t.heave = { k: 0, q0: new THREE.Quaternion(q.x, q.y, q.z, q.w), q1: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), p0: new THREE.Vector3(p.x, p.y, p.z) };
-          b.setBodyType(R.RigidBodyType.KinematicPositionBased, true); if (h.onHeave) h.onHeave(r);
-        }
-        if (p.y < -5 || !Number.isFinite(p.x)) reset(t);   // fell through something: put it back on the track
+        const off = Math.abs(pr.lat) > OV.W / 2 + 1.2; t.offT = off && h.going ? (t.offT || 0) + dt : 0;   // over the wall or in the infield
+        if ((t.upsideT > 1.5 || t.offT > 1 || t.bestT > 2.5 || p.y < -5 || !Number.isFinite(p.x)) && h.going && !r.done) { respawn(t, h); return; }   // crashed: stays a moment, then respawns
         if (r.s > t.bestS + .5) { t.bestS = r.s; t.bestT = 0; } else if (h.going && !r.done && !t.heave) t.bestT += dt;
-        if (t.bestT > 1.6 && !t.hopped) { t.hopped = true; const m = b.mass(), yaw = yawOf(q); b.applyImpulse({ x: Math.cos(yaw) * m * 6, y: m * 11, z: -Math.sin(yaw) * m * 6 }, true); if (h.onHeave) h.onHeave(r); }   // hung up: hop it up and over
-        if (t.bestT > 3.8) { t.bestT = 0; t.hopped = false; t.bestS = r.s; t.r.s += 3; t.sAt = t.r.s; t.raw = null; reset(t); }   // still stuck: back on the track just ahead
-        if (t.bestT === 0) t.hopped = false;
       });
       props.forEach(pp => { const p = pp.body.translation(), q = pp.body.rotation(); pp.m.position.set(p.x, p.y, p.z); if (!pp.crushed || pp.kind === 'bus') pp.m.quaternion.set(q.x, q.y, q.z, q.w); });
     },
@@ -234,17 +229,23 @@ export function createPhysicsRace(opts) {
     });
     t.prevSm = sm;
   }
-  // nose into the side of a bus: like the real ones, the driver floors it and the truck climbs up and over
-  function climbBus(p, t, h) {
-    const tp = t.body.translation(), top = p.m.position.y + p.hy * 2;
-    if (tp.y + .3 > top || t.heave || (t.climbT && performance.now() - t.climbT < 900)) return;
-    t.climbT = performance.now(); const m = t.body.mass(), yaw = yawOf(t.body.rotation()), up = Math.sqrt(2 * TUNE.G * (top - tp.y + 1.2));
-    const lv = t.body.linvel(); t.body.setLinvel({ x: lv.x * .4, y: 0, z: lv.z * .4 }, true);
-    t.body.applyImpulse({ x: Math.cos(yaw) * m * 7, y: m * up, z: -Math.sin(yaw) * m * 7 }, true);
-    if (h.onHeave) h.onHeave(t.r);
+  // respawn: back on the track where it crashed (past the buses if it got hung up on them), facing the right way,
+  // flashing for 3 seconds as a ghost, then it drives off. (Replaces the old hop/pop and the heave.)
+  function respawn(t, h) {
+    const r = t.r; let s = r.s;
+    const sm = ((h.s0 + s) % OV.P + OV.P) % OV.P, busEnd = busEndS();
+    if (sm > OV.RAMP_S0 - 2 && sm < busEnd) s += busEnd - sm;   // crashed on the jump or the buses: comes back on the far side
+    r.s = s; t.sAt = s; t.raw = null; t.bestS = s; t.bestT = 0; t.upsideT = 0; t.offT = 0; t.revT = 0; t.stillT = 0;
+    const a = ovalAt(h.s0 + s, r.latT || 0), q = yawQ(a.yaw), b = t.body;
+    b.setBodyType(R.RigidBodyType.KinematicPositionBased, true);
+    b.setTranslation({ x: a.x, y: .05, z: a.z }, true); b.setRotation(q, true); b.setNextKinematicTranslation({ x: a.x, y: .05, z: a.z }); b.setNextKinematicRotation(q);
+    t.col.setEnabled(false); t.balls.forEach(c => c.setEnabled(false));
+    r.truck.position.set(a.x, .05, a.z); r.truck.quaternion.set(q.x, q.y, q.z, q.w);
+    t.spawn = { k: 3 }; if (h.onHeave) h.onHeave(r);
   }
-  function reset(t) {
-    const a = ovalAt(opts.s0 + t.r.s, t.r.latT || 0), q = yawQ(a.yaw);
-    t.body.setTranslation({ x: a.x, y: 2.5, z: a.z }, true); t.body.setRotation(q, true); t.body.setLinvel({ x: 0, y: 0, z: 0 }, true); t.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  function busEndS() {   // just past the last school bus after the back jump
+    if (busEndS.memo) return busEndS.memo;
+    let e = OV.RAMP_S1 + 2; props.forEach(p => { if (p.kind !== 'bus') return; const o = ovalProject(OV, p.m.position.x, p.m.position.z).s; if (o > OV.RAMP_S1 - 2 && o < OV.RAMP_S1 + 30) e = Math.max(e, o + Math.max(p.hx, p.hz) + 2.5); });
+    return busEndS.memo = e;
   }
 }
