@@ -112,7 +112,9 @@ export function createPhysicsRace(opts) {
   function drive(t, dt, h) {
     const { r } = t, b = t.body, q = b.rotation(), lv = b.linvel(), yaw = yawOf(q);
     const fwd = Math.cos(yaw) * lv.x - Math.sin(yaw) * lv.z;
-    const look = 5 + Math.max(0, fwd) * .35, tgt = ovalAt(h.s0 + r.s + look, r.latT), p = b.translation();
+    // stuck: swing wide off the racing line (other side of the track, a bit past it), then it drifts back in on its own
+    if (t.detour) { t.detour.k -= dt; if (t.detour.k <= 0) t.detour = null; }
+    const look = 5 + Math.max(0, fwd) * .35, tgt = ovalAt(h.s0 + r.s + look, t.detour ? t.detour.lat : r.latT), p = b.translation();
     let err = Math.atan2(-(tgt.z - p.z), tgt.x - p.x) - yaw; err = Math.atan2(Math.sin(err), Math.cos(err));
     const steer = Math.max(-TUNE.STEER, Math.min(TUNE.STEER, err * 1.5 + (r.wob || 0)));
     // slow for the turns, so they don't fly into the wall (a boost still goes a bit faster than is safe)
@@ -121,9 +123,10 @@ export function createPhysicsRace(opts) {
     const pow = r.boost > 0 ? 2.3 : r.nitro > 0 ? 1.8 : 1, e = vDes - fwd;
     let force = e > 0 ? Math.min(1, e * .5) * TUNE.ENGINE * pow * (r.extra || 1) : 0, brake = e < -1 ? Math.min(1, -e * .25) * TUNE.BRAKE : 0, st = steer;
     // stuck (nose in the wall, wedged against another truck): back up with the wheels turned the other way, then go again
-    const inCars = sm > 1 && sm < OV.SL;   // on the front straight's car pile: no backing up (the hop gets it out)
+    const inCars = sm > 1 && sm < OV.SL;   // on the front straight's car pile: no backing up (it drives over them)
     if (h.going && !r.done && vDes > 3 && fwd < 1 && !t.revT && !inCars) { t.stillT = (t.stillT || 0) + dt; if (t.stillT > 1.2) { t.stillT = 0; t.revT = 1.1; } } else t.stillT = 0;
-    if (t.revT) { t.revT = Math.max(0, t.revT - dt); force = -TUNE.ENGINE * .8; brake = 0; st = -steer || TUNE.STEER; }
+    if (t.revT) { t.revT = Math.max(0, t.revT - dt); force = -TUNE.ENGINE * .8; brake = 0; st = -steer || TUNE.STEER;
+      if (t.revT === 0) { const side = r.lat > 0 ? -1 : 1; t.detour = { lat: side * (OV.W / 2 - 1.2), k: 2.4 }; } }   // done backing up: go around, the other way
     for (let i = 0; i < 4; i++) {
       t.v.setWheelSteering(i, t.front[i] ? st : -st * .55);
       t.v.setWheelEngineForce(i, -force * (r.heavy ? 1.6 : 1));   // (minus: this axle setup drives forward with negative force)
@@ -198,7 +201,7 @@ export function createPhysicsRace(opts) {
         if (up < .45 && (Math.hypot(lv.x, lv.z) < 3 || t.upsideT > 0 || up < 0)) t.upsideT += dt; else t.upsideT = 0;   // on its roof: heave even if it's still sliding
         r.flipped = up < .45;
         const off = Math.abs(pr.lat) > OV.W / 2 + 1.2; t.offT = off && h.going ? (t.offT || 0) + dt : 0;   // over the wall or in the infield
-        if ((t.upsideT > 1.5 || t.offT > 1 || t.bestT > 2.5 || p.y < -5 || !Number.isFinite(p.x)) && h.going && !r.done) { respawn(t, h); return; }   // crashed: stays a moment, then respawns
+        if ((t.upsideT > 1.5 || t.offT > 1 || t.bestT > 5 || p.y < -5 || !Number.isFinite(p.x)) && h.going && !r.done) { respawn(t, h); return; }   // crashed: stays a moment, then respawns
         if (r.s > t.bestS + .5) { t.bestS = r.s; t.bestT = 0; } else if (h.going && !r.done && !t.heave) t.bestT += dt;
       });
       props.forEach(pp => { const p = pp.body.translation(), q = pp.body.rotation(); pp.m.position.set(p.x, p.y, p.z); if (!pp.crushed || pp.kind === 'bus') pp.m.quaternion.set(q.x, q.y, q.z, q.w); });
@@ -235,7 +238,7 @@ export function createPhysicsRace(opts) {
     const r = t.r; let s = r.s;
     const sm = ((h.s0 + s) % OV.P + OV.P) % OV.P, busEnd = busEndS();
     if (sm > OV.RAMP_S0 - 2 && sm < busEnd) s += busEnd - sm;   // crashed on the jump or the buses: comes back on the far side
-    r.s = s; t.sAt = s; t.raw = null; t.bestS = s; t.bestT = 0; t.upsideT = 0; t.offT = 0; t.revT = 0; t.stillT = 0;
+    r.s = s; t.sAt = s; t.raw = null; t.bestS = s; t.bestT = 0; t.upsideT = 0; t.offT = 0; t.revT = 0; t.stillT = 0; t.detour = null;
     const a = ovalAt(h.s0 + s, r.latT || 0), q = yawQ(a.yaw), b = t.body;
     b.setBodyType(R.RigidBodyType.KinematicPositionBased, true);
     b.setTranslation({ x: a.x, y: .05, z: a.z }, true); b.setRotation(q, true); b.setNextKinematicTranslation({ x: a.x, y: .05, z: a.z }); b.setNextKinematicRotation(q);
