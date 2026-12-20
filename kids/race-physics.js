@@ -76,7 +76,7 @@ export function createPhysicsRace(opts) {
     const inv = new THREE.Matrix4().copy(T.matrixWorld).invert(), wl = T.userData.wheels.map(w => w.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv));
     const q = T.quaternion;
     const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(T.position.x, T.position.y + .05, T.position.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
-      .setLinearDamping(.05).setAngularDamping(.6).setCcdEnabled(true));
+      .setLinearDamping(.05).setAngularDamping(.6).setCcdEnabled(true).setCanSleep(false));   // never asleep: a truck that dozed off on the grid stored up its throttle and exploded off the line at "GO" (flew 10 high, flipped, over the wall)
     const C = TUNE.CHASSIS, mass = TUNE.MASS * (r.heavy ? 1.6 : 1);
     const col = world.createCollider(R.ColliderDesc.cuboid(C[0], C[1], C[2]).setTranslation(0, TUNE.CHASSIS_Y, 0).setMass(mass * .3).setFriction(.4).setRestitution(.25)
       .setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(25), body);
