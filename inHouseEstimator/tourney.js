@@ -26,6 +26,7 @@ const onSnapshot = (...a) => { let un = null, dead = false; authReady.then(() =>
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 export const TREF = doc(db, "playerTracker", "tournaments"), CLOCKREF = doc(db, "playerTracker", "tclock");
 export const CALREF = doc(db, "playerTracker", "calendar");   // Casino Calendar: { id: { name, kind, date, repeat, from, to, note } }
+export const PROMREF = doc(db, "playerTracker", "promos");   // promotions (their start / end / drawing dates show on the Casino Calendar)
 export const ROSTREF = doc(db, "playerTracker", "roster"), PROFREF = doc(db, "playerTracker", "profiles");
 
 export const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));

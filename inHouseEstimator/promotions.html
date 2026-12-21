@@ -87,6 +87,8 @@ input,select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);bo
         <input id="nName" placeholder="Name, e.g. $50 Free Play">
         <div class="r"><select id="nType"><option value="freeplay">Free play</option><option value="food">Food comp</option><option value="hourly">Hourly money</option><option value="other">Other</option></select>
           <input id="nAmt" inputmode="decimal" placeholder="Amount $"></div>
+        <div class="r" style="gap:6px;flex-wrap:wrap"><label class="hint" style="display:grid;gap:2px">Starts<input id="nStart" type="date"></label><label class="hint" style="display:grid;gap:2px">Ends<input id="nEnd" type="date"></label>
+          <label class="hint" style="display:grid;gap:2px">Drawing (if any)<input id="nDraw" type="datetime-local"></label></div>   <!-- these go on the Casino Calendar -->
         <div id="nGamesBox" hidden><div class="lbl" style="margin-bottom:4px">Counts on these games</div><div class="chk" id="nGames"></div></div>
         <div class="hint" id="nHint"></div>
         <button class="btn" id="nAdd">+ Add promotion</button>
@@ -292,6 +294,9 @@ $("exAdd").onclick = () => {
 };
 const addPromo = (name, type, amount, games) => {
   const id = "p" + Date.now(); promos[id] = { name, type, amount: amount || 0, games: games || [], at: Date.now() };
+  const st = ($("nStart") || {}).value, en = ($("nEnd") || {}).value, dr = ($("nDraw") || {}).value;   // dates for the Casino Calendar
+  if (st) promos[id].start = st; if (en) promos[id].end = en; if (dr) promos[id].drawing = dr;
+  ["nStart", "nEnd", "nDraw"].forEach(k => { if ($(k)) $(k).value = ""; });
   setDoc(PROMREF, { [id]: promos[id] }, { merge: true }).catch(fail); draw();
 };
 $("nAdd").onclick = () => {
@@ -457,11 +462,15 @@ onAuthStateChanged(getAuth(app), u => {
     const have = snap.exists() ? snap.data() : {}, t0 = Date.now(), patch = {};
     [["pwThursdayBonanza", { name: "Thursday Buy-In Bonanza", type: "freeplay", amount: 200, games: [],
         desc: "Thursdays 12 PM to midnight: buy in for $2,000 and get $2,000 in Lucky Chips plus $200 in free play chips. Play them on baccarat or blackjack. One buy-in per player per day. 21+, player rewards members only." }],
-     ["pwDriveNewYear", { name: "$50,000 Drive Into the New Year Giveaway", type: "other", amount: 0, games: ["Baccarat", "Blackjack", "Ultimate Texas Hold'em", "Three Card Poker", "Ace Up"],
+     ["pwDriveNewYear", { name: "$50,000 Drive Into the New Year Giveaway", type: "other", amount: 0, start: "2026-11-01", end: "2027-01-09", drawing: "2027-01-09T20:00", games: ["Baccarat", "Blackjack", "Ultimate Texas Hold'em", "Three Card Poker", "Ace Up"],
         desc: "5 envelopes, 5 winners: $40,000 in Lucky Chips or a VW ID, $5,000 free play, $2,500 free play, $1,500 gas gift card, $1,000 gas gift card. Earn a drawing ticket for each qualifying hand on Baccarat, Blackjack, UTH, 3 Card Poker or Ace Up, November 1, 2026 to January 9, 2027. Drawing 8 PM January 9, 2027. Must be present to win. 21+, valid ID, player rewards members only." }],
-     ["pwMoonlightMultiplier", { name: "Moonlight Multiplier", type: "other", amount: 0, games: [],
+     ["pwMoonlightMultiplier", { name: "Moonlight Multiplier", type: "other", amount: 0, start: "2026-07-01", end: "2026-12-31", games: [],
         desc: "2X the points from 4 AM to 8 AM. Free breakfast (up to $15 per person) for the first 10 players from 8 AM to 10 AM. Must have 1 hour of game play. Voucher good at the restaurant, gratuity and alcohol not included. 21+, valid ID, player rewards members only." }]
-    ].forEach(([id, v], i) => { if (have[id]) return; promos[id] = patch[id] = { ...v, at: t0 + i }; });
+    ].forEach(([id, v], i) => {
+      if (have[id]) {   // already on: just add any start / end / drawing dates it's missing
+        const add = {}; ["start", "end", "drawing"].forEach(k => { if (v[k] && !have[id][k]) add[k] = v[k]; });
+        if (Object.keys(add).length) promos[id] = patch[id] = { ...have[id], ...add }; return; }
+      promos[id] = patch[id] = { ...v, at: t0 + i }; });
     if (Object.keys(patch).length) { setDoc(PROMREF, patch, { merge: true }).catch(fail); draw(); } }, () => {}); }
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});

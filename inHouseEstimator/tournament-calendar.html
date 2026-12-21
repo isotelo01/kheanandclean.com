@@ -59,11 +59,11 @@
 </div>
 <script type="module">
 import { CASINO } from "./pt-people.js";
-import { TREF, CALREF, setDoc, deleteField, sub, esc, money, entries, view, $ } from "./tourney.js";
+import { TREF, CALREF, PROMREF, setDoc, deleteField, sub, esc, money, entries, view, $ } from "./tourney.js";
 import { runsOn, repeatText, DAYS } from "./repeat.js";
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
 const iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
-let tours = {}, cal = {}, mv = new Date(), sel = iso(new Date()), editId = null, wd = [];   // mv = month on screen
+let promos = {}, tours = {}, cal = {}, mv = new Date(), sel = iso(new Date()), editId = null, wd = [];   // mv = month on screen
 mv.setDate(1);
 const KIND = { promo: "Promo day", hourly: "Hourly promo", event: "Event", closed: "Holiday / closed", other: "Other" };
 const tm = (k, t) => t ? new Date(k + "T" + t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
@@ -72,24 +72,30 @@ function draw() {
   const T = Object.entries(tours).filter(([, t]) => t && t.name), C = Object.entries(cal).filter(([, e]) => e && e.name), by = {}, cby = {},
     at = k => by[k] || (by[k] = T.filter(([, t]) => runsOn(t, k)).sort((x, y) => (x[1].time || "").localeCompare(y[1].time || ""))),
     cat = k => cby[k] || (cby[k] = C.filter(([, e]) => runsOn(e, k)).sort((x, y) => (x[1].from || "").localeCompare(y[1].from || "")));
+  /* promotions: a marker on the day each one starts, ends and has its drawing (dates set on the Promotions page) */
+  const P = Object.values(promos).filter(p => p && p.name), pat = k => P.flatMap(p => [
+    ...(p.start === k ? [["Starts: " + p.name, "k-promo", ""]] : []), ...(p.end === k ? [["Ends: " + p.name, "k-closed", ""]] : []),
+    ...(p.drawing && p.drawing.slice(0, 10) === k ? [["Drawing: " + p.name, "k-event", p.drawing.slice(11, 16)]] : [])]);
   $("mon").textContent = mv.toLocaleString([], { month: "long", year: "numeric" });
   const start = new Date(mv), today = iso(new Date()); start.setDate(1 - start.getDay());
   let h = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(d => `<div class="dow">${d}</div>`).join("");
   for (let i = 0; i < 42; i++) {
     const d = new Date(start); d.setDate(start.getDate() + i); const k = iso(d);
-    const ev = [...cat(k).map(([, e]) => [e.name, "k-" + e.kind]), ...at(k).map(([, t]) => [t.name, ""])];
+    const ev = [...pat(k).map(([n, c]) => [n, c]), ...cat(k).map(([, e]) => [e.name, "k-" + e.kind]), ...at(k).map(([, t]) => [t.name, ""])];
     h += `<div class="d${d.getMonth() !== mv.getMonth() ? " off" : ""}${k === today ? " today" : ""}${k === sel ? " sel" : ""}" data-d="${k}">
       <span class="n">${d.getDate()}</span>${ev.length ? `<span class="dot"></span>` : ""}${ev.slice(0, 3).map(([n, c]) => `<span class="ev ${c}">${esc(n)}</span>`).join("")}${ev.length > 3 ? `<span class="hint" style="font-size:11px">+${ev.length - 3} more</span>` : ""}</div>`;
   }
   $("cal").innerHTML = h;
-  const list = at(sel), clist = cat(sel);
+  const list = at(sel), clist = cat(sel), plist = pat(sel);
   $("day").innerHTML = `<div class="lbl" style="margin-bottom:6px">${esc(new Date(sel + "T12:00").toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }))}</div>` +
+    plist.map(([n, c, t]) => `<div class="row"><div class="nm"><b><span class="tag ${c}">Promotion</span>${esc(n)}</b>${t ? `<div class="hint">${esc(tm(sel, t))}</div>` : ""}</div>
+      <a class="btn sm ghost" href="./promotions.html?casino=${CASINO}">Promotions</a></div>`).join("") +
     clist.map(([id, e]) => `<div class="row"><div class="nm"><b><span class="tag k-${esc(e.kind)}">${esc(KIND[e.kind] || "Other")}</span>${esc(e.name)}</b><div class="hint">${[repeatText(e), e.from ? tm(sel, e.from) + (e.to ? " to " + tm(sel, e.to) : "") : "", e.note].filter(Boolean).map(esc).join(" &middot; ")}</div></div>
       <button class="btn sm ghost" data-edit="${esc(id)}">Edit</button></div>`).join("") +
     (list.length ? list.map(([id, t]) => `<div class="row"><div class="nm"><b><span class="tag">Tournament</span>${esc(t.name)}</b><div class="hint">${repeatText(t) ? esc(repeatText(t)) + " &middot; " : ""}${t.time ? esc(new Date(sel + "T" + t.time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) + " &middot; " : ""}${esc(t.game)} &middot; ${money(t.buyIn)} buy-in &middot; ${entries(view(tours, id + "|" + sel))} signed up</div></div>
       <a class="btn sm ghost" href="./tournament-signups.html?casino=${CASINO}&t=${encodeURIComponent(id)}&d=${sel}">Sign-ups</a>
       <a class="btn sm ok" href="./tournament-report.html?casino=${CASINO}&t=${encodeURIComponent(id)}&d=${sel}">Report</a></div>`).join("")
-    : clist.length ? "" : `<div class="hint">Nothing on this day.</div>`);
+    : clist.length || plist.length ? "" : `<div class="hint">Nothing on this day.</div>`);
 }
 $("cal").onclick = e => { const d = e.target.closest("[data-d]"); if (d) { sel = d.dataset.d; draw(); } };
 $("prev").onclick = () => { mv.setMonth(mv.getMonth() - 1); draw(); };
@@ -119,7 +125,7 @@ $("eSave").onclick = () => {
   cal[id] = ev; setDoc(CALREF, { [id]: ev }, { merge: true }).catch(() => {}); $("form").hidden = true; sel = ev.date; draw();
 };
 $("eDel").onclick = () => { if (!editId) return; delete cal[editId]; setDoc(CALREF, { [editId]: deleteField() }, { merge: true }).catch(() => {}); $("form").hidden = true; draw(); };
-draw(); sub(TREF, v => { tours = v; draw(); }); sub(CALREF, v => { cal = v; draw(); });
+draw(); sub(TREF, v => { tours = v; draw(); }); sub(CALREF, v => { cal = v; draw(); }); sub(PROMREF, v => { promos = v; draw(); });
 </script>
 <script src="./pt-home.js"></script>
 <script type="module" src="./pt-gate.js"></script>   <!-- staff sign-in lock (off until switched on on the hub) -->
