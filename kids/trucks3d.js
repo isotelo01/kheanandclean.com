@@ -302,6 +302,18 @@ function sidewallTex(outerR, ink = '#ffffff') {
   const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8; swTex[ink] = tx;
   return swTex[ink];
 }
+// Diablo's brake rotor: steel disc with cross-drilled holes and a dark center hat (one texture shared by every wheel)
+let _rotorMat = null;
+function rotorMat() {
+  if (_rotorMat) return _rotorMat;
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+  x.fillStyle = '#9aa0a6'; x.beginPath(); x.arc(128, 128, 128, 0, 7); x.fill();
+  x.strokeStyle = '#7d838a'; x.lineWidth = 3; for (let r = 70; r < 126; r += 9) { x.beginPath(); x.arc(128, 128, r, 0, 7); x.stroke(); }   // machined rings
+  x.fillStyle = '#2a2d31'; for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2; [86, 104].forEach((r, j) => { const aa = a + j * .13; x.beginPath(); x.arc(128 + Math.cos(aa) * r, 128 + Math.sin(aa) * r, 4.5, 0, 7); x.fill(); }); }   // drilled holes
+  x.fillStyle = '#3a3d42'; x.beginPath(); x.arc(128, 128, 62, 0, 7); x.fill();   // center hat
+  const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+  return (_rotorMat = new THREE.MeshStandardMaterial({ map: tx, metalness: .25, roughness: .4 }));
+}
 export function tire(t) {
   const g = new THREE.Group();
   // rounded monster-truck tire body: smooth shoulders, slightly crowned tread
@@ -339,7 +351,11 @@ export function tire(t) {
       for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2 + Math.PI / 2;
         bar(side, .14, a, mid, a, .09, zf); bar(side, mid, a, RR - .05, a - .2, .065, zf); bar(side, mid, a, RR - .05, a + .2, .065, zf); }
       const lip = mesh(new THREE.TorusGeometry(RR - .03, .03, 8, 48), spokeM); lip.position.z = zf; lip.userData.sidewall = side; g.add(lip);
-      const cal = mesh(new THREE.TorusGeometry(RR * .62, .09, 8, 16, 1.0), pink); cal.position.z = side * (TIRE_W / 2 + .035); cal.rotation.z = 1.9; cal.userData.sidewall = side; g.add(cal);   // brake caliper behind the spokes
+      // big brakes: a drilled rotor behind the spokes (it turns with the wheel), and a big pink caliper clamped on its edge that stays put
+      const rot = new THREE.Mesh(new THREE.CircleGeometry(RR * .8, 40), rotorMat()); rot.position.z = side * (TIRE_W / 2 + .025); if (side < 0) rot.rotation.y = Math.PI; rot.userData.sidewall = side; g.add(rot);
+      const cal = mesh(new THREE.TorusGeometry(RR * .7, .12, 8, 16, 1.05), pink); cal.position.z = side * (TIRE_W / 2 + .04); cal.userData.sidewall = side; g.add(cal);
+      cal.onBeforeRender = (r, sc, cam) => {   // undo the wheel's spin so the caliper holds still (it's bolted to the axle, not the wheel)
+        cal.rotation.z = 1.9 - g.rotation.z; cal.updateMatrixWorld(); cal.modelViewMatrix.multiplyMatrices(cam.matrixWorldInverse, cal.matrixWorld); cal.normalMatrix.getNormalMatrix(cal.modelViewMatrix); };
       const cap = mesh(new THREE.CylinderGeometry(.1, .1, .05, 20), pink); cap.rotation.x = Math.PI / 2; cap.position.z = zf + side * .05; cap.userData.sidewall = side; g.add(cap);
     });
   }
@@ -357,7 +373,7 @@ export function tire(t) {
   }
   [1, -1].forEach(side => {
     const rim = mesh(new THREE.CylinderGeometry(RR, RR, .08, 40), rimMat);
-    rim.rotation.x = Math.PI / 2; rim.position.z = side * (TIRE_W / 2 + .01); if (SPLIT) rim.userData.sidewall = side; g.add(rim);   // Tyda Mad's big rim only shows on the outside
+    rim.rotation.x = Math.PI / 2; rim.position.z = side * (TIRE_W / 2 + (YS ? -.03 : .01));   // (Diablo: set back so his brake rotor shows in front of it) if (SPLIT) rim.userData.sidewall = side; g.add(rim);   // Tyda Mad's big rim only shows on the outside
     if (SPLIT) { const back = mesh(new THREE.CylinderGeometry(RR, RR, .04, 40), std('#2a2b2d', { roughness: .6 })); back.rotation.x = Math.PI / 2; back.position.z = side * (TIRE_W / 2 - .02); g.add(back); }   // dark wheel back so the inside of the tire doesn't look hollow
     const hub = mesh(new THREE.CylinderGeometry(.13, .13, .14, 16), BLACK);
     hub.rotation.x = Math.PI / 2; hub.position.z = side * (TIRE_W / 2 + .03); hub.userData.sidewall = side; g.add(hub);   // hub + lug nuts: hidden on the inside of the tire
@@ -728,6 +744,12 @@ function heliBody(truck, t) {
   // dark tinted cockpit glass: windshield and side windows, split by a frame
   extrude([[.3, .72], [1.52, .62], [1.06, 1.12], [.22, 1.3]], 1.62, glass, .06);
   extrude([[.85, .66], [.95, .66], [.62, 1.22], [.52, 1.24]], 1.66, black, .04);   // window frame bar
+  { // front windshield on the slanted nose, split down the middle by a frame bar
+    const A = new THREE.Vector2(1.56, .68), B = new THREE.Vector2(1.1, 1.12), n = new THREE.Vector2(B.y - A.y, -(B.x - A.x)).normalize(), off = .19;
+    const mid = A.clone().add(B).multiplyScalar(.5).addScaledVector(n, off), rz = Math.atan2(B.y - A.y, B.x - A.x) + Math.PI / 2;
+    const ws = mesh(new THREE.BoxGeometry(.03, A.distanceTo(B) * .92, 1.3), glass, false); ws.position.set(mid.x, y0 + mid.y, 0); ws.rotation.z = rz; truck.add(ws);
+    const bar = mesh(new THREE.BoxGeometry(.05, A.distanceTo(B) * .94, .06), black, false); bar.position.set(mid.x + n.x * .01, y0 + mid.y + n.y * .01, 0); bar.rotation.z = rz; truck.add(bar);
+  }
   // panel lines and an angled engine hump on the roof
   extrude([[-.75, 1.2], [.35, 1.32], [.15, 1.55], [-.55, 1.48]], .8, panel, .08);
   // stub wings with nav lights (red on the left, green on the right)
@@ -1230,6 +1252,13 @@ export function buildTruck(t) {
     const win = mesh(new THREE.ExtrudeGeometry(new THREE.Shape(wp.map(p => P(...p))), { depth: W + .14, bevelEnabled: false }), glass, false);
     win.position.set(0, BODY_Y, -(W + .14) / 2); truck.add(win);
   });
+  if (!driver && shape === SHAPES.pickup && t.deco !== 'trex') {   // back window in the slanted back wall of the cab (pickups had none)
+    const a = P(115, 47), b = P(122, 27), len = a.distanceTo(b);
+    const bw = mesh(new THREE.BoxGeometry(.04, len, W - .3), glass, false);
+    let n = new THREE.Vector2(-(b.y - a.y), b.x - a.x).normalize(); if (n.x > 0) n.negate();   // push it out the back so it sits on the paint
+    bw.position.set((a.x + b.x) / 2 + n.x * .04, BODY_Y + (a.y + b.y) / 2 + n.y * .04, 0);
+    bw.rotation.z = Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2; truck.add(bw);
+  }
   if (!driver) {   // solid windshield (a driver's open cab has its own clear one)
     const [wa, wb] = shape.ws || [[188.5, 29], [195.5, 50]], a = P(...wa), b = P(...wb);   // on the slanted front face of the cab
     const ws = mesh(new THREE.BoxGeometry(.04, a.distanceTo(b) * .95, W - .16), glass, false);   // the whole slanted front of the cab
