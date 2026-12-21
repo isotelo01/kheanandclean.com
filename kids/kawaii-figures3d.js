@@ -38,6 +38,60 @@ function chibi(o) {
 }
 
 const BUILD = {
+  chompers() {   // Chompers the beaver: brown, big round eyes, big black nose, buck teeth, tuft of hair, whiskers, flat paddle tail
+    const g = chibi({ fur: '#a8703f', belly: '#e8c49a' });
+    [-1, 1].forEach(sd => {
+      ball(g, .3, '#ffffff', [sd * .42, 2.4, .96], [1, 1.05, .45]);                  // big round eyes (cover the small ones)
+      ball(g, .12, '#2b1d22', [sd * .4, 2.38, 1.1], [1, 1, .5]); ball(g, .04, '#ffffff', [sd * .37, 2.43, 1.15]);
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(.42, .09, .08), mat('#4a2c16')); brow.position.set(sd * .44, 2.8, .9); brow.rotation.set(-.3, 0, -sd * .12); g.add(brow);
+      ball(g, .24, '#a8703f', [sd * 1.15, 2.85, -.05], [1, 1, .6]); ball(g, .12, '#d9a77a', [sd * 1.16, 2.85, .06], [1, 1, .4]);   // round ears
+      [.0, .1, .2].forEach((dy, k) => stick(g, .012, .55, '#2b1d22', [sd * 1.18, 2.02 - dy, .78], [0, 0, Math.PI / 2 + sd * (k - 1) * .15]));   // whiskers
+    });
+    ball(g, .2, '#2b1d22', [0, 2.05, 1.12], [1.3, .9, .7]);                                   // big nose
+    ball(g, .05, '#ffffff', [-.08, 2.1, 1.25]);
+    [-1, 1].forEach(sd => { const t = new THREE.Mesh(new THREE.BoxGeometry(.13, .22, .06), mat('#ffffff', { roughness: .3 })); t.position.set(sd * .07, 1.68, 1.06); g.add(t); });   // buck teeth
+    const sm = new THREE.Mesh(new THREE.TorusGeometry(.26, .025, 8, 20, Math.PI), mat('#2b1d22')); sm.rotation.z = Math.PI; sm.position.set(0, 1.88, 1.05); g.add(sm);
+    [-.14, 0, .14].forEach((x, k) => { const c = new THREE.Mesh(new THREE.ConeGeometry(.1, .32, 10), mat('#a8703f')); c.position.set(x, 3.28 + (k === 1 ? .06 : 0), .2); c.rotation.z = -x * 1.5; g.add(c); });   // tuft
+    const tail = ball(g, .5, '#6b4226', [0, .45, -.95], [.75, .16, 1.25], [-.5, 0, 0]);   // flat paddle tail
+    return g;
+  },
+  buttons() {   // Buttons the bunny: white, tall round head, dot eyes, tiny smile, long ears, purple coat with gold buttons and a pocket
+    const g = new THREE.Group(), W = mat('#ffffff'), P = mat('#5b3fc4'), gold = mat('#ffd34d', { metalness: .6, roughness: .25 });
+    ball(g, .64, P, [0, .9, 0], [1, 1.05, .95]);                                                // coat
+    [-1, 1].forEach(sd => {
+      ball(g, .22, P, [sd * .64, 1.0, .1], [.8, 1.2, .8], [0, 0, sd * .5]); ball(g, .14, W, [sd * .8, .72, .2]);   // sleeves + paws
+      ball(g, .24, W, [sd * .3, .14, .12], [1, .55, 1.3]);                                     // feet
+      const ear = ball(g, .26, W, [sd * .4, 3.8, -.05], [.75, 2.8, .55], [0, 0, -sd * .12]); ball(g, .14, '#ffb3c8', [sd * .4, 3.8, .07], [.7, 2.6, .3], [0, 0, -sd * .12]);
+      ball(g, .07, '#2b1d22', [sd * .38, 2.15, .98], [1, 1, .5]); ball(g, .025, '#ffffff', [sd * .36, 2.18, 1.02]);   // dot eyes
+      stick(g, .015, .16, '#2b1d22', [sd * .48, 2.2, .97], [0, 0, sd * 1.1]);                   // lash
+      ball(g, .15, '#ff9ec4', [sd * .62, 1.98, .86], [1, .55, .3], [0, sd * .5, 0]);            // cheeks
+    });
+    const head = ball(g, 1.05, W, [0, 2.4, 0], [1.05, 1.2, 1]); head.receiveShadow = true;
+    smile(g, 1.98, 1.02);
+    for (let i = 0; i < 4; i++) ball(g, .06, gold, [0, 1.3 - i * .22, .62 - Math.abs(i - 1.5) * .02], [1, 1, .6]);   // gold buttons
+    const pocket = new THREE.Mesh(new THREE.BoxGeometry(.3, .24, .05), mat('#4a30a8')); pocket.position.set(-.3, .85, .58); pocket.rotation.y = -.35; g.add(pocket);
+    return g;
+  },
+  rosie() {   // Rosie: a little girl with big brown hair, lash eyes, rosy cheeks, a striped pink/green/lilac shirt and a pink heart skirt
+    const g = new THREE.Group(), SK = '#ffc9a8';
+    ball(g, .6, '#c9f0f5', [0, 1.05, 0], [1, .9, .9]);                                         // shirt
+    [['#ff6fc0', 1.3, .53], ['#8fe07a', 1.12, .6], ['#d7a6f5', .92, .59]].forEach(([c, y, r]) => { const t = new THREE.Mesh(new THREE.TorusGeometry(r, .045, 8, 32), mat(c)); t.position.y = y; t.rotation.x = Math.PI / 2; t.scale.z = 1; g.add(t); });
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(.5, .78, .42, 28), mat('#ffd0e4')); skirt.position.y = .6; skirt.castShadow = true; g.add(skirt);
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; ball(g, .06, '#ff5a9a', [Math.sin(a) * .68, .58, Math.cos(a) * .68], [1, 1, .5], [0, a, 0]); }   // hearts (little pink dots)
+    [-1, 1].forEach(sd => {
+      ball(g, .2, SK, [sd * .66, 1.08, .1], [.75, 1.3, .75], [0, 0, sd * .7]);                    // arms
+      stick(g, .1, .32, SK, [sd * .2, .3, .05]); ball(g, .16, '#ff7ab8', [sd * .2, .1, .14], [1, .6, 1.4]);   // legs + pink shoes
+      ball(g, .13, '#2b1d22', [sd * .4, 2.32, 1.0], [1, 1.25, .5]); ball(g, .045, '#ffffff', [sd * .4 + .04, 2.39, 1.07]);   // eyes
+      [0, 1].forEach(k => stick(g, .014, .16, '#2b1d22', [sd * (.52 + k * .05), 2.5 + k * .04, .96], [0, 0, sd * (.8 + k * .4)]));   // lashes
+      ball(g, .17, '#ff7fae', [sd * .66, 2.05, .86], [1, .6, .3], [0, sd * .5, 0]);              // cheeks
+    });
+    const head = ball(g, 1.0, SK, [0, 2.3, 0], [1.08, 1, 1]); head.receiveShadow = true;
+    ball(g, 1.12, '#7a5a48', [0, 2.45, -.28], [1.3, 1.12, .85]);                                  // big brown hair behind
+    ball(g, .5, '#7a5a48', [-.95, 1.75, -.25], [1, 1.2, .8]); ball(g, .5, '#7a5a48', [.95, 1.75, -.25], [1, 1.2, .8]);
+    ball(g, .7, '#7a5a48', [0, 3.05, -.05], [1.35, .55, 1]);                                       // top of the hair
+    smile(g, 2.0, 1.0);
+    return g;
+  },
   zayzay() {   // Zay Zay, the little boy in the dinosaur shirt: built in zay-zay3d.js (the same Zay Zay as at the Monster Trucks race). He blinks, cheers and karate chops.
     return zayZayFigure();
   },

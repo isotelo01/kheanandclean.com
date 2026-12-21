@@ -333,6 +333,80 @@
     /* Zay Zay: the little boy from the 3D character (zay-zay3d.js) drawn flat for the pickers. Oval head, short dark hair with choppy bangs
        cut square at the temples, brown almond eyes, little closed smile, royal blue dinosaur shirt, sage-green sweatpants, bare feet.
        Same box as the other friends, with his eyes and shirt in the same spots, so hats, clothes and glasses sit right on him. */
+    /* Chompers: a happy beaver (from a pen drawing): round brown head, a little tuft of hair on top, thick eyebrows, big round eyes,
+       big black nose, wide smile with two big buck teeth, whiskers, little round ears and a flat paddle tail. */
+    chompers: { name: "Chompers", animal: "beaver", art: function () {
+      var F = "#a8703f", L = "#6e431f";
+      return base({ fur: F, line: L, belly: "#e8c49a", noEyes: true,
+        earsBack: '<g transform="rotate(25 150 238)"><ellipse cx="160" cy="238" rx="30" ry="18" fill="#6b4226" stroke="#4a2c16" stroke-width="2.5"/>' +
+          '<g stroke="#4a2c16" stroke-width="1.5" opacity=".6"><path d="M140 232 L180 244 M140 244 L180 232 M150 224 L150 252 M166 224 L166 252"/></g></g>' +
+          '<circle cx="32" cy="102" r="15" fill="' + F + '" stroke="' + L + '" stroke-width="2.5"/><circle cx="168" cy="102" r="15" fill="' + F + '" stroke="' + L + '" stroke-width="2.5"/>' +
+          '<circle cx="32" cy="102" r="7" fill="#d9a77a"/><circle cx="168" cy="102" r="7" fill="#d9a77a"/>',
+        face: '<path d="M78 54 L84 36 L92 50 L100 32 L106 50 L116 38 L118 56Z" fill="' + F + '" stroke="' + L + '" stroke-width="2.5" stroke-linejoin="round"/>' +   // tuft
+          '<g fill="#4a2c16"><rect x="52" y="92" width="34" height="8" rx="4" transform="rotate(-8 69 96)"/><rect x="114" y="92" width="34" height="8" rx="4" transform="rotate(8 131 96)"/></g>' +   // brows
+          '<circle cx="70" cy="124" r="20" fill="#fff" stroke="#2b1d22" stroke-width="3"/><circle cx="130" cy="124" r="20" fill="#fff" stroke="#2b1d22" stroke-width="3"/>' +
+          '<circle cx="72" cy="122" r="7" fill="#2b1d22"/><circle cx="128" cy="122" r="7" fill="#2b1d22"/><circle cx="74" cy="119" r="2.2" fill="#fff"/><circle cx="130" cy="119" r="2.2" fill="#fff"/>' +
+          '<ellipse cx="100" cy="146" rx="13" ry="9" fill="#2b1d22"/><ellipse cx="96" cy="143" rx="3.5" ry="2.5" fill="#fff" opacity=".8"/>' +   // nose
+          '<path d="M76 152 Q100 176 124 152" stroke="#2b1d22" stroke-width="3" fill="#7a2a2a" stroke-linecap="round"/>' +   // smile
+          '<rect x="90" y="155" width="10" height="16" rx="2" fill="#fff" stroke="#2b1d22" stroke-width="2"/><rect x="100" y="155" width="10" height="16" rx="2" fill="#fff" stroke="#2b1d22" stroke-width="2"/>' +   // buck teeth
+          '<ellipse cx="54" cy="152" rx="11" ry="7" fill="#ff9ec4" opacity=".55"/><ellipse cx="146" cy="152" rx="11" ry="7" fill="#ff9ec4" opacity=".55"/>' +
+          '<g stroke="#2b1d22" stroke-width="2" stroke-linecap="round"><path d="M36 136 l-24 -4"/><path d="M36 143 l-25 1"/><path d="M37 150 l-23 6"/><path d="M164 136 l24 -4"/><path d="M164 143 l25 1"/><path d="M163 150 l23 6"/></g>' });
+    } },
+    /* Buttons: a white bunny with a tall round head, little dot eyes and a tiny smile, in a purple coat with a row of gold buttons and a pocket. */
+    buttons: { name: "Buttons", animal: "bunny", art: function () {
+      var W = "#ffffff", L = "#2b1d22", P = "#5b3fc4";
+      return '<svg viewBox="-6 0 218 270" xmlns="http://www.w3.org/2000/svg">' +
+        // ears
+        '<ellipse cx="74" cy="34" rx="14" ry="34" fill="' + W + '" stroke="' + L + '" stroke-width="3" transform="rotate(-10 74 34)"/><ellipse cx="126" cy="34" rx="14" ry="34" fill="' + W + '" stroke="' + L + '" stroke-width="3" transform="rotate(10 126 34)"/>' +
+        '<ellipse cx="74" cy="36" rx="6" ry="22" fill="#ffb3c8" transform="rotate(-10 74 36)"/><ellipse cx="126" cy="36" rx="6" ry="22" fill="#e86aa0" transform="rotate(10 126 36)"/>' +
+        // feet
+        '<ellipse cx="80" cy="256" rx="20" ry="11" fill="' + W + '" stroke="' + L + '" stroke-width="3"/><ellipse cx="120" cy="256" rx="20" ry="11" fill="' + W + '" stroke="' + L + '" stroke-width="3"/>' +
+        // coat body + sleeves with white paws
+        '<ellipse cx="48" cy="212" rx="14" ry="20" fill="' + P + '" stroke="' + L + '" stroke-width="3" transform="rotate(30 48 212)"/><circle cx="38" cy="228" r="9" fill="' + W + '" stroke="' + L + '" stroke-width="2.5"/>' +
+        '<ellipse cx="152" cy="212" rx="14" ry="20" fill="' + P + '" stroke="' + L + '" stroke-width="3" transform="rotate(-30 152 212)"/><circle cx="162" cy="228" r="9" fill="' + W + '" stroke="' + L + '" stroke-width="2.5"/>' +
+        '<path d="M54 196 Q100 184 146 196 L150 240 Q100 254 50 240Z" fill="' + P + '" stroke="' + L + '" stroke-width="3" stroke-linejoin="round"/>' +
+        '<path d="M100 192 V248" stroke="#3b2690" stroke-width="2.5"/>' +
+        '<g fill="#ffd34d" stroke="#b08a00" stroke-width="1.5"><circle cx="100" cy="202" r="4"/><circle cx="100" cy="214" r="4"/><circle cx="100" cy="226" r="4"/><circle cx="100" cy="238" r="4"/></g>' +
+        '<rect x="66" y="214" width="20" height="16" rx="3" fill="none" stroke="' + L + '" stroke-width="2.5"/>' +   // pocket
+        // tall round head
+        '<path d="M34 170 C30 90 54 52 100 52 C146 52 170 90 166 170 Q100 182 34 170Z" fill="' + W + '" stroke="' + L + '" stroke-width="3" stroke-linejoin="round"/>' +
+        '<ellipse cx="72" cy="86" rx="22" ry="10" fill="#eef2ff" opacity=".9" transform="rotate(-20 72 86)"/>' +
+        // dot eyes with a little lash, tiny smile, cheeks
+        '<circle cx="74" cy="138" r="7" fill="' + L + '"/><circle cx="126" cy="138" r="7" fill="' + L + '"/><circle cx="76" cy="135" r="2" fill="#fff"/><circle cx="128" cy="135" r="2" fill="#fff"/>' +
+        '<g stroke="' + L + '" stroke-width="2.5" stroke-linecap="round"><path d="M67 134 l-9 -3"/><path d="M133 134 l9 -3"/></g>' +
+        '<path d="M92 146 Q96 154 100 146 Q104 154 108 146" stroke="' + L + '" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M100 140 v6" stroke="' + L + '" stroke-width="3" stroke-linecap="round"/>' +
+        '<ellipse cx="56" cy="152" rx="11" ry="6" fill="#ff9ec4" opacity=".6"/><ellipse cx="144" cy="152" rx="11" ry="6" fill="#ff9ec4" opacity=".6"/>' +
+        '</svg>';
+    } },
+    /* Rosie: a little girl with big brown hair, sparkly lash eyes, rosy cheeks and a "w" smile, a striped pink, green and blue shirt and a pink heart skirt. */
+    rosie: { name: "Rosie", animal: "girl", art: function () {
+      var S = "#ffc9a8", SL = "#e0a07c", H = "#7a5a48";
+      return '<svg viewBox="-6 0 218 270" xmlns="http://www.w3.org/2000/svg"><defs><clipPath id="rsShirt"><path d="M62 192 Q100 182 138 192 L142 230 Q100 240 58 230Z"/></clipPath></defs>' +
+        // big hair behind
+        '<path d="M28 150 C10 100 30 34 100 34 C170 34 192 100 172 150 C184 176 160 196 140 186 L60 186 C40 196 16 176 28 150Z" fill="' + H + '" stroke="#5a3f30" stroke-width="2.5"/>' +
+        '<g stroke="#5a3f30" stroke-width="2" fill="none" opacity=".6"><path d="M36 120 q-6 20 6 40"/><path d="M164 120 q6 20 -6 40"/><path d="M150 60 q16 16 14 40"/></g>' +
+        // legs + feet
+        '<rect x="80" y="236" width="14" height="20" rx="5" fill="' + S + '" stroke="' + SL + '" stroke-width="2"/><rect x="106" y="236" width="14" height="20" rx="5" fill="' + S + '" stroke="' + SL + '" stroke-width="2"/>' +
+        '<ellipse cx="84" cy="258" rx="14" ry="8" fill="#ff7ab8" stroke="#c2185b" stroke-width="2"/><ellipse cx="116" cy="258" rx="14" ry="8" fill="#ff7ab8" stroke="#c2185b" stroke-width="2"/>' +
+        // arms
+        '<ellipse cx="50" cy="208" rx="12" ry="24" fill="' + S + '" stroke="' + SL + '" stroke-width="2.5" transform="rotate(45 50 208)"/><ellipse cx="150" cy="208" rx="12" ry="24" fill="' + S + '" stroke="' + SL + '" stroke-width="2.5" transform="rotate(-45 150 208)"/>' +
+        // striped shirt
+        '<g clip-path="url(#rsShirt)"><rect x="50" y="180" width="100" height="60" fill="#c9f0f5"/><rect x="50" y="190" width="100" height="12" fill="#ff6fc0"/><rect x="50" y="206" width="100" height="10" fill="#8fe07a"/><rect x="50" y="218" width="100" height="10" fill="#d7a6f5"/></g>' +
+        '<path d="M62 192 Q100 182 138 192 L142 230 Q100 240 58 230Z" fill="none" stroke="#2b1d22" stroke-width="2"/>' +
+        // heart skirt
+        '<path d="M58 226 Q100 236 142 226 L150 246 Q100 256 50 246Z" fill="#ffd0e4" stroke="#e86aa0" stroke-width="2"/>' +
+        '<g fill="#ff5a9a"><path d="M68 236 c-3 -4 -9 -1 -5 4 l5 4 l5 -4 c4 -5 -2 -8 -5 -4z"/><path d="M90 239 c-3 -4 -9 -1 -5 4 l5 4 l5 -4 c4 -5 -2 -8 -5 -4z"/><path d="M112 239 c-3 -4 -9 -1 -5 4 l5 4 l5 -4 c4 -5 -2 -8 -5 -4z"/><path d="M134 236 c-3 -4 -9 -1 -5 4 l5 4 l5 -4 c4 -5 -2 -8 -5 -4z"/></g>' +
+        // round face
+        '<circle cx="100" cy="118" r="70" fill="' + S + '" stroke="' + SL + '" stroke-width="2.5"/>' +
+        '<ellipse cx="74" cy="80" rx="22" ry="10" fill="#fff" opacity=".35" transform="rotate(-20 74 80)"/>' +
+        // sparkly lash eyes, cheeks, cat smile
+        '<ellipse cx="74" cy="126" rx="10" ry="12" fill="#2b1d22"/><ellipse cx="126" cy="126" rx="10" ry="12" fill="#2b1d22"/>' +
+        '<circle cx="77" cy="121" r="3.5" fill="#fff"/><circle cx="129" cy="121" r="3.5" fill="#fff"/><circle cx="71" cy="131" r="1.6" fill="#fff"/><circle cx="123" cy="131" r="1.6" fill="#fff"/>' +
+        '<g stroke="#2b1d22" stroke-width="2.5" stroke-linecap="round"><path d="M66 116 l-7 -7"/><path d="M71 113 l-3 -9"/><path d="M134 116 l7 -7"/><path d="M129 113 l3 -9"/></g>' +
+        '<ellipse cx="54" cy="148" rx="13" ry="7" fill="#ff5f9e" opacity=".6"/><ellipse cx="146" cy="148" rx="13" ry="7" fill="#ff5f9e" opacity=".6"/>' +
+        '<path d="M100 140 v8 M86 150 Q93 158 100 148 Q107 158 114 150" stroke="#2b1d22" stroke-width="2.5" fill="none" stroke-linecap="round"/>' +
+        '</svg>';
+    } },
     zayzay: { name: "Zay Zay", animal: "boy", art: function () {
       var SKIN = "#e2a36d", SKL = "#c98755", HAIR = "#2c1c12", BLUE = "#2a3fc7", BLL = "#1c2a8f", GREEN = "#b6d1a5", GRL = "#8fb07c";
       var eye = function (cx) {
