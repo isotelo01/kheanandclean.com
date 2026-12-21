@@ -451,12 +451,18 @@ onAuthStateChanged(getAuth(app), u => {
   /* First time: once players, promos and the waiting list have loaded, put random promos on the players. */
   let seedTried = false;
   onSnapshot(AVAILREF, snap => { if (seedTried) return; seedTried = true; if (!(snap.exists() && snap.data()._seeded)) setTimeout(seedPromos, 1500); }, () => {}); on(SUREF, v => signup = v);
-  /* Park West Cordova's real promo (from their poster): put on once, under a fixed id so it's never added twice. */
+  /* Park West Cordova's real promos (from their table signs): each put on once, under a fixed id so it's never added twice
+     (one you delete stays deleted only until the page is opened again, so delete it here and remove it from this list too). */
   if (CASINO === "parkwest") { let pwTried = false; onSnapshot(PROMREF, snap => { if (pwTried) return; pwTried = true;
-    const id = "pwThursdayBonanza"; if (snap.exists() && snap.data()[id]) return;
-    promos[id] = { name: "Thursday Buy-In Bonanza", type: "freeplay", amount: 200, games: [], at: Date.now(),
-      desc: "Thursdays 12 PM to midnight: buy in for $2,000 and get $2,000 in Lucky Chips plus $200 in free play chips. Play them on baccarat or blackjack. One buy-in per player per day. 21+, player rewards members only." };
-    setDoc(PROMREF, { [id]: promos[id] }, { merge: true }).catch(fail); draw(); }, () => {}); }
+    const have = snap.exists() ? snap.data() : {}, t0 = Date.now(), patch = {};
+    [["pwThursdayBonanza", { name: "Thursday Buy-In Bonanza", type: "freeplay", amount: 200, games: [],
+        desc: "Thursdays 12 PM to midnight: buy in for $2,000 and get $2,000 in Lucky Chips plus $200 in free play chips. Play them on baccarat or blackjack. One buy-in per player per day. 21+, player rewards members only." }],
+     ["pwDriveNewYear", { name: "$50,000 Drive Into the New Year Giveaway", type: "other", amount: 0, games: ["Baccarat", "Blackjack", "Ultimate Texas Hold'em", "Three Card Poker", "Ace Up"],
+        desc: "5 envelopes, 5 winners: $40,000 in Lucky Chips or a VW ID, $5,000 free play, $2,500 free play, $1,500 gas gift card, $1,000 gas gift card. Earn a drawing ticket for each qualifying hand on Baccarat, Blackjack, UTH, 3 Card Poker or Ace Up, November 1, 2026 to January 9, 2027. Drawing 8 PM January 9, 2027. Must be present to win. 21+, valid ID, player rewards members only." }],
+     ["pwMoonlightMultiplier", { name: "Moonlight Multiplier", type: "other", amount: 0, games: [],
+        desc: "2X the points from 4 AM to 8 AM. Free breakfast (up to $15 per person) for the first 10 players from 8 AM to 10 AM. Must have 1 hour of game play. Voucher good at the restaurant, gratuity and alcohol not included. 21+, valid ID, player rewards members only." }]
+    ].forEach(([id, v], i) => { if (have[id]) return; promos[id] = patch[id] = { ...v, at: t0 + i }; });
+    if (Object.keys(patch).length) { setDoc(PROMREF, patch, { merge: true }).catch(fail); draw(); } }, () => {}); }
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   setInterval(draw, 60000);   // keep hourly money ticking
