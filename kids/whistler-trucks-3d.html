@@ -181,7 +181,23 @@
   #loader { position: fixed; inset: 0; z-index: 50; background: linear-gradient(#8fd3ff 0 62%, #a06a36 62%); overflow: hidden; pointer-events: none; }
   body.ready #loader { display: none; }
   /* loading screen: one random monster truck doing a burnout - shaking, rear tire smoking, dirt flying out the back */
-  #ldCar { position: absolute; left: 50%; bottom: 28%; width: min(52vw, 360px); transform: translateX(-50%); }
+  #ldCar { position: absolute; left: 50%; bottom: 28%; width: min(44vw, 300px); transform: translateX(-50%); animation: ldDonut 2.4s linear infinite; z-index: 2; }
+  /* donuts: the truck drives round and round in a little circle in the dirt (that's the spinner: while it spins, the game is loading) */
+  @keyframes ldDonut {
+    0%   { transform: translateX(-50%) translate(-34%, 0) scale(1, 1); z-index: 3; }
+    24%  { transform: translateX(-50%) translate(0, -2%) scale(.92, .92); }
+    25%  { transform: translateX(-50%) translate(0, -2%) scale(.92, .92); }
+    49%  { transform: translateX(-50%) translate(34%, -10%) scale(.78, .78); }
+    50%  { transform: translateX(-50%) translate(34%, -10%) scale(-.78, .78); z-index: 1; }
+    74%  { transform: translateX(-50%) translate(0, -12%) scale(-.72, .72); }
+    99%  { transform: translateX(-50%) translate(-34%, 0) scale(-1, 1); }
+    100% { transform: translateX(-50%) translate(-34%, 0) scale(1, 1); }
+  }
+  #ldRing { position: absolute; left: 50%; bottom: 22%; width: min(70vw, 480px); aspect-ratio: 4 / 1; transform: translateX(-50%); border-radius: 50%;
+    border: 10px solid rgba(46,28,14,.55); box-shadow: inset 0 0 0 6px rgba(46,28,14,.25); }   /* the dark tire tracks the donuts leave */
+  #ldTxt { position: absolute; left: 0; right: 0; bottom: 9%; text-align: center; font: 900 clamp(22px, 6vw, 40px) system-ui, -apple-system, sans-serif; color: #fff; text-shadow: 0 3px 0 #1a1a1a; letter-spacing: 1px; }
+  #ldTxt span { animation: ldDot 1.2s infinite; opacity: 0; } #ldTxt span:nth-child(2) { animation-delay: .2s; } #ldTxt span:nth-child(3) { animation-delay: .4s; }
+  @keyframes ldDot { 0%, 20% { opacity: 0; } 40%, 100% { opacity: 1; } }
   #ldCar img { position: relative; z-index: 2; display: block; width: 100%; transform-origin: 30% 90%; animation: ldShake .07s linear infinite alternate, ldSquat 1.2s ease-in-out infinite alternate; }
   @keyframes ldShake { from { translate: -1.5px 0; } to { translate: 1.5px -1px; } }
   @keyframes ldSquat { from { rotate: 0deg; } to { rotate: -2.5deg; } }   /* nose lifts a little as the tires spin */
@@ -230,7 +246,7 @@
 </style>
 </head>
 <body>
-<div id="loader" aria-hidden="true"><div id="ldCar"><img id="ldA" alt=""></div></div>
+<div id="loader" aria-hidden="true"><div id="ldRing"></div><div id="ldCar"><img id="ldA" alt=""></div><div id="ldTxt">Loading<span>.</span><span>.</span><span>.</span></div></div>
 <script>   // loading screen: a random monster truck does a burnout until the game is ready
 (function () {
   var T = ['flame-fang','bone-crusher','thunder-bolt','dragon-roar','tyda-mad','rainbow','five-alarm','stinger','lavender-sparkle','diablo','t-rex','rotorhead','khean-clean','big-tow'];
@@ -299,13 +315,17 @@ if (IS_PHONE) document.body.classList.add('phone');</script>
 window.KID_VOICE_CONFIG = { activeKey: 'trucksActive', profilesKey: 'trucksProfiles', share: false, lines: [] };
 try { localStorage.setItem('trucksProfiles', JSON.stringify([{ id: 'whistler', name: 'Whistler' }])); localStorage.setItem('trucksActive', 'whistler'); } catch (e) {}
 </script>
-<script src="voice.js?v=11"></script>
+<script src="voice.js?v=12"></script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","rapier":"https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/rapier.es.js"}}</script>
 <script type="module">
 import * as THREE from "three";
+// loading screen stays up until the models and pictures are in, so characters don't pop in: count what the 3D loaders are still fetching
+let ldPend = 0, ldSettle = 0; const LD_T0 = performance.now();
+{ const M = THREE.DefaultLoadingManager, s0 = M.itemStart.bind(M), e0 = M.itemEnd.bind(M), x0 = M.itemError.bind(M);
+  M.itemStart = u => { ldPend++; s0(u); }; M.itemEnd = u => { ldPend = Math.max(0, ldPend - 1); e0(u); }; M.itemError = u => { ldPend = Math.max(0, ldPend - 1); x0(u); }; }
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { dinoCorner } from "./dino.js?v=5";
-import { makeSidelines } from "./sidelines.js?v=2";
+import { makeSidelines } from "./sidelines.js?v=3";
 import { zayZayFan } from "./zay-zay3d.js?v=1";
 import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=101";
 import { makeFlipper, BUILDS, COURSE, ground as flipGround } from "./flip-physics.js?v=13";
@@ -451,7 +471,7 @@ function drawStats() {
 // ⚙️ Real physics: races run on the Rapier physics engine (real suspension, real crashes). Tap to switch back to the old driving.
 if (/[?&]debug/.test(location.search)) window.__race = () => race;   // ?debug: lets a test look at the race
 let PHYS = null; const physOn = () => { try { return localStorage.getItem('wmt_physics') !== '0'; } catch (e) { return true; } };   // on unless switched off with the button
-import('./race-physics.js?v=17').then(m => m.loadPhysics().then(() => { PHYS = m; })).catch(() => {});   // loads in the background; until it's ready races use the old driving
+import('./race-physics.js?v=18').then(m => m.loadPhysics().then(() => { PHYS = m; })).catch(() => {});   // loads in the background; until it's ready races use the old driving
 const physBtn = document.getElementById('rpPhys'), drawPhys = () => { physBtn.textContent = physOn() ? '⚙️ Real physics: On' : '⚙️ Real physics: Off'; physBtn.style.background = physOn() ? '#bfe6ff' : ''; };
 physBtn.onclick = () => { try { localStorage.setItem('wmt_physics', physOn() ? '0' : '1'); } catch (e) {} drawPhys(); }; drawPhys();
 document.getElementById('rpStats').onclick = () => { document.getElementById('statsPanel').classList.add('on'); drawStats(); pullShared(); };
@@ -608,11 +628,12 @@ function buildStuntSet() {
 let actx = null, engine = null;
 // one sound system for the whole game: the same one the kid voices use (iPhone only lets a page wake one up on a tap)
 const sharedCtx = () => { try { return window.KidVoice && KidVoice.audioCtx ? KidVoice.audioCtx() : null; } catch (e) { return null; } };
-function startEngine() {
+function startEngine(vol = .45) {
   try {
+    if (engine) { const e = engine; engine = null; const t0 = actx.currentTime; e.g.gain.setTargetAtTime(.0001, t0, .05); e.oscs.forEach(o => o.stop(t0 + .3)); }   // only one engine at a time
     actx = actx || sharedCtx() || new (window.AudioContext || window.webkitAudioContext)(); actx.resume();
     const t = actx.currentTime, lp = actx.createBiquadFilter(), g = actx.createGain();
-    lp.type = 'lowpass'; lp.frequency.value = 1400; lp.Q.value = 2; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.45, t + .1);
+    lp.type = 'lowpass'; lp.frequency.value = 1400; lp.Q.value = 2; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .1);
     // phone speakers can't play the deep 40-100 Hz rumble, so a growl an octave and two octaves up carries the engine sound,
     // and a "chug" (the cylinders firing) pulses it faster as he revs
     const oscs = [[0, 1, 'sawtooth'], [70, 1, 'sawtooth'], [0, 2, 'square'], [15, 4, 'sawtooth']].map(([d, mul, type]) => {
@@ -622,8 +643,24 @@ function startEngine() {
     const lfo = actx.createOscillator(), lfoAmt = actx.createGain(); lfo.frequency.value = 10; lfoAmt.gain.value = .3; lfo.connect(lfoAmt).connect(chug.gain); lfo.start(); lfo.mul = .25;
     oscs.push(lfo);
     lp.connect(chug).connect(g).connect(actx.destination);
-    engine = { oscs, g };
+    engine = { oscs, g, idle: false };
   } catch (e) { engine = null; }
+}
+// iPhone: a talking line that plays through the phone's normal player puts the game's sound to sleep (the engine went quiet after
+// "bus smash" and came back later). Get every line ready to play through the game's own sound mix instead, so they play together,
+// and wake the sound right back up if anything still puts it to sleep.
+function prepVoices() { try { if (window.KidVoice && KidVoice.prepareAll) KidVoice.prepareAll(); } catch (e) {} }
+let wakeT = 0;
+function keepAudioAwake(dt) {
+  if (!actx || actx.state === 'running' || document.hidden) return;
+  wakeT -= dt; if (wakeT > 0) return; wakeT = .4;
+  try { actx.resume(); } catch (e) {}
+}
+// main screen: the truck idles with a quiet engine rumble (louder while it drives laps)
+function idleEngine() {
+  if (!actx || actx.state !== 'running' || document.hidden) return;
+  if (!engine) { startEngine(.2); if (engine) engine.idle = true; }
+  if (engine && engine.idle) engineRev(driving ? 58 : 45);
 }
 function engineRev(f) { if (engine) engine.oscs.forEach(o => o.frequency.setTargetAtTime(f * (o.mul || 1), actx.currentTime, .15)); }
 function stopEngine() { if (!engine) return; const t = actx.currentTime; engine.g.gain.setTargetAtTime(.0001, t, .2); engine.oscs.forEach(o => o.stop(t + 1)); engine = null; }
@@ -633,6 +670,7 @@ try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } ca
 let speechUnlocked = false;
 function wakeAudio() {
   try { actx = actx || sharedCtx() || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== 'running') actx.resume(); } catch (e) {}   // 'suspended' or iPad's 'interrupted'
+  prepVoices();
   if (!speechUnlocked && window.speechSynthesis) {   // iPad only lets the voice talk after it has spoken once on a tap: say nothing, quietly
     speechUnlocked = true; try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) {}
   }
@@ -988,6 +1026,7 @@ function buildOvalSet() {
 let race = null;
 const smokes = {};
 const G_RACE = 20;
+const GRID_BACK = 30;   // how far back in the turn (behind the start/finish line) the front row of the grid starts
 // the jump on the back straight (distances around the track where the ramp starts and ends)
 Object.assign(OV, { RAMP_X0: 4, RAMP_X1: 1, RAMP_H: 1.4 });
 OV.RAMP_S0 = OV.SL + Math.PI * OV.R + (OV.SL / 2 - OV.RAMP_X0); OV.RAMP_S1 = OV.RAMP_S0 + (OV.RAMP_X0 - OV.RAMP_X1);
@@ -1206,6 +1245,16 @@ function tryBoost(r) {
   let down = null; const v = new THREE.Vector3();
   ren.domElement.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; });
   ren.domElement.addEventListener('pointerup', e => {
+    if (!race && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 14) {   // the stadium (main screen, jumps): a tap on Dino breathes fire too
+      const cd = sides.dino && sides.dino(), dn = cd && cd.userData.dino;
+      if (dn && cd.userData.breathe) {
+        const rect = ren.domElement.getBoundingClientRect(), px = e.clientX - rect.left, py = e.clientY - rect.top;
+        const near = [1, 2.5, 4].some(hy => { v.set(dn.position.x, hy, dn.position.z); cd.localToWorld(v); v.project(cam);
+          return v.z < 1 && Math.hypot((v.x + 1) / 2 * rect.width - px, (1 - v.y) / 2 * rect.height - py) < 60; });
+        if (near) cd.userData.breathe();
+      }
+      return;
+    }
     if (!race || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 14) return;
     const rect = ren.domElement.getBoundingClientRect(); let best = null, bd = 90;
     // a tap on Dino (anywhere from his feet to his head) makes him breathe fire
@@ -1339,16 +1388,23 @@ function treeStep(L, dt) {
 }
 // a race frame with real physics: the race plan still decides how fast each truck wants to go (that's what keeps races close),
 // the physics does the driving, bumping, jumping and crashing
+// every truck hits the nitro just before the jump in front of the cars, so it flies across them
+function preJumpBoost(r, going) {
+  if (!going || r.done || r.vic || r.flip || r.flipped) return;
+  const J = OV.FR_S0 - OV.S0, lap = Math.floor((r.s - J + 9) / OV.P), to = J + lap * OV.P - r.s;   // distance to the next jump
+  if (to > 2 && to < 9 && r.jumpLap !== lap) { r.jumpLap = lap; if (r.nitro <= 0) whoosh(); r.nitro = Math.max(r.nitro, 1.3); r.cool = Math.max(r.cool, 2); }
+}
 function physRaceStep(R0, dt, going, LIM) {
   const rs = R0.racers;
   rs.forEach(r => {
     if (r === R0.winner && !r.vic && R0.t - r.doneT > .5 && !r.air && !r.flipped) startVictory(r);
     if (r.vic) return;
-    const vBase = R0.D / r.T, u = Math.max(0, R0.t / r.T), ue = u < .08 ? u * u / .16 : u - .04;
-    const plan = R0.D * Math.min(1.2, ue / .96 + r.amp * Math.sin(2 * Math.PI * r.kk * Math.min(u, 1)) * Math.max(0, 1 - u));
+    const g0 = r.g0 || 0, vBase = (R0.D - g0) / r.T, u = Math.max(0, R0.t / r.T), ue = u < .08 ? u * u / .16 : u - .04;
+    const plan = g0 + (R0.D - g0) * Math.min(1.2, ue / .96 + r.amp * Math.sin(2 * Math.PI * r.kk * Math.min(u, 1)) * Math.max(0, 1 - u));
     r.cool -= dt;
     if (going && !r.done && r.nitro <= 0 && r.cool <= 0 && clearAhead(r, rs) && (plan - r.s > 4 || Math.random() < dt * .05)) { r.nitro = 1.6; r.cool = 5; whoosh(); }
     // (real physics: a stuck truck backs up and swings around the other way by itself; no nitro blast, that made them jump)
+    preJumpBoost(r, going);
     r.nitro = Math.max(0, r.nitro - dt); r.boost = Math.max(0, r.boost - dt); r.tapT = Math.max(0, (r.tapT || 0) - dt);
     let vDes = !going ? 0 : Math.min(vBase * 1.35, Math.max(vBase * .5, vBase + 1.2 * (plan - r.s)));
     if (r.nitro > 0) vDes = vBase * 1.75;
@@ -1414,8 +1470,11 @@ function startRace(list) {
     const cols = 3, g2 = 4, ROW = 6.5, spot = racers.map((r, k) => k);
     if (IS_PHONE) for (let k = n - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [spot[k], spot[j]] = [spot[j], spot[k]]; }   // who starts where (pole position too) is drawn at random every race
     racers.forEach((r, i) => { const k = spot[i], row = Math.floor(k / cols), col = k % cols, inRow = Math.min(cols, n - row * cols);
-      r.d = (col - (inRow - 1) / 2) * g2; r.s = -row * ROW; });
+      r.d = (col - (inRow - 1) / 2) * g2; r.s = -GRID_BACK - row * ROW; });
   }
+  // they start further back in the turn so they have speed for the jump before the cars; the finish line stays put. Each truck's
+  // race plan counts from its own spot on the grid, and its time stretches to match, so the extra run-up doesn't change how fast they go
+  racers.forEach(r => { const D = raceLaps * OV.P; r.g0 = r.s; r.T *= (D - r.g0) / D; });
   racers.forEach(r => { r.lat = r.latT = r.d; });
   // trucks sitting this one out watch from the infield: Big Tow in the middle (if he's not racing) and one other truck at the far end
   const parked = [], left = ALL.map((t, i) => i).filter(i => !list.includes(i)), towI = ALL.length - 1;
@@ -1433,7 +1492,7 @@ function startRace(list) {
   Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 30, bottom: -30 }); sun.shadow.camera.updateProjectionMatrix();
   sun.position.set(10, 40, 20); sun.target.position.set(0, 0, 0);
   const ban = document.getElementById('banner'); ban.style.fontSize = 'clamp(26px, 7vw, 64px)'; ban.classList.remove('show');
-  document.body.classList.add('racing'); startEngine(); engineRev(50);
+  document.body.classList.add('racing'); prepVoices(); startEngine(); engineRev(50);
 }
 // snow: tap the ❄️ button in a race to make it snow over the stadium (tap again to stop)
 let snow = null;
@@ -1480,14 +1539,15 @@ function raceStep(dt) {
   rs.forEach(r => {
     if (r === R0.winner && !r.vic && !r.air && !r.flip && R0.t - r.doneT > .5) startVictory(r);   // the winner heads to the infield for donuts
     if (r.vic) return victoryStep(r, dt);
-    const vBase = R0.D / r.T;
+    const g0 = r.g0 || 0, vBase = (R0.D - g0) / r.T;
     // each truck chases its own random race plan (speeding up, slowing down); falling behind it fires the nitro
     const u = Math.max(0, R0.t / r.T), ue = u < .08 ? u * u / .16 : u - .04;
-    const plan = R0.D * Math.min(1.2, ue / .96 + r.amp * Math.sin(2 * Math.PI * r.kk * Math.min(u, 1)) * Math.max(0, 1 - u));
+    const plan = g0 + (R0.D - g0) * Math.min(1.2, ue / .96 + r.amp * Math.sin(2 * Math.PI * r.kk * Math.min(u, 1)) * Math.max(0, 1 - u));
     r.cool -= dt;
     if (going && !r.flip && !r.done && r.nitro <= 0 && r.cool <= 0 && clearAhead(r, rs) && (plan - r.s > 4 || Math.random() < dt * .05)) { r.nitro = 1.6; r.cool = 5; whoosh(); }   // trucks only nitro on their own when nobody is right in front of them
     // stuck behind something (going nowhere while racing): power-boost out of it
     if (going && R0.t > 3 && !r.done && !r.flip && !r.vic && !r.air && r.v < 2.5 && clearAhead(r, rs)) { r.stuckT = (r.stuckT || 0) + dt; if (r.stuckT > .8) { r.stuckT = 0; r.nitro = 1.4; r.cool = 3; whoosh(); } } else r.stuckT = 0;
+    preJumpBoost(r, going);
     r.nitro = Math.max(0, r.nitro - dt); r.boost = Math.max(0, r.boost - dt); r.tapT = Math.max(0, (r.tapT || 0) - dt);
     let vDes = !going ? 0 : Math.min(vBase * 1.35, Math.max(vBase * .5, vBase + 1.2 * (plan - r.s)));
     if (r.nitro > 0) vDes = vBase * 1.75 * r.extra;   // Thunder Bolt's lightning boost is 10% stronger
@@ -2127,6 +2187,7 @@ if (QUAL.lvl) applyQuality();
 let bgFrame = 0;
 function loop() {
   const raw = clock.getDelta(), dt = Math.min(raw, .12), t = clock.elapsedTime;
+  keepAudioAwake(dt);
   if (race) watchQuality(raw);
   arena.userData.update(t, cam);
   if (race) { raceStep(dt); if (mud) mud.update(dt); draw(); requestAnimationFrame(loop); return; }
@@ -2143,6 +2204,7 @@ function loop() {
       current.rotation.y = lapA;
       u.wheels.forEach(w => w.rotation.z -= dt * LAP_V / TIRE_R); muddy(current, dt * LAP_V);
     }
+    if (!wh) idleEngine();
     if (wh) {
       // tip up around the back wheels: ease up, wobble while balancing, then drop
       wh.t += dt;
@@ -2160,7 +2222,10 @@ function loop() {
   sides.update(dt, current && current.position, !!wh, rp.classList.contains('on'));   // the sidelines watch the truck (and cheer a wheelie); they step out while the race picker is open
   ctl.update(); keepAboveGround();
   if (!rp.classList.contains('on') || ++bgFrame % 30 === 0) draw();   // picker open: the stadium behind it only gets a fresh picture now and then (the picker gets the phone's full speed)
-  if (!document.body.classList.contains('ready')) document.body.classList.add('ready');   // first frame drawn: show the buttons
+  if (!document.body.classList.contains('ready')) {   // show the game once it's all in: at least 3.5 s, nothing still loading, then a second more so everything is drawn (never more than 12 s)
+    const el = performance.now() - LD_T0; ldSettle = ldPend ? 0 : ldSettle + dt;
+    if ((el > 3500 && ldSettle > 1) || el > 12000) document.body.classList.add('ready');
+  }
   requestAnimationFrame(loop);
 }
 loop();

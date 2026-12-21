@@ -269,5 +269,5 @@ export function makeSidelines({ scene, trucks, makeCar, bump, suspKick, suspUpda
     });
   }
 
-  return { group, place, update, parked: () => parked.slice(), level: () => ({ ...level, booting, base }) };
+  return { group, place, update, parked: () => parked.slice(), level: () => ({ ...level, booting, base }), dino: () => (corner && corner.parent && dinoHold.visible !== false ? corner : null) };   // dino: so a tap on him can make him breathe fire
 }

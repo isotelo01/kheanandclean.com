@@ -565,6 +565,7 @@
     LINES: LINES, keyFor: function (t) { return BY_TEXT[t]; },
     getProfiles: getProfiles, active: active, addProfile: addProfile, useProfile: useProfile,
     loadClips: loadClips, saveClip: saveClip, play: play, stop: stop, hasAll: hasAll, audioCtx: audioCtx,
+    prepareAll: prepareAll,   // get every line ready to play through the game's own sound mix (so a line doesn't cut the engine out on iPhone)
     has: function (k) { return !!clips[k]; },
     ownerOf: function (k) { return owner[k] || null; },
     mine: function (k) { return !!clips[k] && !owner[k]; }, signedIn: signedIn, signIn: signIn,

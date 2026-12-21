@@ -891,20 +891,29 @@ function frame(now) {
   if (cv.width !== Math.round(home.clientWidth * ren.getPixelRatio())) resize();
   if (!frame.t0) frame.t0 = now;   // count from when the parade first shows, so the trucks come out one at a time instead of all at once
   const t = (now - frame.t0) / 1000, travel = (halfW * 2 + 10) / SPEED, P = Math.max(list.length * GAP, travel * 1.3 + .5);
-  let ahead = null;   // the truck in front on this frame: nobody drives into the one ahead of them
+  const out = [];   // the trucks on screen this frame
   list.forEach((m, i) => {
     const run = Math.floor((t - i * GAP) / P), k = ((t - i * GAP) % P + P) % P;
     if (m.userData.run !== run) {   // a new lap: start this truck's physics at the left edge
-      m.userData.run = run; m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.updateMatrixWorld(true);
+      m.userData.run = run; m.userData.stuck = 0; m.userData.gone = false; m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.updateMatrixWorld(true);
       const bb = new THREE.Box3().setFromObject(m), name = i === list.length - 1 ? 'Big Tow' : TRUCKS[i].name;
       m.userData.sim = makeFlipper(BUILDS[name] || BUILDS['Flame Fang'], { x0: bb.min.x, x1: bb.max.x, y0: 1.62, y1: Math.min(3.6, bb.max.y) }, Math.random, false, { ground: groundAt, startX: -halfW - 5, speed: SPEED, cruise: true });
     }
     const S = m.userData.sim.S;
-    if (k > travel * 1.5 || S.x > halfW + 6) { m.visible = false; if (i === list.length - 1) tap.style.display = 'none'; return; }
+    if (m.userData.gone || k > travel * 1.5 || S.x > halfW + 6) { m.visible = false; if (i === list.length - 1) tap.style.display = 'none'; return; }
     m.visible = true;
     m.userData.sim.update(dt);
+    // a truck that tipped over or got stuck stops blocking the line: it leaves until its next lap
+    m.userData.stuck = S.vx < 1 ? (m.userData.stuck || 0) + dt : 0;
+    if (m.userData.stuck > 1.5) { m.userData.gone = true; m.visible = false; if (i === list.length - 1) tap.style.display = 'none'; return; }
+    out.push([m, i, S]);
+  });
+  // nobody drives into the truck in front: go by where they really are on screen (a truck starting a new lap at the left edge
+  // is behind the others, not in front of them, so it no longer yanks the next truck back onto it)
+  out.sort((a, b) => b[2].x - a[2].x);
+  out.forEach(([m, i, S], n) => {
+    const ahead = n ? out[n - 1][2] : null;
     if (ahead && S.x > ahead.x - 5.6) { S.x = ahead.x - 5.6; S.vx = Math.min(S.vx, ahead.vx); }   // too close: hang back a truck length
-    ahead = S;
     const c = Math.cos(S.th), sn = Math.sin(S.th), b = S.b, x = S.x - (b.cx * c - b.cy * sn), y = S.y - (b.cx * sn + b.cy * c);
     m.position.set(x, y, .4); m.rotation.set(0, 0, S.th);
     m.userData.wheels.forEach(w => w.rotation.z -= Math.hypot(S.vx, S.vy) * dt / TIRE_R);

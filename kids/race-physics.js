@@ -201,7 +201,12 @@ export function createPhysicsRace(opts) {
         if (up < .45 && (Math.hypot(lv.x, lv.z) < 3 || t.upsideT > 0 || up < 0)) t.upsideT += dt; else t.upsideT = 0;   // on its roof: heave even if it's still sliding
         r.flipped = up < .45;
         const off = Math.abs(pr.lat) > OV.W / 2 + 1.2; t.offT = off && h.going ? (t.offT || 0) + dt : 0;   // over the wall or in the infield
-        if ((t.upsideT > 1.5 || t.offT > 1 || t.bestT > 5 || p.y < -5 || !Number.isFinite(p.x)) && h.going && !r.done) { respawn(t, h); return; }   // crashed: stays a moment, then respawns
+        // two trucks clipped into each other and hooked together (they can rock each other forever without the stuck timer running):
+        // after a moment the one behind respawns
+        let hook = null; trucks.forEach(o => { if (o === t || o.spawn) return; const q2 = o.body.translation(); if (Math.hypot(q2.x - p.x, q2.y - p.y, q2.z - p.z) < 2.4) hook = o; });
+        t.hookT = hook && h.going && !r.done ? (t.hookT || 0) + dt : 0;
+        const unhook = t.hookT > 1.5 && hook && r.s <= hook.r.s;
+        if ((unhook || t.upsideT > 1.5 || t.offT > 1 || t.bestT > 5 || p.y < -5 || !Number.isFinite(p.x)) && h.going && !r.done) { respawn(t, h); return; }   // crashed: stays a moment, then respawns
         if (r.s > t.bestS + .5) { t.bestS = r.s; t.bestT = 0; } else if (h.going && !r.done && !t.heave) t.bestT += dt;
       });
       props.forEach(pp => { const p = pp.body.translation(), q = pp.body.rotation(); pp.m.position.set(p.x, p.y, p.z); if (!pp.crushed || pp.kind === 'bus') pp.m.quaternion.set(q.x, q.y, q.z, q.w); });
