@@ -280,6 +280,49 @@
         prop: st(100, 84, 9, "#ffd23f") +   // gold star on her forehead
           '<g><animate attributeName="opacity" values=".3;1;.3" dur="1.4s" repeatCount="indefinite"/>' + st(18, 70, 7, "#ffe27a") + st(184, 60, 6, "#fff") + st(186, 210, 7, "#ffe27a") + st(14, 220, 5, "#fff") + '</g>' });
     } },
+    /* Puffy, by Tevy: a round, puffy white puppy with kitty ears. One big fluffy ball (no neck), short little arms and feet,
+       a puppy nose with a tongue poking out, a curly puff tail and a red collar with a bone tag.
+       Eyes sit in the same spots as the other friends so hats and glasses fit. */
+    puffy: { name: "Puffy", animal: "puppy", art: function () {
+      var W = "#ffffff", L = "#cfcfdc";
+      // fluffy scalloped ball: little bumps all the way around a big circle
+      var ball = function (cx, cy, rx, ry, n, bump) { var d = "";
+        for (var i = 0; i <= n; i++) { var a = i / n * Math.PI * 2, x = cx + Math.cos(a) * rx, y = cy + Math.sin(a) * ry;
+          if (i === 0) { d += "M" + x.toFixed(1) + " " + y.toFixed(1); continue; }
+          var m = (i - .5) / n * Math.PI * 2, qx = cx + Math.cos(m) * (rx + bump), qy = cy + Math.sin(m) * (ry + bump);
+          d += " Q" + qx.toFixed(1) + " " + qy.toFixed(1) + " " + x.toFixed(1) + " " + y.toFixed(1); }
+        return d + "Z"; };
+      return '<svg viewBox="-6 0 218 270" xmlns="http://www.w3.org/2000/svg">' +
+        // curly puff tail behind, on the right
+        '<path d="' + ball(178, 200, 16, 16, 9, 6) + '" fill="' + W + '" stroke="' + L + '" stroke-width="2.5"/>' +
+        // kitty ears (pointy, pink inside)
+        '<path d="M40 96 L44 30 L92 62 Z M160 96 L156 30 L108 62 Z" fill="' + W + '" stroke="' + L + '" stroke-width="2.5" stroke-linejoin="round"/>' +
+        '<path d="M52 82 L54 46 L80 64 Z M148 82 L146 46 L120 64 Z" fill="#ffb3c8"/>' +
+        // little feet
+        '<ellipse cx="72" cy="254" rx="20" ry="12" fill="' + W + '" stroke="' + L + '" stroke-width="2.5"/><ellipse cx="128" cy="254" rx="20" ry="12" fill="' + W + '" stroke="' + L + '" stroke-width="2.5"/>' +
+        '<g fill="#ffc6d6"><circle cx="66" cy="256" r="3"/><circle cx="72" cy="258" r="3"/><circle cx="78" cy="256" r="3"/><circle cx="122" cy="256" r="3"/><circle cx="128" cy="258" r="3"/><circle cx="134" cy="256" r="3"/></g>' +
+        // the big round puffy body + head (all one ball)
+        '<path d="' + ball(100, 152, 86, 100, 22, 7) + '" fill="' + W + '" stroke="' + L + '" stroke-width="2.5" stroke-linejoin="round"/>' +
+        '<ellipse cx="70" cy="86" rx="28" ry="13" fill="#eef2ff" opacity=".9" transform="rotate(-20 70 86)"/>' +
+        // short little arms
+        '<ellipse cx="34" cy="186" rx="13" ry="20" fill="' + W + '" stroke="' + L + '" stroke-width="2.5" transform="rotate(30 34 186)"/>' +
+        '<ellipse cx="166" cy="186" rx="13" ry="20" fill="' + W + '" stroke="' + L + '" stroke-width="2.5" transform="rotate(-30 166 186)"/>' +
+        // eyes, cheeks
+        '<ellipse cx="70" cy="128" rx="11" ry="13" fill="#2b1d22"/><ellipse cx="130" cy="128" rx="11" ry="13" fill="#2b1d22"/>' +
+        '<circle cx="74" cy="122" r="4" fill="#fff"/><circle cx="134" cy="122" r="4" fill="#fff"/><circle cx="66" cy="133" r="2" fill="#fff"/><circle cx="126" cy="133" r="2" fill="#fff"/>' +
+        '<ellipse cx="50" cy="152" rx="13" ry="8" fill="#ff5f9e" opacity=".7"/><ellipse cx="150" cy="152" rx="13" ry="8" fill="#ff5f9e" opacity=".7"/>' +
+        // puppy nose, smile, little tongue
+        '<ellipse cx="100" cy="144" rx="8" ry="5.5" fill="#2b1d22"/><circle cx="97" cy="142.5" r="1.8" fill="#fff" opacity=".8"/>' +
+        '<path d="M100 149 v5" stroke="#2b1d22" stroke-width="2.5" stroke-linecap="round"/>' +
+        '<path d="M88 154 Q94 160 100 154 Q106 160 112 154" stroke="#2b1d22" stroke-width="2.5" fill="none" stroke-linecap="round"/>' +
+        '<path d="M95 158 Q100 172 105 158Z" fill="#ff7f9a" stroke="#c2185b" stroke-width="1.5"/>' +
+        // red collar with a gold bone tag
+        '<path d="M44 188 Q100 210 156 188 L154 200 Q100 222 46 200 Z" fill="#e53935" stroke="#a11d1d" stroke-width="2"/>' +
+        '<g transform="translate(100 218)"><rect x="-9" y="-3.5" width="18" height="7" rx="3" fill="#ffd34d" stroke="#d69a00" stroke-width="1.5"/>' +
+        '<g fill="#ffd34d" stroke="#d69a00" stroke-width="1.5"><circle cx="-10" cy="-3.5" r="4"/><circle cx="-10" cy="3.5" r="4"/><circle cx="10" cy="-3.5" r="4"/><circle cx="10" cy="3.5" r="4"/></g>' +
+        '<rect x="-9" y="-2.5" width="18" height="5" fill="#ffd34d"/></g>' +
+        '</svg>';
+    } },
     /* Shooting Star: drawn by Tevy, cleaned up. Flying unicorn with a gold striped horn, an extra-long blue/green/pink mane
        that comes out behind the horn and flows down one side (pink in front of the ear), little wings, round tummy.
        Drawn on a 400x440 canvas, scaled into the same box as the other friends so outfits sit about right. */
