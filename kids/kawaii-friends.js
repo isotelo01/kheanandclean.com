@@ -278,6 +278,7 @@
         cheeks: '<ellipse cx="50" cy="150" rx="12" ry="7" fill="#ff8fd0" opacity=".7"/><ellipse cx="150" cy="150" rx="12" ry="7" fill="#ff8fd0" opacity=".7"/>',
         mouth: '<path d="M90 150 Q100 162 110 150" stroke="#2b1d22" stroke-width="3" fill="none" stroke-linecap="round"/>',
         prop: st(100, 84, 9, "#ffd23f") +   // gold star on her forehead
+          st(128, 234, 11, "#ff4fb0") +   // star "tattoo" on her hip, like the drawing
           '<g><animate attributeName="opacity" values=".3;1;.3" dur="1.4s" repeatCount="indefinite"/>' + st(18, 70, 7, "#ffe27a") + st(184, 60, 6, "#fff") + st(186, 210, 7, "#ffe27a") + st(14, 220, 5, "#fff") + '</g>' });
     } },
     /* Puffy, by Tevy: a round, puffy white puppy with kitty ears. One big fluffy ball (no neck), short little arms and feet,
