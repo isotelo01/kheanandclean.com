@@ -327,7 +327,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { dinoCorner } from "./dino.js?v=5";
 import { makeSidelines } from "./sidelines.js?v=3";
 import { zayZayFan } from "./zay-zay3d.js?v=1";
-import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=102";
+import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=103";
 import { makeFlipper, BUILDS, COURSE, ground as flipGround } from "./flip-physics.js?v=13";
 import { bakeFrame } from "./bake.js?v=1";
 const ALL = [...TRUCKS, BIG_TOW];   // Big Tow is pickable here too (last one)
@@ -471,7 +471,7 @@ function drawStats() {
 // ⚙️ Real physics: races run on the Rapier physics engine (real suspension, real crashes). Tap to switch back to the old driving.
 if (/[?&]debug/.test(location.search)) window.__race = () => race;   // ?debug: lets a test look at the race
 let PHYS = null; const physOn = () => { try { return localStorage.getItem('wmt_physics') !== '0'; } catch (e) { return true; } };   // on unless switched off with the button
-import('./race-physics.js?v=18').then(m => m.loadPhysics().then(() => { PHYS = m; })).catch(() => {});   // loads in the background; until it's ready races use the old driving
+import('./race-physics.js?v=19').then(m => m.loadPhysics().then(() => { PHYS = m; })).catch(() => {});   // loads in the background; until it's ready races use the old driving
 const physBtn = document.getElementById('rpPhys'), drawPhys = () => { physBtn.textContent = physOn() ? '⚙️ Real physics: On' : '⚙️ Real physics: Off'; physBtn.style.background = physOn() ? '#bfe6ff' : ''; };
 physBtn.onclick = () => { try { localStorage.setItem('wmt_physics', physOn() ? '0' : '1'); } catch (e) {} drawPhys(); }; drawPhys();
 document.getElementById('rpStats').onclick = () => { document.getElementById('statsPanel').classList.add('on'); drawStats(); pullShared(); };
@@ -1394,6 +1394,25 @@ function preJumpBoost(r, going) {
   const J = OV.FR_S0 - OV.S0, lap = Math.floor((r.s - J + 9) / OV.P), to = J + lap * OV.P - r.s;   // distance to the next jump
   if (to > 2 && to < 9 && r.jumpLap !== lap) { r.jumpLap = lap; if (r.nitro <= 0) whoosh(); r.nitro = Math.max(r.nitro, 1.3); r.cool = Math.max(r.cool, 2); }
 }
+// a truck that runs off the track into Dino or Zay Zay: the truck bounces back off them, and they go "boing" (squash, hop) and are fine
+const _bv = new THREE.Vector3();
+function sidelineBumps(R0, dt) {
+  [[R0.dino, R0.dino && R0.dino.userData.dino, 2.8], [R0.zay, R0.zay, 1.6]].forEach(([root, body, rad]) => {
+    if (!root || !body) return; const u = root.userData;
+    if (u.boing > 0) { u.boing = Math.max(0, u.boing - dt); const k = u.boing / .7, w = Math.sin((1 - k) * Math.PI * 3) * k;
+      root.scale.set(1 + w * .12, 1 - w * .18, 1 + w * .12); root.position.y = Math.max(0, Math.sin((1 - k) * Math.PI)) * .6 * k; }
+    else if (root.scale.y !== 1) { root.scale.set(1, 1, 1); root.position.y = 0; }
+    body.getWorldPosition(_bv);
+    R0.racers.forEach(r => {
+      if (!r.truck.visible) return;
+      const dx = r.truck.position.x - _bv.x, dz = r.truck.position.z - _bv.z, d = Math.hypot(dx, dz);
+      if (d < rad + 1.4 && d > .01) {
+        R0.phys.shove(r, dx / d, dz / d, 7);
+        if (!(u.boing > 0)) { u.boing = .7; thud(.6); }
+      }
+    });
+  });
+}
 function physRaceStep(R0, dt, going, LIM) {
   const rs = R0.racers;
   rs.forEach(r => {
@@ -1488,7 +1507,7 @@ function startRace(list) {
   race = { racers, mine: list.includes(rpMine) ? rpMine : list.includes(curIdx) ? curIdx : list[0], camMode: 'wide', loose: [], parked: parked.map(p => trucks[p[0]]), cars: carSet.userData.cars, buses: carSet.userData.buses, carSet, dino, zay, t: -3.3, snap: true, D: raceLaps * OV.P, s0: OV.S0, winner: null, go: false, finished: 0, endAt: 0, hitCool: {} };
   ctl.maxDistance = 70;   // races start on the overhead arena view; the camera button then goes behind your truck, then following the leader
   racers.forEach(r => { const p = ovalAt(race.s0 + r.s, r.d); r.truck.position.set(p.x, 0, p.z); r.truck.rotation.set(0, p.yaw, 0); });
-  if (PHYS && physOn()) try { race.phys = PHYS.createPhysicsRace({ THREE, OV, ovalAt, racers, cars: race.cars, buses: race.buses, tireR: TIRE_R, s0: race.s0 }); } catch (e) { console.warn('physics off', e); race.phys = null; }
+  if (PHYS && physOn()) try { race.phys = PHYS.createPhysicsRace({ THREE, OV, ovalAt, racers, cars: race.cars, buses: race.buses, parked: race.parked, tireR: TIRE_R, s0: race.s0 }); } catch (e) { console.warn('physics off', e); race.phys = null; }
   Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 30, bottom: -30 }); sun.shadow.camera.updateProjectionMatrix();
   sun.position.set(10, 40, 20); sun.target.position.set(0, 0, 0);
   const ban = document.getElementById('banner'); ban.style.fontSize = 'clamp(26px, 7vw, 64px)'; ban.classList.remove('show');
@@ -1532,6 +1551,7 @@ function raceStep(dt) {
   if (!R0.phys) { carPhysics(R0.cars, dt); busPhysics(R0.buses, dt); } debrisStep(dt);
   if (R0.dino) R0.dino.userData.update(dt);   // Dino on the sidelines
   if (R0.zay) R0.zay.userData.update(dt, !!R0.winner);   // Zay Zay cheering on the sidelines
+  if (R0.phys) sidelineBumps(R0, dt);
   if (!R0.phys) R0.buses.forEach(b => { const u = b.userData; if (u.rock > 0) { u.rock = Math.max(0, u.rock - dt * 1.4); b.rotation.x = Math.sin(u.rock * 18) * .06 * u.rock; } if (u.tipTo) { u.tip = (u.tip || 0) + (u.tipTo - (u.tip || 0)) * Math.min(1, dt * 5); b.rotation.z = u.tip; b.position.y = Math.abs(u.tip) * .9; } });   // smashed bus rocks on its springs
   R0.cars.forEach(c => { const u = c.userData; if (u.hit && u.crush < 1) { u.crush = Math.min(1, u.crush + dt * 4); const k = 1 - Math.pow(1 - u.crush, 3); c.scale.set(1 + .05 * k, 1 - .7 * k, 1 + .08 * k); c.rotation.z = u.tilt * k; } });
   R0.buses.forEach(b => { const u = b.userData; if (u.hit && u.crush < 1) { u.crush = Math.min(1, u.crush + dt * 3); u.smash(1 - Math.pow(1 - u.crush, 3)); } });

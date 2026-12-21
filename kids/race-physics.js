@@ -33,7 +33,7 @@ const TUNE = {
 };
 
 export function createPhysicsRace(opts) {
-  const { THREE, OV, ovalAt, racers, cars, buses, tireR } = opts;
+  const { THREE, OV, ovalAt, racers, cars, buses, tireR } = opts, parked = opts.parked || [];
   const R = RAPIER, world = new R.World({ x: 0, y: -TUNE.G, z: 0 });
   world.timestep = 1 / 60;
   const events = new R.EventQueue(true);
@@ -43,7 +43,12 @@ export function createPhysicsRace(opts) {
   // ground and the walls along both edges of the track (invisible: the dirt banks and the arena wall are already drawn)
   fixed(R.RigidBodyDesc.fixed().setTranslation(0, -.5, 0), R.ColliderDesc.cuboid(90, .5, 90).setFriction(1.1));
   const step = 2.2;
-  [-(OV.W / 2 + .5), OV.W / 2 + .5].forEach(lat => {
+  // inside: a wall along the infield edge. Outside: the trucks can go off the track (bumping over the dirt bank) and run into the
+  // trucks parked on the sidelines; the stadium's own round wall (radius 40) stops them, so nobody drives into the stands
+  const ARENA = 38.6;
+  for (let k = 0; k < 96; k++) { const a0 = k / 96 * Math.PI * 2, a1 = (k + 1) / 96 * Math.PI * 2, mx = ARENA * Math.cos((a0 + a1) / 2), mz = ARENA * Math.sin((a0 + a1) / 2);
+    fixed(R.RigidBodyDesc.fixed().setTranslation(mx, 1, mz).setRotation(yawQ(-(a0 + a1) / 2 + Math.PI / 2)), R.ColliderDesc.cuboid(ARENA * Math.PI / 96 + .2, 1.4, .3).setFriction(.3).setRestitution(.2)); }
+  [-(OV.W / 2 + .5)].forEach(lat => {
     for (let s = 0; s < OV.P; s += step) {
       const a = ovalAt(s, lat), b = ovalAt(s + step, lat), mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, len = Math.hypot(b.x - a.x, b.z - a.z);
       fixed(R.RigidBodyDesc.fixed().setTranslation(mx, 1, mz).setRotation(yawQ(Math.atan2(-(b.z - a.z), b.x - a.x))), R.ColliderDesc.cuboid(len / 2 + .15, 1.4, .3).setFriction(.3).setRestitution(.2));
@@ -56,6 +61,8 @@ export function createPhysicsRace(opts) {
     fixed(R.RigidBodyDesc.fixed(), R.ColliderDesc.convexHull(new Float32Array(pts)).setFriction(1));
   };
   wedge(OV.FR_S0, OV.FR_S1, OV.FR_H); wedge(OV.RAMP_S0, OV.RAMP_S1, OV.RAMP_H);
+  // the dirt bank along the outside edge: low rounded humps the trucks bounce over
+  for (let s = 0; s < OV.P; s += 1.6) { const a = ovalAt(s, OV.W / 2 + 1); fixed(R.RigidBodyDesc.fixed().setTranslation(a.x, -.25, a.z), R.ColliderDesc.ball(.6).setFriction(.8)); }
 
   // cars and buses: real boxes the size of the models
   const box = new THREE.Box3(), props = [];
@@ -69,6 +76,7 @@ export function createPhysicsRace(opts) {
   };
   cars.forEach(c => addProp(c, .25, 'car'));
   buses.forEach(b => addProp(b, 1.2, 'bus'));
+  parked.forEach(m => addProp(m, .9, 'parked'));   // trucks watching from the sidelines: heavy, but a hit shoves them
 
   // the trucks: a heavy body box on four raycast wheels (all-wheel drive, all-wheel steer like a real monster truck)
   const trucks = racers.map(r => {
@@ -159,7 +167,7 @@ export function createPhysicsRace(opts) {
           const a = byCol.get(e.collider1()), b = byCol.get(e.collider2()), f = e.totalForceMagnitude();
           [[a, b], [b, a]].forEach(([x, y]) => {
             if (x && x.r && h.onHit) h.onHit(x.r, y && y.r ? y.r : null, f);
-            if (x && x.kind && !x.crushed && y && y.r) checkCrush(x, y, h);
+            if (x && x.kind && x.kind !== 'parked' && !x.crushed && y && y.r) checkCrush(x, y, h);
           });
         });
       }
@@ -200,7 +208,9 @@ export function createPhysicsRace(opts) {
         const up = upY(q);
         if (up < .45 && (Math.hypot(lv.x, lv.z) < 3 || t.upsideT > 0 || up < 0)) t.upsideT += dt; else t.upsideT = 0;   // on its roof: heave even if it's still sliding
         r.flipped = up < .45;
-        const off = Math.abs(pr.lat) > OV.W / 2 + 1.2; t.offT = off && h.going ? (t.offT || 0) + dt : 0;   // over the wall or in the infield
+        // way out past the sidelines, or off the track for a long time (lost): respawn. A quick trip off the track is fine, they drive back on
+        const out = Math.abs(pr.lat) > OV.W / 2 + 1.2, far = pr.lat < -(OV.W / 2 + 1.2) || Math.hypot(p.x, p.z) > ARENA + 1;
+        t.offT = far && h.going ? (t.offT || 0) + dt : 0; t.lostT = out && h.going ? (t.lostT || 0) + dt : 0; if (t.lostT > 7) t.offT = 2;
         // two trucks clipped into each other and hooked together (they can rock each other forever without the stuck timer running):
         // after a moment the one behind respawns
         let hook = null; trucks.forEach(o => { if (o === t || o.spawn) return; const q2 = o.body.translation(); if (Math.hypot(q2.x - p.x, q2.y - p.y, q2.z - p.z) < 2.4) hook = o; });
@@ -211,6 +221,8 @@ export function createPhysicsRace(opts) {
       });
       props.forEach(pp => { const p = pp.body.translation(), q = pp.body.rotation(); pp.m.position.set(p.x, p.y, p.z); if (!pp.crushed || pp.kind === 'bus') pp.m.quaternion.set(q.x, q.y, q.z, q.w); });
     },
+    // knock a truck back (it ran into a character on the sidelines): sends it bouncing off the way it came
+    shove(r, dx, dz, v) { const t = trucks.find(x => x.r === r); if (!t || t.spawn || t.kin) return; const lv = t.body.linvel(); t.body.setLinvel({ x: dx * v, y: Math.max(lv.y, 2.2), z: dz * v }, true); },
     wheelSpin(r) { const t = trucks.find(x => x.r === r); return t ? t.v.wheelRotation(0) : 0; },
     dispose() { try { world.free(); } catch (e) {} },
   };
@@ -243,7 +255,7 @@ export function createPhysicsRace(opts) {
     const r = t.r; let s = r.s;
     const sm = ((h.s0 + s) % OV.P + OV.P) % OV.P, busEnd = busEndS();
     if (sm > OV.RAMP_S0 - 2 && sm < busEnd) s += busEnd - sm;   // crashed on the jump or the buses: comes back on the far side
-    r.s = s; t.sAt = s; t.raw = null; t.bestS = s; t.bestT = 0; t.upsideT = 0; t.offT = 0; t.revT = 0; t.stillT = 0; t.detour = null;
+    r.s = s; t.sAt = s; t.raw = null; t.bestS = s; t.bestT = 0; t.upsideT = 0; t.offT = 0; t.lostT = 0; t.revT = 0; t.stillT = 0; t.detour = null;
     const a = ovalAt(h.s0 + s, r.latT || 0), q = yawQ(a.yaw), b = t.body;
     b.setBodyType(R.RigidBodyType.KinematicPositionBased, true);
     b.setTranslation({ x: a.x, y: .05, z: a.z }, true); b.setRotation(q, true); b.setNextKinematicTranslation({ x: a.x, y: .05, z: a.z }); b.setNextKinematicRotation(q);

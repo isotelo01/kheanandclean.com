@@ -552,6 +552,8 @@ function vanSideSVG(frontRight) {
   const seam = (i, h0, h1) => `<path d="M${u(i)} ${v(h1)} V${v(h0)}" stroke="rgba(0,0,0,.4)" stroke-width=".45"/>`;
   const handle = (i, h) => `<rect x="${u(i) - 3}" y="${v(h)}" width="6" height="1.5" rx=".7" fill="#2a2a2a"/>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 218 65" width="2180" height="650">
+    ${frontRight ? `<defs><linearGradient id="gl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c9d8de"/><stop offset=".55" stop-color="#8fa4ad"/><stop offset="1" stop-color="#a9bcc4"/></linearGradient></defs>`
+      + [[76, 95], [99, 118]].map(([a, b]) => `<rect x="${Math.min(u(a), u(b))}" y="${v(76)}" width="${b - a}" height="18" rx="1.6" fill="url(#gl)" stroke="#2a2a2a" stroke-width="1"/>`).join('') : ''}
     ${seam(73, 24, 79)}${seam(97, 22, 79)}${seam(121, 22, 79)}${handle(66, 52)}${handle(93, 52)}${handle(101, 52)}
     <path d="M${u(2)} ${v(30)} H${u(216)}" stroke="rgba(0,0,0,.12)" stroke-width=".5"/>
     <rect x="${x0}" y="${v(77)}" width="88" height="34" rx="3" fill="#ffffff" stroke="rgba(0,0,0,.18)" stroke-width=".4"/>
@@ -590,6 +592,8 @@ function vanBackSVG(t) {
   // two swing-out back doors: the split, handles, the business name and number, the back plate
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120" width="960" height="720">
     <rect width="160" height="120" fill="${t.body}"/>
+    <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c9d8de"/><stop offset=".55" stop-color="#8fa4ad"/><stop offset="1" stop-color="#a9bcc4"/></linearGradient></defs>
+    <rect x="8" y="8" width="66" height="40" rx="3" fill="url(#bg)" stroke="#2a2a2a" stroke-width="1.4"/><rect x="86" y="8" width="66" height="40" rx="3" fill="url(#bg)" stroke="#2a2a2a" stroke-width="1.4"/>
     <path d="M80 2 V104" stroke="rgba(0,0,0,.45)" stroke-width=".8"/>
     <rect x="70" y="58" width="6" height="2" rx="1" fill="#2a2a2a"/><rect x="84" y="58" width="6" height="2" rx="1" fill="#2a2a2a"/>
     <text x="80" y="30" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="14" fill="${KC_INK}">Khean &amp; Clean</text>
@@ -608,7 +612,7 @@ function vanBody(truck, t) {
   const paint = std(t.body, { metalness: .35, roughness: .32 });
   const black = std('#151515', { roughness: .6 });
   const gray = std('#5d6166', { roughness: .7 });
-  const glass = std('#1c2933', { metalness: .4, roughness: .06 });
+  const glass = std('#8da2ab', { metalness: .45, roughness: .05 });   // clear glass, no dark tint
   const ext = (shape, depth, mat, bevel = .02) => {
     const m = mesh(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3 }), mat);
     m.position.z = -depth / 2; truck.add(m); return m;
@@ -653,8 +657,8 @@ function vanBody(truck, t) {
     p.position.set(X(L / 2), Y(48.5), sd * (BW / 2 + .04)); if (sd < 0) p.rotation.y = Math.PI; p.renderOrder = 1; truck.add(p);
     // tall taillights on the back corners
     const red = std('#d0141b', { emissive: '#8a0000', emissiveIntensity: 1.2, roughness: .2 }), amber = std('#f0a020', { emissive: '#7a4a00', roughness: .2 });
-    const tl = mesh(new THREE.BoxGeometry(.04, 14 * s, .12), red); tl.position.set(X(L) - .015, Y(44), sd * (BW / 2 - .07)); truck.add(tl);
-    const ta = mesh(new THREE.BoxGeometry(.04, 4 * s, .12), amber); ta.position.set(X(L) - .015, Y(34.5), sd * (BW / 2 - .07)); truck.add(ta);
+    const tl = mesh(new THREE.BoxGeometry(.06, 20 * s, .16), red); tl.position.set(X(L) - .06, Y(49), sd * (BW / 2 - .08)); truck.add(tl);   // (in front of the back-door picture now, so they show)
+    const ta = mesh(new THREE.BoxGeometry(.06, 5 * s, .16), amber); ta.position.set(X(L) - .06, Y(36), sd * (BW / 2 - .08)); truck.add(ta);
     // a step bar under the side doors
     const step = mesh(new THREE.BoxGeometry(60 * s, .04, .12), black); step.position.set(X(100), Y(17.5), sd * (BW / 2 + .02)); truck.add(step);
   });
