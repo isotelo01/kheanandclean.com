@@ -104,7 +104,7 @@ export function createPhysicsRace(opts) {
   });
   const byCol = new Map(); trucks.forEach(t => { byCol.set(t.col.handle, t); t.balls.forEach(c => byCol.set(c.handle, t)); }); props.forEach(p => byCol.set(p.col.handle, p));
 
-  const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _f = new THREE.Vector3();
+  const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _f = new THREE.Vector3(); let t0 = 0;
   const yawOf = q => { _f.set(1, 0, 0).applyQuaternion(_q.set(q.x, q.y, q.z, q.w)); return Math.atan2(-_f.z, _f.x); };
   const upY = q => _v.set(0, 1, 0).applyQuaternion(_q.set(q.x, q.y, q.z, q.w)).y;
 
@@ -160,6 +160,22 @@ export function createPhysicsRace(opts) {
       });
       const n = Math.max(1, Math.min(8, Math.round(dt / world.timestep)));   // keeps up even on a phone running at 15 frames a second
       for (let k = 0; k < n; k++) {
+        // trucks that end up tangled or jammed together push apart (sideways too, even off the track), so they never stay stuck to each other
+        for (let i = 0; i < trucks.length; i++) for (let j = i + 1; j < trucks.length; j++) {
+          const A = trucks[i], B = trucks[j]; if (A.kin || B.kin || A.heave || B.heave || A.spawn || B.spawn) continue;
+          const pa = A.body.translation(), pb = B.body.translation(), dx = pb.x - pa.x, dz = pb.z - pa.z, d = Math.hypot(dx, dz);
+          if (d > 3.6 || d < .01 || Math.abs(pb.y - pa.y) > 2.5) continue;
+          const k = (3.6 - d) * 9 * world.timestep, nx = dx / d * k, nz = dz / d * k, va = A.body.linvel(), vb = B.body.linvel();
+          A.body.setLinvel({ x: va.x - nx, y: va.y, z: va.z - nz }, true); B.body.setLinvel({ x: vb.x + nx, y: vb.y, z: vb.z + nz }, true);
+        }
+        t0 += world.timestep;
+        // stuck against a car or a school bus: it climbs up and over (slowly, pushing), crushing it on the way, instead of sitting there
+        trucks.forEach(t => {
+          if (t.kin || t.heave || t.spawn || !h.going || t.r.done || !(t0 - (t.propAt || -9) < .35) || (t.fwd || 0) > 5) return;
+          const b = t.body, lv = b.linvel(), q = b.rotation(); _f.set(1, 0, 0).applyQuaternion(_q.set(q.x, q.y, q.z, q.w));
+          const up = Math.min(3.2, lv.y + 9 * world.timestep), push = 6 * world.timestep;
+          b.setLinvel({ x: lv.x + _f.x * push, y: Math.max(lv.y, up), z: lv.z + _f.z * push }, true);
+        });
         trucks.forEach(t => { if (!t.kin && !t.heave && !t.spawn) { t.fwd = drive(t, world.timestep, h); t.v.updateVehicle(world.timestep); } });   // the drivers react every physics step, not just every frame (slow phones drive as well as fast ones)
         world.step(events);
         trucks.forEach(t => { if (!t.kin && !t.heave && !t.spawn) launch(t); });
@@ -167,7 +183,7 @@ export function createPhysicsRace(opts) {
           const a = byCol.get(e.collider1()), b = byCol.get(e.collider2()), f = e.totalForceMagnitude();
           [[a, b], [b, a]].forEach(([x, y]) => {
             if (x && x.r && h.onHit) h.onHit(x.r, y && y.r ? y.r : null, f);
-            if (x && x.kind && x.kind !== 'parked' && !x.crushed && y && y.r) checkCrush(x, y, h);
+            if (x && x.kind && x.kind !== 'parked' && y && y.r) { y.propAt = t0; y.prop = x; if (!x.crushed) checkCrush(x, y, h); }   // (propAt: it's pushing on a car or bus)
           });
         });
       }
@@ -231,7 +247,7 @@ export function createPhysicsRace(opts) {
   function checkCrush(p, t, h) {
     const tp = t.body.translation(), lv = t.body.linvel(), fast = Math.hypot(lv.x, lv.z) > 3;
     // buses only crush from above (land on them off the jump); a car also gets flattened when a monster truck drives into it
-    if (p.kind === 'bus' ? tp.y < p.m.position.y + p.hy * 1.1 : !(fast || tp.y > p.m.position.y + p.hy * .9)) return;
+    if (p.kind === 'bus' ? tp.y < p.m.position.y + p.hy * .75 : !(fast || tp.y > p.m.position.y + p.hy * .6)) return;   // a truck up on it (landed or climbed) flattens it
     p.crushed = true;
     const keep = p.kind === 'bus' ? .35 : .6, ny = p.hy * keep;   // a smashed bus is flat enough to drive across
     world.removeCollider(p.col, false);
@@ -256,7 +272,13 @@ export function createPhysicsRace(opts) {
     const sm = ((h.s0 + s) % OV.P + OV.P) % OV.P, busEnd = busEndS();
     if (sm > OV.RAMP_S0 - 2 && sm < busEnd) s += busEnd - sm;   // crashed on the jump or the buses: comes back on the far side
     r.s = s; t.sAt = s; t.raw = null; t.bestS = s; t.bestT = 0; t.upsideT = 0; t.offT = 0; t.lostT = 0; t.revT = 0; t.stillT = 0; t.detour = null;
-    const a = ovalAt(h.s0 + s, r.latT || 0), q = yawQ(a.yaw), b = t.body;
+    // a clear spot: never on top of another truck (two that crashed together used to come back together, still stuck)
+    let a = null;
+    for (const ds of [0, 7, -7, 14]) { for (const lat of [r.latT || 0, -4.5, 4.5, -1.5, 1.5]) {
+      const c = ovalAt(h.s0 + s + ds, lat), clear = trucks.every(o => { if (o === t) return true; const op = o.body.translation(); return Math.hypot(op.x - c.x, op.z - c.z) > 5.5; });
+      if (clear) { a = c; s += ds; r.s = s; t.sAt = s; t.bestS = s; break; } } if (a) break; }
+    if (!a) a = ovalAt(h.s0 + s, r.latT || 0);
+    const q = yawQ(a.yaw), b = t.body;
     b.setBodyType(R.RigidBodyType.KinematicPositionBased, true);
     b.setTranslation({ x: a.x, y: .05, z: a.z }, true); b.setRotation(q, true); b.setNextKinematicTranslation({ x: a.x, y: .05, z: a.z }); b.setNextKinematicRotation(q);
     t.col.setEnabled(false); t.balls.forEach(c => c.setEnabled(false));
