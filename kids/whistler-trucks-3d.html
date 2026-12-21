@@ -650,13 +650,23 @@ function idleEngine(dt = .016) {
 // accelerating (revs climbing) that settles back down once it's just cruising
 function engineRev(f) {
   if (!engine) return; const t = actx.currentTime, e = engine;
-  e.oscs.forEach(o => o.frequency.setTargetAtTime(f * (o.mul || 1), t, .15));
+  // gears (like the sample): driving, the revs climb through 1st, 2nd and 3rd and drop at each shift; slow way down and it's back in 1st
+  let rpm = f;
+  if (!e.idle && f > 50) {
+    const sp = Math.min(1, (f - 50) / 50), G = [[0, .3, 55, 95], [.3, .62, 64, 97], [.62, 1.01, 70, 100]];
+    let g = e.gear || 0;
+    if (g < 2 && sp > G[g][1]) g++; else if (g > 0 && sp < G[g][0] - .06) g--;   // shift up at the top of a gear; down only once it's well below
+    if (g > (e.gear || 0)) e.shiftT = t;   // a moment off the gas while it shifts up
+    e.gear = g; const [a0, a1, r0, r1] = G[g], u = Math.max(0, Math.min(1, (sp - a0) / (a1 - a0)));
+    rpm = r0 + u * (r1 - r0);
+  } else if (!e.idle) e.gear = 0;
+  e.oscs.forEach(o => o.frequency.setTargetAtTime(rpm * (o.mul || 1), t, e.shiftT && t - e.shiftT < .05 ? .03 : .15));
   const now = performance.now(), last = e.lastF == null ? f : e.lastF, dtS = Math.max(.016, (now - (e.lastT || now)) / 1000);
   e.accel = Math.max(0, (e.accel || 0) * Math.pow(.25, dtS) + Math.max(0, f - last) * .9);   // climbing revs = on the gas
   e.lastF = f; e.lastT = now;
   const speed = Math.max(0, Math.min(1, (f - 45) / 55));
   const vol = (e.idle ? .025 : .07) + speed * (e.idle ? .04 : .3) + Math.min(e.idle ? .06 : .2, e.accel * (e.idle ? .004 : .012));   // idle: quiet
-  e.g.gain.setTargetAtTime(Math.max(.0002, vol), t, .12);
+  e.g.gain.setTargetAtTime(Math.max(.0002, vol * (e.shiftT && t - e.shiftT < .18 ? .55 : 1)), t, .05);   // (dips for a blink at each shift)
 }
 function stopEngine() { if (!engine) return; const t = actx.currentTime; engine.g.gain.setTargetAtTime(.0001, t, .2); engine.oscs.forEach(o => o.stop(t + 1)); engine = null; }
 // iPhone: sound effects need the audio started by a tap, and it goes to sleep after a lock or app switch
