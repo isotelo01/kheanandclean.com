@@ -405,6 +405,8 @@ sub(R("promoGiven"), v => { givenDoc = v || {}; drawDrop(); });
 const ACCREF = R("accounts");
 let accounts = {}, tours = {};
 const balOf = c => Object.values(accounts[c] || {}).reduce((x, e) => e && !e.void ? x + (e.k === "wd" ? -e.a : +e.a) : x, 0);
+/* who took it: the dealer for a table buy-in, the cashier at the cage, the floor (a dealer buy-in with no dealer on the table says so) */
+const byOf = t => t.who ? (t.by === "dealer" ? "Dealer " : t.by === "floor" ? "Floor " : t.by === "cage" && !t.tb ? "Cashier " : "") + esc(t.who) : t.by === "dealer" ? "Dealer not recorded" : "";
 const whereOf = t => t.acct ? (t.acct === "wd" ? "Account withdrawal" : "Account deposit") : t.by === "cage" && t.tb ? "Cage (for " + esc(tLbl(t.tb)) + ")" : t.by === "dealer" || t.tb ? (t.tb ? esc(tLbl(t.tb)) : "Table ?") + (t.sn ? ", seat " + esc(t.sn) : "") : "Cage";
 function drawAcct() {
   const A = Object.keys(accounts).map(c => [c, balOf(c)]).filter(([, b]) => b).sort((a, b) => b[1] - a[1]);
@@ -455,7 +457,7 @@ $("tGo").onclick = () => {
 
 const tagOf = lv => lv ? `<span class="tag ${lv}">${LEVEL_TEXT[lv]}</span>` : "";
 const txLine = ([id, t], canUndo) => `<div class="tx${t.void ? " void" : ""}"><b>${t.k === "out" ? "Out" : "In"} ${usd(t.a)}</b>
-  <span class="w">${timeLabel(t.at)} &middot; ${whereOf(t)}${t.who ? " &middot; " + esc(t.who) : ""}${t.sim ? " &middot; test" : ""}${t.void ? " &middot; taken back" : ""}</span>
+  <span class="w">${timeLabel(t.at)} &middot; ${whereOf(t)}${byOf(t) ? " &middot; " + byOf(t) : ""}${t.sim ? " &middot; test" : ""}${t.void ? " &middot; taken back" : ""}</span>
   ${!t.void ? `<button class="undo noprint" data-rcpt="${esc(id)}" title="Print a receipt for the player">Receipt</button>` : ""}${canUndo && !t.void ? `<button class="undo noprint" data-undo="${esc(id)}">Take back</button>` : ""}</div>`;
 /* Receipt: a small printable slip for the player (casino, player and card, in or out, amount, where, time, cashier;
    account moves also show the account balance). Opens in its own window and prints. */
@@ -468,7 +470,7 @@ document.addEventListener("click", e => {
   w.document.write(`<!doctype html><title>Receipt</title><style>@page{size:80mm auto;margin:0}html,body{margin:0}body{width:72mm;padding:3mm 4mm;box-sizing:border-box;font:12px/1.35 system-ui,sans-serif;color:#000}td{padding:1px 0}hr{border:0;border-top:1px dashed #000}</style><body>   <!-- 80 mm thermal receipt paper -->
     <div style="text-align:center"><b style="font-size:15px">${esc(CASINO_NAME)}</b><br>Cage receipt</div><hr>
     <table style="width:100%;border-collapse:collapse">${row("Player", esc(t.n || nameOf(t.c)))}${row("Card", "#" + esc(t.c))}${row("Type", kind)}${row("Amount", usd(t.a))}
-    ${row("Where", whereOf(t))}${row("Date", new Date(t.at).toLocaleDateString("en-US"))}${row("Time", timeLabel(t.at))}${t.who ? row("Cashier", esc(t.who)) : ""}
+    ${row("Where", whereOf(t))}${row("Date", new Date(t.at).toLocaleDateString("en-US"))}${row("Time", timeLabel(t.at))}${t.who ? row(t.by === "dealer" ? "Dealer" : t.by === "floor" ? "Floor" : "Cashier", esc(t.who)) : ""}
     ${t.acct ? row("Account balance", usd(balOf(t.c))) : ""}</table><hr><div style="text-align:center;font-size:12px">Receipt # ${esc(b.dataset.rcpt)}<br>Thank you</div>
     <script>window.onload = () => { window.print(); }<\/script></body>`);
   w.document.close();
@@ -591,7 +593,7 @@ function drawReport(T) {
     <div class="box">${ctr.length ? `<div class="scroll"><table><tr><th>Player</th><th class="r">Cash in</th><th class="r">Cash out</th></tr>${ctr.map(p => `<tr><td>${esc(p.n)} <span class="hint">#${esc(p.c)}</span></td><td class="r">${usd(p.in)}</td><td class="r">${usd(p.out)}</td></tr>`).join("")}</table></div>` : `<div class="hint">Nobody.</div>`}</div>
     <h2>Multiple transaction log (${usd(S.mtl)} or more)</h2>
     <div class="box">${log.length ? `<div class="scroll"><table><tr><th>Player</th><th class="r">Cash in</th><th class="r">Cash out</th><th>How</th><th>First</th><th>Last</th><th></th></tr>${log.map(p => `<tr><td>${esc(p.n)} <span class="hint">#${esc(p.c)}</span></td><td class="r">${usd(p.in)}</td><td class="r">${usd(p.out)}</td><td>${how(p)}</td><td>${timeLabel(p.first)}</td><td>${timeLabel(p.last)}</td><td>${tagOf(playerLevel(p, S))}</td></tr>
-        ${p.list.filter(([, t]) => !t.void).reverse().map(([, t]) => `<tr class="sub"><td colspan="7">${timeLabel(t.at)} &middot; ${t.k === "out" ? "out" : "in"} ${usd(t.a)} &middot; ${t.tb ? "table " + esc(t.tb) + (t.sn ? ", seat " + esc(t.sn) : "") : "cage"}${t.who ? " &middot; " + esc(t.who) : ""}${t.sim ? " &middot; test" : ""}</td></tr>`).join("")}`).join("")}</table></div>` : `<div class="hint">Nobody reached the log line.</div>`}</div>
+        ${p.list.filter(([, t]) => !t.void).reverse().map(([, t]) => `<tr class="sub"><td colspan="7">${timeLabel(t.at)} &middot; ${t.k === "out" ? "out" : "in"} ${usd(t.a)} &middot; ${t.tb ? "table " + esc(t.tb) + (t.sn ? ", seat " + esc(t.sn) : "") : "cage"}${byOf(t) ? " &middot; " + byOf(t) : ""}${t.sim ? " &middot; test" : ""}</td></tr>`).join("")}`).join("")}</table></div>` : `<div class="hint">Nobody reached the log line.</div>`}</div>
     <h2>Suspicious activity</h2>
     <div class="box">${sar.length ? sar.map(x => sarLine(x, false)).join("") : `<div class="hint">No notes.</div>`}</div>`;
 }
