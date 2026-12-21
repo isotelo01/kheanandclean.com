@@ -269,3 +269,82 @@ export function createPhysicsRace(opts) {
     return busEndS.memo = e;
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The big jump (stunt screen) on real physics: the same trucks as the race (heavy body on four sprung wheels), driven
+// flat out down their lane, up the ramp, over the row of school buses (solid: come up short and you hit them) and down
+// the landing ramp. Nothing is scripted: how far it flies, how it lands and whether it noses over all come from the physics.
+// opts: { THREE, tireR, ramps: [{ x0, x1, h, z, w, down }], buses: [meshes], trucks: [{ truck, z, delay }], vTop }
+export function createPhysicsJump(opts) {
+  const { THREE, tireR } = opts, R = RAPIER, world = new R.World({ x: 0, y: -TUNE.G, z: 0 });
+  world.timestep = 1 / 60;
+  const fixed = (desc, col) => world.createCollider(col, world.createRigidBody(desc));
+  fixed(R.RigidBodyDesc.fixed().setTranslation(0, -.5, 0), R.ColliderDesc.cuboid(90, .5, 90).setFriction(1.1));
+  opts.ramps.forEach(({ x0, x1, h, z, w, down }) => {   // wedges: up ramp rises toward x1, landing ramp falls toward x1
+    const pts = []; [[x0, down ? h : 0], [x1, down ? 0 : h], [x0, 0], [x1, 0]].forEach(([x, y]) => [z - w / 2, z + w / 2].forEach(zz => pts.push(x, y, zz)));
+    fixed(R.RigidBodyDesc.fixed(), R.ColliderDesc.convexHull(new Float32Array(pts)).setFriction(1));
+  });
+  const box = new THREE.Box3();
+  opts.buses.forEach(m => { m.updateMatrixWorld(true); box.setFromObject(m); const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+    fixed(R.RigidBodyDesc.fixed().setTranslation(c.x, c.y, c.z), R.ColliderDesc.cuboid(s.x / 2, s.y / 2, s.z / 2).setFriction(.6)); });
+  const trucks = opts.trucks.map(o => {
+    const T = o.truck; T.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(T.matrixWorld).invert(), wl = T.userData.wheels.map(w => w.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv));
+    const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(T.position.x, T.position.y + .05, T.position.z).setLinearDamping(.05).setAngularDamping(.6).setCcdEnabled(true).setCanSleep(false));
+    const C = TUNE.CHASSIS, mass = TUNE.MASS;
+    world.createCollider(R.ColliderDesc.cuboid(C[0], C[1], C[2]).setTranslation(0, TUNE.CHASSIS_Y, 0).setMass(mass * .3).setFriction(.4).setRestitution(.25), body);
+    wl.forEach(p => world.createCollider(R.ColliderDesc.ball(tireR * .8).setTranslation(p.x, TUNE.REST + tireR * .2, p.z).setMass(.01).setFriction(.2).setRestitution(.1), body));
+    const m7 = mass * .7; body.setAdditionalMassProperties(m7, { x: 0, y: TUNE.COM_Y, z: 0 }, { x: m7 * .6, y: m7 * 1.8, z: m7 * 1.5 }, { x: 0, y: 0, z: 0, w: 1 }, true);
+    const v = world.createVehicleController(body);
+    v.indexUpAxis = 1; v.setIndexForwardAxis = 0;
+    wl.forEach((p, i) => {
+      v.addWheel({ x: p.x, y: tireR + TUNE.REST - .2, z: p.z }, { x: 0, y: -1, z: 0 }, { x: 0, y: 0, z: -1 }, TUNE.REST, tireR);
+      v.setWheelSuspensionStiffness(i, TUNE.K); v.setWheelSuspensionCompression(i, TUNE.DAMP_C); v.setWheelSuspensionRelaxation(i, TUNE.DAMP_R);
+      v.setWheelMaxSuspensionTravel(i, TUNE.TRAVEL); v.setWheelFrictionSlip(i, TUNE.SLIP); v.setWheelSideFrictionStiffness(i, TUNE.SIDE);
+    });
+    return { o, T, body, v, front: wl.map(p => p.x > 0), fwd: 0, airT: 0, maxAir: 0, landed: 0, lastVy: 0 };
+  });
+  const _q = new THREE.Quaternion(), _f = new THREE.Vector3(), _v = new THREE.Vector3();
+  const yawOf = q => { _f.set(1, 0, 0).applyQuaternion(_q.set(q.x, q.y, q.z, q.w)); return Math.atan2(-_f.z, _f.x); };
+  let acc = 0, t = 0;
+  return {
+    trucks,
+    // one frame. h = { go: seconds since the green light, stopX: where they should be stopped by, onLand(truck, strength) }
+    step(dt, h) {
+      acc += Math.min(dt, .1);
+      while (acc >= world.timestep) {
+        acc -= world.timestep; t += world.timestep;
+        trucks.forEach(k => {
+          const b = k.body, q = b.rotation(), lv = b.linvel(), p = b.translation(), yaw = yawOf(q);
+          k.fwd = Math.cos(yaw) * lv.x - Math.sin(yaw) * lv.z;
+          const going = h.go - (k.o.delay || 0) > 0, past = p.x > h.stopX - 10;
+          const vDes = !going ? 0 : past ? 0 : opts.vTop;
+          const e = vDes - k.fwd, force = e > 0 ? Math.min(1, e * .6) * TUNE.ENGINE * 1.7 : 0, brake = past ? .22 : e < -1 ? .15 : 0;   // gentle: a hard stop tipped them onto their nose
+          let err = -yaw * 2 + (k.o.z - p.z) * .25; const st = Math.max(-TUNE.STEER, Math.min(TUNE.STEER, err));   // hold the lane, nose straight
+          for (let i = 0; i < 4; i++) { k.v.setWheelSteering(i, k.front[i] ? st : -st * .55); k.v.setWheelEngineForce(i, -force); k.v.setWheelBrake(i, brake); }
+          k.v.updateVehicle(world.timestep);
+          // in the air the driver works the throttle and brake to hold the nose at the landing ramp's angle (like real drivers do)
+          let touching = 0; for (let i = 0; i < 4; i++) if (k.v.wheelIsInContact(i)) touching++;
+          if (!touching && p.y > .6 && opts.airPitch != null) {
+            _f.set(1, 0, 0).applyQuaternion(_q.set(q.x, q.y, q.z, q.w)); const pitch = Math.asin(Math.max(-1, Math.min(1, _f.y))), av = b.angvel();
+            const want = Math.max(-2.5, Math.min(2.5, (opts.airPitch - pitch) * 3)); b.setAngvel({ x: av.x * .9, y: av.y * .9, z: av.z + (want - av.z) * .08 }, true);
+          }
+          // tipped over and stuck: the crew sets it back on its wheels where it is
+          const up = _v.set(0, 1, 0).applyQuaternion(_q.set(q.x, q.y, q.z, q.w)).y;
+          k.upT = up < .3 && Math.hypot(lv.x, lv.y, lv.z) < 2 ? (k.upT || 0) + world.timestep : 0;
+          if (k.upT > 1.5) { k.upT = 0; b.setTranslation({ x: p.x, y: p.y + 1.2, z: k.o.z }, true); b.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true); b.setLinvel({ x: 0, y: 0, z: 0 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true); }
+        });
+        world.step();
+      }
+      trucks.forEach(k => {
+        const b = k.body, p = b.translation(), q = b.rotation(), lv = b.linvel();
+        k.T.position.set(p.x, p.y, p.z); k.T.quaternion.set(q.x, q.y, q.z, q.w);
+        let touching = 0; for (let i = 0; i < 4; i++) if (k.v.wheelIsInContact(i)) touching++;
+        if (touching === 0 && p.y > .4) { k.airT += dt; k.maxAir = Math.max(k.maxAir, k.airT); }
+        else { if (k.airT > .25) { k.landed++; if (h.onLand) h.onLand(k, Math.max(0, -k.lastVy)); } k.airT = 0; }
+        k.lastVy = lv.y;
+      });
+    },
+    dispose() { try { world.free(); } catch (e) {} },
+  };
+}
