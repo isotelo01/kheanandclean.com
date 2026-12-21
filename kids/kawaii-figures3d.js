@@ -55,21 +55,22 @@ const BUILD = {
     const tail = ball(g, .5, '#6b4226', [0, .45, -.95], [.75, .16, 1.25], [-.5, 0, 0]);   // flat paddle tail
     return g;
   },
-  buttons() {   // Buttons the bunny: white, tall round head, dot eyes, tiny smile, long ears, purple coat with gold buttons and a pocket
+  buttons() {   // Buttons the bunny: one big round ball (head and body together), long ears, dot eyes, tiny smile, purple shirt (no pants) with gold buttons and a pocket
     const g = new THREE.Group(), W = mat('#ffffff'), P = mat('#5b3fc4'), gold = mat('#ffd34d', { metalness: .6, roughness: .25 });
-    ball(g, .64, P, [0, .9, 0], [1, 1.05, .95]);                                                // coat
+    const CY = 1.45, R = 1.3, onBall = (x, y, out = 0) => Math.sqrt(Math.max(0, R * R - x * x - (y - CY) * (y - CY))) + out;   // z of the ball's front at (x, y)
+    const body = ball(g, R, W, [0, CY, 0]); body.receiveShadow = true;
+    const coat = new THREE.Mesh(new THREE.SphereGeometry(R * 1.012, 40, 28, 0, Math.PI * 2, Math.PI * .56, Math.PI * .2), P); coat.position.y = CY; coat.castShadow = true; g.add(coat);   // a purple shirt band, white bunny below (no pants)
     [-1, 1].forEach(sd => {
-      ball(g, .22, P, [sd * .64, 1.0, .1], [.8, 1.2, .8], [0, 0, sd * .5]); ball(g, .14, W, [sd * .8, .72, .2]);   // sleeves + paws
-      ball(g, .24, W, [sd * .3, .14, .12], [1, .55, 1.3]);                                     // feet
-      const ear = ball(g, .26, W, [sd * .4, 3.8, -.05], [.75, 2.8, .55], [0, 0, -sd * .12]); ball(g, .14, '#ffb3c8', [sd * .4, 3.8, .07], [.7, 2.6, .3], [0, 0, -sd * .12]);
-      ball(g, .07, '#2b1d22', [sd * .38, 2.15, .98], [1, 1, .5]); ball(g, .025, '#ffffff', [sd * .36, 2.18, 1.02]);   // dot eyes
-      stick(g, .015, .16, '#2b1d22', [sd * .48, 2.2, .97], [0, 0, sd * 1.1]);                   // lash
-      ball(g, .15, '#ff9ec4', [sd * .62, 1.98, .86], [1, .55, .3], [0, sd * .5, 0]);            // cheeks
+      ball(g, .24, P, [sd * 1.28, 1.05, .15], [.8, 1.2, .8], [0, 0, sd * .5]); ball(g, .15, W, [sd * 1.42, .78, .25]);   // sleeves + paws
+      ball(g, .26, W, [sd * .42, .14, .3], [1, .55, 1.3]);                                      // feet
+      ball(g, .26, W, [sd * .42, 3.25, -.05], [.75, 2.6, .55], [0, 0, -sd * .15]); ball(g, .14, '#ffb3c8', [sd * .42, 3.25, .08], [.7, 2.4, .3], [0, 0, -sd * .15]);   // ears
+      ball(g, .07, '#2b1d22', [sd * .4, 1.85, onBall(sd * .4, 1.85)], [1, 1, .5]); ball(g, .025, '#ffffff', [sd * .38, 1.88, onBall(sd * .38, 1.88, .04)]);   // dot eyes
+      stick(g, .015, .16, '#2b1d22', [sd * .5, 1.9, onBall(sd * .5, 1.9)], [0, 0, sd * 1.1]);      // lash
+      ball(g, .15, '#ff9ec4', [sd * .66, 1.62, onBall(sd * .66, 1.62, -.06)], [1, .55, .3], [0, sd * .5, 0]);   // cheeks
     });
-    const head = ball(g, 1.05, W, [0, 2.4, 0], [1.05, 1.2, 1]); head.receiveShadow = true;
-    smile(g, 1.98, 1.02);
-    for (let i = 0; i < 4; i++) ball(g, .06, gold, [0, 1.3 - i * .22, .62 - Math.abs(i - 1.5) * .02], [1, 1, .6]);   // gold buttons
-    const pocket = new THREE.Mesh(new THREE.BoxGeometry(.3, .24, .05), mat('#4a30a8')); pocket.position.set(-.3, .85, .58); pocket.rotation.y = -.35; g.add(pocket);
+    smile(g, 1.62, onBall(0, 1.62));
+    for (let i = 0; i < 3; i++) { const y = 1.12 - i * .18; ball(g, .065, gold, [0, y, onBall(0, y, .03)], [1, 1, .6]); }   // gold buttons
+    const pocket = new THREE.Mesh(new THREE.BoxGeometry(.32, .26, .05), mat('#4a30a8')); pocket.position.set(-.55, .95, onBall(-.55, .95)); pocket.rotation.y = -.45; g.add(pocket);
     return g;
   },
   rosie() {   // Rosie: a little girl with big brown hair, lash eyes, rosy cheeks, a striped pink/green/lilac shirt and a pink heart skirt

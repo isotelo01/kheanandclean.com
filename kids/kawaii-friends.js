@@ -353,30 +353,33 @@
           '<ellipse cx="54" cy="152" rx="11" ry="7" fill="#ff9ec4" opacity=".55"/><ellipse cx="146" cy="152" rx="11" ry="7" fill="#ff9ec4" opacity=".55"/>' +
           '<g stroke="#2b1d22" stroke-width="2" stroke-linecap="round"><path d="M36 136 l-24 -4"/><path d="M36 143 l-25 1"/><path d="M37 150 l-23 6"/><path d="M164 136 l24 -4"/><path d="M164 143 l25 1"/><path d="M163 150 l23 6"/></g>' });
     } },
-    /* Buttons: a white bunny with a tall round head, little dot eyes and a tiny smile, in a purple coat with a row of gold buttons and a pocket. */
+    /* Buttons: a white bunny who is one big round ball (head and body together, like Puffy), long ears, little dot eyes and a tiny smile,
+       in a purple shirt (no pants) with a row of gold buttons and a pocket. */
     buttons: { name: "Buttons", animal: "bunny", art: function () {
-      var W = "#ffffff", L = "#2b1d22", P = "#5b3fc4";
-      return '<svg viewBox="-6 0 218 270" xmlns="http://www.w3.org/2000/svg">' +
+      var W = "#ffffff", L = "#2b1d22", P = "#5b3fc4", CX = 100, CY = 158, R = 92;
+      return '<svg viewBox="-6 0 218 270" xmlns="http://www.w3.org/2000/svg"><defs><clipPath id="btCoat"><rect x="0" y="182" width="220" height="44"/></clipPath></defs>' +
         // ears
-        '<ellipse cx="74" cy="34" rx="14" ry="34" fill="' + W + '" stroke="' + L + '" stroke-width="3" transform="rotate(-10 74 34)"/><ellipse cx="126" cy="34" rx="14" ry="34" fill="' + W + '" stroke="' + L + '" stroke-width="3" transform="rotate(10 126 34)"/>' +
-        '<ellipse cx="74" cy="36" rx="6" ry="22" fill="#ffb3c8" transform="rotate(-10 74 36)"/><ellipse cx="126" cy="36" rx="6" ry="22" fill="#e86aa0" transform="rotate(10 126 36)"/>' +
+        '<ellipse cx="72" cy="46" rx="14" ry="36" fill="' + W + '" stroke="' + L + '" stroke-width="3" transform="rotate(-12 72 46)"/><ellipse cx="128" cy="46" rx="14" ry="36" fill="' + W + '" stroke="' + L + '" stroke-width="3" transform="rotate(12 128 46)"/>' +
+        '<ellipse cx="72" cy="48" rx="6" ry="24" fill="#ffb3c8" transform="rotate(-12 72 48)"/><ellipse cx="128" cy="48" rx="6" ry="24" fill="#e86aa0" transform="rotate(12 128 48)"/>' +
         // feet
-        '<ellipse cx="80" cy="256" rx="20" ry="11" fill="' + W + '" stroke="' + L + '" stroke-width="3"/><ellipse cx="120" cy="256" rx="20" ry="11" fill="' + W + '" stroke="' + L + '" stroke-width="3"/>' +
-        // coat body + sleeves with white paws
-        '<ellipse cx="48" cy="212" rx="14" ry="20" fill="' + P + '" stroke="' + L + '" stroke-width="3" transform="rotate(30 48 212)"/><circle cx="38" cy="228" r="9" fill="' + W + '" stroke="' + L + '" stroke-width="2.5"/>' +
-        '<ellipse cx="152" cy="212" rx="14" ry="20" fill="' + P + '" stroke="' + L + '" stroke-width="3" transform="rotate(-30 152 212)"/><circle cx="162" cy="228" r="9" fill="' + W + '" stroke="' + L + '" stroke-width="2.5"/>' +
-        '<path d="M54 196 Q100 184 146 196 L150 240 Q100 254 50 240Z" fill="' + P + '" stroke="' + L + '" stroke-width="3" stroke-linejoin="round"/>' +
-        '<path d="M100 192 V248" stroke="#3b2690" stroke-width="2.5"/>' +
-        '<g fill="#ffd34d" stroke="#b08a00" stroke-width="1.5"><circle cx="100" cy="202" r="4"/><circle cx="100" cy="214" r="4"/><circle cx="100" cy="226" r="4"/><circle cx="100" cy="238" r="4"/></g>' +
-        '<rect x="66" y="214" width="20" height="16" rx="3" fill="none" stroke="' + L + '" stroke-width="2.5"/>' +   // pocket
-        // tall round head
-        '<path d="M34 170 C30 90 54 52 100 52 C146 52 170 90 166 170 Q100 182 34 170Z" fill="' + W + '" stroke="' + L + '" stroke-width="3" stroke-linejoin="round"/>' +
-        '<ellipse cx="72" cy="86" rx="22" ry="10" fill="#eef2ff" opacity=".9" transform="rotate(-20 72 86)"/>' +
+        '<ellipse cx="74" cy="254" rx="22" ry="11" fill="' + W + '" stroke="' + L + '" stroke-width="3"/><ellipse cx="126" cy="254" rx="22" ry="11" fill="' + W + '" stroke="' + L + '" stroke-width="3"/>' +
+        // little arms in purple sleeves with white paws
+        '<ellipse cx="14" cy="196" rx="12" ry="18" fill="' + P + '" stroke="' + L + '" stroke-width="3" transform="rotate(30 14 196)"/><circle cx="8" cy="212" r="8" fill="' + W + '" stroke="' + L + '" stroke-width="2.5"/>' +
+        '<ellipse cx="186" cy="196" rx="12" ry="18" fill="' + P + '" stroke="' + L + '" stroke-width="3" transform="rotate(-30 186 196)"/><circle cx="192" cy="212" r="8" fill="' + W + '" stroke="' + L + '" stroke-width="2.5"/>' +
+        // one big round ball: white on top, purple coat on the bottom
+        '<circle cx="' + CX + '" cy="' + CY + '" r="' + R + '" fill="' + W + '"/>' +
+        '<circle cx="' + CX + '" cy="' + CY + '" r="' + R + '" fill="' + P + '" clip-path="url(#btCoat)"/>' +
+        '<path d="M8 182 H192 M14 226 H186" stroke="#3b2690" stroke-width="3"/>' +   // the shirt is a band: white bunny below it, no pants
+        '<circle cx="' + CX + '" cy="' + CY + '" r="' + R + '" fill="none" stroke="' + L + '" stroke-width="3"/>' +
+        '<ellipse cx="66" cy="98" rx="24" ry="11" fill="#eef2ff" opacity=".9" transform="rotate(-25 66 98)"/>' +
+        '<path d="M100 182 V226" stroke="#3b2690" stroke-width="2.5"/>' +
+        '<g fill="#ffd34d" stroke="#b08a00" stroke-width="1.5"><circle cx="100" cy="192" r="4.5"/><circle cx="100" cy="204" r="4.5"/><circle cx="100" cy="216" r="4.5"/></g>' +
+        '<rect x="56" y="194" width="24" height="18" rx="3" fill="none" stroke="' + L + '" stroke-width="2.5"/>' +   // pocket
         // dot eyes with a little lash, tiny smile, cheeks
-        '<circle cx="74" cy="138" r="7" fill="' + L + '"/><circle cx="126" cy="138" r="7" fill="' + L + '"/><circle cx="76" cy="135" r="2" fill="#fff"/><circle cx="128" cy="135" r="2" fill="#fff"/>' +
-        '<g stroke="' + L + '" stroke-width="2.5" stroke-linecap="round"><path d="M67 134 l-9 -3"/><path d="M133 134 l9 -3"/></g>' +
-        '<path d="M92 146 Q96 154 100 146 Q104 154 108 146" stroke="' + L + '" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M100 140 v6" stroke="' + L + '" stroke-width="3" stroke-linecap="round"/>' +
-        '<ellipse cx="56" cy="152" rx="11" ry="6" fill="#ff9ec4" opacity=".6"/><ellipse cx="144" cy="152" rx="11" ry="6" fill="#ff9ec4" opacity=".6"/>' +
+        '<circle cx="72" cy="134" r="7" fill="' + L + '"/><circle cx="128" cy="134" r="7" fill="' + L + '"/><circle cx="74" cy="131" r="2" fill="#fff"/><circle cx="130" cy="131" r="2" fill="#fff"/>' +
+        '<g stroke="' + L + '" stroke-width="2.5" stroke-linecap="round"><path d="M65 130 l-9 -3"/><path d="M135 130 l9 -3"/></g>' +
+        '<path d="M92 150 Q96 158 100 150 Q104 158 108 150" stroke="' + L + '" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M100 144 v6" stroke="' + L + '" stroke-width="3" stroke-linecap="round"/>' +
+        '<ellipse cx="52" cy="154" rx="12" ry="7" fill="#ff9ec4" opacity=".6"/><ellipse cx="148" cy="154" rx="12" ry="7" fill="#ff9ec4" opacity=".6"/>' +
         '</svg>';
     } },
     /* Rosie: a little girl with big brown hair, sparkly lash eyes, rosy cheeks and a "w" smile, a striped pink, green and blue shirt and a pink heart skirt. */
