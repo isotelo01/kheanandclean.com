@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>T-Bone 3D Window</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+  #view { position: fixed; inset: 0; touch-action: none; }
+  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(5,10,25,.82); color: #fff; text-align: center; padding: 20px; z-index: 5; }
+  #start h1 { margin: 0; font-size: 34px; font-weight: 900; text-shadow: 2px 2px 0 #b3121f; }
+  #start p { margin: 0; max-width: 340px; font-size: 16px; color: #cfd8e6; }
+  #start button { font-size: 20px; font-weight: 800; padding: 14px 28px; border-radius: 30px; border: none; background: #1f8f3c; color: #fff; box-shadow: 0 4px 0 #0d4f1f; }
+  #start .alt { background: #33415c; box-shadow: 0 4px 0 #1b2538; font-size: 16px; padding: 10px 20px; }
+  #spin { position: fixed; top: 12px; right: 12px; width: 48px; height: 48px; border-radius: 50%; border: none; background: rgba(255,255,255,.9); font-size: 22px; z-index: 4; }
+  #status { position: fixed; bottom: 10px; left: 0; right: 0; text-align: center; color: #9fb3cc; font-size: 13px; pointer-events: none; z-index: 4; }
+  #cam { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="view"></div>
+<video id="cam" playsinline muted></video>
+<button id="spin" aria-label="Spin on or off">🔄</button>
+<div id="status"></div>
+<div id="start">
+  <h1>T-BONE</h1>
+  <p>Hold the screen still and move your head. The camera follows your eyes so the screen looks like a window with T-Bone inside.</p>
+  <button id="go">Start (use camera)</button>
+  <button id="nocam" class="alt">No camera, use finger / mouse</button>
+</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { TRUCKS, buildTruck } from "./trucks3d.js?v=105";
+
+// ---- renderer + scene ----
+const view = document.getElementById('view'), statusEl = document.getElementById('status');
+const ren = new THREE.WebGLRenderer({ antialias: true });
+ren.setPixelRatio(Math.min(devicePixelRatio, 2)); ren.setSize(innerWidth, innerHeight);
+ren.shadowMap.enabled = true; ren.shadowMap.type = THREE.PCFSoftShadowMap; ren.outputColorSpace = THREE.SRGBColorSpace;
+view.appendChild(ren.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#050a19');
+scene.environment = new THREE.PMREMGenerator(ren).fromScene(new RoomEnvironment(), .04).texture;
+scene.environmentIntensity = .5;
+scene.add(new THREE.HemisphereLight('#ffffff', '#40485a', 1.2));
+const sun = new THREE.DirectionalLight('#ffffff', 2.6); sun.position.set(1.5, 3, 2); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = .02;
+Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: .1, far: 12 }); scene.add(sun);
+
+// The screen is a window: the glass is the plane z = 0, half a screen tall = 1 unit. The room goes back behind it.
+const DEPTH = 4;
+const camera = new THREE.PerspectiveCamera();
+let HW = 1, HH = 1;   // half width / half height of the glass in world units
+function gridTex(color) {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#0a1430'; g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = color; g.lineWidth = 4; g.strokeRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const room = new THREE.Group(); scene.add(room);
+function buildRoom() {
+  room.clear();
+  const cells = 0.5;
+  const wall = (w, h, color) => { const t = gridTex(color); t.repeat.set(w / cells, h / cells);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, roughness: .9, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: .35 }));
+    m.receiveShadow = true; room.add(m); return m; };
+  const back = wall(2 * HW, 2 * HH, '#2fd0ff'); back.position.set(0, 0, -DEPTH);
+  const floor = wall(2 * HW, DEPTH, '#2fd0ff'); floor.rotation.x = -Math.PI / 2; floor.position.set(0, -HH, -DEPTH / 2);
+  const ceil = wall(2 * HW, DEPTH, '#2a5cff'); ceil.rotation.x = Math.PI / 2; ceil.position.set(0, HH, -DEPTH / 2);
+  const left = wall(DEPTH, 2 * HH, '#2a8cff'); left.rotation.y = Math.PI / 2; left.position.set(-HW, 0, -DEPTH / 2);
+  const right = wall(DEPTH, 2 * HH, '#2a8cff'); right.rotation.y = -Math.PI / 2; right.position.set(HW, 0, -DEPTH / 2);
+}
+
+// ---- T-Bone ----
+const tb = buildTruck(TRUCKS.find(t => t.name === 'T-Bone'));
+tb.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+const turn = new THREE.Group(); turn.add(tb); turn.rotation.y = -.6; scene.add(turn);   // three-quarter view
+function placeTruck() {
+  tb.scale.setScalar(1); tb.position.set(0, 0, 0); tb.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(tb), size = box.getSize(new THREE.Vector3());
+  const s = Math.min(1.5 * HW / Math.max(size.x, size.z), 1.35 * HH / size.y);   // fit inside the room
+  tb.scale.setScalar(s); tb.updateMatrixWorld(true);
+  const b2 = new THREE.Box3().setFromObject(tb), c = b2.getCenter(new THREE.Vector3());
+  tb.position.set(-c.x, -HH - b2.min.y, -c.z);
+  turn.position.set(0, 0, -1.7);
+}
+
+// ---- snow at different depths, for extra depth ----
+const SN = 300, snowGeo = new THREE.BufferGeometry(), sp = new Float32Array(SN * 3);
+snowGeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: '#ffffff', size: .03, transparent: true, opacity: .85 }));
+scene.add(snow);
+function seedSnow() { for (let i = 0; i < SN; i++) { sp[i * 3] = (Math.random() * 2 - 1) * HW; sp[i * 3 + 1] = (Math.random() * 2 - 1) * HH; sp[i * 3 + 2] = -Math.random() * DEPTH; } snowGeo.attributes.position.needsUpdate = true; }
+
+function resize() {
+  ren.setSize(innerWidth, innerHeight);
+  const a = innerWidth / innerHeight;   // short side of the screen = 2 units
+  if (a >= 1) { HH = 1; HW = a; } else { HW = 1; HH = 1 / a; }
+  buildRoom(); placeTruck(); seedSnow();
+}
+addEventListener('resize', resize); resize();
+
+// ---- eye position (in world units, glass at z=0) ----
+const eye = new THREE.Vector3(0, 0, 3), target = new THREE.Vector3(0, 0, 3);
+function setProjection() {
+  const n = .05, f = 30, ez = Math.max(.5, eye.z);
+  camera.position.copy(eye); camera.quaternion.identity(); camera.updateMatrixWorld();
+  camera.projectionMatrix.makePerspective((-HW - eye.x) * n / ez, (HW - eye.x) * n / ez, (HH - eye.y) * n / ez, (-HH - eye.y) * n / ez, n, f);
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+}
+
+// Finger / mouse fallback (also used before the camera finds a face)
+let pointerMode = false;
+function pointer(x, y) { if (!pointerMode) return;
+  target.x = ((x / innerWidth) * 2 - 1) * HW * 1.2; target.y = -((y / innerHeight) * 2 - 1) * HH * 1.2; target.z = 3; }   // finger = where your head is
+addEventListener('pointermove', e => pointer(e.clientX, e.clientY));
+addEventListener('pointerdown', e => pointer(e.clientX, e.clientY));
+
+// ---- face tracking ----
+let landmarker = null, video = document.getElementById('cam'), lastVT = -1, baseEyeGap = 0;
+async function startCamera() {
+  statusEl.textContent = 'Loading face tracker…';
+  const { FaceLandmarker, FilesetResolver } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+  const files = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+  landmarker = await FaceLandmarker.createFromOptions(files, {
+    baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task', delegate: 'GPU' },
+    runningMode: 'VIDEO', numFaces: 1 });
+  video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 }, audio: false });
+  await video.play();
+  statusEl.textContent = 'Move your head';
+}
+function track() {
+  if (!landmarker || video.readyState < 2 || video.currentTime === lastVT) return;
+  lastVT = video.currentTime;
+  const r = landmarker.detectForVideo(video, performance.now());
+  const lm = r.faceLandmarks && r.faceLandmarks[0];
+  if (!lm) { statusEl.textContent = 'Looking for your face…'; return; }
+  statusEl.textContent = '';
+  const L = lm[33], R = lm[263], ar = video.videoWidth / video.videoHeight;   // outer eye corners
+  const cx = (L.x + R.x) / 2, cy = (L.y + R.y) / 2;
+  const gap = Math.hypot((L.x - R.x) * ar, L.y - R.y);
+  if (!baseEyeGap) baseEyeGap = gap;
+  const z = THREE.MathUtils.clamp(3 * baseEyeGap / gap, 1.4, 7);        // closer face = bigger gap = smaller z
+  const k = z * 1.15;                                                     // ~60° webcam view width at that distance
+  target.set(-(cx - .5) * k * ar, -(cy - .5) * k, z);                     // front camera isn't mirrored here, so flip x
+}
+
+document.getElementById('go').onclick = async () => {
+  document.getElementById('start').style.display = 'none';
+  try { await startCamera(); } catch (e) { statusEl.textContent = 'No camera, use your finger or mouse'; pointerMode = true; }
+};
+document.getElementById('nocam').onclick = () => { document.getElementById('start').style.display = 'none'; pointerMode = true; statusEl.textContent = 'Drag your finger or move the mouse'; };
+let spin = false; document.getElementById('spin').onclick = () => spin = !spin;
+
+// ---- loop ----
+const clock = new THREE.Clock();
+ren.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), .05);
+  track();
+  eye.lerp(target, 1 - Math.pow(.0005, dt));   // smooth out the jitter
+  if (spin) turn.rotation.y += dt * .5;
+  for (let i = 0; i < SN; i++) { sp[i * 3 + 1] -= dt * .15; if (sp[i * 3 + 1] < -HH) sp[i * 3 + 1] = HH; }
+  snowGeo.attributes.position.needsUpdate = true;
+  setProjection();
+  ren.render(scene, camera);
+});
+</script>
+</body>
+</html>
