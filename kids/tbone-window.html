@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>T-Bone 3D Window</title>
+<title>T-Bone's Page</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
   #view { position: fixed; inset: 0; touch-action: none; }
@@ -32,7 +32,7 @@
 <script type="module">
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { TRUCKS, buildTruck } from "./trucks3d.js?v=105";
+import { TRUCKS, buildTruck, buildArena } from "./trucks3d.js?v=105";
 
 // ---- renderer + scene ----
 const view = document.getElementById('view'), statusEl = document.getElementById('status');
@@ -40,7 +40,7 @@ const ren = new THREE.WebGLRenderer({ antialias: true });
 ren.setPixelRatio(Math.min(devicePixelRatio, 2)); ren.setSize(innerWidth, innerHeight);
 ren.shadowMap.enabled = true; ren.shadowMap.type = THREE.PCFSoftShadowMap; ren.outputColorSpace = THREE.SRGBColorSpace;
 view.appendChild(ren.domElement);
-const scene = new THREE.Scene(); scene.background = new THREE.Color('#050a19');
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#8fd3ff');
 scene.environment = new THREE.PMREMGenerator(ren).fromScene(new RoomEnvironment(), .04).texture;
 scene.environmentIntensity = .5;
 scene.add(new THREE.HemisphereLight('#ffffff', '#40485a', 1.2));
@@ -59,17 +59,12 @@ function gridTex(color) {
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 const room = new THREE.Group(); scene.add(room);
-function buildRoom() {
+const arena = buildArena(); scene.add(arena); let truckScale = 1;   // the monster truck stadium as the background
+function buildRoom() {   // a short dark frame around the glass so it reads as a window into the stadium
   room.clear();
-  const cells = 0.5;
-  const wall = (w, h, color) => { const t = gridTex(color); t.repeat.set(w / cells, h / cells);
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, roughness: .9, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: .35 }));
-    m.receiveShadow = true; room.add(m); return m; };
-  const back = wall(2 * HW, 2 * HH, '#2fd0ff'); back.position.set(0, 0, -DEPTH);
-  const floor = wall(2 * HW, DEPTH, '#2fd0ff'); floor.rotation.x = -Math.PI / 2; floor.position.set(0, -HH, -DEPTH / 2);
-  const ceil = wall(2 * HW, DEPTH, '#2a5cff'); ceil.rotation.x = Math.PI / 2; ceil.position.set(0, HH, -DEPTH / 2);
-  const left = wall(DEPTH, 2 * HH, '#2a8cff'); left.rotation.y = Math.PI / 2; left.position.set(-HW, 0, -DEPTH / 2);
-  const right = wall(DEPTH, 2 * HH, '#2a8cff'); right.rotation.y = -Math.PI / 2; right.position.set(HW, 0, -DEPTH / 2);
+  const m = new THREE.MeshStandardMaterial({ color: '#111622', roughness: .7 }), d = .25, t = .06;
+  const bar = (w, h, x, y) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, -d / 2); room.add(b); };
+  bar(2 * HW, t, 0, HH - t / 2); bar(2 * HW, t, 0, -HH + t / 2); bar(t, 2 * HH, -HW + t / 2, 0); bar(t, 2 * HH, HW - t / 2, 0);
 }
 
 // ---- T-Bone ----
@@ -79,11 +74,13 @@ const turn = new THREE.Group(); turn.add(tb); turn.rotation.y = -.6; scene.add(t
 function placeTruck() {
   tb.scale.setScalar(1); tb.position.set(0, 0, 0); tb.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(tb), size = box.getSize(new THREE.Vector3());
-  const s = Math.min(1.5 * HW / Math.max(size.x, size.z), 1.35 * HH / size.y);   // fit inside the room
+  const s = Math.min(1.5 * HW / Math.max(size.x, size.z), 1.35 * HH / size.y);   // fit inside the window
+  truckScale = s;
   tb.scale.setScalar(s); tb.updateMatrixWorld(true);
   const b2 = new THREE.Box3().setFromObject(tb), c = b2.getCenter(new THREE.Vector3());
   tb.position.set(-c.x, -HH - b2.min.y, -c.z);
   turn.position.set(0, 0, -1.7);
+  arena.scale.setScalar(truckScale); arena.position.set(0, -HH, -1.7 - 12 * truckScale);   // the stadium, at the truck's scale, behind the glass
 }
 
 // ---- snow at different depths, for extra depth ----
@@ -104,7 +101,7 @@ addEventListener('resize', resize); resize();
 // ---- eye position (in world units, glass at z=0) ----
 const eye = new THREE.Vector3(0, 0, 3), target = new THREE.Vector3(0, 0, 3);
 function setProjection() {
-  const n = .05, f = 30, ez = Math.max(.5, eye.z);
+  const n = .05, f = 200, ez = Math.max(.5, eye.z);
   camera.position.copy(eye); camera.quaternion.identity(); camera.updateMatrixWorld();
   camera.projectionMatrix.makePerspective((-HW - eye.x) * n / ez, (HW - eye.x) * n / ez, (HH - eye.y) * n / ez, (-HH - eye.y) * n / ez, n, f);
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
