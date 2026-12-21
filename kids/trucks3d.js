@@ -352,8 +352,8 @@ export function tire(t) {
         bar(side, .14, a, mid, a, .09, zf); bar(side, mid, a, RR - .05, a - .2, .065, zf); bar(side, mid, a, RR - .05, a + .2, .065, zf); }
       const lip = mesh(new THREE.TorusGeometry(RR - .03, .03, 8, 48), spokeM); lip.position.z = zf; lip.userData.sidewall = side; g.add(lip);
       // big brakes: a drilled rotor behind the spokes (it turns with the wheel), and a big pink caliper clamped on its edge that stays put
-      const rot = new THREE.Mesh(new THREE.CircleGeometry(RR * .8, 40), rotorMat()); rot.position.z = side * (TIRE_W / 2 + .025); if (side < 0) rot.rotation.y = Math.PI; rot.userData.sidewall = side; g.add(rot);
-      const cal = mesh(new THREE.TorusGeometry(RR * .7, .12, 8, 16, 1.05), pink); cal.position.z = side * (TIRE_W / 2 + .04); cal.userData.sidewall = side; g.add(cal);
+      const rot = new THREE.Mesh(new THREE.CircleGeometry(RR * .8, 40), rotorMat()); rot.position.z = side * (TIRE_W / 2 + .005); if (side < 0) rot.rotation.y = Math.PI; rot.userData.sidewall = side; g.add(rot);
+      const cal = mesh(new THREE.TorusGeometry(RR * .7, .12, 8, 16, 1.05), pink); cal.scale.z = .3; cal.position.z = side * (TIRE_W / 2 + .015); cal.userData.sidewall = side; g.add(cal);   // flat, inside the wheel behind the spokes, gripping the disc
       cal.onBeforeRender = (r, sc, cam) => {   // undo the wheel's spin so the caliper holds still (it's bolted to the axle, not the wheel)
         cal.rotation.z = 1.9 - g.rotation.z; cal.updateMatrixWorld(); cal.modelViewMatrix.multiplyMatrices(cam.matrixWorldInverse, cal.matrixWorld); cal.normalMatrix.getNormalMatrix(cal.modelViewMatrix); };
       const cap = mesh(new THREE.CylinderGeometry(.1, .1, .05, 20), pink); cap.rotation.x = Math.PI / 2; cap.position.z = zf + side * .05; cap.userData.sidewall = side; g.add(cap);
@@ -373,7 +373,7 @@ export function tire(t) {
   }
   [1, -1].forEach(side => {
     const rim = mesh(new THREE.CylinderGeometry(RR, RR, .08, 40), rimMat);
-    rim.rotation.x = Math.PI / 2; rim.position.z = side * (TIRE_W / 2 + (YS ? -.03 : .01));   // (Diablo: set back so his brake rotor shows in front of it) if (SPLIT) rim.userData.sidewall = side; g.add(rim);   // Tyda Mad's big rim only shows on the outside
+    rim.rotation.x = Math.PI / 2; rim.position.z = side * (TIRE_W / 2 + (YS ? -.08 : .01)); if (SPLIT) rim.userData.sidewall = side; g.add(rim);   // (Diablo's is set deep inside the wheel so his brakes fit in front of it)   // Tyda Mad's big rim only shows on the outside
     if (SPLIT) { const back = mesh(new THREE.CylinderGeometry(RR, RR, .04, 40), std('#2a2b2d', { roughness: .6 })); back.rotation.x = Math.PI / 2; back.position.z = side * (TIRE_W / 2 - .02); g.add(back); }   // dark wheel back so the inside of the tire doesn't look hollow
     const hub = mesh(new THREE.CylinderGeometry(.13, .13, .14, 16), BLACK);
     hub.rotation.x = Math.PI / 2; hub.position.z = side * (TIRE_W / 2 + .03); hub.userData.sidewall = side; g.add(hub);   // hub + lug nuts: hidden on the inside of the tire
