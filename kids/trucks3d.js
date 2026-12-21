@@ -1171,11 +1171,14 @@ function hotrodBody(truck, t) {
     const gpts = []; for (let i = 0; i <= 80; i++) { const f = i / 80; gpts.push(surf(f * .98, f * 18).multiply(new THREE.Vector3(1.04, 1, 1.04))); }
     tg.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(gpts), 160, .016, 6), std('#ffcf3a', { metalness: .9, roughness: .25 }), false));   // gold garland
     const cols = ['#ff2a2a', '#ffd60a', '#3f9be0', '#ff6fb1', '#ffffff', '#7cff5a'];
-    const lightMats = cols.map(c => std(c, { emissive: c, emissiveIntensity: 2.2 }));   // shared so they can twinkle together
-    for (let i = 0; i < 70; i++) { const f = (i * .618) % 1, ang = i * 2.39996, big = i % 4 === 0;   // lots of glowing lights and some bigger shiny balls
+    const lightMats = cols.map(c => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).lerp(new THREE.Color('#ffffff'), .35) }));   // bulbs: bright, unshaded (lit from inside)
+    const haloMats = cols.map(c => new THREE.SpriteMaterial({ map: glowTex(), color: c, transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false }));   // the glow around each bulb
+    for (let i = 0; i < 70; i++) { const f = (i * .5698403 + .3) % 1, ang = ((i * .7548777) % 1) * Math.PI * 2, big = i % 4 === 0;   // spread evenly all around and all the way down   // lots of glowing lights and some bigger shiny balls
       const c = cols[i % cols.length], b = mesh(new THREE.SphereGeometry(big ? .036 : .024, 10, 8), big ? std(c, { metalness: .6, roughness: .2 }) : lightMats[i % cols.length], false);
-      b.position.copy(surf(f * .95, ang)); tg.add(b);
-      if (i === 1) b.onBeforeRender = () => { const tt = performance.now() / 1000; lightMats.forEach((m, k) => { m.emissiveIntensity = 1.2 + 1.4 * (.5 + .5 * Math.sin(tt * 3 + k * 1.7)); }); };   // the lights twinkle
+      b.position.copy(surf(f * .95, ang)).multiply(new THREE.Vector3(1.12, 1, 1.12)); tg.add(b);   // sitting out on the branch tips so they show
+      if (!big) { const h = new THREE.Sprite(haloMats[i % cols.length]); h.position.copy(b.position); h.scale.set(.22, .22, 1); tg.add(h); }
+      if (i === 1) b.onBeforeRender = () => { const tt = performance.now() / 1000;   // the lights twinkle: each color brightens and dims on its own beat
+        haloMats.forEach((m, k) => { m.opacity = .35 + .65 * (.5 + .5 * Math.sin(tt * 3 + k * 1.7)); }); };
     }
     const starS = new THREE.Shape(); for (let k = 0; k < 10; k++) { const rr = k % 2 ? .05 : .12, a = Math.PI / 2 + k * Math.PI / 5; k ? starS.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : starS.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
     const star = mesh(new THREE.ExtrudeGeometry(starS, { depth: .03, bevelEnabled: true, bevelSize: .01, bevelThickness: .01, bevelSegments: 1 }), std('#ffd60a', { emissive: '#ffb300', emissiveIntensity: 1.2, metalness: .5 }), false);
