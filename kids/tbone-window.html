@@ -72,6 +72,8 @@ const tb = buildTruck(TRUCKS.find(t => t.name === 'T-Bone'));
 tb.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
 const turn = new THREE.Group(); turn.add(tb); turn.rotation.y = -.6; scene.add(turn);   // three-quarter view
 function placeTruck() {
+  // measured straight on and in the middle: measuring him already turned and moved back pushed him off to the side (more on every screen turn)
+  const yaw = turn.rotation.y; turn.rotation.y = 0; turn.position.set(0, 0, 0); turn.updateMatrixWorld(true);
   tb.scale.setScalar(1); tb.position.set(0, 0, 0); tb.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(tb), size = box.getSize(new THREE.Vector3());
   const s = Math.min(1.5 * HW / Math.max(size.x, size.z), 1.35 * HH / size.y);   // fit inside the window
@@ -79,7 +81,7 @@ function placeTruck() {
   tb.scale.setScalar(s); tb.updateMatrixWorld(true);
   const b2 = new THREE.Box3().setFromObject(tb), c = b2.getCenter(new THREE.Vector3());
   tb.position.set(-c.x, -HH - b2.min.y, -c.z);
-  turn.position.set(0, 0, -1.7);
+  turn.position.set(0, 0, -1.7); turn.rotation.y = yaw;
   arena.scale.setScalar(truckScale); arena.position.set(0, -HH, -1.7 - 12 * truckScale);   // the stadium, at the truck's scale, behind the glass
 }
 
@@ -115,7 +117,7 @@ addEventListener('pointermove', e => pointer(e.clientX, e.clientY));
 addEventListener('pointerdown', e => pointer(e.clientX, e.clientY));
 
 // ---- face tracking ----
-let landmarker = null, video = document.getElementById('cam'), lastVT = -1, baseEyeGap = 0;
+let landmarker = null, video = document.getElementById('cam'), lastVT = -1, baseEyeGap = 0, baseX = .5, baseY = .5;
 async function startCamera() {
   statusEl.textContent = 'Loading face tracker…';
   const { FaceLandmarker, FilesetResolver } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
@@ -137,10 +139,10 @@ function track() {
   const L = lm[33], R = lm[263], ar = video.videoWidth / video.videoHeight;   // outer eye corners
   const cx = (L.x + R.x) / 2, cy = (L.y + R.y) / 2;
   const gap = Math.hypot((L.x - R.x) * ar, L.y - R.y);
-  if (!baseEyeGap) baseEyeGap = gap;
+  if (!baseEyeGap) { baseEyeGap = gap; baseX = cx; baseY = cy; }   // where your head is at the start is the middle (an iPad's camera sits off to one side)
   const z = THREE.MathUtils.clamp(3 * baseEyeGap / gap, 1.4, 7);        // closer face = bigger gap = smaller z
   const k = z * 1.15;                                                     // ~60° webcam view width at that distance
-  target.set(-(cx - .5) * k * ar, -(cy - .5) * k, z);                     // front camera isn't mirrored here, so flip x
+  target.set(-(cx - baseX) * k * ar, -(cy - baseY) * k, z);                     // front camera isn't mirrored here, so flip x
 }
 
 document.getElementById('go').onclick = async () => {

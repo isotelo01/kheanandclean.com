@@ -1,0 +1,207 @@
+/* Dealer Control in 3D (the 3D button): the same table, live, as a 3D picture. The screen is a window, like T-Bone's Page
+   in the kids games: the front camera follows the dealer's eyes and the table shifts like it's really there. The camera
+   picture never leaves the device and nothing is saved. No camera (or they say no): it sways on its own, and a finger looks around.
+   Tap a seat for the same seat menu. dealer-table.html hands over what to show (o.data()); nothing is stored here.
+   Units: 100 table points = 1. x right, y up, z toward the dealer. Three.js is the copy in kids/vendor (works offline). */
+import * as THREE from "../kids/vendor/three.module.min.js";
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z), FLOOR_Y = -1.35;
+const hash = s => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; h = Math.imul(h ^ h >>> 15, 0x45d9f3b); h = Math.imul(h ^ h >>> 13, 0x45d9f3b); return (h ^ h >>> 16) >>> 0; };
+const SKIN = ["#f1c9a5", "#d9a066", "#a86b3c", "#7a4a2a", "#e8b48c"], HAIR = ["#1b1512", "#3d2817", "#6b4423", "#b9b4ae", "#c79a4b"],
+  SHIRT = ["#1d4e9e", "#8f1d2c", "#1f6f4a", "#3a3f4b", "#b3541e", "#0f766e", "#6d597a", "#c2a14a"], CHIP = ["#f4f4f4", "#d62828", "#1f9d55", "#1b1b1b", "#7b3fbf"];
+
+export async function start3d(o) {
+  const el = o.el, img = u => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = u; });
+  const cvTex = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+  const canvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return [c, c.getContext("2d")]; };
+  const [carpetI, feltI, leatherI, logoI] = await Promise.all([o.carpet, "../images/edh-felt.jpg?v=2", "../images/edh-leather.jpg", o.logo].map(img));
+  if (o.gone()) return null;
+
+  const ren = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+  let pr = Math.min(devicePixelRatio || 1, 2); ren.setPixelRatio(pr);
+  ren.shadowMap.enabled = true; ren.shadowMap.type = THREE.PCFSoftShadowMap; ren.shadowMap.autoUpdate = false;
+  ren.toneMapping = THREE.ACESFilmicToneMapping; ren.toneMappingExposure = 1.05;
+  ren.domElement.style.cssText = "display:block;width:100%;height:100%;touch-action:none"; el.appendChild(ren.domElement);
+
+  const scene = new THREE.Scene(); scene.background = new THREE.Color("#0d0709"); scene.fog = new THREE.Fog("#0d0709", 6, 13);
+  { // soft reflections for the leather, chips and slot machines
+    const s = new THREE.Scene(); s.background = new THREE.Color("#1a1216");
+    [[0, 4, 0, 5, 5], [-5, 1, 0, 1, 3], [5, 1, 0, 1, 3]].forEach(([x, y, z, w, h]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, .1, h), new THREE.MeshBasicMaterial({ color: new THREE.Color("#ffe3b0").multiplyScalar(3) })); m.position.set(x, y, z); s.add(m); });
+    const p = new THREE.PMREMGenerator(ren); scene.environment = p.fromScene(s, .05).texture; scene.environmentIntensity = .55; p.dispose(); }
+
+  /* world: tipped toward the dealer. It opens looking straight down (the regular view) and tips up into 3D. */
+  const world = new THREE.Group(), live = new THREE.Group(); scene.add(world); world.add(live);
+  world.add(new THREE.HemisphereLight("#fff1dc", "#5a3038", 1.15));
+  const lamp = new THREE.SpotLight("#ffe9c4", 34, 16, .82, .7, 1.4); lamp.position.set(-.7, 5.2, .5); lamp.target.position.set(0, 0, 0);
+  lamp.castShadow = true; lamp.shadow.mapSize.set(1024, 1024); lamp.shadow.bias = -.0006; lamp.shadow.normalBias = .02; world.add(lamp, lamp.target);
+
+  const std = (color, x = {}) => new THREE.MeshStandardMaterial({ color, roughness: .7, ...x });
+  const mesh = (g, m, x = 0, y = 0, z = 0, par = live) => { const q = new THREE.Mesh(g, m); q.position.set(x, y, z); q.castShadow = q.receiveShadow = true; par.add(q); return q; };
+
+  // carpet
+  { const [c, g] = canvas(1024, 1024); g.fillStyle = "#4a0f1c"; g.fillRect(0, 0, 1024, 1024); if (carpetI) g.drawImage(carpetI, 0, 0, 1024, 1024);
+    const t = cvTex(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(26 / o.tile, 26 / o.tile);
+    const f = mesh(new THREE.PlaneGeometry(26, 26), std("#ffffff", { map: t, roughness: .95, envMapIntensity: .3 }), 0, FLOOR_Y, 0, world); f.rotation.x = -Math.PI / 2; f.castShadow = false; }
+
+  // slot machines across the back, screens glowing
+  const slots = [];
+  { const body = std("#1a1a22", { metalness: .5, roughness: .35 }), gold = std("#d4a843", { metalness: .9, roughness: .3 });
+    for (let i = -5; i <= 5; i++) { const g = new THREE.Group(); g.position.set(i * .98, FLOOR_Y, -3.9 + Math.abs(i) * .05); world.add(g);
+      const hue = (i * 67 + 700) % 360, [c, x] = canvas(128, 160);
+      x.fillStyle = `hsl(${hue} 80% 22%)`; x.fillRect(0, 0, 128, 160); x.fillStyle = `hsl(${hue} 95% 60%)`; x.fillRect(0, 0, 128, 34);
+      x.fillStyle = "#fff"; x.font = "900 24px system-ui"; x.textAlign = "center"; x.fillText(["LUCKY", "777", "GOLD", "STAR"][(i + 8) % 4], 64, 26);
+      [0, 1, 2].forEach(k => { x.fillStyle = "#fdf6e3"; x.fillRect(8 + k * 39, 48, 34, 84); x.fillStyle = ["#d62828", "#1f9d55", "#e0a100"][(k + i + 9) % 3]; x.font = "900 40px system-ui"; x.fillText(["7", "\u2666", "\u2605"][(k * 2 + i + 9) % 3], 25 + k * 39, 104); });
+      mesh(new THREE.BoxGeometry(.82, 2.1, .6), body, 0, 1.05, 0, g); mesh(new THREE.BoxGeometry(.86, .06, .64), gold, 0, 2.12, 0, g); mesh(new THREE.BoxGeometry(.84, .12, .36), gold, 0, .82, .36, g);
+      const m = new THREE.MeshBasicMaterial({ map: cvTex(c) }); mesh(new THREE.PlaneGeometry(.7, .95), m, 0, 1.45, .31, g).castShadow = false; slots.push(m); } }
+
+  /* ---- the table and the people (rebuilt only when something changes) ---- */
+  let picks = [], tags = [], chars = [], key = "";
+  const leatherT = leatherI && (() => { const [c, g] = canvas(512, 128); g.drawImage(leatherI, 0, 0, 512, 128); const t = cvTex(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(10, 2); return t; })();
+  const leather = std("#2b2b2e", { roughness: .38, bumpMap: leatherT || null, bumpScale: 1.2 }), goldM = std("#d4a843", { metalness: .9, roughness: .28 }), dark = std("#0c0a0a", { roughness: .4 });
+
+  function outline(d) {   // { felt: points on the table's edge, rail: points along the padded rail }, in x / z
+    const P = [], R = [];
+    if (d.shape === "oval") { const cz = -.04, A = 1.12, K = .88, gap = .58, arc = (k, sg, out) => { for (let i = 0; i <= 28; i++) { const a = -Math.PI / 2 + i * Math.PI / 28; out.push([sg * (A + Math.cos(a) * k), cz - sg * Math.sin(a) * k]); } };
+      arc(K, 1, P); arc(K, -1, P);
+      const k = K + .09; R.push([gap + .1, cz + k]); for (let i = 0; i <= 28; i++) { const a = Math.PI / 2 - i * Math.PI / 28; R.push([A + Math.cos(a) * k, cz + Math.sin(a) * k]); }
+      for (let i = 0; i <= 28; i++) { const a = -Math.PI / 2 - i * Math.PI / 28; R.push([-A + Math.cos(a) * k, cz + Math.sin(a) * k]); } R.push([-gap - .1, cz + k]);
+    } else { const cz = .8, r = 1.7, w = .58, dp = .22, nr = (w * w + dp * dp) / (2 * dp), a0 = Math.asin(w / nr);
+      for (let i = 0; i <= 20; i++) { const a = -a0 + i * 2 * a0 / 20; P.push([Math.sin(a) * nr, cz - dp + nr - Math.cos(a) * nr]); }
+      for (let i = 0; i <= 60; i++) { const a = i * Math.PI / 60; P.push([Math.cos(a) * r, cz - Math.sin(a) * r]); R.push([Math.cos(a) * (r + .09), cz - Math.sin(a) * (r + .09)]); } }
+    return { P, R };
+  }
+  function feltTexture(d) {   // the felt's own picture: cloth, light, trim, logo and game
+    const W = 1760, H = 900, k = 400, [c, g] = canvas(W, H), X = x => W / 2 + x * k, Z = z => H / 2 + z * k;
+    g.fillStyle = "#12733f"; g.fillRect(0, 0, W, H);
+    if (feltI) { g.globalAlpha = .55; for (let y = 0; y < H; y += 210) for (let x = 0; x < W; x += 800) g.drawImage(feltI, x, y, 800, 210); g.globalAlpha = 1; }
+    const lg = g.createRadialGradient(X(0), Z(-.2), 60, X(0), Z(0), 900); lg.addColorStop(0, "rgba(60,220,130,.22)"); lg.addColorStop(1, "rgba(0,20,8,.45)"); g.fillStyle = lg; g.fillRect(0, 0, W, H);
+    g.lineJoin = "round"; const ring = (s, col, w) => { g.beginPath(); outline(d).P.forEach(([x, z], i) => { const cz = d.shape === "oval" ? -.04 : .45; g[i ? "lineTo" : "moveTo"](X(x * s), Z(cz + (z - cz) * s)); }); g.closePath(); g.strokeStyle = col; g.lineWidth = w; g.stroke(); };
+    ring(1, "rgba(0,0,0,.5)", 34); ring(.955, "#d4a843", 4);
+    if (logoI) { const lw = o.logoW * k * (d.shape === "oval" ? .85 : .75), lh = lw * logoI.height / logoI.width; g.drawImage(logoI, X(0) - lw / 2, Z(d.shape === "oval" ? .12 : -.08) - lh / 2, lw, lh); }
+    g.textAlign = "center"; g.fillStyle = "#f0d58a"; g.font = "800 44px system-ui"; const gz = d.shape === "oval" ? .43 : .17;
+    g.fillText((d.stakes ? d.stakes + "  " : "") + String(d.game).toUpperCase(), X(0), Z(gz), 760);
+    d.seats.forEach(s => { const x = X(s.x), z = Z(s.z); g.beginPath(); g.arc(x, z, 40, 0, 7); g.fillStyle = "rgba(0,0,0,.28)"; g.fill(); g.strokeStyle = s.st === "open" ? "rgba(255,255,255,.35)" : "#d4a843"; g.lineWidth = 4; g.stroke();
+      g.fillStyle = s.st === "open" ? "rgba(255,255,255,.6)" : "#f7dc8a"; g.font = "800 46px system-ui"; g.fillText(s.n, x, z + 16); });
+    const t = cvTex(c); t.userData = { W: W / k, H: H / k }; return t;
+  }
+  let backT = null; const cardBack = () => backT || (backT = (() => { const [c, g] = canvas(100, 140); g.fillStyle = "#fff"; g.fillRect(0, 0, 100, 140); g.fillStyle = "#a01828"; g.fillRect(7, 7, 86, 126); g.strokeStyle = "#f0cf7a"; g.lineWidth = 2; for (let i = -140; i < 140; i += 14) { g.beginPath(); g.moveTo(7, i + 7); g.lineTo(93, i + 93); g.moveTo(93, i + 7); g.lineTo(7, i + 93); g.stroke(); } g.strokeStyle = "#fff"; g.lineWidth = 14; g.strokeRect(0, 0, 100, 140); return cvTex(c); })());
+  const cardG = new THREE.BoxGeometry(.17, .006, .24), white = std("#f8f6f0"), chipG = new THREE.CylinderGeometry(.055, .055, .02, 18), chipM = CHIP.map(c => std(c, { roughness: .45 }));
+  const card = (x, z, yaw, y = .012) => { const m = std("#fff", { map: cardBack(), roughness: .5 }), q = mesh(cardG, [white, white, m, white, white, white], x, y, z); q.rotation.y = yaw; return q; };
+  const stack = (x, z, n, c) => { for (let i = 0; i < n; i++) mesh(chipG, chipM[(c + (i % 5 === 4 ? 1 : 0)) % 5], x + ((i * 7) % 3 - 1) * .0025, .012 + i * .021, z); };
+
+  function person(par, s) {
+    const h = hash(s.who || s.name || s.n), g = new THREE.Group(); par.add(g);
+    const shirt = std(s.st === "guest" ? "#7e3fbf" : s.st === "tpp" ? "#0f9488" : SHIRT[h % SHIRT.length], { roughness: .85 }), skin = std(SKIN[(h >>> 3) % 5], { roughness: .6 }), hair = std(HAIR[(h >>> 6) % 5], { roughness: .9 });
+    const b = mesh(new THREE.CapsuleGeometry(.19, .3, 6, 16), shirt, 0, -.02, 0, g); b.scale.z = .78;
+    mesh(new THREE.CylinderGeometry(.06, .07, .12, 12), skin, 0, .36, 0, g); const head = new THREE.Group(); head.position.y = .52; g.add(head);
+    mesh(new THREE.SphereGeometry(.145, 22, 18), skin, 0, 0, 0, head).scale.y = 1.1;
+    const kind = (h >>> 9) % 5;   // hair, long hair, ball cap, cowboy hat, shades
+    if (kind !== 3) { const q = mesh(new THREE.SphereGeometry(.155, 20, 12, 0, 7, 0, 1.45), kind === 2 ? shirt : hair, 0, .02, -.012, head); q.rotation.x = -.25; }
+    if (kind === 1) mesh(new THREE.CapsuleGeometry(.1, .16, 4, 12), hair, 0, -.07, -.09, head);
+    if (kind === 2) mesh(new THREE.CylinderGeometry(.13, .13, .015, 20, 1, false, -Math.PI / 2, Math.PI), shirt, 0, .06, .11, head);
+    if (kind === 3) { const felt = std("#4a3323", { roughness: .9 }); mesh(new THREE.CylinderGeometry(.27, .27, .02, 26), felt, 0, .1, 0, head); mesh(new THREE.CylinderGeometry(.11, .145, .16, 20), felt, 0, .18, 0, head); }
+    [-1, 1].forEach(q => mesh(new THREE.SphereGeometry(.018, 8, 8), dark, q * .05, .02, .135, head));
+    if (kind === 4) [-1, 1].forEach(q => mesh(new THREE.BoxGeometry(.085, .045, .02), dark, q * .05, .02, .142, head));
+    [-1, 1].forEach(q => { const a = mesh(new THREE.CapsuleGeometry(.055, .3, 4, 10), shirt, q * .2, .07, .17, g); a.rotation.set(1.2, 0, -q * .15); mesh(new THREE.SphereGeometry(.058, 12, 10), skin, q * .18, .02, .36, g); });
+    chars.push({ g, head, p: h % 100 / 10 });
+  }
+  function tag(s) {   // floating name card: number, name, time
+    const [c, g] = canvas(384, 150), col = { in: "#e3b64a", break: s.color, guest: "#c084fc", tpp: "#5eead4" }[s.st] || "#e3b64a";
+    g.fillStyle = "rgba(10,8,12,.84)"; g.beginPath(); g.roundRect ? g.roundRect(3, 3, 378, 144, 34) : g.rect(3, 3, 378, 144); g.fill(); g.strokeStyle = col; g.lineWidth = 5; g.stroke();
+    g.fillStyle = col; g.beginPath(); g.arc(66, 75, 44, 0, 7); g.fill(); g.fillStyle = "#000"; g.font = "800 56px system-ui"; g.textAlign = "center"; g.fillText(s.n, 66, 95);
+    g.textAlign = "left"; g.fillStyle = "#fff"; g.font = "700 46px system-ui"; g.fillText(s.name, 124, s.sub ? 68 : 91, 244); if (s.sub) { g.fillStyle = s.st === "break" ? col : "#e8dcc0"; g.font = "600 36px system-ui"; g.fillText(s.sub, 124, 118, 244); }
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: cvTex(c), depthTest: false, fog: false, toneMapped: false })); m.scale.set(.66, .258, 1); m.renderOrder = 10; return m;
+  }
+  function wipe(g) { g.traverse(x => { if (x.geometry && x.geometry !== cardG && x.geometry !== chipG && !x.isSprite) x.geometry.dispose(); [].concat(x.material || []).forEach(m => { if (m.map && m.map !== backT) m.map.dispose(); if (![leather, goldM, dark, white, ...chipM].includes(m)) m.dispose(); }); }); g.clear(); }
+
+  function build(d) {
+    wipe(live); picks = []; tags = []; chars = [];
+    const { P, R } = outline(d), sh = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x, -z))), ft = feltTexture(d);
+    const top = new THREE.ShapeGeometry(sh, 1), pos = top.attributes.position, uv = top.attributes.uv; for (let i = 0; i < pos.count; i++) uv.setXY(i, .5 + pos.getX(i) / ft.userData.W, .5 + pos.getY(i) / ft.userData.H);
+    mesh(top, std("#ffffff", { map: ft, roughness: .95, envMapIntensity: .25 })).rotation.x = -Math.PI / 2;
+    const slab = mesh(new THREE.ExtrudeGeometry(sh, { depth: .12, bevelEnabled: false }), std("#2a1409", { roughness: .45 }), 0, -.125, 0); slab.rotation.x = -Math.PI / 2;
+    const curve = new THREE.CatmullRomCurve3(R.map(([x, z]) => V(x, .03, z))); mesh(new THREE.TubeGeometry(curve, 140, .1, 14), leather);
+    [R[0], R[R.length - 1]].forEach(([x, z]) => mesh(new THREE.SphereGeometry(.1, 16, 12), leather, x, .03, z));
+    mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(P.concat([P[0]]).map(([x, z]) => V(x, .006, z))), 200, .011, 6), goldM);
+    [-1, 1].forEach(q => { mesh(new THREE.CylinderGeometry(.16, .24, 1.2, 24), dark, q * .85, FLOOR_Y + .62, .1); mesh(new THREE.CylinderGeometry(.42, .46, .06, 28), std("#5a4218", { metalness: .7, roughness: .4 }), q * .85, FLOOR_Y + .03, .1); });
+    // the dealer's chip tray
+    const tz = d.shape === "oval" ? .66 : .42; mesh(new THREE.BoxGeometry(1.06, .05, .27), dark, 0, .02, tz);
+    ["#f4f4f4", "#f4f4f4", "#d62828", "#d62828", "#1f9d55", "#1f9d55", "#1b1b1b", "#7b3fbf", "#f08c00"].forEach((c, i) => { const [cv, g] = canvas(8, 64); g.fillStyle = c; g.fillRect(0, 0, 8, 64); g.fillStyle = "rgba(0,0,0,.32)"; for (let y = 0; y < 64; y += 4) g.fillRect(0, y, 8, 1);
+      const m = mesh(new THREE.CylinderGeometry(.052, .052, .23, 18), std("#fff", { map: cvTex(cv), roughness: .4 }), (i - 4) * .114, .055, tz); m.rotation.x = Math.PI / 2; });
+    if (d.shape === "oval") for (let i = 0; i < 5; i++) card((i - 2) * .2, -.2, 0); else { card(-.72, .42, 0); card(-.65, .43, -.06, .019); }
+    d.seats.forEach(s => {
+      const out = V(s.rx - s.x, 0, s.rz - s.z).normalize(), side = V(-out.z, 0, out.x), yaw = Math.atan2(-out.x, -out.z), h = hash(s.who || s.n);
+      const g = new THREE.Group(); g.position.set(s.rx + out.x * .4, -.28, s.rz + out.z * .4); g.rotation.y = yaw; live.add(g); g.userData.seat = s.n; picks.push(g);
+      const cush = std(s.st === "open" ? "#3a1a20" : "#6b1524", { roughness: .55 });
+      mesh(new THREE.CylinderGeometry(.24, .22, .09, 26), cush, 0, -.32, 0, g); mesh(new THREE.CylinderGeometry(.035, .035, .7, 10), goldM, 0, -.7, 0, g); mesh(new THREE.CylinderGeometry(.2, .22, .03, 24), dark, 0, FLOOR_Y + .3, 0, g);
+      mesh(new THREE.CylinderGeometry(.25, .23, .42, 24, 1, true, Math.PI * .68, Math.PI * .64), cush, 0, -.02, 0, g); cush.side = THREE.DoubleSide;
+      const chip = mesh(new THREE.CylinderGeometry(.034, .034, .02, 16), s.warm ? new THREE.MeshBasicMaterial({ color: "#3dff85" }) : dark, s.rx, .128, s.rz); chip.castShadow = false;
+      const pad = new THREE.Mesh(new THREE.CircleGeometry(.24, 16), new THREE.MeshBasicMaterial({ visible: false })); pad.rotation.x = -Math.PI / 2; pad.position.set(s.x, .02, s.z); pad.userData.seat = s.n; live.add(pad); picks.push(pad);
+      if (s.st === "open") return;
+      if (s.st !== "break") person(g, s);
+      const at = (o1, s1) => [s.x + out.x * o1 + side.x * s1, s.z + out.z * o1 + side.z * s1];
+      const n = 2 + h % 3; for (let i = 0; i < n; i++) stack(...at(.05 + (i % 2) * .03, .19 + i * .125), 3 + (h >>> (i * 3)) % 9, (h >>> i) % 5);
+      if (s.st !== "break") { card(...at(-.23, -.06), yaw + .1); card(...at(-.23, .06), yaw - .08, .019); }
+      const t = tag(s); const nr = out.z > .5; t.position.set(s.rx + out.x * (nr ? .5 : .4), nr ? .5 : s.st === "break" ? .34 : .68, s.rz + out.z * (nr ? .9 : .4)); t.userData.seat = s.n; live.add(t); tags.push(t); picks.push(t);
+    });
+    ren.shadowMap.needsUpdate = true;
+  }
+  const update = () => { const d = o.data(), k = JSON.stringify(d); if (k !== key) { key = k; build(d); } };
+
+  /* ---- the window ---- */
+  const cam = new THREE.PerspectiveCamera(); let HW = 1, HH = 1;
+  function size() { const [w, h] = o.size(); ren.setSize(w, h, false); HW = w >= h ? w / h : 1; HH = w >= h ? 1 : h / w; world.scale.setScalar(Math.min(HW / (o.data().shape === "oval" ? 2.55 : 2.15), HH * .72)); }
+  const eye = V(0, 0, 3), aim = V(0, 0, 3), clock = new THREE.Clock(); let T0 = 0, touching = false, face = 0, gen = 0;
+  function project() { const n = .05, z = Math.max(.6, eye.z); cam.position.copy(eye); cam.updateMatrixWorld();
+    cam.projectionMatrix.makePerspective((-HW - eye.x) * n / z, (HW - eye.x) * n / z, (HH - eye.y) * n / z, (-HH - eye.y) * n / z, n, 40); cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); }
+
+  /* taps and looking around with a finger */
+  const cv = ren.domElement, ray = new THREE.Raycaster(); let dn = null;
+  const at = e => { const [x, y] = o.toPage(e.clientX, e.clientY), [w, h] = o.size(); return [x / w * 2 - 1, 1 - y / h * 2]; };
+  cv.addEventListener("pointerdown", e => { dn = { x: e.clientX, y: e.clientY, far: false }; });
+  cv.addEventListener("pointermove", e => { if (dn && Math.hypot(e.clientX - dn.x, e.clientY - dn.y) > 10) dn.far = true; if (dn ? dn.far : e.pointerType === "mouse") { touching = true; const [x, y] = at(e); if (!face) aim.set(x * HW * 1.1, y * HH * .8, 3); } });
+  cv.addEventListener("pointerleave", () => { touching = false; dn = null; }); cv.addEventListener("pointercancel", () => { touching = false; dn = null; });
+  cv.addEventListener("pointerup", e => { const d = dn; dn = null; if (e.pointerType !== "mouse") touching = false; if (!d || d.far) return;
+    const [x, y] = at(e); ray.ray.origin.copy(cam.position); ray.ray.direction.set(x, y, .5).unproject(cam).sub(cam.position).normalize(); ray.camera = cam;
+    const hit = tags.length && ray.intersectObjects(tags)[0] || ray.intersectObjects(picks)[0]; let q = hit && hit.object; while (q && q.userData.seat == null) q = q.parent; if (q) o.tap(q.userData.seat); });
+
+  /* eyes: MediaPipe face tracker, all on the device. The first look is the middle, wherever the camera sits on the tablet. */
+  let stream = null, video = null, lm = null, lastT = -1, base = null, tick = 0, camOff = false;
+  async function eyes() {
+    const g = ++gen; try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 640, height: 480 }, audio: false }); if (g !== gen) { s.getTracks().forEach(t => t.stop()); return; }
+      stream = s; video = document.createElement("video"); video.playsInline = video.muted = true; video.srcObject = s; await video.play();
+      if (!lm) { const u = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/", { FaceLandmarker, FilesetResolver } = await import(u + "vision_bundle.mjs");
+        lm = await FaceLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(u + "wasm"), { baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task", delegate: "GPU" }, runningMode: "VIDEO", numFaces: 1 }); }
+      if (g !== gen) stopEyes();
+    } catch (e) { if (g === gen) stopEyes(); }
+  }
+  function stopEyes() { gen++; if (stream) stream.getTracks().forEach(t => t.stop()); stream = video = null; face = 0; base = null; }
+  function look(now) {
+    if (!lm || !video || video.readyState < 2 || video.currentTime === lastT || ++tick % 2) { if (face && now - face > 1500) face = 0; return; }
+    lastT = video.currentTime; let f = null; try { f = lm.detectForVideo(video, performance.now()).faceLandmarks[0]; } catch (e) {} if (!f) return;
+    const ar = video.videoWidth / video.videoHeight, L = f[33], R = f[263], x = (L.x + R.x) / 2, y = (L.y + R.y) / 2, gap = Math.hypot((L.x - R.x) * ar, L.y - R.y) || .1;
+    if (!base) base = { x, y, gap }; const z = THREE.MathUtils.clamp(3 * base.gap / gap, 1.8, 5), k = z * 1.15; let ex = -(x - base.x) * k * ar, ey = -(y - base.y) * k;
+    if (o.turned()) [ex, ey] = [-ey, ex]; aim.set(THREE.MathUtils.clamp(ex, -1.6 * HW, 1.6 * HW), THREE.MathUtils.clamp(ey, -.9, 1.3), z); face = now;
+  }
+
+  /* ---- loop: slows its picture down on weak tablets instead of stuttering ---- */
+  let slow = 0, frames = 0, settled = false;
+  function frame() {
+    const raw = clock.getDelta(), dt = Math.min(raw, .05), t = (T0 += dt), now = performance.now(), busy = o.busy();
+    if (++frames > 20 && raw < 1) { slow = slow * .95 + raw * .05; if (slow > .034 && pr > .8) { pr = Math.max(.75, pr * .75); ren.setPixelRatio(pr); size(); slow = 0; frames = 0; } }
+    if (busy !== camOff) { camOff = busy; busy ? stopEyes() : eyes(); }   // a menu is open: the camera is free for the QR scanner
+    if (busy && frames % 6) return;
+    look(now); if (!face && !touching) aim.set(Math.sin(t * .55) * .55, .12 + Math.sin(t * .37) * .16, 3);
+    eye.lerp(aim, 1 - Math.pow(face ? .0005 : .04, dt));
+    const u = Math.min(1, t / 1.6), e = u * u * (3 - 2 * u); world.rotation.x = Math.PI / 2 + (.6 - Math.PI / 2) * e; world.position.set(0, -.3 * e, -.55 - .25 * e);
+    chars.forEach(c => { c.g.rotation.z = Math.sin(t * .9 + c.p) * .025; c.head.rotation.y = Math.sin(t * .5 + c.p * 2) * .3; c.head.rotation.x = .1 + Math.sin(t * .7 + c.p) * .06; });
+    slots.forEach((m, i) => m.color.setScalar(.75 + .35 * Math.sin(t * 2.2 + i * 1.7)));
+    if (u < 1 || !settled) { ren.shadowMap.needsUpdate = true; settled = u >= 1; }   // the light tips up with the table: its shadows follow until it settles
+    project(); ren.render(scene, cam); o.frame && o.frame();
+  }
+  const wp = V(0, 0, 0), page = (x, z) => { wp.set(x, .1, z); world.updateMatrixWorld(); world.localToWorld(wp); wp.project(cam); const [w, h] = o.size(); return [(wp.x + 1) / 2 * w, (1 - wp.y) / 2 * h]; };
+  size(); update(); project(); addEventListener("resize", size); ren.setAnimationLoop(frame); eyes();
+  return { update, page, stop() { ren.setAnimationLoop(null); stopEyes(); if (lm) { try { lm.close(); } catch (e) {} lm = null; } removeEventListener("resize", size);
+    wipe(live); scene.traverse(x => { if (x.geometry) x.geometry.dispose(); }); ren.dispose(); ren.forceContextLoss && ren.forceContextLoss(); cv.remove(); } };
+}

@@ -2142,7 +2142,11 @@ function spinMinis() {
     if (run !== spinRun || !rp.classList.contains('on')) return;
     requestAnimationFrame(tick);
     const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; frame++;
-    const kids = rpList.children, n = kids.length; if (!n || rp.classList.contains('count')) return;
+    const kids = rpList.children, n = kids.length; if (!n) return;
+    if (rp.classList.contains('count')) {   // "How many players?" is up: get the little trucks ready one at a time meanwhile, so the carousel is smooth when it opens
+      if (frame > 20 && frame % 6 === 0) { const i = ALL.findIndex((t, k) => !minis[k]); if (i >= 0) mini(i); }
+      return;
+    }
     if (!IS_PHONE) {   // iPad and computers: the old grid - every little truck spins in its own square
       miniCam.position.set(8.5, 4.6, 8.5); miniCam.lookAt(0, 1.6, 0);
       [...kids].forEach((b, i) => {
@@ -2235,11 +2239,22 @@ function watchQuality(rawDt) {
   else if (fps > 58 && QUAL.lvl > 0 && ++QUAL.good >= 4) { QUAL.lvl--; QUAL.good = 0; applyQuality(); }   // smooth for a good while: try one step sharper
 }
 if (QUAL.lvl) applyQuality();
-let bgFrame = 0;
+let bgFrame = 0;   // frames since the race picker opened
+let bgStale = false;   // the screen changed size while paused: the still picture needs one fresh draw
 function loop() {
   const raw = clock.getDelta(), dt = Math.min(raw, .12), t = clock.elapsedTime;
   keepAudioAwake(dt);
   if (race) watchQuality(raw);
+  // race picker open (How many players?, pick your truck): the stadium behind it is paused, a still picture, so the picker gets the whole phone.
+  // (It used to keep moving and draw itself again twice a second, and each of those was a hitch.)
+  if (!race && !stunt && rp.classList.contains('on')) {
+    if (++bgFrame > 2) {
+      if (!wh) idleEngine(dt);   // the quiet engine idle keeps going
+      if (bgStale) { bgStale = false; draw(); }
+      requestAnimationFrame(loop); return;
+    }
+  } else bgFrame = 0;
+  bgStale = false;
   arena.userData.update(t, cam);
   if (race) { raceStep(dt); if (mud) mud.update(dt); draw(); requestAnimationFrame(loop); return; }
   if (stunt) { (stunt.kind === 'crush' ? crushStep : stunt.kind === 'flip' ? flipStep : stuntStep)(dt); smoke.update(dt, current, 24); if (buddy && smoke2) smoke2.update(dt, buddy, 24); sides.update(dt, current.position, bannerEl.classList.contains('show')); draw(); requestAnimationFrame(loop); return; }
@@ -2272,7 +2287,7 @@ function loop() {
   }
   sides.update(dt, current && current.position, !!wh, rp.classList.contains('on'));   // the sidelines watch the truck (and cheer a wheelie); they step out while the race picker is open
   ctl.update(); keepAboveGround();
-  if (!rp.classList.contains('on') || ++bgFrame % 30 === 0) draw();   // picker open: the stadium behind it only gets a fresh picture now and then (the picker gets the phone's full speed)
+  draw();
   if (!document.body.classList.contains('ready')) {   // show the game once it's all in: at least 3.5 s, nothing still loading, then a second more so everything is drawn (never more than 12 s)
     const el = performance.now() - LD_T0; ldSettle = ldPend ? 0 : ldSettle + dt;
     if ((el > 3500 && ldSettle > 1) || el > 12000) document.body.classList.add('ready');
@@ -2284,7 +2299,7 @@ pullShared();   // load the shared win/loss record
 flushPending();   // upload any races that were played while offline
 
 let vw = innerWidth, vh = innerHeight;
-function fitView() { if (innerWidth === vw && innerHeight === vh) return; vw = innerWidth; vh = innerHeight; ren.setSize(vw, vh); cam.aspect = vw / vh; cam.updateProjectionMatrix(); if (!stunt) fitCam(); }
+function fitView() { if (innerWidth === vw && innerHeight === vh) return; vw = innerWidth; vh = innerHeight; ren.setSize(vw, vh); bgStale = true; cam.aspect = vw / vh; cam.updateProjectionMatrix(); if (!stunt) fitCam(); }
 addEventListener('resize', () => { vw = -1; fitView(); });
 // iPhone sometimes reports the old size when you turn it, so keep checking for a bit after
 addEventListener('orientationchange', () => { [100, 300, 600, 1000].forEach(t => setTimeout(fitView, t)); });
