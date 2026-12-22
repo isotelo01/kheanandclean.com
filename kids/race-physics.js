@@ -105,6 +105,7 @@ export function createPhysicsRace(opts) {
   const byCol = new Map(); trucks.forEach(t => { byCol.set(t.col.handle, t); t.balls.forEach(c => byCol.set(c.handle, t)); }); props.forEach(p => byCol.set(p.col.handle, p));
 
   const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _f = new THREE.Vector3(); let t0 = 0;
+  let lastH = null;   // the race's own settings from the last step (respawnNow needs them)
   const yawOf = q => { _f.set(1, 0, 0).applyQuaternion(_q.set(q.x, q.y, q.z, q.w)); return Math.atan2(-_f.z, _f.x); };
   const upY = q => _v.set(0, 1, 0).applyQuaternion(_q.set(q.x, q.y, q.z, q.w)).y;
 
@@ -146,7 +147,7 @@ export function createPhysicsRace(opts) {
   return {
     world, trucks, props, TUNE,
     // one frame of the race. h = { going, s0, onHit(truck, otherTruckOrNull, strength), onLand(truck, strength), onCrush(prop) }
-    step(dt, h) {
+    step(dt, h) { lastH = h;
       // AI first (uses last frame's position), then the physics in fixed steps
       trucks.forEach(t => {
         const { r } = t;
@@ -239,6 +240,11 @@ export function createPhysicsRace(opts) {
     },
     // knock a truck back (it ran into a character on the sidelines): sends it bouncing off the way it came
     shove(r, dx, dz, v) { const t = trucks.find(x => x.r === r); if (!t || t.spawn || t.kin) return; const lv = t.body.linvel(); t.body.setLinvel({ x: dx * v, y: Math.max(lv.y, 2.2), z: dz * v }, true); },
+    // a wheel came off: the truck lurches onto that side (side: +1 / -1, its own left and right)
+    tip(r, side) { const t = trucks.find(x => x.r === r); if (!t || t.spawn || t.kin || t.heave) return; const y = yawOf(t.body.rotation()), a = t.body.angvel(), l = t.body.linvel(), k = 1.8 * side;
+      t.body.setAngvel({ x: a.x + Math.cos(y) * k, y: a.y, z: a.z - Math.sin(y) * k }, true); t.body.setLinvel({ x: l.x * .6, y: l.y, z: l.z * .6 }, true); },
+    // put it back on the track now (after it lost a wheel); shorter flashing than after a crash, so a lost wheel doesn't lose the race
+    respawnNow(r) { const t = trucks.find(x => x.r === r); if (t && lastH && !t.spawn && !t.kin) { respawn(t, lastH); t.spawn.k = 1.5; } else if (lastH && lastH.onHeave) lastH.onHeave(r); },
     wheelSpin(r) { const t = trucks.find(x => x.r === r); return t ? t.v.wheelRotation(0) : 0; },
     dispose() { try { world.free(); } catch (e) {} },
   };

@@ -184,9 +184,12 @@
   #ldTxt span { animation: ldDot 1.2s infinite; opacity: 0; } #ldTxt span:nth-child(2) { animation-delay: .2s; } #ldTxt span:nth-child(3) { animation-delay: .4s; }
   /* the trucks drive by in a line along the bottom (like the start screen) while it loads */
   #ldLine { position: absolute; left: 0; right: 0; bottom: 16%; height: min(22vw, 120px); overflow: hidden; }
-  #ldLine img { position: absolute; bottom: 0; height: 100%; left: 0; transform: translateX(-110%); animation: ldDrive 12s linear infinite; }
+  #ldLine .ldT { position: absolute; bottom: 0; height: 100%; aspect-ratio: 520 / 340; left: 0; transform: translateX(-110%); animation: ldDrive 12s linear infinite; }
+  #ldLine .ldT img { display: block; width: 100%; height: 100%; }
+  #ldLine .ldT i { position: absolute; border-radius: 50%; background-repeat: no-repeat; animation: ldRoll 2s linear infinite; }   /* a tire: a round piece of the truck's own picture, rolling on top of it */
+  @keyframes ldRoll { to { transform: rotate(360deg); } }
   @keyframes ldDrive { from { transform: translateX(-110%) translateY(0); } to { transform: translateX(calc(100vw + 10%)) translateY(0); } }
-  #ldLine img:nth-child(odd) { animation-name: ldDriveB; }
+  #ldLine .ldT:nth-child(odd) { animation-name: ldDriveB; }
   @keyframes ldDriveB { 0% { transform: translateX(-110%) translateY(0); } 25% { transform: translateX(calc(25vw)) translateY(-3%); } 50% { transform: translateX(calc(50vw)) translateY(0); } 75% { transform: translateX(calc(75vw)) translateY(-3%); } 100% { transform: translateX(calc(100vw + 10%)) translateY(0); } }
   @keyframes ldDot { 0%, 20% { opacity: 0; } 40%, 100% { opacity: 1; } }
   body:not(.ready) { background: #8fd3ff; }
@@ -236,7 +239,17 @@
   var T = ['flame-fang','bone-crusher','thunder-bolt','dragon-roar','tyda-mad','rainbow','five-alarm','stinger','lavender-sparkle','diablo','t-rex','rotorhead','t-bone','khean-clean','big-tow'];
   for (var i = T.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), x = T[i]; T[i] = T[j]; T[j] = x; }
   var line = document.getElementById('ldLine'), n = 5;   // spaced so they never overlap
-  T.slice(0, n).forEach(function (nm, k) { var im = new Image(); im.src = 'truck-pics/' + nm + '.png?v=6'; im.alt = ''; im.style.animationDelay = (-k * 12 / n) + 's'; line.appendChild(im); });
+  // where the two tires are in each truck's 520 x 340 picture: back x, y, front x, y, size
+  var W = {"big-tow":[135.7,236.9,350.0,241.3,77.0],"bone-crusher":[135.9,236.9,350.2,241.3,77.0],"diablo":[136.5,236.9,350.5,241.3,77.0],"dragon-roar":[160.9,246.5,340.6,250.6,65.3],"five-alarm":[150.2,243.9,338.5,247.8,65.3],"flame-fang":[152.6,245.2,337.5,249.1,66.5],"khean-clean":[137.0,244.7,382.0,244.7,86.4],"lavender-sparkle":[161.4,246.5,341.9,250.8,65.3],"rainbow":[177.8,252.5,336.7,256.1,56.0],"rotorhead":[225.4,236.1,385.1,240.0,58.4],"stinger":[134.8,238.7,314.3,242.6,65.3],"t-bone":[172.4,266.1,319.8,280.4,57.1],"t-rex":[178.1,252.5,334.9,256.9,54.8],"thunder-bolt":[135.7,236.9,350.0,241.3,77.0],"tyda-mad":[115.4,227.3,365.8,232.5,88.7]};
+  var hgt = Math.min(innerWidth * .22, 120), speed = (innerWidth + hgt * 520 / 340 * 1.2) / 12;   // how fast they drive by, in points a second
+  T.slice(0, n).forEach(function (nm, k) {
+    var box = document.createElement('div'), im = new Image(), w = W[nm], url = 'truck-pics/' + nm + '.png?v=6'; box.className = 'ldT'; im.src = url; im.alt = ''; box.appendChild(im);
+    box.style.animationDelay = (-k * 12 / n) + 's';
+    if (w) [0, 2].forEach(function (o) { var t = document.createElement('i'), x = w[o], y = w[o + 1], r = w[4], st = t.style;
+      st.left = (x - r) / 5.2 + '%'; st.top = (y - r) / 3.4 + '%'; st.width = 2 * r / 5.2 + '%'; st.height = 2 * r / 3.4 + '%';
+      st.backgroundImage = 'url("' + url + '")'; st.backgroundSize = 52000 / (2 * r) + '% ' + 34000 / (2 * r) + '%'; st.backgroundPosition = (x - r) / (520 - 2 * r) * 100 + '% ' + (y - r) / (340 - 2 * r) * 100 + '%';
+      st.animationDuration = (2 * Math.PI * (r * 1.12 / 340 * hgt) / speed).toFixed(2) + 's'; box.appendChild(t); });   // one turn per trip around the tire, so it rolls instead of sliding
+    line.appendChild(box); });
 })();
 </script>
 <script>if (/[?&]embed=/.test(location.search)) document.body.classList.add('embed');
@@ -445,7 +458,7 @@ function drawStats() {
 // ⚙️ Real physics: races run on the Rapier physics engine (real suspension, real crashes). Tap to switch back to the old driving.
 if (/[?&]debug/.test(location.search)) window.__race = () => race;   // ?debug: lets a test look at the race
 let PHYS = null; const physOn = () => { try { return localStorage.getItem('wmt_physics') !== '0'; } catch (e) { return true; } };   // on unless switched off with the button
-import('./race-physics.js?v=22').then(m => m.loadPhysics().then(() => { PHYS = m; })).catch(() => {});   // loads in the background; until it's ready races use the old driving
+import('./race-physics.js?v=23').then(m => m.loadPhysics().then(() => { PHYS = m; })).catch(() => {});   // loads in the background; until it's ready races use the old driving
 const physBtn = document.getElementById('rpPhys'), drawPhys = () => { physBtn.textContent = physOn() ? '⚙️ Real physics: On' : '⚙️ Real physics: Off'; physBtn.style.background = physOn() ? '#bfe6ff' : ''; };
 physBtn.onclick = () => { try { localStorage.setItem('wmt_physics', physOn() ? '0' : '1'); } catch (e) {} drawPhys(); }; drawPhys();
 document.getElementById('rpStats').onclick = () => { document.getElementById('statsPanel').classList.add('on'); drawStats(); pullShared(); };
@@ -1366,6 +1379,8 @@ function boneHit(hitter, victim, i) {
   const w = victim.truck.userData.wheels[i]; if (!w || !w.visible) return false;
   popWheel(victim, i); return true;
 }
+// good as new: all four wheels back on and at full health, and T-Bone's tree back in place
+function fixUp(r) { r.hp = [100, 100, 100, 100]; r.truck.userData.wheels.forEach(w => w.visible = true); r.treeHits = 0; { const xt = r.truck.userData.xmasTree; if (xt) { xt.visible = true; if (xt.userData.home) { xt.position.copy(xt.userData.home.p); xt.rotation.z = xt.userData.home.z; xt.userData.leanX = xt.userData.home.x; } } } r.wheelT = 0; }
 function popWheel(r, i) {
   const w = r.truck.userData.wheels[i]; if (!w || !w.visible) return;
   r.truck.updateMatrixWorld(true);
@@ -1373,7 +1388,8 @@ function popWheel(r, i) {
   const yaw = r.truck.rotation.y, side = i % 2 ? -1 : 1, fx = Math.cos(yaw), fz = -Math.sin(yaw);
   race.loose.push({ m, vx: fx * r.v * .9 - fz * side * 4, vz: fz * r.v * .9 + fx * side * 4, vy: 5, spin: r.v / TIRE_R, life: 9 });
   w.visible = false; thud(); thud();
-  startFlip(r, side);   // it tips over onto the side that lost the wheel
+  if (race.phys) { r.wheelT = 1.6; race.phys.tip(r, side); }   // real physics: it lurches onto that corner, then comes back with a new wheel
+  else startFlip(r, side);   // it tips over onto the side that lost the wheel
 }
 function looseStep(dt) {
   for (let k = race.loose.length - 1; k >= 0; k--) {
@@ -1474,9 +1490,10 @@ function physRaceStep(R0, dt, going, LIM) {
     },
     onLand(r, vy) { if (vy > 3) { thud(); hurt(r, Math.floor(Math.random() * 4), Math.min(12, vy * 1.1)); } },
     onCrush(m, kind) { const u = m.userData; if (u.hit) return; u.hit = true; thud(); if (kind === 'bus') { thud(); busDebris(m); if (!race.busSaid) { race.busSaid = 1; sayVO('race_bus'); } } },
-    onHeave(r) { whoosh(); },
+    onHeave(r) { whoosh(); fixUp(r); },   // it respawned: any wheel it lost is back
   });
   rs.forEach(r => {
+    if (r.wheelT > 0 && (r.wheelT -= dt) <= 0) { if (r.done || r.vic) fixUp(r); else R0.phys.respawnNow(r); }   // lost a wheel a moment ago: back on the track with four
     if (r.vic) return victoryStep(r, dt);
     const moving = r.v > .5 && !r.air;
     r.truck.userData.wheels.forEach(w => w.rotation.z -= r.v * dt / TIRE_R); muddy(r.truck, r.v * dt);
@@ -1658,7 +1675,7 @@ function raceStep(dt) {
         if (k >= 1) {
           if (!f.down) { f.down = 1; thud(); suspKick(r.truck, 4); }
           r.flip = null; r.truck.visible = true; r.cool = 0; r.v = 0; r.lat = r.latT = r.d; r.latV = 0;
-          r.hp = [100, 100, 100, 100]; r.truck.userData.wheels.forEach(w => w.visible = true); r.treeHits = 0; { const xt = r.truck.userData.xmasTree; if (xt) { xt.visible = true; if (xt.userData.home) { xt.position.copy(xt.userData.home.p); xt.rotation.z = xt.userData.home.z; xt.userData.leanX = xt.userData.home.x; } } }
+          fixUp(r);
         }
       }
       if (r.flip) {
