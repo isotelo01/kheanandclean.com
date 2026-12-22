@@ -417,15 +417,34 @@ function data3d() {   // what the 3D picture shows: table points (200,136 = midd
       return { ...s, st: br ? "break" : "in", who: c, name: shortName(c), color: col, sub: TB.tourney ? "" : br ? "Break " + fmtHrs(Date.now() - q.breakAt) : wg(q.wager) + fmtHrs(seatedMs(q)), warm: !TB.tourney && !!(heat[T + "_" + i] || {}).warm };
     }) };
 }
+/* The room around the table in 3D: the other tables and walls from the Floor Plan (read when 3D is tapped), with who's seated now. */
+let plan3 = null;
+async function loadPlan3() {
+  const rd = n => getDoc(doc(db, "playerTracker", n)).then(s => s.exists() ? s.data() : {}).catch(() => ({}));
+  const [plan, list] = await Promise.all([rd("floorplan"), rd("tablelist")]), rm = (list[T] && list[T].room) || "main", sfx = rm === "main" ? "" : "_" + rm;
+  const [w, building] = await Promise.all([rd("walls" + sfx), rd("building" + sfx)]);
+  plan3 = { plan, building, walls: w.lines || [], room: n => (list[n] && list[n].room) || "" };
+}
+function room3d(layRoom) {
+  if (!plan3) return null;
+  const at = {}, put = (t, s, c) => { if (!at[t + "_" + s]) at[t + "_" + s] = c; }, deal = {};
+  for (const [c, p] of Object.entries(state)) if (p && p.status === "seated") { if (DEALERS[c]) deal[p.table || 1] = c; else if (isPlayer(c)) put(p.table || 1, p.seat, c); }
+  for (const [id, g] of Object.entries(guests)) if (g && !g.end) put(g.t, g.s, id);
+  const d = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10), tour = {};
+  for (const t of Object.values(tours || {})) { if (!t) continue; const P = t.repeat && t.repeat.type && t.repeat.type !== "once" ? (((t.runs || {})[d]) || {}).players || {} : t.date === d ? t.players || {} : {};
+    for (const [c, p] of Object.entries(P)) { const m = p && !p.out && /^Table (\d+), seat (\d+)$/.exec(p.seat || ""); if (m && TABLES[m[1]] && TABLES[m[1]].tourney) { put(m[1], m[2], c); tour[m[1]] = 1; } } }
+  const tbs = {}; for (const [n, t] of Object.entries(TABLES)) tbs[n] = { shape: t.shape, seats: t.seats, label: t.label, game: t.tourney ? "Tournament" : (t.stakes ? t.stakes + " " : "") + (t.variant || t.game), room: plan3.room(n) };
+  return layRoom({ T, tables: tbs, ...plan3, open: n => !tables || !!(tables[n] && tables[n].open) || !!tour[n], who: (n, s) => at[n + "_" + s] || "", dealer: n => deal[n] || "" });
+}
 $("btn3d").onclick = async () => {
   const b = $("btn3d"), box = $("view3d"), show = on => { box.hidden = !on; $("tbl").style.visibility = on ? "hidden" : ""; b.classList.toggle("on", on); b.classList.remove("wait"); b.textContent = on ? "2D" : "3D"; b.setAttribute("aria-pressed", on); };
   if (b.classList.contains("wait")) return;
   if (view3) { view3.stop(); view3 = null; show(false); draw(); return; }
   b.classList.add("wait");
   try {
-    const { start3d } = await import("./dealer-3d.js"), pw = CASINO === "parkwest";
+    const [{ start3d, layRoom }] = await Promise.all([import("./dealer-3d.js"), loadPlan3()]), pw = CASINO === "parkwest";
     show(true);
-    view3 = await start3d({ el: box, data: data3d, gone: () => box.hidden, toPage, turned, size: () => turned() ? [innerHeight, innerWidth] : [innerWidth, innerHeight],
+    view3 = await start3d({ el: box, data: data3d, room: () => room3d(layRoom), gone: () => box.hidden, toPage, turned, size: () => turned() ? [innerHeight, innerWidth] : [innerWidth, innerHeight],
       carpet: pw ? "../images/pw-carpet-crisp.svg" : "../images/edh-carpet.svg", tile: pw ? 2.2 : 1.5, logo: pw ? "../images/parkwest-cordova-logo.png" : "../images/edh-casino-logo.png", logoW: pw ? .96 : .6,
       tap: n => { if ($("modal").hidden) openSeat(n); }, busy: () => !$("modal").hidden,
       frame: () => document.querySelectorAll("#reqs .bub").forEach(q => { const [x, y] = seatXY(+q.dataset.bs), [px, py] = view3 ? view3.page((x - 200) / 100, (y - 136) / 100) : [0, 0];   // seat requests stay on their seats

@@ -4,11 +4,36 @@
    Tap a seat for the same seat menu. dealer-table.html hands over what to show (o.data()); nothing is stored here.
    Units: 100 table points = 1. x right, y up, z toward the dealer. Three.js is the copy in kids/vendor (works offline). */
 import * as THREE from "../kids/vendor/three.module.min.js";
+import { evenAng, rrPt } from "./pt-tables.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), FLOOR_Y = -1.35;
 const hash = s => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; h = Math.imul(h ^ h >>> 15, 0x45d9f3b); h = Math.imul(h ^ h >>> 13, 0x45d9f3b); return (h ^ h >>> 16) >>> 0; };
 const SKIN = ["#f1c9a5", "#d9a066", "#a86b3c", "#7a4a2a", "#e8b48c"], HAIR = ["#1b1512", "#3d2817", "#6b4423", "#b9b4ae", "#c79a4b"],
   SHIRT = ["#1d4e9e", "#8f1d2c", "#1f6f4a", "#3a3f4b", "#b3541e", "#0f766e", "#6d597a", "#c2a14a"], CHIP = ["#f4f4f4", "#d62828", "#1f9d55", "#1b1b1b", "#7b3fbf"];
+
+/* The room around this table, from the Floor Plan (floor.html): every other table and the walls, moved and turned so this
+   table is at the middle with its dealer toward us. The plan has dealers at the top, this picture has them at the bottom,
+   so everything turns half way around. In: { T, tables: { n: { shape, seats, label, game, room } }, plan: { n: { x, y, rot, scale } },
+   building, walls, open: n => true/false, who: (n, seat) => id or "", dealer: n => id or "" }. */
+const SPOT = { 1: { x: 40, y: 30 }, 2: { x: 350, y: 30 }, 3: { x: 660, y: 30 }, 4: { x: 40, y: 300 }, 5: { x: 350, y: 300 } };   // same starting spots as the Floor Plan
+const spotOf = (plan, n) => (plan || {})[n] || SPOT[n] || { x: 40 + ((+n - 1) % 3) * 310, y: 30 + Math.floor((+n - 1) / 3) * 270 };
+export function layRoom({ T, tables, plan, building, walls, open, who, dealer }) {
+  const me = tables[T]; if (!me) return null;
+  const mine = spotOf(plan, T), rad = d => (+d || 0) * Math.PI / 180, r0 = rad(mine.rot), K = 1.7 / 73 / (+mine.scale || 1);   // the table's felt is 73 on the plan, 1.7 here
+  const mid = (q, shape) => { const a = rad(q.rot), v = (shape === "oval" ? -31 : -40.65) * (+q.scale || 1); return [q.x + 100 - Math.sin(a) * v, q.y + 91 + Math.cos(a) * v]; };
+  const c0 = mid(mine, me.shape), cs = Math.cos(r0), sn = Math.sin(r0), to = (x, y) => { const a = x - c0[0], b = y - c0[1]; return [-(a * cs + b * sn) * K, -(b * cs - a * sn) * K]; };
+  const room = t => t.room || "main", R = n => Math.round(n * 1000) / 1000, out = [], lines = [];
+  for (const [n, t] of Object.entries(tables)) { if (+n === +T || room(t) !== room(me)) continue;
+    const q = spotOf(plan, n), [x, z] = to(...mid(q, t.shape)); if (z > 2.5 || Math.hypot(x, z) > 15) continue;   // behind the dealer, or too far to see
+    const op = open(n); out.push({ n: +n, x: R(x), z: R(z), turn: R(r0 - rad(q.rot)), shape: t.shape === "oval" ? "oval" : "half", label: t.label || "Table " + n, game: t.game, open: op, dealer: op ? dealer(n) : "", seats: t.seats.map(k => who(n, k) || "") }); }
+  out.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z)); out.length = Math.min(out.length, 12);
+  const line = (x1, y1, x2, y2) => { let a = to(x1, y1), b = to(x2, y2); if (a[1] > b[1]) [a, b] = [b, a]; if (a[1] > -.2) return;   // only walls past the table; the part beside or behind us is cut off
+    if (b[1] > -.2) { const f = (-.2 - a[1]) / (b[1] - a[1]); b = [a[0] + (b[0] - a[0]) * f, -.2]; } lines.push([...a, ...b].map(R)); };
+  const B = building; if (B && Array.isArray(B.pts) && B.pts.length >= 3) { const mx = Math.min(...B.pts.map(q => q[0])), my = Math.min(...B.pts.map(q => q[1])), P = q => [(q[0] - mx) * 16 + 20, (q[1] - my) * 16 + 20];
+    B.pts.forEach((q, i) => line(...P(q), ...P(B.pts[(i + 1) % B.pts.length]))); (B.walls || []).forEach(w => w && w.a && w.b && line(...P(w.a), ...P(w.b))); }
+  (walls || []).forEach(w => line(w.x1, w.y1, w.x2, w.y2));
+  return { tables: out, walls: lines };
+}
 
 export async function start3d(o) {
   const el = o.el, img = u => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = u; });
@@ -23,8 +48,8 @@ export async function start3d(o) {
   ren.toneMapping = THREE.ACESFilmicToneMapping; ren.toneMappingExposure = 1.05;
   ren.domElement.style.cssText = "display:block;width:100%;height:100%;touch-action:none"; el.appendChild(ren.domElement);
 
-  const scene = new THREE.Scene(); scene.background = new THREE.Color("#0d0709"); scene.fog = new THREE.Fog("#0d0709", 6, 13);
-  { // soft reflections for the leather, chips and slot machines
+  const scene = new THREE.Scene(); scene.background = new THREE.Color("#0d0709"); scene.fog = new THREE.Fog("#0d0709", 8, 20);
+  { // soft reflections for the leather and chips
     const s = new THREE.Scene(); s.background = new THREE.Color("#1a1216");
     [[0, 4, 0, 5, 5], [-5, 1, 0, 1, 3], [5, 1, 0, 1, 3]].forEach(([x, y, z, w, h]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, .1, h), new THREE.MeshBasicMaterial({ color: new THREE.Color("#ffe3b0").multiplyScalar(3) })); m.position.set(x, y, z); s.add(m); });
     const p = new THREE.PMREMGenerator(ren); scene.environment = p.fromScene(s, .05).texture; scene.environmentIntensity = .55; p.dispose(); }
@@ -40,19 +65,8 @@ export async function start3d(o) {
 
   // carpet
   { const [c, g] = canvas(1024, 1024); g.fillStyle = "#4a0f1c"; g.fillRect(0, 0, 1024, 1024); if (carpetI) g.drawImage(carpetI, 0, 0, 1024, 1024);
-    const t = cvTex(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(26 / o.tile, 26 / o.tile);
-    const f = mesh(new THREE.PlaneGeometry(26, 26), std("#ffffff", { map: t, roughness: .95, envMapIntensity: .3 }), 0, FLOOR_Y, 0, world); f.rotation.x = -Math.PI / 2; f.castShadow = false; }
-
-  // slot machines across the back, screens glowing
-  const slots = [];
-  { const body = std("#1a1a22", { metalness: .5, roughness: .35 }), gold = std("#d4a843", { metalness: .9, roughness: .3 });
-    for (let i = -5; i <= 5; i++) { const g = new THREE.Group(); g.position.set(i * .98, FLOOR_Y, -3.9 + Math.abs(i) * .05); world.add(g);
-      const hue = (i * 67 + 700) % 360, [c, x] = canvas(128, 160);
-      x.fillStyle = `hsl(${hue} 80% 22%)`; x.fillRect(0, 0, 128, 160); x.fillStyle = `hsl(${hue} 95% 60%)`; x.fillRect(0, 0, 128, 34);
-      x.fillStyle = "#fff"; x.font = "900 24px system-ui"; x.textAlign = "center"; x.fillText(["LUCKY", "777", "GOLD", "STAR"][(i + 8) % 4], 64, 26);
-      [0, 1, 2].forEach(k => { x.fillStyle = "#fdf6e3"; x.fillRect(8 + k * 39, 48, 34, 84); x.fillStyle = ["#d62828", "#1f9d55", "#e0a100"][(k + i + 9) % 3]; x.font = "900 40px system-ui"; x.fillText(["7", "\u2666", "\u2605"][(k * 2 + i + 9) % 3], 25 + k * 39, 104); });
-      mesh(new THREE.BoxGeometry(.82, 2.1, .6), body, 0, 1.05, 0, g); mesh(new THREE.BoxGeometry(.86, .06, .64), gold, 0, 2.12, 0, g); mesh(new THREE.BoxGeometry(.84, .12, .36), gold, 0, .82, .36, g);
-      const m = new THREE.MeshBasicMaterial({ map: cvTex(c) }); mesh(new THREE.PlaneGeometry(.7, .95), m, 0, 1.45, .31, g).castShadow = false; slots.push(m); } }
+    const t = cvTex(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(44 / o.tile, 44 / o.tile);
+    const f = mesh(new THREE.PlaneGeometry(44, 44), std("#ffffff", { map: t, roughness: .95, envMapIntensity: .3 }), 0, FLOOR_Y, 0, world); f.rotation.x = -Math.PI / 2; f.castShadow = false; }
 
   /* ---- the table and the people (rebuilt only when something changes) ---- */
   let picks = [], tags = [], chars = [], key = "";
@@ -77,8 +91,8 @@ export async function start3d(o) {
     const lg = g.createRadialGradient(X(0), Z(-.2), 60, X(0), Z(0), 900); lg.addColorStop(0, "rgba(60,220,130,.22)"); lg.addColorStop(1, "rgba(0,20,8,.45)"); g.fillStyle = lg; g.fillRect(0, 0, W, H);
     g.lineJoin = "round"; const ring = (s, col, w) => { g.beginPath(); outline(d).P.forEach(([x, z], i) => { const cz = d.shape === "oval" ? -.04 : .45; g[i ? "lineTo" : "moveTo"](X(x * s), Z(cz + (z - cz) * s)); }); g.closePath(); g.strokeStyle = col; g.lineWidth = w; g.stroke(); };
     ring(1, "rgba(0,0,0,.5)", 34); ring(.955, "#d4a843", 4);
-    if (logoI) { const lw = o.logoW * k * (d.shape === "oval" ? .85 : .75), lh = lw * logoI.height / logoI.width; g.drawImage(logoI, X(0) - lw / 2, Z(d.shape === "oval" ? .12 : -.08) - lh / 2, lw, lh); }
-    g.textAlign = "center"; g.fillStyle = "#f0d58a"; g.font = "800 44px system-ui"; const gz = d.shape === "oval" ? .43 : .17;
+    if (logoI) { const lw = o.logoW * k * (d.shape === "oval" ? .85 : .75), lh = lw * logoI.height / logoI.width; g.drawImage(logoI, X(0) - lw / 2, Z(d.shape === "oval" ? .02 : -.2) - lh / 2, lw, lh); }
+    g.textAlign = "center"; g.fillStyle = "#f0d58a"; g.font = "800 44px system-ui"; const gz = d.shape === "oval" ? .32 : .05;
     g.fillText((d.stakes ? d.stakes + "  " : "") + String(d.game).toUpperCase(), X(0), Z(gz), 760);
     d.seats.forEach(s => { const x = X(s.x), z = Z(s.z); g.beginPath(); g.arc(x, z, 40, 0, 7); g.fillStyle = "rgba(0,0,0,.28)"; g.fill(); g.strokeStyle = s.st === "open" ? "rgba(255,255,255,.35)" : "#d4a843"; g.lineWidth = 4; g.stroke();
       g.fillStyle = s.st === "open" ? "rgba(255,255,255,.6)" : "#f7dc8a"; g.font = "800 46px system-ui"; g.fillText(s.n, x, z + 16); });
@@ -114,6 +128,47 @@ export async function start3d(o) {
   }
   function wipe(g) { g.traverse(x => { if (x.geometry && x.geometry !== cardG && x.geometry !== chipG && !x.isSprite) x.geometry.dispose(); [].concat(x.material || []).forEach(m => { if (m.map && m.map !== backT) m.map.dispose(); if (![leather, goldM, dark, white, ...chipM].includes(m)) m.dispose(); }); }); g.clear(); }
 
+  /* The base. Poker tables stand on two posts; the table games have the horseshoe base, same proportions as Table 4
+     (table-underside-11.html): a curved wall under the half-moon, open on the dealer's side, with a foot step. */
+  function base3(shape, par) {
+    if (shape === "oval") { [-1, 1].forEach(q => { mesh(new THREE.CylinderGeometry(.16, .24, 1.2, 24), dark, q * .85, FLOOR_Y + .62, .1, par); mesh(new THREE.CylinderGeometry(.42, .46, .06, 28), std("#5a4218", { metalness: .7, roughness: .4 }), q * .85, FLOOR_Y + .03, .1, par); }); return; }
+    const arc = (r0, r1, y, h, m) => { const c = new THREE.Shape(); c.absarc(0, -.8, r1, 0, Math.PI, false); c.absarc(0, -.8, r0, Math.PI, 0, true); c.closePath();
+      mesh(new THREE.ExtrudeGeometry(c, { depth: h, bevelEnabled: false, curveSegments: 48 }), m, 0, y, 0, par).rotation.x = -Math.PI / 2; };
+    arc(1.29, 1.36, FLOOR_Y, -FLOOR_Y - .125, std("#7a4526", { roughness: .5, side: THREE.DoubleSide, emissive: "#2a150a" }));
+    arc(1.35, 1.57, FLOOR_Y, .15, std("#4a3026", { roughness: .6, emissive: "#140b07" })); arc(1.555, 1.58, FLOOR_Y + .13, .025, goldM);
+  }
+
+  /* The rest of the room: the real tables where the Floor Plan has them (layRoom above), with whoever is seated, and the
+     walls. Melted into a single mesh so it costs the tablet less than one real table; only the name signs are separate. */
+  const room = new THREE.Group(); world.add(room); let roomKey = "", roomAt = 0;
+  function buildRoom(d) {
+    wipe(room); const all = new THREE.Group(), keep = chars, cush = std("#6b1524"), wallM = std("#d8687e"), trim = std("#d4a843");
+    d.tables.forEach(t => {
+      const oval = t.shape === "oval", g = new THREE.Group(); g.position.set(t.x, 0, t.z); g.rotation.y = t.turn; all.add(g);
+      const { P, R } = outline(t), top = new THREE.Shape(P.map(([a, b]) => new THREE.Vector2(a, -b))), tz = oval ? .66 : .42;
+      mesh(new THREE.ShapeGeometry(top, 1), std(t.open ? "#14713f" : "#3a3f4b"), 0, 0, 0, g).rotation.x = -Math.PI / 2; mesh(new THREE.ExtrudeGeometry(top, { depth: .12, bevelEnabled: false }), std("#2a1409"), 0, -.125, 0, g).rotation.x = -Math.PI / 2;
+      mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(R.map(([a, b]) => V(a, .03, b))), 60, .1, 8), leather, 0, 0, 0, g); base3(t.shape, g);
+      mesh(new THREE.BoxGeometry(1.06, .06, .27), dark, 0, .02, tz, g); if (t.open) CHIP.forEach((c, i) => mesh(new THREE.BoxGeometry(.16, .05, .2), std(c), (i - 2) * .19, .05, tz, g));
+      t.seats.forEach((w, i) => { const f = (i + 1) / (t.seats.length + 1); let x, z, cx = 0;
+        if (oval) { const [a, b] = rrPt(evenAng(f, 96, 50, 50), 96, 50, 50); x = -a * .0245; z = -b * .0265 - .04; cx = Math.max(-1.2, Math.min(1.2, x)); } else { x = -Math.cos(Math.PI * f) * 2.12; z = .8 - Math.sin(Math.PI * f) * 2.12; }
+        const q = new THREE.Group(), cz = oval ? -.04 : .8, h = hash(w || i); q.position.set(x, -.28, z); q.rotation.y = Math.atan2((oval ? cx : 0) - x, cz - z); g.add(q);
+        mesh(new THREE.CylinderGeometry(.24, .22, .09, 14), cush, 0, -.32, 0, q); mesh(new THREE.CylinderGeometry(.035, .035, .7, 8), goldM, 0, -.7, 0, q); mesh(new THREE.CylinderGeometry(.2, .22, .03, 14), dark, 0, FLOOR_Y + .3, 0, q);
+        if (w) { person(q, { who: w, st: "in" }); const n = 2 + h % 6; mesh(new THREE.CylinderGeometry(.06, .06, n * .021, 10), std(CHIP[h % 5]), cx + (x - cx) * .66, n * .0105, cz + (z - cz) * .66, g); } });
+      if (t.dealer) { const q = new THREE.Group(); q.position.set(0, 0, oval ? 1.3 : 1.15); q.rotation.y = Math.PI; g.add(q); person(q, { who: t.dealer, st: "in" }); mesh(new THREE.CylinderGeometry(.17, .15, 1.1, 12), dark, 0, -.8, 0, q); }
+      const [c, x] = canvas(384, 120); x.fillStyle = "rgba(10,8,12,.8)"; x.beginPath(); x.roundRect ? x.roundRect(2, 2, 380, 116, 26) : x.rect(2, 2, 380, 116); x.fill(); x.textAlign = "center"; x.fillStyle = "#f0d58a"; x.font = "800 50px system-ui"; x.fillText(t.label, 192, 54, 360);
+      x.fillStyle = t.open ? "#fff" : "#f87171"; x.font = "600 34px system-ui"; x.fillText(t.open ? t.game : "Closed", 192, 98, 360);
+      const sg = new THREE.Sprite(new THREE.SpriteMaterial({ map: cvTex(c), fog: false, toneMapped: false })); sg.scale.set(1.05, .328, 1); sg.position.set(t.x, .95, t.z); room.add(sg); });
+    d.walls.forEach(([x1, z1, x2, z2]) => { const L = Math.hypot(x2 - x1, z2 - z1); if (L < .05) return; const g = new THREE.Group(); g.position.set((x1 + x2) / 2, FLOOR_Y, (z1 + z2) / 2); g.rotation.y = -Math.atan2(z2 - z1, x2 - x1); all.add(g);
+      mesh(new THREE.BoxGeometry(L, 3.3, .1), wallM, 0, 1.65, 0, g); [[.12, .24], [1.15, .05], [3.27, .09]].forEach(([y, h]) => mesh(new THREE.BoxGeometry(L, h, .14), trim, 0, y, 0, g)); });
+    chars = keep.filter(c => { let q = c.g; while (q.parent) q = q.parent; return q !== all; });   // people in the background don't move
+    all.updateMatrixWorld(true); const ps = [], ns = [], cs = [], ix = [];
+    all.traverse(q => { if (!q.isMesh) return; const e = q.geometry.clone().applyMatrix4(q.matrixWorld), a = e.attributes.position, b = e.attributes.normal, at = ps.length / 3, c = q.material.color;
+      for (let i = 0; i < a.count; i++) { ps.push(a.getX(i), a.getY(i), a.getZ(i)); ns.push(b.getX(i), b.getY(i), b.getZ(i)); cs.push(c.r * 2, c.g * 2, c.b * 2); }
+      if (e.index) for (const i of e.index.array) ix.push(at + i); else for (let i = 0; i < a.count; i++) ix.push(at + i); });
+    if (!ps.length) return;
+    const G = new THREE.BufferGeometry(); [["position", ps], ["normal", ns], ["color", cs]].forEach(([k, v]) => G.setAttribute(k, new THREE.Float32BufferAttribute(v, 3))); G.setIndex(ix);
+    mesh(G, std("#ffffff", { vertexColors: true, side: THREE.DoubleSide, envMapIntensity: .5 }), 0, 0, 0, room).castShadow = false; }
+
   function build(d) {
     wipe(live); picks = []; tags = []; chars = [];
     const { P, R } = outline(d), sh = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x, -z))), ft = feltTexture(d);
@@ -123,12 +178,12 @@ export async function start3d(o) {
     const curve = new THREE.CatmullRomCurve3(R.map(([x, z]) => V(x, .03, z))); mesh(new THREE.TubeGeometry(curve, 140, .1, 14), leather);
     [R[0], R[R.length - 1]].forEach(([x, z]) => mesh(new THREE.SphereGeometry(.1, 16, 12), leather, x, .03, z));
     mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(P.concat([P[0]]).map(([x, z]) => V(x, .006, z))), 200, .011, 6), goldM);
-    [-1, 1].forEach(q => { mesh(new THREE.CylinderGeometry(.16, .24, 1.2, 24), dark, q * .85, FLOOR_Y + .62, .1); mesh(new THREE.CylinderGeometry(.42, .46, .06, 28), std("#5a4218", { metalness: .7, roughness: .4 }), q * .85, FLOOR_Y + .03, .1); });
+    base3(d.shape, live);
     // the dealer's chip tray
     const tz = d.shape === "oval" ? .66 : .42; mesh(new THREE.BoxGeometry(1.06, .05, .27), dark, 0, .02, tz);
     ["#f4f4f4", "#f4f4f4", "#d62828", "#d62828", "#1f9d55", "#1f9d55", "#1b1b1b", "#7b3fbf", "#f08c00"].forEach((c, i) => { const [cv, g] = canvas(8, 64); g.fillStyle = c; g.fillRect(0, 0, 8, 64); g.fillStyle = "rgba(0,0,0,.32)"; for (let y = 0; y < 64; y += 4) g.fillRect(0, y, 8, 1);
       const m = mesh(new THREE.CylinderGeometry(.052, .052, .23, 18), std("#fff", { map: cvTex(cv), roughness: .4 }), (i - 4) * .114, .055, tz); m.rotation.x = Math.PI / 2; });
-    if (d.shape === "oval") for (let i = 0; i < 5; i++) card((i - 2) * .2, -.2, 0); else { card(-.72, .42, 0); card(-.65, .43, -.06, .019); }
+    if (d.shape === "oval") for (let i = 0; i < 5; i++) card((i - 2) * .2, -.33, 0); else { card(-.72, .42, 0); card(-.65, .43, -.06, .019); }
     d.seats.forEach(s => {
       const out = V(s.rx - s.x, 0, s.rz - s.z).normalize(), side = V(-out.z, 0, out.x), yaw = Math.atan2(-out.x, -out.z), h = hash(s.who || s.n);
       const g = new THREE.Group(); g.position.set(s.rx + out.x * .4, -.28, s.rz + out.z * .4); g.rotation.y = yaw; live.add(g); g.userData.seat = s.n; picks.push(g);
@@ -146,9 +201,11 @@ export async function start3d(o) {
     });
     ren.shadowMap.needsUpdate = true;
   }
-  const update = () => { const d = o.data(), k = JSON.stringify(d); if (k !== key) { key = k; build(d); } };
+  const update = () => { const d = o.data(), k = JSON.stringify(d); if (k !== key) { key = k; build(d); }
+    const rm = o.room && o.room(), rk = JSON.stringify(rm || ""), now = performance.now(); if (rm && rk !== roomKey && (!roomAt || now - roomAt > 20000)) { roomKey = rk; roomAt = now; buildRoom(rm); } };   // the room redraws at most every 20 seconds
 
   /* ---- the window ---- */
+  const TIP = .34;   // how far the table tips toward the dealer: lower shows more of the room
   const cam = new THREE.PerspectiveCamera(); let HW = 1, HH = 1;
   function size() { const [w, h] = o.size(); ren.setSize(w, h, false); HW = w >= h ? w / h : 1; HH = w >= h ? 1 : h / w; world.scale.setScalar(Math.min(HW / (o.data().shape === "oval" ? 2.55 : 2.15), HH * .72)); }
   const eye = V(0, 0, 3), aim = V(0, 0, 3), clock = new THREE.Clock(); let T0 = 0, touching = false, face = 0, gen = 0;
@@ -194,14 +251,13 @@ export async function start3d(o) {
     if (busy && frames % 6) return;
     look(now); if (!face && !touching) aim.set(Math.sin(t * .55) * .55, .12 + Math.sin(t * .37) * .16, 3);
     eye.lerp(aim, 1 - Math.pow(face ? .0005 : .04, dt));
-    const u = Math.min(1, t / 1.6), e = u * u * (3 - 2 * u); world.rotation.x = Math.PI / 2 + (.6 - Math.PI / 2) * e; world.position.set(0, -.3 * e, -.55 - .25 * e);
+    const u = Math.min(1, t / 1.6), e = u * u * (3 - 2 * u); world.rotation.x = Math.PI / 2 + (TIP - Math.PI / 2) * e; world.position.set(0, -.52 * e, -.55 - .25 * e);
     chars.forEach(c => { c.g.rotation.z = Math.sin(t * .9 + c.p) * .025; c.head.rotation.y = Math.sin(t * .5 + c.p * 2) * .3; c.head.rotation.x = .1 + Math.sin(t * .7 + c.p) * .06; });
-    slots.forEach((m, i) => m.color.setScalar(.75 + .35 * Math.sin(t * 2.2 + i * 1.7)));
     if (u < 1 || !settled) { ren.shadowMap.needsUpdate = true; settled = u >= 1; }   // the light tips up with the table: its shadows follow until it settles
     project(); ren.render(scene, cam); o.frame && o.frame();
   }
   const wp = V(0, 0, 0), page = (x, z) => { wp.set(x, .1, z); world.updateMatrixWorld(); world.localToWorld(wp); wp.project(cam); const [w, h] = o.size(); return [(wp.x + 1) / 2 * w, (1 - wp.y) / 2 * h]; };
   size(); update(); project(); addEventListener("resize", size); ren.setAnimationLoop(frame); eyes();
   return { update, page, stop() { ren.setAnimationLoop(null); stopEyes(); if (lm) { try { lm.close(); } catch (e) {} lm = null; } removeEventListener("resize", size);
-    wipe(live); scene.traverse(x => { if (x.geometry) x.geometry.dispose(); }); ren.dispose(); ren.forceContextLoss && ren.forceContextLoss(); cv.remove(); } };
+    wipe(live); wipe(room); scene.traverse(x => { if (x.geometry) x.geometry.dispose(); }); ren.dispose(); ren.forceContextLoss && ren.forceContextLoss(); cv.remove(); } };
 }
