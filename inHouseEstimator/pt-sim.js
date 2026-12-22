@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026121902;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026122201;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -157,8 +157,18 @@ export function startSim(dbIn, onStatus) {
     const seated = (n, s) => Object.entries(state).find(([c, p]) => p && p.status === "seated" && (p.table || 1) === +n && p.seat === s);
     const players = n => Object.entries(state).filter(([c, p]) => p && p.status === "seated" && (p.table || 1) === +n && p.seat && !DEALERS[c]);
     const freeSeats = (n, t) => t.seats.filter(s => !seated(n, s) && !Object.values(guests).some(g => g && !g.end && +g.t === +n && g.s === s));
-    const log = (c, a, w) => setDoc(R("log"), { events: arrayUnion({ c, a, t: Date.now(), sim: true, ...(w || {}) }) }, { merge: true }).catch(fail);
-    const save = (c, p) => { state[c] = p; setDoc(R("poc"), { [c]: p }, { merge: true }).catch(fail); };
+    /* Everything one pass of the simulation changes goes out together: one save per document instead of one per player
+       (a busy minute used to be over 100 saves, and every screen redrew for each one). */
+    let evs = [], out = new Map(), flushing = false;
+    const flat = v => v && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype;
+    const mix = (a, b) => { for (const k in b) a[k] = flat(a[k]) && flat(b[k]) ? mix({ ...a[k] }, b[k]) : b[k]; return a; };
+    const flush = () => { flushing = false; const E = evs, O = out; evs = []; out = new Map();
+      for (const [ref, v] of O.values()) setDoc(ref, v, { merge: true }).catch(fail);
+      if (E.length) setDoc(R("log"), { events: arrayUnion(...E) }, { merge: true }).catch(fail); };
+    const later = () => { if (!flushing) { flushing = true; queueMicrotask(flush); } };
+    const put1 = (ref, v) => { const o = out.get(ref.path); if (o) mix(o[1], v); else out.set(ref.path, [ref, mix({}, v)]); later(); };
+    const log = (c, a, w) => { evs.push({ c, a, t: Date.now(), sim: true, ...(w || {}) }); later(); };
+    const save = (c, p) => { state[c] = p; put1(R("poc"), { [c]: p }); };
     /* Cash for Title 31 (pt-cash.js, Cage page): test players' buy-ins, re-buys and cash-outs of $500 or more go on the
        game day's cash record, like a dealer or the cage entering them. Now and then a big player buys in, barely plays and
        cashes out; the floor writes that up as a suspicious activity note. */
@@ -169,7 +179,7 @@ export function startSim(dbIn, onStatus) {
     const dealt = n => isOpen(n) && !!dealerName(n);   // players only sit down and buy in where a dealer is working
     /* Buy-ins go in on the dealer's tablet like a real dealer would: $500 steps, $5,000 at most per entry (.5 to 5). */
     const cash = (c, k, a, w) => { if (!(a >= 1)) return;   // every buy-in and cash-out, any amount
-      const who = k === "in" && w && w.tb ? dealerName(w.tb) : "", put = amt => setDoc(cashRef(), { tx: { [newId()]: { c, n: ROSTER[c] || c, k, a: amt, at: Date.now(), by: k === "in" ? "dealer" : "cage", sim: true, ...(who ? { who } : {}), ...(w || {}) } } }, { merge: true }).catch(fail);
+      const who = k === "in" && w && w.tb ? dealerName(w.tb) : "", put = amt => put1(cashRef(), { tx: { [newId()]: { c, n: ROSTER[c] || c, k, a: amt, at: Date.now(), by: k === "in" ? "dealer" : "cage", sim: true, ...(who ? { who } : {}), ...(w || {}) } } });
       if (k !== "in") { put(Math.round(a)); return; }
       /* Over the dealer's limit ($5,000): the dealer calls the floor (a Floor call on the floor plan) and the buy-in goes through
          the cage, not the table, so it never touches the dealer's tray. */
@@ -213,7 +223,7 @@ export function startSim(dbIn, onStatus) {
     /* Heat sensors (simulated): same doc and keys the real seat sensors write ("<table>_<seat>": { warm, at }),
        so plugging in real sensors just takes over. Logged in = seat held, clock stopped; the clock starts when the
        sensor sees them sit down (warm). Get up = cold (break), sit back down = warm. */
-    const heatSet = (n, s, warm) => { if (!s) return; setDoc(fsDoc(D, "playerTracker", "heat"), { [n + "_" + s]: { warm, at: Date.now(), sim: true } }, { merge: true }).catch(fail); };
+    const heatSet = (n, s, warm) => { if (!s) return; put1(fsDoc(D, "playerTracker", "heat"), { [n + "_" + s]: { warm, at: Date.now(), sim: true } }); };
     /* Poker players settle in: at least 45 minutes, most 1 to 3 hours, some up to 8 (and they don't hop tables). */
     const pokerStay = () => { const r = Math.random(); return (r < .2 ? rnd(60, 75) : r < .8 ? rnd(60, 180) : rnd(180, 480)) * MIN; };
     const pokerNew = c => { const p = state[c]; if (!p) return false; const tb = TABLES()[p.table || 1]; return !!(tb && tb.poker) && Date.now() - (p.simSeatAt || p.simPlayed || 0) < 60 * MIN; };   // poker: nobody leaves on their own in their first hour
@@ -497,7 +507,10 @@ export function startSim(dbIn, onStatus) {
       const pH = profHours(simProf.hours), hf0 = d.getHours() + d.getMinutes() / 60;
       const profClosed = !!pH && !(pH.o < pH.c ? hf0 >= pH.o && hf0 < pH.c : hf0 >= pH.o || hf0 < pH.c);
       const pDays = profPokerDays(simProf.games), gDow = (d.getDay() + (hf0 < 6 ? 6 : 0)) % 7, pokerOffDay = !!pDays && !pDays.has(gDow);
-      const target = profClosed ? 0 : Math.max(2, Math.round(4 * DAY_W[d.getDay()] * HOUR_W[d.getHours()] * dayMood * drift));
+      /* How many table-game players on a normal busy hour. EDH is a small room; Cordova is staffed for 12 tables and has a lot
+         of table-game players every night (12 full tables at most). Its poker fills on its own (4b below). */
+      const BIG = CASINO === "parkwest", CROWD = BIG ? 38 : 4;
+      const target = profClosed ? 0 : Math.max(2, Math.min(54, Math.round(CROWD * DAY_W[d.getDay()] * HOUR_W[d.getHours()] * dayMood * drift)));
       /* EDH poker: a smooth evening taper (no steps) that starts at a different time each day (about 5 to 8 PM) and fades
          toward a quarter of the daytime crowd; plus its own busy/slow day on a bell curve, so no two days look the same. */
       const hf = d.getHours() + d.getMinutes() / 60, hx = hf < 6 ? hf + 24 : hf, taperAt = 17 + rr(7) * 3;
@@ -642,7 +655,7 @@ export function startSim(dbIn, onStatus) {
 
       /* 2. Tables: table games open to fit the crowd (one always open) and stay open. */
       const tg = Object.entries(T).filter(([, t]) => !t.poker), openTg = tg.filter(([n]) => isOpen(n));
-      const need = Math.max(1, Math.ceil(target * .7 / 5));
+      const need = Math.max(1, Math.ceil(BIG ? target / 4.5 : target * .7 / 5));
       if (openTg.length < need) { const nx = !atMax() && tg.find(([n]) => !isOpen(n) && !handShut(n)); if (nx) { open[nx[0]] = { ...(open[nx[0]] || {}), open: true, sim: true }; setDoc(R("tables"), { [nx[0]]: open[nx[0]] }, { merge: true }).catch(fail); } }
       /* Table games it opened stay open (players can walk in and play); only the floor closes them by hand. */
 
@@ -736,14 +749,14 @@ export function startSim(dbIn, onStatus) {
          already sitting in a game comes off the other lists, so the list never looks like people are being skipped. */
       delWait(Object.entries(wait).filter(([, v]) => v && !v.page && (now - (v.at || now) > 8 * 60 * MIN || (v.card && state[v.card] && state[v.card].status === "seated" && !v.call))).map(([id]) => id));
       /* 4. New arrivals until the room hits the target (a few per tick when it's way under). */
-      const inRoom = simSeated.length + Object.values(wait).filter(v => v && v.sim).length;
-      let arrivals = inRoom < target ? Math.min(2, Math.ceil((target - inRoom) / 3)) : (Math.random() < .04 ? 1 : 0);
+      const inRoom = BIG ? Object.values(state).filter(p => p && p.sim && p.status === "seated" && p.seat && T[p.table || 1] && !T[p.table || 1].poker && !T[p.table || 1].tourney).length : simSeated.length + Object.values(wait).filter(v => v && v.sim).length;
+      let arrivals = inRoom < target ? Math.min(BIG ? 5 : 2, Math.ceil((target - inRoom) / 3)) : (Math.random() < .04 ? 1 : 0);
       const inT = tourneyCards(), pool = Object.keys(ROSTER).filter(c => home(c) && !onList(c).length && !inT.has(c) && casinoToday(c, d) === CASINO);   // players go to different casinos on different days
       const inWin = c => { const w = (TEST_STORY[c] || {}).when; if (!w) return true; const h = hr < w[0] && hr + 24 < w[1] ? hr + 24 : hr; return h >= w[0] && h < w[1]; };
       while (arrivals-- > 0 && pool.length) {
         const wts = pool.map(c => { const Ty = typeOf(c); return Ty.perWk * (Ty.days && !Ty.days.includes(d.getDay()) ? .2 : 1) * jobFree(c, d) * (Ty.night && (hr >= 23 || hr < 6) ? 4 : 1); });   // their job decides when they're free (pt-people.js JOBS)   // night owls show up overnight   // they come in at their usual time
         let r = Math.random() * wts.reduce((a, b) => a + b, 0), i = 0; while ((r -= wts[i]) > 0 && i < pool.length - 1) i++;
-        const c = pool.splice(i, 1)[0], Ty = typeOf(c), wantsPoker = Ty.games.includes("Poker") && Math.random() < (Ty.poker || (Ty.games.length === 1 ? 1 : .35)) * (hr >= 2 && hr < 9 && !Ty.night ? .1 : 1) * (CASINO === "edh" ? pokerEve : 1);   // poker players don't come in overnight; EDH poker tapers off in the evening
+        const c = pool.splice(i, 1)[0], Ty = typeOf(c), wantsPoker = !(BIG && (pokerShut || Math.random() < .8)) && Ty.games.includes("Poker") && Math.random() < (Ty.poker || (Ty.games.length === 1 ? 1 : .35)) * (hr >= 2 && hr < 9 && !Ty.night ? .1 : 1) * (CASINO === "edh" ? pokerEve : 1);   // poker players don't come in overnight; EDH poker tapers off in the evening
         if (wantsPoker) {
           const want = pickPoker(), pk = Object.entries(T).find(([, t]) => t.poker && t.gname === want.gname);   // a table running the game they want (if any)
           if (!pk) { addWait(c, gidFor(want.gname), Math.random() < .25); continue; }   // not running: on its list (starts an interest list)

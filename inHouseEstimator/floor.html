@@ -206,6 +206,7 @@ import { cashTotals } from "./pt-cash.js";   // promotions on the floor
 import { tgPath, tgBackPath, tgRailPath, rrPt, evenAng } from "./pt-tables.js";   // master table shapes
 import { FLOOR, RUNNERS } from "./pt-people.js";
 import { watchAlerts, ALERTS_DOC } from "./pt-alerts.js";
+import { soon } from "./pt-soon.js";
 import { ROSTER, TEST_ALIAS, DEALERS, CASINO, casinoDoc, tLbl, watchLabels, withCasino, openGameNames, liveLists, expired } from "./pt-people.js";
 if (CASINO === "parkwest") document.documentElement.classList.add("pw");   // Park West carpet (CSS background inside Floor Control)
 import { startSim } from "./pt-sim.js";
@@ -402,6 +403,7 @@ const fail = () => { $("warn").style.display = "block"; };
 let state = {}, roster = {}, profiles = {}, tables = {}, calls = {}, wait = {}, games = {}, plan = {};
 let guests = {};   // playerTracker/guests: people sitting without logging in (purple chairs, count as seated)
 const guestsAt = n => Object.values(guests).filter(g => g && !g.end && +g.t === +n);
+let planH = "", planCk = "";   // the plan as last drawn: the same picture isn't drawn again
 let planDrag = null;   // a table being dragged around the floor plan
 /* Podiums (+ Floor podium, + Chip runner podium): a square felt with a chair, who's on (from the Dealer Schedule) and the
    alert count. They're the notification centers: tap one to open Floor Alerts. Moved with Edit table position on floor
@@ -568,7 +570,8 @@ function draw() {
     const x0 = Math.min(...xs) - 3, y0 = Math.min(...ys) - 3, w0 = Math.max(...xs) + 3 - x0, h0 = Math.max(...ys) + 3 - y0;   // cropped right to the walls (3 = half a wall line)
     $("plan").setAttribute("viewBox", `${Math.round(x0)} ${Math.round(y0)} ${Math.round(w0)} ${Math.round(h0)}`);
   }
-  if (!planDrag && !podDrag) $("plan").innerHTML = (PLAN_ROT ? `<g transform="translate(${Math.round(vbH)} 0) rotate(90)">` : "<g>") + carpetSlot() + bld + walls.map((w, i) => `<line pointer-events="none" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="${wallMode && wallSel === i ? "#ef4444" : "#E3B64A"}" stroke-width="${wallMode ? 8 : 5}" stroke-linecap="round" opacity="${wallMode && wallSel === i ? 1 : .8}"/>`
+  if (planDrag || podDrag || wallMode || moveMode || planCk !== carpetKey) { planH = ""; planCk = carpetKey; }   // something was dragged: draw it fresh next time
+  const planNew = planDrag || podDrag ? "" : (PLAN_ROT ? `<g transform="translate(${Math.round(vbH)} 0) rotate(90)">` : "<g>") + carpetSlot() + bld + walls.map((w, i) => `<line pointer-events="none" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="${wallMode && wallSel === i ? "#ef4444" : "#E3B64A"}" stroke-width="${wallMode ? 8 : 5}" stroke-linecap="round" opacity="${wallMode && wallSel === i ? 1 : .8}"/>`
       + (wallMode ? `<line data-wall="${i}" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="transparent" stroke-width="28" stroke-linecap="round" style="cursor:pointer"/>` : "")
       + (wallMode && wallSel === i ? [[w.x1, w.y1, 0], [w.x2, w.y2, 1]].map(([x, y, k]) => `<circle data-wend="${i}|${k}" cx="${x}" cy="${y}" r="13" fill="#fff" stroke="#ef4444" stroke-width="4" style="cursor:grab"/>`).join("") : "")).join("")   // the grabbed wall's ends: drag one to shorten or lengthen it   // a wide invisible grab area over each wall
     + `<line id="wallPrev" x1="0" y1="0" x2="0" y2="0" stroke="#facc15" stroke-width="6" stroke-dasharray="10 6" stroke-linecap="round" pointer-events="none" visibility="hidden"/>`
@@ -584,8 +587,10 @@ function draw() {
     const gs = guestsAt(n).filter(g => !bySeat[g.s]); gs.forEach(g => { bySeat[g.s] = { guest: true }; });
     return planTable(n, tb, open || tn > 0, bySeat, dealer && dealer[0], players.length + gs.length + tn, brk, plan[n] || PLAN_DEFAULT[n]);
   }).join("") + Object.entries(pods).filter(([, p]) => p && p.kind && (p.room || "main") === (ROOM || "main")).map(([id, p]) => podSvg(id, p)).join("") + "</g>";
+  if (planNew && planNew !== planH) { planH = planNew; $("plan").innerHTML = planNew;
   requestAnimationFrame(placeCarpet);   // Floor Control (Park West): the carpet layer lines up with the walls
   putCarpet();   // the same carpet node goes back in (no reloading it on every redraw: that made it flicker)
+  }
   /* Waitlist (embed): zoom to just the tables and inside walls, so the plan fills its spot instead of sitting small in empty floor. */
   if (EMBED && !planDrag) {
     /* Crop to what you can see: hidden things (the wall-drawing guide line parked at 0,0, hidden outside walls) don't count. */
@@ -1043,10 +1048,12 @@ $("plan").addEventListener("click", e => { if (wallMode) e.stopImmediatePropagat
 /* Drag a seated player to another chair (this table or any open table) to move them. Dropped on a taken chair: asks, then
    swaps the two. Not while Edit table position is on. */
 let seatDrag = null;
+/* Chairs are small under a finger: the closest one within reach counts (px on the screen). */
+const chairNear = (x, y, sel, reach) => { let best = null, d = reach; $("plan").querySelectorAll(sel).forEach(el => { const r = el.getBoundingClientRect(), k = Math.hypot(r.left + r.width / 2 - x, r.top + r.height / 2 - y); if (k < d) { d = k; best = el; } }); return best; };
 const seatGhost = document.createElement("div"); seatGhost.style.cssText = "position:fixed;z-index:95;pointer-events:none;background:#E3B64A;color:#000;font:800 13px system-ui,sans-serif;padding:5px 10px;border-radius:999px;box-shadow:0 6px 16px rgba(0,0,0,.5);display:none";
 document.body.appendChild(seatGhost);
 $("plan").addEventListener("pointerdown", e => {
-  const ch = !moveMode && !wallMode && e.target.closest && e.target.closest("[data-pc]"); if (!ch) return;
+  const ch = !moveMode && !wallMode && ((e.target.closest && e.target.closest("[data-pc]")) || (e.pointerType === "touch" && chairNear(e.clientX, e.clientY, "[data-pc]", 13))); if (!ch) return;
   e.preventDefault(); e.stopImmediatePropagation();
   seatDrag = { c: ch.dataset.pc, from: ch.dataset.st, x0: e.clientX, y0: e.clientY, moved: false }; hoverTip.hidden = true;
 }, true);
@@ -1055,7 +1062,7 @@ addEventListener("pointermove", e => { const d = seatDrag; if (!d) return;
   d.moved = true; seatGhost.textContent = shortNm(d.c); seatGhost.style.display = "block"; seatGhost.style.left = e.clientX + 12 + "px"; seatGhost.style.top = e.clientY + 12 + "px"; });
 addEventListener("pointerup", e => { const d = seatDrag; if (!d) return; seatDrag = null; seatGhost.style.display = "none";
   if (!d.moved) return;
-  const tgt = document.elementFromPoint(e.clientX, e.clientY), ch = tgt && tgt.closest && tgt.closest("[data-st]"); if (!ch || ch.dataset.st === d.from) return;
+  const tgt = document.elementFromPoint(e.clientX, e.clientY), ch = (tgt && tgt.closest && tgt.closest("[data-st]")) || chairNear(e.clientX, e.clientY, "[data-st]", 30); if (!ch || ch.dataset.st === d.from) return;
   const [tn, ts] = ch.dataset.st.split("|").map(Number), [fn, fs] = d.from.split("|").map(Number);
   if (!(tables[tn] && tables[tn].open)) { alert(tLbl(tn) + " is closed. Open it first."); return; }
   const other = ch.dataset.pc, now = Date.now(), upd = {}, log = [];
@@ -1180,12 +1187,13 @@ document.body.style.visibility = "visible";   // show the page right away (don't
 onAuthStateChanged(getAuth(app), u => {
   /* No login for now (Player Tracker is open to anyone with the link while testing). */
   if (window.self === window.top) startSim(db);   // the always-running test casino (pt-sim.js); inside Floor Control the page around it already runs it
+  const drawSoon = soon(() => { if (seatDrag) { setTimeout(drawSoon, 300); return; } draw(); });   // updates that land together make one redraw, and never while a player is being dragged
   draw();
-  const on = (ref, set) => onSnapshot(ref, snap => { $("warn").style.display = "none"; set(snap.exists() ? snap.data() : {}); loaded.add(ref.path); draw(); },
+  const on = (ref, set) => onSnapshot(ref, snap => { $("warn").style.display = "none"; set(snap.exists() ? snap.data() : {}); loaded.add(ref.path); drawSoon(); },
     () => { loaded.add(ref.path); fail(); draw(); });   // a doc that can't load doesn't hold the page up
   on(REF, v => state = v); on(TBLREF, v => tables = v); on(CALLREF, v => calls = v); on(WAITREF, v => wait = v);
   on(GAMESREF, v => games = v); on(PLANREF, v => plan = v); on(PODREF, v => pods = v);
-  onSnapshot(doc(db, "playerTracker", "dealerSched"), s => { sched = s.exists() ? s.data() : {}; draw(); }, () => {});   // who's on, for the podiums
+  onSnapshot(doc(db, "playerTracker", "dealerSched"), s => { sched = s.exists() ? s.data() : {}; drawSoon(); }, () => {});   // who's on, for the podiums
   let lastAl = [], mmAl = {};   // must moves ("Move a player" pop-ups) show on the floor podium too, as MM
   onSnapshot(doc(db, "playerTracker", "mmalerts"), s => { mmAl = s.exists() ? s.data() : {}; podAlerts(lastAl); }, () => {});
   const podAlerts = list => { lastAl = list;
@@ -1199,25 +1207,25 @@ onAuthStateChanged(getAuth(app), u => {
     const fa = [...list.filter(a => a.kind !== "fill" && a.kind !== "cage").map(short), ...mm].sort((a, b) => b.at - a.at);
     const ra = [...list.filter(a => a.kind === "fill" || a.kind === "cage").map(short), ...Object.values(calls).filter(c => c && c.kind === "chips" && Date.now() - (c.at || 0) < 30 * 60000).map(c => ({ n: tLbl(c.t), k: "Chips", at: c.at || 0 }))].sort((a, b) => b.at - a.at);
     const sig = JSON.stringify([fa.slice(0, 3), ra.slice(0, 3), f, rr]);
-    if (sig !== window._podSig) { window._podSig = sig; floorAlertN = f; runnerAlertN = rr; floorAl = fa; runnerAl = ra; draw(); } };
+    if (sig !== window._podSig) { window._podSig = sig; floorAlertN = f; runnerAlertN = rr; floorAl = fa; runnerAl = ra; drawSoon(); } };
   watchAlerts({ db, doc, onSnapshot, nameOf, cb: podAlerts });
   on(LISTREF, v => { list = v; buildTables(); fixBaccarat(); if (selT && !TABLES[selT]) selT = 0; });
   on(PGREF, setPg);
   on(BLDREF, v => { try { building = v.sketch ? JSON.parse(v.sketch) : null; } catch (e) { building = null; } });
   on(ROOMSREF, v => { rooms = v || {}; drawRooms(); });
-  watchLabels(doc(db, "playerTracker", "tablelist"), onSnapshot, draw);   // table labels
+  watchLabels(doc(db, "playerTracker", "tablelist"), onSnapshot, drawSoon);   // table labels
   onSnapshot(FSETREF, snap => { fset = snap.exists() ? snap.data() : {}; drawMax(); }, () => {});
   onSnapshot(WALLREF, snap => { walls = ((snap.exists() && snap.data().lines) || []).filter(w => w && isFinite(w.x1)); if (!wallDraw) draw(); }, () => {});
-  onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
-  onSnapshot(doc(db, "playerTracker", "tournaments"), snap => { tourSeats = snap.exists() ? snap.data() : {}; draw(); }, () => {});   // tournament seating
-  onSnapshot(doc(db, "playerTracker", "tclock"), snap => { const v = (snap.exists() && snap.data().shortT) || {}; shortTs = new Set(Object.values(v).filter(Boolean).map(Number)); draw(); }, () => {});
-  onSnapshot(doc(db, "playerTracker", "guests"), snap => { guests = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+  onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
+  onSnapshot(doc(db, "playerTracker", "tournaments"), snap => { tourSeats = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});   // tournament seating
+  onSnapshot(doc(db, "playerTracker", "tclock"), snap => { const v = (snap.exists() && snap.data().shortT) || {}; shortTs = new Set(Object.values(v).filter(Boolean).map(Number)); drawSoon(); }, () => {});
+  onSnapshot(doc(db, "playerTracker", "guests"), snap => { guests = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
   onSnapshot(SNAPREF, snap => { const v = snap.exists() ? snap.data() : {}; for (const k of Object.keys(closeSnap)) delete closeSnap[k];   // who was at each closed table (40 minutes)
-    for (const [k, x] of Object.entries(v)) if (x && Date.now() - x.at < 40 * 60000) closeSnap[k] = x; draw(); }, () => {});
-  onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
-  onSnapshot(PROMREF, snap => { promos = snap.exists() ? snap.data() : {}; promosLoaded = true; draw(); }, () => {});
-  onSnapshot(AVAILREF, snap => { avail = snap.exists() ? snap.data() : {}; draw(); }, () => {});
-  onSnapshot(GIVEREF, snap => { given = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+    for (const [k, x] of Object.entries(v)) if (x && Date.now() - x.at < 40 * 60000) closeSnap[k] = x; drawSoon(); }, () => {});
+  onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
+  onSnapshot(PROMREF, snap => { promos = snap.exists() ? snap.data() : {}; promosLoaded = true; drawSoon(); }, () => {});
+  onSnapshot(AVAILREF, snap => { avail = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
+  onSnapshot(GIVEREF, snap => { given = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
   setInterval(draw, 30000);   // keep the times ticking
 });
 </script>

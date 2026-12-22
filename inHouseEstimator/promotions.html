@@ -83,15 +83,16 @@ input,select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);bo
       <h2>Promotions</h2>
       <div id="pList"></div>
       <div class="f" style="margin-top:10px;border-top:1px solid rgba(255,255,255,.12);padding-top:10px">
-        <div class="lbl">New promotion</div>
+        <div class="lbl" id="nTtl">New promotion</div>
         <input id="nName" placeholder="Name, e.g. $50 Free Play">
         <div class="r"><select id="nType"><option value="freeplay">Free play</option><option value="food">Food comp</option><option value="hourly">Hourly money</option><option value="other">Other</option></select>
           <input id="nAmt" inputmode="decimal" placeholder="Amount $"></div>
         <div class="r" style="gap:6px;flex-wrap:wrap"><label class="hint" style="display:grid;gap:2px">Starts<input id="nStart" type="date"></label><label class="hint" style="display:grid;gap:2px">Ends<input id="nEnd" type="date"></label>
           <label class="hint" style="display:grid;gap:2px">Drawing (if any)<input id="nDraw" type="datetime-local"></label></div>   <!-- these go on the Casino Calendar -->
         <div id="nGamesBox" hidden><div class="lbl" style="margin-bottom:4px">Counts on these games</div><div class="chk" id="nGames"></div></div>
-        <div class="hint" id="nHint"></div>
-        <button class="btn" id="nAdd">+ Add promotion</button>
+        <input id="nDesc" placeholder="How it works (optional), e.g. Play 3 hours, get $25" maxlength="300">
+        <div class="hint" id="nHint" style="color:#fdba74"></div>
+        <div class="r"><button class="btn" id="nAdd">+ Add promotion</button><button class="btn ghost" id="nCancel" hidden>Cancel</button></div>
         <button class="btn ghost sm" id="exAdd" style="align-self:flex-start">+ Add example promotions</button>
         <div class="r" style="gap:6px"><button class="btn ghost sm" data-quick="fp">$50 Free Play</button><button class="btn ghost sm" data-quick="food">Food comp</button><button class="btn ghost sm" data-quick="hr">$1 an hour (poker)</button></div>
       </div>
@@ -124,7 +125,8 @@ import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { ROSTER, CASINO, casinoDoc, tLbl, setLabels } from "./pt-people.js";
 import { TABLE_GAMES } from "./pg-menu.js";
-import { autoPayHourly } from "./promo-auto.js";   // hourly money pays itself (also runs on the Floor page)
+import { soon, toast, setH } from "./pt-soon.js";
+import { autoPayHourly, promoWhen } from "./promo-auto.js";   // hourly money pays itself (also runs on the Floor page)
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 const app = initializeApp({
   apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg",
@@ -175,13 +177,13 @@ function drawReady() {
   const rows = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && by[c])
     .sort((a, b) => (a[1].table || 1) - (b[1].table || 1) || (a[1].seat || 0) - (b[1].seat || 0));
   const waiting = Object.keys(by).length;
-  $("readyList").innerHTML = rows.length ? rows.map(([c, p]) => `<div class="lit"><div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap">
+  setH($("readyList"), rows.length ? rows.map(([c, p]) => `<div class="lit"><div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap">
       <b><a href="./player-tracker.html?profile=${encodeURIComponent(c)}" style="color:inherit">${esc(nameOf(c))}</a></b>
       <span class="hint">${esc(tLbl(p.table || 1))}${p.seat ? " &middot; Seat " + p.seat : ""}${p.breakAt ? " &middot; on break" : ""}</span></div>
       <div>${by[c].sort((x, y) => x[1].at - y[1].at).map(([id, a]) => { const v = promos[a.promo];
         const amt = v.type === "hourly" ? hourlyAmt(c, v) : +v.amount || 0;
         return `<span class="pc ${isMatch(v) ? "match" : esc(v.type)}">${esc(v.name)}${amt ? " &middot; " + money(amt) : ""}<button data-use="${esc(id)}">Use</button></span>`; }).join("")}</div></div>`).join("")
-    : `<div class="empty">No logged-in players have a promo waiting.</div>`;
+    : `<div class="empty">No logged-in players have a promo waiting.</div>`);
   $("readyMsg").textContent = waiting ? waiting + " player" + (waiting === 1 ? "" : "s") + " have a promo waiting (" + rows.length + " logged in now)." : "";
 }
 function drawSignups() {
@@ -194,6 +196,10 @@ function drawSignups() {
       <span class="hint"> &middot; signed up ${new Date(madeAt(c)).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span></div>
       <button class="btn sm ok" data-su="${esc(c)}">Give $25 Free Play</button><button class="btn ghost sm" data-suskip="${esc(c)}">Skip</button></div>`).join("");
 }
+/* "Dec 24 to Jan 2" and a tag when it hasn't started or is over. */
+const dShort = d => new Date(d + "T12:00").toLocaleDateString([], { month: "short", day: "numeric" });
+const datesOf = v => { const w = promoWhen(v), t = v.start && v.end ? dShort(v.start) + " to " + dShort(v.end) : v.start ? "from " + dShort(v.start) : v.end ? "until " + dShort(v.end) : "";
+  return (t ? ` &middot; ${t}` : "") + (w === "on" ? "" : ` &middot; <b style="color:${w === "soon" ? "#7dd3fc" : "#f87171"}">${w === "soon" ? "Not started" : "Ended"}</b>`); };
 function draw() {
   autoPayHourly({ state, promos, given, gameOf: tableGame, isPlayer, nameOf, setDoc, GIVEREF, fail });
   drawSignups();
@@ -201,14 +207,14 @@ function draw() {
   const P = Object.entries(promos).filter(([, v]) => v && v.name).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
   drawReady();
   /* Hourly promos get a $ per hour box right on the row; don't redraw the list while it's being typed in. */
-  if (!$("pList").contains(document.activeElement)) $("pList").innerHTML = P.length ? P.map(([id, v]) => `<div class="row"><div class="nm"><b>${esc(v.name)}</b>
-      <span>${v.type === "hourly" ? (v.games && v.games.length ? v.games.map(esc).join(", ") : "pick games") : v.amount ? money(+v.amount) : ""}</span>${v.desc ? `<span style="color:rgba(255,255,255,.55)">${esc(v.desc)}</span>` : ""}</div>
+  if (!($("pList").contains(document.activeElement) && document.activeElement.matches("input"))) setH($("pList"), P.length ? P.map(([id, v]) => `<div class="row"><div class="nm"><b>${esc(v.name)}</b>
+      <span>${v.type === "hourly" ? (v.games && v.games.length ? v.games.map(esc).join(", ") : "pick games") : v.amount ? money(+v.amount) : ""}${datesOf(v)}</span>${v.desc ? `<span style="color:rgba(255,255,255,.55)">${esc(v.desc)}</span>` : ""}</div>
       ${v.type === "hourly" ? `<label class="amt" style="display:flex;align-items:center;gap:4px">$<input data-rate="${esc(id)}" inputmode="numeric" value="${+v.amount || 0}" style="width:64px;padding:6px 8px" title="Dollars per hour">/hr</label>` : ""}
-      <span class="tag ${esc(v.type)}">${TYPE[v.type] || "Other"}</span><button class="x" data-pdel="${esc(id)}" title="Delete">&times;</button></div>`).join("")
-    : `<div class="empty">No promotions yet. Add one below.</div>`;
+      <span class="tag ${esc(v.type)}">${TYPE[v.type] || "Other"}</span><button class="btn ghost sm" data-pedit="${esc(id)}">Edit</button><button class="x" data-pdel="${esc(id)}" title="Delete">&times;</button></div>`).join("")
+    : `<div class="empty">No promotions yet. Add one below.</div>`);
   /* Give: promotion picker */
   const cur = $("gPromo").value;
-  $("gPromo").innerHTML = `<option value="">Pick a promotion</option>` + P.map(([id, v]) => `<option value="${esc(id)}"${id === cur ? " selected" : ""}>${esc(v.name)}</option>`).join("");
+  if (setH($("gPromo"), `<option value="">Pick a promotion</option>` + P.filter(([, v]) => promoWhen(v) === "on").map(([id, v]) => `<option value="${esc(id)}">${esc(v.name)}</option>`).join(""))) $("gPromo").value = cur;   // only the ones running now
   const pl = [...new Set(Object.keys({ ...ROSTER, ...roster }).map(nameOf))].sort();
   if ($("gPlayers").childElementCount !== pl.length) $("gPlayers").innerHTML = pl.map(n => `<option value="${esc(n)}">`).join("");
   /* New: games checkboxes (keep what's ticked) */
@@ -292,20 +298,37 @@ $("exAdd").onclick = () => {
     const id = "p" + Date.now() + "e" + i; patch[id] = promos[id] = { name, type, amount, games, desc, ex: true, at: Date.now() + i }; });
   setDoc(PROMREF, patch, { merge: true }).catch(fail); draw();
 };
+/* Edit: the promotion goes back in the form; Save changes keeps who already got it. */
+let editId = "";
+const formDone = () => { editId = ""; ["nName", "nAmt", "nDesc", "nStart", "nEnd", "nDraw"].forEach(k => { $(k).value = ""; }); $("nGames").querySelectorAll("input").forEach(i => i.checked = false);
+  $("nHint").textContent = ""; $("nTtl").textContent = "New promotion"; $("nAdd").textContent = "+ Add promotion"; $("nCancel").hidden = true; };
+const editPromo = id => { const v = promos[id]; if (!v) return; formDone(); editId = id; $("nName").value = v.name; $("nType").value = TYPE[v.type] ? v.type : "other"; $("nAmt").value = v.amount || ""; $("nDesc").value = v.desc || "";
+  $("nStart").value = v.start || ""; $("nEnd").value = v.end || ""; $("nDraw").value = v.drawing || ""; showGames(); $("nGames").querySelectorAll("input").forEach(i => i.checked = (v.games || []).includes(i.value));
+  $("nTtl").textContent = "Edit: " + v.name; $("nAdd").textContent = "Save changes"; $("nCancel").hidden = false; $("nName").scrollIntoView({ block: "center" }); $("nName").focus(); };
+$("nCancel").onclick = formDone;
 const addPromo = (name, type, amount, games) => {
   const id = "p" + Date.now(); promos[id] = { name, type, amount: amount || 0, games: games || [], at: Date.now() };
+  if ($("nDesc").value.trim()) promos[id].desc = $("nDesc").value.trim();
   const st = ($("nStart") || {}).value, en = ($("nEnd") || {}).value, dr = ($("nDraw") || {}).value;   // dates for the Casino Calendar
   if (st) promos[id].start = st; if (en) promos[id].end = en; if (dr) promos[id].drawing = dr;
   ["nStart", "nEnd", "nDraw"].forEach(k => { if ($(k)) $(k).value = ""; });
   setDoc(PROMREF, { [id]: promos[id] }, { merge: true }).catch(fail); draw();
+  toast(name + (promoWhen(promos[id]) === "on" ? " is on now" : promoWhen(promos[id]) === "soon" ? " starts " + dShort(promos[id].start) : " added"), { ms: 4000 });
 };
 $("nAdd").onclick = () => {
   const name = $("nName").value.trim(), type = $("nType").value, amount = parseFloat($("nAmt").value.replace(/[$,]/g, "")) || 0;
   const games = [...$("nGames").querySelectorAll("input:checked")].map(i => i.value);
   if (!name) { $("nName").focus(); return; }
   if (type === "hourly" && (!amount || !games.length)) { $("nHint").textContent = "Hourly money needs an amount per hour and at least one game."; return; }
+  const st = $("nStart").value, en = $("nEnd").value;
+  if (st && en && en < st) { $("nHint").textContent = "The end date is before the start date."; return; }
+  if (!editId && Object.values(promos).some(v => v && (v.name || "").toLowerCase() === name.toLowerCase())) { $("nHint").textContent = "There's already a promotion called that. Tap Edit on it, or use another name."; return; }
+  if (editId && promos[editId]) {   // changes to one that's already there: blank dates and words come off it
+    const v = { name, type, amount: type === "hourly" ? Math.floor(amount) : amount, games: type === "hourly" ? games : promos[editId].games || [] }, opt = { desc: $("nDesc").value.trim(), start: st, end: en, drawing: $("nDraw").value };
+    const was = { ...promos[editId] }; for (const k in opt) { if (opt[k]) { v[k] = opt[k]; was[k] = opt[k]; } else { v[k] = deleteField(); delete was[k]; } }
+    promos[editId] = { ...was, name, type, amount: v.amount, games: v.games }; setDoc(PROMREF, { [editId]: v }, { merge: true }).catch(fail); formDone(); draw(); toast(name + " saved", { ms: 3000 }); return; }
   $("nHint").textContent = ""; addPromo(name, type, type === "hourly" ? Math.floor(amount) : amount, type === "hourly" ? games : []);   // hourly: whole dollars an hour
-  $("nName").value = $("nAmt").value = ""; $("nGames").querySelectorAll("input").forEach(i => i.checked = false);
+  formDone();
 };
 document.addEventListener("click", e => {
   const q = e.target.closest("[data-quick]");
@@ -314,9 +337,10 @@ document.addEventListener("click", e => {
     if (k === "food") addPromo("Food comp", "food", 0);
     if (k === "hr") addPromo("$1 an hour", "hourly", 1, ["Poker"]);
     return; }
+  const pe = e.target.closest("[data-pedit]"); if (pe) { editPromo(pe.dataset.pedit); return; }
   const pd = e.target.closest("[data-pdel]");
   if (pd) { const v = promos[pd.dataset.pdel]; if (!confirm("Delete the promotion \"" + (v && v.name) + "\"? Ones already given stay in the Given list.")) return;
-    delete promos[pd.dataset.pdel]; setDoc(PROMREF, { [pd.dataset.pdel]: deleteField() }, { merge: true }).catch(fail); draw(); return; }
+    if (editId === pd.dataset.pdel) formDone(); delete promos[pd.dataset.pdel]; setDoc(PROMREF, { [pd.dataset.pdel]: deleteField() }, { merge: true }).catch(fail); draw(); return; }
   const gd = e.target.closest("[data-gdel]");
   if (gd) { const v = given[gd.dataset.gdel]; if (!confirm("Undo " + (v && v.promoName) + " for " + (v && v.name) + "?")) return;
     delete given[gd.dataset.gdel]; setDoc(GIVEREF, { [gd.dataset.gdel]: deleteField() }, { merge: true }).catch(fail); draw(); return; }
@@ -360,7 +384,7 @@ $("gGive").onclick = () => {
   if (!pid) { $("gMsg").textContent = "Pick a promotion."; return; }
   const card = Object.keys({ ...ROSTER, ...roster }).find(c => nameOf(c).toLowerCase() === name.toLowerCase()) || "";
   give(card, card ? nameOf(card) : name, pid, parseFloat($("gAmt").value.replace(/[$,]/g, "")) || 0, $("gNote").value.trim());
-  $("gMsg").textContent = "Gave " + promos[pid].name + " to " + (card ? nameOf(card) : name) + (card ? "." : " (not a saved player).");
+  toast(promos[pid].name + " given to " + (card ? nameOf(card) : name), { ms: 4000 }); $("gMsg").textContent = "Gave " + promos[pid].name + " to " + (card ? nameOf(card) : name) + (card ? "." : " (not a saved player).");
   $("gName").value = $("gNote").value = $("gAmt").value = ""; $("gPromo").value = "";
 };
 
@@ -450,7 +474,8 @@ onAuthStateChanged(getAuth(app), u => {
   /* No login for now (Player Tracker is open to anyone with the link while testing). */
   document.body.style.visibility = "visible";
   draw(); showGames();
-  const on = (ref, set) => onSnapshot(ref, snap => { $("warn").style.display = "none"; set(snap.exists() ? snap.data() : {}); draw(); }, fail);
+  const drawSoon = soon(draw);   // updates that land together make one redraw
+  const on = (ref, set) => onSnapshot(ref, snap => { $("warn").style.display = "none"; set(snap.exists() ? snap.data() : {}); drawSoon(); }, fail);
   on(REF, v => state = v); on(LISTREF, v => { tlist = v; setLabels(v); }); on(PROMREF, v => promos = v); on(GIVEREF, v => given = v); on(AVAILREF, v => avail = v); onSnapshot(BBREF, snap => bbFill(snap.exists() ? snap.data() : {}), () => {});
   onSnapshot(JPREF, snap => { jackpots = snap.exists() ? snap.data() : {}; drawJp(); }, () => {}); drawJp();
   /* First time: once players, promos and the waiting list have loaded, put random promos on the players. */
@@ -472,8 +497,8 @@ onAuthStateChanged(getAuth(app), u => {
         if (Object.keys(add).length) promos[id] = patch[id] = { ...have[id], ...add }; return; }
       promos[id] = patch[id] = { ...v, at: t0 + i }; });
     if (Object.keys(patch).length) { setDoc(PROMREF, patch, { merge: true }).catch(fail); draw(); } }, () => {}); }
-  onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
-  onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+  onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
+  onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
   setInterval(draw, 60000);   // keep hourly money ticking
 });
 </script>

@@ -8,6 +8,11 @@ export const liveMs = p => (p.totalMs || 0) + (p.status === "seated" && p.since 
 const dayKey = () => { const d = new Date(); return "" + d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0"); };
 const lastWrite = {};
 
+/* Is a promotion running today? "soon" before its start date, "ended" after its end date (the end date itself still counts),
+   "on" otherwise. No dates: always on. */
+export function promoWhen(v) { const k = dayKey(), n = d => String(d || "").replace(/-/g, "");
+  return v && v.start && n(v.start) > k ? "soon" : v && v.end && n(v.end) < k ? "ended" : "on"; }
+
 /* Hourly money earned today by player c on promo v (0 if their table isn't running one of its games). */
 export function hourlyAmt(p, v, gameOf) {
   if (!p || !(v.games || []).includes(gameOf(p.table || 1))) return 0;
@@ -18,7 +23,7 @@ export function hourlyAmt(p, v, gameOf) {
 export function autoPayHourly({ state, promos, given, gameOf, isPlayer, nameOf, setDoc, GIVEREF, fail }) {
   const day = dayKey(), patch = {};
   for (const [pid, v] of Object.entries(promos || {})) {
-    if (!v || v.type !== "hourly") continue;
+    if (!v || v.type !== "hourly" || promoWhen(v) !== "on") continue;   // only pays while it's running
     for (const [c, p] of Object.entries(state || {})) {
       if (!p || !isPlayer(c) || gameOf(p.table || 1) !== "Poker") continue;   // hourly money is poker only
       const amt = hourlyAmt(p, v, gameOf);

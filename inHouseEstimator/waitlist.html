@@ -130,6 +130,7 @@ body.seam .fw.wdg,body.seam .fw .wdg,body.seam .fw.board{border-radius:6px;borde
 .ppGrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .ppSec{border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
 .ppSec h4{margin:0;color:var(--gold);font-size:15px;display:flex;align-items:center;gap:8px}.ppSec h4 span{margin-left:auto;color:#fff;font-size:15px}
+.pnm{background:none;border:0;padding:4px 0;margin:-4px 0;color:inherit;font:inherit;text-align:left;cursor:pointer}.pnm:hover{text-decoration:underline}   /* tap a name: the player pop-up */
 .ppBtns{display:flex;gap:6px;flex-wrap:wrap}
 .ppLog{font-size:12px;color:rgba(255,255,255,.65);max-height:90px;overflow:auto}
 .ppSug{background:rgba(227,182,74,.12);border:1px solid var(--gold);border-radius:10px;padding:6px 10px;font-size:14px}
@@ -330,6 +331,7 @@ html.phone body{padding-left:max(56px,env(safe-area-inset-left));padding-right:m
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, deleteField, arrayUnion, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { soon, toast, setH } from "./pt-soon.js";
 import { ROSTER, TEST_ALIAS, TEST_PHONES, DEALERS, CASINO, casinoDoc, withCasino, liveLists, openGameNames, expired, CALL_MS, clockStart } from "./pt-people.js";   // 200 test players, 10 test dealers
 import { startSim } from "./pt-sim.js";
 import { watchNums, keyOfNum } from "./pt-nums.js";   // casino numbers (1001...) next to the universal number
@@ -408,7 +410,11 @@ const byGame = (a, b) => {
 const fn = n => `<i class="fn" data-full="${esc(n)}">${esc(n)}</i>`;
 const shortNm = n => { const p = String(n).trim().split(/\s+/); return p.length > 1 ? p[0] + " " + p[p.length - 1][0].toUpperCase() + "." : n; };
 function fitNames() {
-  document.querySelectorAll(".fn").forEach(f => { const b = f.closest("b"); f.textContent = f.dataset.full; if (b && b.scrollWidth > b.clientWidth + 1) f.textContent = shortNm(f.dataset.full); });
+  /* Measured together (all the reading, then all the writing), and only names that are new or whose line changed size. */
+  const L = [...document.querySelectorAll(".fn")].map(f => ({ f, b: f.closest("b") })).filter(x => x.b); L.forEach(x => { x.w = x.b.clientWidth; });
+  const N = L.filter(x => x.f._w !== x.w || x.f._n !== x.f.dataset.full); if (!N.length) return;
+  N.forEach(x => { x.f.textContent = x.f._n = x.f.dataset.full; }); N.forEach(x => { x.over = x.b.scrollWidth > x.b.clientWidth + 1; x.f._w = x.w; });
+  N.forEach(x => { if (x.over) x.f.textContent = shortNm(x.f._n); });
 }
 addEventListener("resize", () => fitNames());
 /* Must move lists: each open must-move table, the people sitting there in the order they sat down (first in = first to
@@ -456,14 +462,13 @@ function draw() {
   /* + Add to wait list: every list as a bubble (tap one or more), and every player's name for the pop-up. */
   const all = liveLists(games, wait, tables, tlist);
   for (const g of [...wSel]) if (!all.some(L => L.gid === g)) wSel.delete(g);
-  $("wGames").innerHTML = all.length ? [...all].sort(byGame).map(L => `<button class="bub${L.open ? " live" : ""}${wSel.has(L.gid) ? " on" : ""}" data-wg="${esc(L.gid)}" type="button"><span>${esc(L.name)}</span><i data-wgx="${esc(L.gid)}" title="Remove this game">&times;</i></button>`).join("")
-    : `<span class="hint">No games yet. Open a poker table on the Floor page.</span>`;
-  const pl = [...new Set([...Object.keys(ROSTER), ...Object.keys(roster)].map(nameOf))].sort();
-  if (pl.length !== plCount) { plCount = pl.length; $("wPlayers").innerHTML = pl.map(n => `<option value="${esc(n)}">`).join(""); }
+  setH($("wGames"), all.length ? [...all].sort(byGame).map(L => `<button class="bub${L.open ? " live" : ""}${wSel.has(L.gid) ? " on" : ""}" data-wg="${esc(L.gid)}" type="button"><span>${esc(L.name)}</span><i data-wgx="${esc(L.gid)}" title="Remove this game">&times;</i></button>`).join("")
+    : `<span class="hint">No games yet. Open a poker table on the Floor page.</span>`);
+  if (plFor[0] !== roster || plFor[1] !== profiles) { plFor = [roster, profiles]; const pl = [...new Set([...Object.keys(ROSTER), ...Object.keys(roster)].map(nameOf))].sort(); $("wPlayers").innerHTML = pl.map(n => `<option value="${esc(n)}">`).join(""); }
   /* Favorites strip: poker favorites show the stakes running now; table games are live when a table running them is open. */
   const openT = Object.keys({ ...BASE_GAME, ...tlist }).filter(n => tables[n] && tables[n].open && !(tlist[n] && tlist[n].deleted)).map(n => tlist[n] || {});
   const favChip = (name, liveStakes, live) => `<button class="fav${live ? " live" : ""}" data-favopen>${esc(name)}${liveStakes.length ? " &middot; " + liveStakes.map(esc).join(", ") : ""}</button>`;
-  $("favs").innerHTML = [
+  setH($("favs"), [
     /* Each stake is its own bubble ("1/2 No-Limit Hold'em", "2/3 No-Limit Hold'em"): stakes with a list or running at an open table.
        Green when a table is running it. A favorite with none of those shows as just the game name. */
     ...pgAll().filter(id => pg.fav[id]).flatMap(id => {
@@ -472,7 +477,7 @@ function draw() {
       return st.length ? st.map(s => favChip(s + " " + nm, [], run.includes(s))) : [favChip(nm, [], openT.some(t => t.variant === nm))];
     }),
     ...Object.entries(TABLE_GAMES).filter(([id]) => pg.fav[id]).map(([, nm]) => favChip(nm, [], Object.keys({ ...BASE_GAME, ...tlist }).some(n => tables[n] && tables[n].open && !(tlist[n] && tlist[n].deleted) && ((tlist[n] && tlist[n].game) || BASE_GAME[n]) === nm)))
-  ].join("");
+  ].join(""));
   pgMenu.draw(); drawDealers(); drawPromos();
   /* The game lists on the board: update the ones there, add new ones, take away ones that are gone. */
   const board = $("board"), keep = new Set(["form", "floor", ...items.map(it => it.id)]);
@@ -543,7 +548,7 @@ const pgMenu = mountPgMenu($("pgBox"), { PGREF, GAMESREF, games: () => games, li
 document.addEventListener("click", e => { if (e.target.closest("[data-favopen]") && $("pgBox").hidden) pgMenu.toggle(); });
 /* + Add to wait list: a name and which game's list. */
 const wSel = new Set();   // games picked for + Add to wait list
-let plCount = 0, wCall = false;
+let plFor = [], wCall = false;
 $("wGames").addEventListener("click", e => {
   const x = e.target.closest("[data-wgx]");
   if (x) { e.stopPropagation(); removeGame(x.dataset.wgx); return; }
@@ -979,28 +984,40 @@ function drawPromos() {
     .sort((a, b) => !!b.near - !!a.near || (a.near && b.near ? a.near.left - b.near.left : 0) || !!b.items.length - !!a.items.length || b.last - a.last || a.name.localeCompare(b.name));
   /* One player: name (tap for their profile) on the left; pills on the right: hourly money (whole dollars), other promos, unused free play. */
   const pill = v => v.auto ? `<span class="pp hr" title="${esc(v.promoName)}">&#9201; $${Math.floor(+v.amount || 0)}</span>` : `<span class="pp">${esc(v.promoName)}${v.amount ? " " + money(+v.amount) : ""}</span>`;
-  const rowH = p => `<div class="prow"><div class="pn">${p.card ? `<a href="./player-tracker.html?profile=${encodeURIComponent(p.card)}">${esc(p.name)}</a>` : esc(p.name)}${p.near ? `<span class="pp near">${money(p.near.left)} to $${p.near.m}</span>` : ""}</div>
+  const rowH = p => `<div class="prow"><div class="pn">${p.card ? `<button type="button" class="pnm" data-plin="${esc(p.card)}">${esc(p.name)}</button>` : esc(p.name)}${p.near ? `<span class="pp near">${money(p.near.left)} to $${p.near.m}</span>` : ""}</div>
       <div class="pt">${fpOf(p.card).map(a => `<span class="pp fp">Free play${a.amt ? " " + money(a.amt) : ""} unused</span>`).join("")}${p.items.sort((a, b) => a.at - b.at).map(pill).join("")}</div></div>`;
   /* By table: tap a table to see its players. A green $ bubble = someone at that table has free play waiting they haven't used. */
   const byT = {}; P.forEach(p => { const t = (state[p.card] || {}).table || 1; (byT[t] = byT[t] || []).push(p); });
   const tn = Object.keys(byT).sort((a, b) => a - b);
-  $("prList").innerHTML = P.length ? tn.map(t => { const L = byT[t], fp = L.filter(p => fpOf(p.card).length).length, gm = ((tlist || {})[t] || {}).variant ? ((tlist[t].stakes ? tlist[t].stakes + " " : "") + tlist[t].variant) : ((tlist || {})[t] || {}).game || BASE_GAME[t] || "";
+  let H = P.length ? tn.map(t => { const L = byT[t], fp = L.filter(p => fpOf(p.card).length).length, gm = ((tlist || {})[t] || {}).variant ? ((tlist[t].stakes ? tlist[t].stakes + " " : "") + tlist[t].variant) : ((tlist || {})[t] || {}).game || BASE_GAME[t] || "";
       return `<details class="ptbl" data-t="${t}"${prOpen.has(String(t)) || q ? " open" : ""}><summary><span class="ptN">${esc(tLbl(t))}</span><span class="ptG">${esc(gm)}</span><span class="ptC">${L.length} ${L.length === 1 ? "player" : "players"}</span>${fp ? `<span class="fpBub" title="${fp} ${fp === 1 ? "player has" : "players have"} free play they haven't used: tap to see">$ ${fp}</span>` : ""}</summary>${L.map(rowH).join("")}</details>`; }).join("")
     : q ? "" : `<div class="empty">No active players.</div>`;   // searching: all players show below, so no "no active player" line
   /* Searching looks through all players, not just active ones: players who aren't logged in (by name or phone) get a Log player in button. */
   if (q.length >= 1) {
     const dq = q.replace(/\D/g, ""), seen = new Set(Object.keys(state).filter(c => state[c] && (state[c].status === "seated" || state[c].status === "break")));
     const phoneOf = c => String((profiles[c] && profiles[c].phone) || TEST_PHONES[c] || "").replace(/\D/g, "");
-    const out = [...new Set([...Object.keys(ROSTER), ...Object.keys(roster)])].filter(c => !seen.has(c) && isPlayer(c)
-      && (nameOf(c).toLowerCase().includes(q) || String(c).toLowerCase().includes(q) || (dq.length >= 3 && phoneOf(c).includes(dq)))).sort((a, b) => nameOf(a).localeCompare(nameOf(b))).slice(0, 30);
+    const out = pIndex().filter(x => !seen.has(x.c) && (x.n.includes(q) || x.id.includes(q) || (dq.length >= 3 && x.ph.includes(dq)))).slice(0, 30).map(x => x.c);
     const fmt = d => d.length === 10 ? "(" + d.slice(0, 3) + ") " + d.slice(3, 6) + "-" + d.slice(6) : d;
-    if (!out.length && !P.length) $("prList").innerHTML = `<div class="empty">No player by that name or phone.</div>`;
-    if (out.length) $("prList").innerHTML += `<div class="wlbl" style="margin-top:8px">Not logged in</div>` + out.map(c => `<div class="prow"><div class="pn">${esc(nameOf(c))} <span class="hint">#${esc(c)} ${esc(fmt(phoneOf(c)))}</span></div>
+    if (!out.length && !P.length) H = `<div class="empty">No player by that name or phone.</div>`;
+    if (out.length) H += `<div class="wlbl" style="margin-top:8px">Not logged in</div>` + out.map(c => `<div class="prow"><div class="pn">${esc(nameOf(c))} <span class="hint">#${esc(c)} ${esc(fmt(phoneOf(c)))}</span></div>
       <div class="pt"><button class="btn sm" type="button" data-plin="${esc(c)}">Log player in</button></div></div>`).join("");
   }
+  setH($("prList"), H);   // only when something changed, so a list isn't swapped out under a finger
+}
+/* Every player once, A to Z, ready to search (made again only when a player is added or changed): typing stays quick. */
+let pIdx = null, pIdxFor = [];
+function pIndex() {
+  if (!pIdx || pIdxFor[0] !== roster || pIdxFor[1] !== profiles) { pIdxFor = [roster, profiles]; const az = new Intl.Collator().compare;
+    pIdx = [...new Set([...Object.keys(ROSTER), ...Object.keys(roster)])].filter(isPlayer).map(c => { const nm = nameOf(c); return { c, nm, n: nm.toLowerCase(), id: String(c).toLowerCase(), al: String((roster[c] && roster[c].alias) || TEST_ALIAS[c] || "").toLowerCase(),
+      ph: String((profiles[c] && profiles[c].phone) || TEST_PHONES[c] || "").replace(/\D/g, "") }; }).sort((a, b) => az(a.nm, b.nm)); }
+  return pIdx;
 }
 /* Log player in (from the floor): pick an open table, then a seat. Taken seats are grayed out; picking one asks first (override). */
 let plinFor = null;
+/* A player put in a seat by the floor. Already playing somewhere: it's a move, and their time keeps running (it used to
+   start over). Coming in, or back from a break: the clock starts now. */
+const seatRec = (c, n, s) => { const p = state[c] || {}, on = p.status === "seated";
+  return { ...p, status: "seated", seat: +s, table: +n, since: on && !p.breakAt && p.since ? p.since : clockStart(tables, +n), sessionMs: on ? p.sessionMs || 0 : 0, waitAt: null, breakAt: null, page: null, sim: null }; };
 /* A player picked from the search: Table games (the open table games: tap one, then pick the seat) or Wait list
    (the wait list window with their name filled in: pick the poker lists). */
 let plinStep = "login", plinT0 = "", plinNew = "";   // plinNew: a typed name that isn't a saved player yet (they get a player file when logged in)
@@ -1018,7 +1035,7 @@ function drawPlin() {
   if (plinStep === "choose") { B.innerHTML = head(esc(pName())) + `<div style="display:flex;gap:8px"><button class="btn sm ok" type="button" data-pstep="tg" style="flex:1">Table games</button><button class="btn sm" type="button" data-pstep="poker" style="flex:1">Wait list</button></div>`; B.hidden = false; return; }
   if (plinStep === "wait") { B.innerHTML = head("Wait list: " + esc(pName())) + `<div style="display:flex;gap:8px"><button class="btn sm" type="button" data-pstep="poker" style="flex:1">Poker</button><button class="btn sm" type="button" data-pstep="tg" style="flex:1">Table games</button></div>`; B.hidden = false; return; }
   if (plinStep === "tg" || plinStep === "all") { const TG = allTables().filter(n => tables[n] && tables[n].open && (plinStep === "all" || !isPokerT(n)));   // "all": every open table, poker too (player pop-up)
-    B.innerHTML = head((plinStep === "all" ? "Seat: " : "Table games: ") + esc(pName())) + (TG.length ? `<div style="display:grid;gap:6px">${TG.map(n => { const open = seatsOf(n).filter(st => !whoAt(n, st)).length;
+    B.innerHTML = head((plinStep === "all" ? ((state[plinFor] || {}).status === "seated" && !plinNew ? "Move: " : "Seat: ") : "Table games: ") + esc(pName())) + (TG.length ? `<div style="display:grid;gap:6px">${TG.map(n => { const open = seatsOf(n).filter(st => !whoAt(n, st)).length;
       return `<button class="btn sm ghost" type="button" data-ptg="${esc(n)}" style="text-align:left;display:flex;justify-content:space-between"><span>${esc(tLbl(n))} &middot; ${esc(tblName(n))}</span><span>${open} open</span></button>`; }).join("")}</div>` : `<div class="empty">No ${plinStep === "all" ? "tables" : "table games"} are open.</div>`); B.hidden = false; return; }
   if (plinStep === "seat" && plinT0) {   // the table's seats as buttons: tap an open one to put them there
     const n = plinT0, gAt = st => Object.values(guests).find(g => g && !g.end && +g.t === +n && +g.s === +st);
@@ -1060,25 +1077,26 @@ document.addEventListener("click", e => {
     state[old] = { ...o, status: "out", seat: null, since: null, waitAt: null, breakAt: null, totalMs: tot };
     setDoc(REF, { [old]: state[old] }, { merge: true }).catch(fail); logEvent(old, "Logged out by the floor (seat " + s + " given to " + nameOf(c) + ")");
   }
-  const p = state[c] || {};
-  state[c] = { ...p, status: "seated", seat: s, table: +n, since: clockStart(tables, +n), waitAt: null, breakAt: null, page: null, sim: null };
+  const was = state[c] || {}, moved = was.status === "seated";
+  if (moved && +was.table === +n && +was.seat === s) return;   // already in that seat
+  state[c] = seatRec(c, n, s);
   setDoc(REF, { [c]: state[c] }, { merge: true }).catch(fail);
-  logEvent(c, "Logged in by the floor: table " + n + " seat " + s + (opt && opt.dataset.taken ? " (override: seat was taken)" : ""));
+  toast(shortNm(nameOf(c)) + (moved ? " moved to " : " is in at ") + tLbl(n) + ", seat " + s, { ms: 4000 });
+  logEvent(c, (moved ? "Moved by the floor: " + tLbl(was.table || 1) + " seat " + was.seat + " to table " : "Logged in by the floor: table ") + n + " seat " + s + (opt && opt.dataset.taken ? " (override: seat was taken)" : ""));
   plinFor = null; drawPlin(); $("prSearch").value = ""; draw(); if (ppFor) drawPP();   // player pop-up: shows them seated
 });
 document.addEventListener("change", e => { if (e.target.id === "plinT") drawPlin(); });
 document.addEventListener("pointerdown", e => {   // click anywhere else: the pick-a-player box closes
   if (!plinFor || e.target.closest("#plinBox,#prSearch,#prDrop,[data-plin],#wModal,#ppModal")) return; plinFor = null; plinNew = ""; drawPlin(); });
-$("prSearch").addEventListener("input", drawPromos);
+{ let t = 0; $("prSearch").addEventListener("input", () => { clearTimeout(t); t = setTimeout(drawPromos, 180); }); }   // the drop-down answers every letter; the long list behind it waits for a pause
 /* Search drop-down: all players (name, phone or card #), narrowing with every letter. Tap one: a player who's in shows on
    their own; one who isn't gets Log player in. */
 const dropPhone = c => String((profiles[c] && profiles[c].phone) || TEST_PHONES[c] || "").replace(/\D/g, "");
 function drawDrop() {
   const q = $("prSearch").value.trim().toLowerCase(), D = $("prDrop"); if (!q) { D.hidden = true; return; }
   const dq = q.replace(/\D/g, ""), isIn = c => state[c] && (state[c].status === "seated" || state[c].status === "break");
-  const M = [...new Set([...Object.keys(ROSTER), ...Object.keys(roster)])].filter(c => isPlayer(c)
-    && (nameOf(c).toLowerCase().includes(q) || String(c).toLowerCase().includes(q) || (dq && String(pNums[c] || "") === dq) || (dq.length >= 3 && dropPhone(c).includes(dq))))
-    .sort((a, b) => !!isIn(b) - !!isIn(a) || nameOf(a).localeCompare(nameOf(b))).slice(0, 12);
+  const hits = pIndex().filter(x => x.n.includes(q) || x.id.includes(q) || (x.al && x.al.includes(q)) || (dq && String(pNums[x.c] || "") === dq) || (dq.length >= 3 && x.ph.includes(dq))).map(x => x.c);
+  const M = [...hits.filter(isIn), ...hits.filter(c => !isIn(c))].slice(0, 12);   // who's here first, each group A to Z
   D.innerHTML = M.length ? M.map(c => `<button type="button" data-drop="${esc(c)}"><span>${esc(nameOf(c))} <span class="hint">${pNums[c] ? "#" + pNums[c] + " &middot; " : ""}U#${esc(c)}</span></span><span class="hint">${isIn(c) ? esc(tLbl(state[c].table || 1)) : "not in"}</span></button>`).join("")
     : `<div class="hint" style="padding:8px 10px">No player by that name, phone or card #.</div>`;
   D.hidden = false;
@@ -1108,7 +1126,7 @@ const fpOf = c => Object.values(avail).filter(a => a && a.card === c && promos[a
    added it; too much or too many too fast is flagged for review on Floor Alerts), and promos: what they have waiting,
    what they got today, and a suggestion. A typed name that isn't a player gets the guest version (seat or wait list). */
 const TADDREF = doc(db, "playerTracker", "timeAdds");   // { id: { c, n, ms, by, byName, at, flag } }
-let tAdds = {}; onSnapshot(TADDREF, s => { tAdds = s.exists() ? s.data() : {}; if (ppFor) drawPP(); }, () => {});
+let tAdds = {}; onSnapshot(TADDREF, s => { tAdds = s.exists() ? s.data() : {}; if (ppFor) ppLive(); }, () => {});
 let ppFor = null, ppGuest = "";
 const ppMs = c => { const p = state[c] || {}; return (+p.totalMs || 0) + (p.status === "seated" && p.since ? Date.now() - p.since : 0); };
 const hm = ms => { const m = Math.max(0, Math.round(ms / 60000)); return Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
@@ -1117,6 +1135,7 @@ const ppBuys = c => (cashTotals((mtlData && mtlData.tx) || {})[c] || { in: 0, li
 function ppOpen(c, guestName) {
   ppFor = c; ppGuest = guestName || "";
   plinFor = c; plinNew = ppGuest; plinStep = "none"; plinT0 = ""; drawPlin();   // the seat picker lives inside the pop-up
+  setH($("ppBody"), "");   // a new player: no leftover typing from the last one
   $("ppSlot").appendChild($("plinBox")); $("ppModal").hidden = false; drawPP();
 }
 function ppClose() {
@@ -1136,7 +1155,7 @@ function drawPP() {
   let h = (bn ? `<div style="background:#f87171;color:#000;border-radius:8px;padding:6px 10px;font-weight:700;margin-bottom:8px">&#9888; BANNED${bn.until ? " until " + new Date(bn.until).toLocaleDateString() : ""}${bn.why ? ": " + esc(bn.why) : ""}</div>` : "")
     + (guest ? `<div class="ppIds"><span>Not a saved player yet: seats as a guest</span></div>`
       : `<div class="ppIds"><span>Casino ID <b>${esc(pNums[c] || "not set yet")}</b></span><span>Player ID <b>${esc(c)}</b></span>${phF ? `<span>Phone <b>${esc(phF)}</b></span>` : ""}<span><b>${esc(where)}</b></span><a href="./player-tracker.html?profile=${encodeURIComponent(c)}" target="_blank" style="color:var(--gold)">Profile &rsaquo;</a></div>`);
-  h += `<div class="ppBtns" style="margin-bottom:10px"><button class="btn" type="button" data-pstep="all">Seat</button><button class="btn ghost" type="button" data-pstep="poker">Wait list</button></div>`;
+  h += `<div class="ppBtns" style="margin-bottom:10px"><button class="btn" type="button" data-pstep="all">${st.status === "seated" ? "Move" : "Seat"}</button><button class="btn ghost" type="button" data-pstep="poker">Wait list</button></div>`;
   if (!guest) {
     const S = ppS(), B = ppBuys(c), lv = cashLevel(B.in, S);
     const buys = B.list.filter(([, t]) => t.k !== "out").slice(0, 6).map(([, t]) => `<div>${new Date(t.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} &middot; ${usd(t.a)} &middot; ${esc(t.by === "floor" ? "floor" + (t.who ? " (" + t.who + ")" : "") : t.by === "dealer" ? "dealer" + (t.tb ? " " + tLbl(t.tb) : "") : t.by || "")}${t.void ? " (void)" : ""}</div>`).join("");
@@ -1163,19 +1182,29 @@ function drawPP() {
         ${sug.length ? sug.map(s => `<div class="ppSug">&#9733; ${esc(s)}</div>`).join("") : `<div class="hint" style="font-size:13px">No suggestion right now.</div>`}</div>
     </div>`;
   }
-  $("ppBody").innerHTML = h;
+  const B0 = $("ppBody"); if (B0._h === h) return;   // nothing new: leave it (and anything being typed) alone
+  const keep = ["ppAmt", "ppMin"].map(id => $(id) && { id, v: $(id).value, f: document.activeElement === $(id) });
+  setH(B0, h); keep.forEach(k => { const i = k && $(k.id); if (i) { i.value = k.v; if (k.f) i.focus(); } });
 }
-setInterval(() => { if (ppFor && !document.activeElement.closest("#ppModal input")) drawPP(); }, 30000);   // keep the time ticking
+const ppLive = soon(() => { if (ppFor) drawPP(); });   // a buy-in the dealer just took, a move, a promo: shows in the open pop-up right away
+setInterval(ppLive, 30000);   // keep the time ticking
+let ppLast = {};   // the buy-in just logged (for double taps)
 document.addEventListener("click", async e => {
   if (!ppFor || ppGuest) return;
   const c = ppFor, bb = e.target.closest("[data-ppbuy]"), ab = e.target.closest("[data-ppadd]");
   if (bb) {   // floor logs a buy-in: on the game day's cash record (Cage, MTL) and in the player's log
     const a = bb.dataset.ppbuy === "typed" ? parseAmount($("ppAmt").value) : +bb.dataset.ppbuy; if (!a) { $("ppAmt").focus(); return; }
+    if (ppLast.c === c && ppLast.a === a && Date.now() - ppLast.t < 1500) return;   // a double tap is one buy-in
     if (a > 10000 && !confirm("Log a " + usd(a) + " buy-in for " + nameOf(c) + "?")) return;
     const S = ppS(), st = state[c] || {}, me = signedIn(), id = newId();
     const t = { c, n: nameOf(c), k: "in", a, at: Date.now(), by: "floor" }; if (st.table) { t.tb = +st.table; t.sn = st.seat; } if (me) t.who = me.name;
+    ppLast = { c, a, t: Date.now() }; if ($("ppAmt")) $("ppAmt").value = "";
     if (mtlData) { mtlData.tx = { ...(mtlData.tx || {}), [id]: t }; }
-    setDoc(doc(db, "playerTracker", cashDocName(gameDay(Date.now(), S.dayStart))), { tx: { [id]: t } }, { merge: true }).catch(fail);
+    const cashRef = doc(db, "playerTracker", cashDocName(gameDay(Date.now(), S.dayStart)));
+    toast(usd(a) + " buy-in: " + shortNm(nameOf(c)), { undo: () => {   // crossed out, not erased: it stays on the record as void
+      const v = { void: true, voidAt: Date.now() }; if (me) v.voidBy = me.name; Object.assign(t, v); if (mtlData && mtlData.tx && mtlData.tx[id]) Object.assign(mtlData.tx[id], v); ppLast = {};
+      setDoc(cashRef, { tx: { [id]: v } }, { merge: true }).catch(fail); logEvent(c, usd(a) + " buy-in undone by the floor" + (me ? ": " + me.name : "")); toast("Buy-in undone", { ms: 2500 }); if (ppFor) drawPP(); drawMtl(); } });
+    setDoc(cashRef, { tx: { [id]: t } }, { merge: true }).catch(fail);
     logEvent(c, "Bought in " + usd(a) + " (logged by the floor" + (me ? ": " + me.name : "") + ")");
     drawPP(); drawMtl(); return;
   }
@@ -1357,8 +1386,7 @@ $("smBody").addEventListener("click", e => {
     if (whoAt(n, +s)) { alert("Seat " + s + " is taken."); return; }
     let c = w.card || [...Object.keys(ROSTER), ...Object.keys(roster)].find(k => nameOf(k).toLowerCase() === w.name.toLowerCase());
     if (!c) { c = "P" + Date.now().toString(36).toUpperCase(); roster[c] = { name: w.name }; setDoc(ROSTREF, { [c]: { name: w.name } }, { merge: true }).catch(fail); }   // not a saved player yet: make a player file
-    const p = state[c] || {};
-    state[c] = { ...p, status: "seated", seat: +s, table: +n, since: clockStart(tables, +n), waitAt: null, breakAt: null, page: null, sim: null };
+    state[c] = seatRec(c, n, s);
     setDoc(REF, { [c]: state[c] }, { merge: true }).catch(fail);
     logEvent(c, "Seated at table " + n + " seat " + s + " (from the wait list)");
     toHistory(seatFor.wid, w, "floor", tLbl(n) + ", seat " + s);   // seated names go to History too
@@ -1710,7 +1738,8 @@ document.body.style.visibility = "visible";   // show the page right away (don't
 onAuthStateChanged(getAuth(app), u => {
   /* No login for now (Player Tracker is open to anyone with the link while testing). */
   startSim(db);   // the always-running test casino (pt-sim.js)
-  if (!window._alWatch) window._alWatch = watchAlerts({ db, doc, onSnapshot, nameOf, cb: (list, d) => { const n = $("alCount"); n.textContent = list.length; n.hidden = !list.length; dCash = dealerCash(d.tx, d.alerts); trayRed = (d.S && d.S.trayRed) || 2000; trayMax = (d.S && d.S.trayMax) || 5000; $("trayBtn").textContent = "Tray total $" + trayMax.toLocaleString(); drawDealers(); mtlData = d; drawMtl(); } });
+  const alSoon = soon(() => { drawDealers(); drawMtl(); ppLive(); });
+  if (!window._alWatch) window._alWatch = watchAlerts({ db, doc, onSnapshot, nameOf, cb: (list, d) => { const n = $("alCount"); n.textContent = list.length; n.hidden = !list.length; dCash = dealerCash(d.tx, d.alerts); trayRed = (d.S && d.S.trayRed) || 2000; trayMax = (d.S && d.S.trayMax) || 5000; $("trayBtn").textContent = "Tray total $" + trayMax.toLocaleString(); mtlData = d; alSoon(); } });
   document.body.style.visibility = "visible";
   const FLOOR_SRC = withCasino("./floor.html?embed=1");
   $("floorFrame").src = FLOOR_SRC;   // the floor plan, live, inside its box
@@ -1721,11 +1750,12 @@ onAuthStateChanged(getAuth(app), u => {
     if (!ok) $("floorFrame").src = FLOOR_SRC;
   });
   draw();
-  const on = (ref, set) => onSnapshot(ref, snap => { $("warn").style.display = "none"; set(snap.exists() ? snap.data() : {}); draw(); }, fail);
+  const drawSoon = soon(() => { draw(); ppLive(); });   // updates that land together make one redraw
+  const on = (ref, set) => onSnapshot(ref, snap => { $("warn").style.display = "none"; set(snap.exists() ? snap.data() : {}); drawSoon(); }, fail);
   on(REF, v => state = v); on(doc(db, "playerTracker", "guests"), v => guests = v); on(ROTREF, v => { rot = Array.isArray(v.order) ? v.order.filter(d => DEALERS[d]) : []; rotUp = v.dir === "up"; $("rotDir").innerHTML = rotUp ? "&uarr;" : "&darr;"; }); on(GIVEREF, v => given = v); on(AVAILREF, v => avail = v); on(PROMREF, v => promos = v); on(WAITREF, v => wait = v); on(GAMESREF, v => games = v); on(TBLREF, v => tables = v); on(LISTREF, v => tlist = v); on(PGREF, setPg);
-  onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); if (numW) numW.fill(); }, () => {});
+  onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; drawSoon(); if (numW) numW.fill(); }, () => {});
   numW = watchNums({ db, ref: doc(db, "playerTracker", "casinoNums"), onSnapshot, runTransaction, keys: () => [...new Set([...Object.keys(ROSTER), ...Object.keys(roster)])], onChange: n => { pNums = n; } });
-  onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+  onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
   onSnapshot(doc(db, "playerTracker", "dealerSched"), snap => { dSched = snap.exists() ? snap.data() : {}; try { drawComing(); } catch (e) {} }, () => {});   // for Coming on shift
   onSnapshot(LAYREF, snap => { if (lyDragging) return; layouts = snap.exists() ? snap.data() : {}; applyLayout();
     if (!window._lyAsked && !document.body.classList.contains("lyMode")) { window._lyAsked = true; askLayout(); } }, () => {});   // the casino's saved layouts

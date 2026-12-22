@@ -165,6 +165,7 @@ import { cashSettings, gameDay, cashDocName, newId, usd, cashTotals, cashLevel, 
 const FLOOR = new URLSearchParams(location.search).has("floor");   // opened from the Floor page: floor-man extras
 if (FLOOR) document.documentElement.classList.add("floorv");   // the floor's lighter view (see the CSS)
 if (FLOOR) { document.getElementById("floorBar").hidden = false; document.getElementById("floorBack").href = withCasino(window.self !== window.top ? "./floor.html?embed=1" : "./floor.html"); }   // inside Floor Control: back to the small floor plan
+import { soon, toast } from "./pt-soon.js";
 import { RAIL_BLACK, tgPath, tgBackPath, tgRailPath } from "./pt-tables.js";   // master table shapes
 import { startSim } from "./pt-sim.js";
 import { POKER_GAMES, TABLE_GAMES } from "./pg-menu.js";
@@ -974,9 +975,13 @@ addEventListener("pointercancel", endNameDrag);
 function saveBuy(c, n, a) {   // one buy-in on the game day's cash record and in the player's log
   watchCash();
   const d = dealerOn(), id = newId(), t = { c, n: nameOf(c), k: "in", a, at: Date.now(), by: "dealer", tb: T, sn: n }; if (d) t.who = DEALERS[d];
-  cashTx[id] = t;
-  setDoc(doc(db, "playerTracker", cashDocName(cashDay)), { tx: { [id]: t } }, { merge: true }).catch(fail);
+  const day = cashDocName(cashDay); cashTx[id] = t;
+  setDoc(doc(db, "playerTracker", day), { tx: { [id]: t } }, { merge: true }).catch(fail);
   logEvent(c, "Bought in " + usd(a) + " (seat " + n + (t.who ? ", dealer " + t.who : "") + ")", { tb: T, sn: n });   // which dealer took it shows in the player's log too
+  toast(usd(a) + " buy-in: " + shortName(c) + ", seat " + n, { undo: () => {   // wrong number or wrong player: Undo crosses it out (it stays on the record as void)
+    const v = { void: true, voidAt: Date.now() }; if (t.who) v.voidBy = t.who; Object.assign(t, v);
+    setDoc(doc(db, "playerTracker", day), { tx: { [id]: v } }, { merge: true }).catch(fail);
+    logEvent(c, usd(a) + " buy-in undone (seat " + n + ")", { tb: T, sn: n }); toast("Buy-in undone", { ms: 2500 }); } });
 }
 function openBuy(c, n) {
   let th = 0, half = false;
@@ -1128,7 +1133,8 @@ onAuthStateChanged(getAuth(app), async u => {
   document.title = tName + " · " + lbl;
   $("tabs").innerHTML = Object.keys(TABLES).map(n => `<a href="?t=${n}${FLOOR ? "&floor=1" : ""}${location.search.includes("casino=") ? "&casino=" + encodeURIComponent(CASINO) : ""}" class="${+n === T ? "on" : ""}" title="${esc(TABLES[n].game)}">${TABLES[n].label ? esc(TABLES[n].label) : n}</a>`).join("");
   /* First draw waits for who's seated, so the seats don't fill in after the table shows. */
-  onSnapshot(REF, snap => { $("warn").style.display = "none"; state = snap.exists() ? snap.data() : {}; draw(); }, () => { fail(); draw(); });
+  const drawSoon = soon(() => { if (nameDrag) { setTimeout(drawSoon, 300); return; } draw(); });   // updates that land together make one redraw, never in the middle of a drag
+  onSnapshot(REF, snap => { $("warn").style.display = "none"; state = snap.exists() ? snap.data() : {}; drawSoon(); }, () => { fail(); draw(); });
   setInterval(draw, 30000);   // keep seated and break times ticking (and turn red at 30 min)
   /* Wager prompt: after a player or a guest has stayed in the same seat for 3 minutes at a table game (not poker),
      with no wager entered yet, a big screen asks the dealer for it. Moving seats or leaving starts the 3 minutes over.
@@ -1148,16 +1154,16 @@ onAuthStateChanged(getAuth(app), async u => {
   }, 10000);
   onSnapshot(doc(db, "playerTracker", "tables"), snap => { tables = snap.exists() ? snap.data() : {}; }, () => {});
   onSnapshot(doc(db, "playerTracker", "layout"), snap => { layout = snap.exists() ? snap.data() : {}; }, () => {});   // where table 1's chairs are
-  onSnapshot(doc(db, "playerTracker", "tournaments"), snap => { tours = snap.exists() ? snap.data() : {}; draw(); }, () => {});   // tournament names for tournament tables
-  onSnapshot(GUESTREF, snap => { guests = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+  onSnapshot(doc(db, "playerTracker", "tournaments"), snap => { tours = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});   // tournament names for tournament tables
+  onSnapshot(GUESTREF, snap => { guests = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
   onSnapshot(doc(db, "playerTracker", "cash"), snap => { cashSet = cashSettings(snap.exists() ? snap.data() : {}); watchCash(); }, () => {});   // game day hour, log line
   watchCash(); setInterval(watchCash, 60000);
-  onSnapshot(doc(db, "playerTracker", "heat"), snap => { heat = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+  onSnapshot(doc(db, "playerTracker", "heat"), snap => { heat = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
   onSnapshot(REQREF, snap => { requests = snap.exists() ? snap.data() : {};
     if (nfcOpen && Object.values(requests).some(q => q && q.t === T && +q.s === nfcOpen)) closeModal();   // they scanned it: QR goes away, their request shows at the seat
-    draw(); }, () => {});
-  onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
-  onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
+    drawSoon(); }, () => {});
+  onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
+  onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
 });
 
 /* ---- Tournament seating light: Live Tournament Control (auto seating on) asks the dealer at a full table to move one
