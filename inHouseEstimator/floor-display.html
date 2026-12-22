@@ -155,6 +155,7 @@ setInterval(() => { const el = document.getElementById("pushIn"); if (!el) retur
   const d = new Date(Date.now() - 60 * 60000), m = d.getHours() * 60 + d.getMinutes(), ms = ((40 - m % 40) * 60 - d.getSeconds()) * 1000;
   el.textContent = Math.floor(ms / 60000) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0"); el.style.color = ms < 120000 ? "#f87171" : ""; }, 1000);
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { promoWhen } from "./promo-auto.js";   // a promotion past its end date comes off the TV
 import { casinoDoc, CASINO, CASINO_NAME } from "./pt-people.js";
 import { db, TREF, sub, esc, money, chips, occurrences, isRepeat } from "./tourney.js";
 import { runsOn, repeatText, isoOf, DAYS_FULL } from "./repeat.js";
@@ -237,7 +238,7 @@ const fmtDay = d => { const today = isoOf(new Date()), tm = new Date(); tm.setDa
 const buyText = t => money((t.buyIn || 0) + (t.fee || 0) + (t.buyFees || []).reduce((a, f) => a + (f.amt || 0), 0));
 function buildSlides() {
   const S = [];
-  Object.values(promos).filter(p => p && p.name).sort((a, b) => (a.at || 0) - (b.at || 0)).forEach(p => {
+  Object.values(promos).filter(p => p && p.name && promoWhen(p) !== "ended").sort((a, b) => (a.at || 0) - (b.at || 0)).forEach(p => {
     const hourly = p.type === "hourly";
     S.push(`<div class="kind">${PTYPE[p.type] || "Promotion"}</div><h2 class="goldtxt">${esc(p.name)}</h2>
       ${p.amount && !String(p.name).includes("$") ? `<div class="big">${money(p.amount)}${hourly ? `<span style="font-size:60px"> an hour</span>` : ""}</div>` : ""}
@@ -283,7 +284,7 @@ function drawTicker() {
   const today = isoOf(new Date()), items = [];
   Object.values(tours).filter(t => t && t.name && runsOn(t, today)).sort((a, b) => (a.time || "").localeCompare(b.time || ""))
     .forEach(t => items.push(`<b>${esc(fmtTime(today, t.time))}</b> ${esc(t.name)}${t.buyIn ? " · " + buyText(t) + " buy-in" : ""}`));
-  Object.values(promos).filter(p => p && p.name).forEach(p => items.push(`<b>${esc(p.name)}</b>${p.type === "hourly" && p.amount && !String(p.name).includes("$") ? " · " + money(p.amount) + " an hour" : ""}`));
+  Object.values(promos).filter(p => p && p.name && promoWhen(p) !== "ended").forEach(p => items.push(`<b>${esc(p.name)}</b>${p.type === "hourly" && p.amount && !String(p.name).includes("$") ? " · " + money(p.amount) + " an hour" : ""}`));
   items.push(`<b>Bad Beat Jackpot</b> ${money(+bb.amount || 75325)}`);
   $("botTag").textContent = DAYS_FULL[new Date().getDay()];
   const html = items.map(x => `<span>${x}</span><i>◆</i>`).join("");
