@@ -55,8 +55,12 @@ html,body{height:100%;background:#000;color:#fff;font-family:system-ui,-apple-sy
 /* jackpot */
 .jp{position:relative;border-radius:36px;padding:44px 44px 36px;display:flex;flex-direction:column;align-items:center;text-align:center;overflow:hidden;
   background:radial-gradient(circle at 50% 28%,#7a1428 0%,#3d0814 50%,#120206 100%);border:3px solid var(--gold);box-shadow:0 0 60px rgba(227,182,74,.25),inset 0 0 80px rgba(0,0,0,.6)}
-.jp::after{content:"";position:absolute;inset:-50%;background:conic-gradient(from 0deg,transparent 0 80%,rgba(255,241,193,.18) 88%,transparent 96%);animation:spin 7s linear infinite;pointer-events:none}
-@keyframes spin{to{transform:rotate(1turn)}}
+/* a few faint bubbles rise slowly behind the jackpot and pop, like a slow boil */
+.bub{position:absolute;inset:0;overflow:hidden;border-radius:33px;pointer-events:none}
+.bub i{position:absolute;bottom:0;border-radius:50%;opacity:0;border:2px solid rgba(255,241,193,.5);background:radial-gradient(circle at 32% 28%,rgba(255,241,193,.45),rgba(227,182,74,.08) 45%,transparent 70%);animation:boil linear infinite}
+@keyframes boil{0%{transform:translateY(60px) scale(.5);opacity:0}12%{opacity:var(--o)}94%{transform:translateY(var(--up)) scale(1);opacity:var(--o)}100%{transform:translateY(var(--up)) scale(1.7);opacity:0}}
+@media (prefers-reduced-motion:reduce){.bub{display:none}}
+.jp>.lbl,.jp>h3,.jp>.amt{position:relative}
 .jp .lbl{font-size:34px;font-weight:900;letter-spacing:.3em;text-transform:uppercase;color:var(--gold2)}
 .jp h3{font-size:74px;font-weight:900;line-height:1;margin-top:6px;text-transform:uppercase;letter-spacing:.02em}
 .jp .amt{font-size:128px;font-weight:900;line-height:1;margin:26px 0 22px;font-variant-numeric:tabular-nums;animation:pulse 2.4s ease-in-out infinite;filter:drop-shadow(0 4px 0 rgba(0,0,0,.6))}
@@ -104,10 +108,12 @@ body.d3 .jp{animation:swayR 12s ease-in-out infinite alternate;padding-top:38px}
 .slab{display:none}
 body.d3 .slab{display:block;position:absolute;inset:-3px;border-radius:36px;background:linear-gradient(90deg,#5e4210,#c4942f 50%,#5e4210);pointer-events:none}
 body.d3 .slab.last{box-shadow:0 60px 70px 10px rgba(0,0,0,.75)}
-body.d3 .jp::after{display:none}
+body.d3 .bub{transform:translateZ(1px)}
 /* words stand off the panel */
-body.d3 .slide{transform-style:preserve-3d;transform:translateZ(-10px) rotateY(-35deg);padding:52px 64px}
-body.d3 .slide.on{transform:translateZ(1px)}
+/* slide change: the old words fade out first, then the new ones fade in (faded word by word, so the depth never jumps) */
+body.d3 .slide{transform-style:preserve-3d;transform:translateZ(1px);padding:52px 64px;opacity:1;transition:none}
+body.d3 .slide>*{opacity:0;transition:opacity .4s ease}
+body.d3 .slide.on>*{opacity:1;transition:opacity .7s ease .4s}
 body.d3 .slide .kind{transform:translateZ(30px);box-shadow:0 5px 0 var(--gold3),0 14px 18px rgba(0,0,0,.5)}
 body.d3 .slide h2{transform:translateZ(70px);font-size:88px;padding-bottom:.08em}
 body.d3 .slide .big{transform:translateZ(95px)}
@@ -138,7 +144,7 @@ body.d3.pw .slide .row span,body.d3.pw .split div{background:#04160f}
   <div class="room"><i class="bk"></i><i class="ce"></i><i class="fl"></i><i class="lw"></i><i class="rw"></i></div>   <!-- 3D look only -->
   <div class="mid">
     <div class="slides" id="slides"></div>
-    <div class="jp"><div class="lbl">Poker</div><h3 class="goldtxt">Bad Beat Jackpot</h3><div class="amt goldtxt" id="jpAmt">$0</div>
+    <div class="jp"><div class="bub" id="bub"></div><div class="lbl">Poker</div><h3 class="goldtxt">Bad Beat Jackpot</h3><div class="amt goldtxt" id="jpAmt">$0</div>
       <div class="split" id="jpSplit"></div><div class="qual" id="jpQual"></div></div>
   </div>
   <div class="bot"><div class="tag" id="botTag">Today</div><div class="run"><div class="track" id="track"></div></div></div>
@@ -198,6 +204,10 @@ if (CASINO === "parkwest") { document.body.classList.add("pw");
 } else requestAnimationFrame(spinLogo);
 $("cName").textContent = CASINO === "edh" ? "El Dorado Hills Casino" : CASINO_NAME;
 
+/* bubbles behind the jackpot: 14 of them, 14 to 26 seconds each, spread out */
+$("bub").innerHTML = Array.from({ length: 14 }, (_, i) => { const d = 14 + (i * 7) % 13, w = 14 + (i * 11) % 34;
+  return `<i style="left:${(i * 37 + 6) % 94}%;width:${w}px;height:${w}px;--o:${(.16 + (i % 4) * .04).toFixed(2)};--up:-${180 + (i * 131) % 480}px;animation-duration:${d}s;animation-delay:-${((i * 5.3) % d).toFixed(1)}s"></i>`; }).join("");
+
 /* 3D look: floor-display.html?look=3d */
 const D3 = new URLSearchParams(location.search).get("look") === "3d";
 const slabs = side => D3 ? [1, 2, 3, 4, 5, 6, 7, 8].map(i => `<i class="slab${i === 8 ? " last" : ""}" style="transform:translate(${side * i * 2}px,${i * 3}px) translateZ(${-i * 5}px)"></i>`).join("") : "";
@@ -246,10 +256,21 @@ function buildSlides() {
     <p>Bad Beat Jackpot. ${bb.loser ?? 40}% to the losing hand, ${bb.winner ?? 20}% to the winning hand, ${bb.table ?? 40}% shared by the table.${bb.qualifier ? " " + esc(bb.qualifier) + "." : ""}</p>`);
   return S;
 }
+/* long promotions: shrink the words until the slide fits */
+function fitSlides() {
+  $("slides").querySelectorAll(".slide").forEach(sl => {
+    const kids = [...sl.children], words = kids.slice(1), size = words.map(el => parseFloat(getComputedStyle(el).fontSize)), last = kids[kids.length - 1];
+    for (let k = 1; k > .45; k -= .05) {
+      if (k < 1) words.forEach((el, i) => el.style.setProperty("font-size", size[i] * k + "px", "important"));
+      if (kids[0].offsetTop >= 36 && last.offsetTop + last.offsetHeight <= sl.clientHeight - 56) break;
+    }
+  });
+}
 function drawSlides() {
   const S = buildSlides(), k = S.join("¦");
   if (k === sig) return; sig = k; slides = S; cur = cur % S.length;
   $("slides").innerHTML = slabs(1) + S.map((h, i) => `<div class="slide${i === cur ? " on" : ""}">${h}</div>`).join("") + `<div class="dots">${S.map((_, i) => `<i class="${i === cur ? "on" : ""}"></i>`).join("")}</div>`;
+  fitSlides();
 }
 setInterval(() => {
   const el = $("slides").querySelectorAll(".slide"), dots = $("slides").querySelectorAll(".dots i"); if (el.length < 2) return;
