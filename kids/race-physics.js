@@ -29,6 +29,7 @@ const TUNE = {
   REST: .75, K: 26, DAMP_C: 3.2, DAMP_R: 4.2, TRAVEL: .6, // springs: sag about .2 at rest, soak up landings
   SLIP: 4, SIDE: 2.4,                                 // tire grip
   ENGINE: 30, BRAKE: 1.2, STEER: .55,                   // per wheel (all four drive); max steer angle
+  LEVEL: .1, SLOPPY: .22,                               // how hard the driver levels the truck in the air (0 = not at all), and how often he blows it on a jump (a little chaos)
   CHASSIS: [2.05, .5, 1.05], CHASSIS_Y: 2.05,           // half sizes of the body box, and how high its middle sits
 };
 
@@ -42,19 +43,12 @@ export function createPhysicsRace(opts) {
 
   // ground and the walls along both edges of the track (invisible: the dirt banks and the arena wall are already drawn)
   fixed(R.RigidBodyDesc.fixed().setTranslation(0, -.5, 0), R.ColliderDesc.cuboid(90, .5, 90).setFriction(1.1));
-  const step = 2.2;
-  // inside: a wall along the infield edge. Outside: the trucks can go off the track (bumping over the dirt bank) and run into the
+  // no barriers along the track: on both sides the trucks can run off it (bumping over the dirt bank), into the grass in the middle or into the
   // trucks parked on the sidelines; the stadium's own round wall (radius 40) stops them, so nobody drives into the stands
   const ARENA = 38.6, EX = OV.EX || 0, fromMid = p => Math.hypot(Math.max(0, Math.abs(p.x) - EX), p.z);   // EX: how far each round end of the stadium is moved out
   for (let k = 0; k < 96; k++) { const a0 = k / 96 * Math.PI * 2, a1 = (k + 1) / 96 * Math.PI * 2, mx = ARENA * Math.cos((a0 + a1) / 2), mz = ARENA * Math.sin((a0 + a1) / 2);
     fixed(R.RigidBodyDesc.fixed().setTranslation(mx + Math.sign(mx) * EX, 1, mz).setRotation(yawQ(-(a0 + a1) / 2 + Math.PI / 2)), R.ColliderDesc.cuboid(ARENA * Math.PI / 96 + .2, 1.4, .3).setFriction(.3).setRestitution(.2)); }
   if (EX) [1, -1].forEach(sd => fixed(R.RigidBodyDesc.fixed().setTranslation(0, 1, sd * ARENA), R.ColliderDesc.cuboid(EX + .3, 1.4, .3).setFriction(.3).setRestitution(.2)));   // the straight walls down both long sides
-  [-(OV.W / 2 + .5)].forEach(lat => {
-    for (let s = 0; s < OV.P; s += step) {
-      const a = ovalAt(s, lat), b = ovalAt(s + step, lat), mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, len = Math.hypot(b.x - a.x, b.z - a.z);
-      fixed(R.RigidBodyDesc.fixed().setTranslation(mx, 1, mz).setRotation(yawQ(Math.atan2(-(b.z - a.z), b.x - a.x))), R.ColliderDesc.cuboid(len / 2 + .15, 1.4, .3).setFriction(.3).setRestitution(.2));
-    }
-  });
   // the two jumps: wedges the full width of the track
   const wedge = (s0, s1, H) => {
     const pts = [];
@@ -62,8 +56,8 @@ export function createPhysicsRace(opts) {
     fixed(R.RigidBodyDesc.fixed(), R.ColliderDesc.convexHull(new Float32Array(pts)).setFriction(1));
   };
   wedge(OV.FR_S0, OV.FR_S1, OV.FR_H); wedge(OV.RAMP_S0, OV.RAMP_S1, OV.RAMP_H);
-  // the dirt bank along the outside edge: low rounded humps the trucks bounce over
-  for (let s = 0; s < OV.P; s += 1.6) { const a = ovalAt(s, OV.W / 2 + 1); fixed(R.RigidBodyDesc.fixed().setTranslation(a.x, -.25, a.z), R.ColliderDesc.ball(.6).setFriction(.8)); }
+  // the dirt banks along both edges: low rounded humps the trucks bounce over
+  for (const lat of [OV.W / 2 + 1, -OV.W / 2 - .9]) for (let s = 0; s < OV.P; s += lat > 0 ? 1.6 : 2.6) { const a = ovalAt(s, lat); fixed(R.RigidBodyDesc.fixed().setTranslation(a.x, -.25, a.z), R.ColliderDesc.ball(.6).setFriction(.8)); }
 
   // cars and buses: real boxes the size of the models
   const box = new THREE.Box3(), props = [];
@@ -114,7 +108,11 @@ export function createPhysicsRace(opts) {
   function progress(t) {
     const p = t.body.translation(), o = ovalProject(OV, p.x, p.z);
     if (t.raw === null) { t.raw = o.s; t.sAt = t.r.s; }
-    let d = o.s - t.raw; d -= Math.round(d / OV.P) * OV.P; t.raw = o.s;
+    let d = o.s - t.raw; d -= Math.round(d / OV.P) * OV.P;
+    // no shortcuts: cutting across the grass doesn't count. It has to come back to where it left the track (its driver steers for that spot)
+    const moved = t.pp ? Math.hypot(p.x - t.pp.x, p.z - t.pp.z) : 0; t.pp = { x: p.x, z: p.z };
+    if (Math.abs(d) > moved * 2.6 + .4) return { s: t.sAt, lat: o.lat };
+    t.raw = o.s;
     return { s: t.sAt += d, lat: o.lat };
   }
 
@@ -126,11 +124,14 @@ export function createPhysicsRace(opts) {
     if (t.detour) { t.detour.k -= dt; if (t.detour.k <= 0) t.detour = null; }
     const look = 5 + Math.max(0, fwd) * .35, tgt = ovalAt(h.s0 + r.s + look, t.detour ? t.detour.lat : r.latT), p = b.translation();
     let err = Math.atan2(-(tgt.z - p.z), tgt.x - p.x) - yaw; err = Math.atan2(Math.sin(err), Math.cos(err));
+    // turned around (or pointing well off the track): no boosting until it's facing the right way again, and slow, so it can turn tight
+    const wrongBy = ovalAt(h.s0 + r.s, 0).yaw - yaw; r.wrong = h.going && (Math.cos(wrongBy) < .45 || Math.cos(err) < .3);
     const steer = Math.max(-TUNE.STEER, Math.min(TUNE.STEER, err * 1.5 + (r.wob || 0)));
     // slow for the turns, so they don't fly into the wall (a boost still goes a bit faster than is safe)
     const sm = ((h.s0 + r.s) % OV.P + OV.P) % OV.P, inTurn = (sm > OV.SL - 4 && sm < OV.SL + Math.PI * OV.R + 2) || sm > 2 * OV.SL + Math.PI * OV.R - 4;
     let vDes = r.vDes; if (inTurn) vDes = Math.min(vDes, (r.boost > 0 ? 21 : r.nitro > 0 ? 18.5 : 16.5) * Math.sqrt(Math.max(.5, (OV.R + r.lat) / OV.R)));
-    const pow = r.boost > 0 ? 2.3 : r.nitro > 0 ? 1.8 : 1, e = vDes - fwd;
+    if (r.wrong) vDes = Math.min(vDes, 7);
+    const pow = r.wrong ? 1 : r.boost > 0 ? 2.3 : r.nitro > 0 ? 1.8 : 1, e = vDes - fwd;
     let force = e > 0 ? Math.min(1, e * .5) * TUNE.ENGINE * pow * (r.extra || 1) : 0, brake = e < -1 ? Math.min(1, -e * .25) * TUNE.BRAKE : 0, st = steer;
     // stuck (nose in the wall, wedged against another truck): back up with the wheels turned the other way, then go again
     const inCars = sm > 1 && sm < OV.SL;   // on the front straight's car pile: no backing up (it drives over them)
@@ -173,17 +174,18 @@ export function createPhysicsRace(opts) {
         t0 += world.timestep;
         // stuck against a car or a school bus: it climbs up and over (slowly, pushing), crushing it on the way, instead of sitting there
         trucks.forEach(t => {
-          if (t.kin || t.heave || t.spawn || !h.going || t.r.done || !(t0 - (t.propAt || -9) < .35) || (t.fwd || 0) > 5) return;
+          if (t.kin || t.heave || t.spawn || t.roll || !h.going || t.r.done || !(t0 - (t.propAt || -9) < .35) || (t.fwd || 0) > 5) return;
           const b = t.body, lv = b.linvel(), q = b.rotation(); _f.set(1, 0, 0).applyQuaternion(_q.set(q.x, q.y, q.z, q.w));
           const up = Math.min(3.2, lv.y + 9 * world.timestep), push = 6 * world.timestep;
           b.setLinvel({ x: lv.x + _f.x * push, y: Math.max(lv.y, up), z: lv.z + _f.z * push }, true);
         });
         trucks.forEach(t => { if (!t.kin && !t.heave && !t.spawn) { t.fwd = drive(t, world.timestep, h); t.v.updateVehicle(world.timestep); } });   // the drivers react every physics step, not just every frame (slow phones drive as well as fast ones)
         world.step(events);
-        trucks.forEach(t => { if (!t.kin && !t.heave && !t.spawn) launch(t); });
+        trucks.forEach(t => { if (!t.kin && !t.heave && !t.spawn) { launch(t); if (t.roll) rollBack(t, world.timestep); else levelOut(t); } });
         events.drainContactForceEvents(e => {
           const a = byCol.get(e.collider1()), b = byCol.get(e.collider2()), f = e.totalForceMagnitude();
           [[a, b], [b, a]].forEach(([x, y]) => {
+            if (x && x.r && y && y.r && f > 700) x.bumpAt = t0;
             if (x && x.r && h.onHit) h.onHit(x.r, y && y.r ? y.r : null, f);
             if (x && x.kind && x.kind !== 'parked' && y && y.r) { y.propAt = t0; y.prop = x; if (!x.crushed) checkCrush(x, y, h); }   // (propAt: it's pushing on a car or bus)
           });
@@ -226,16 +228,19 @@ export function createPhysicsRace(opts) {
         const up = upY(q);
         if (up < .45 && (Math.hypot(lv.x, lv.z) < 3 || t.upsideT > 0 || up < 0)) t.upsideT += dt; else t.upsideT = 0;   // on its roof: heave even if it's still sliding
         r.flipped = up < .45;
+        // the rollover: it stays where it is, still in the race, and the driver rolls it back over (rollBack below)
+        if (t.upsideT > .5 && !t.roll) { t.roll = { t: 0, side: 0 }; if (h.onRoll) h.onRoll(r); }
+        r.rolling = !!t.roll;
         // way out past the sidelines, or off the track for a long time (lost): respawn. A quick trip off the track is fine, they drive back on
-        const out = Math.abs(pr.lat) > OV.W / 2 + 1.2, far = pr.lat < -(OV.W / 2 + 1.2) || fromMid(p) > ARENA + 1;
+        const out = Math.abs(pr.lat) > OV.W / 2 + 1.2, far = fromMid(p) > ARENA + 1;
         t.offT = far && h.going ? (t.offT || 0) + dt : 0; t.lostT = out && h.going ? (t.lostT || 0) + dt : 0; if (t.lostT > 7) t.offT = 2;
         // two trucks clipped into each other and hooked together (they can rock each other forever without the stuck timer running):
         // after a moment the one behind respawns
         let hook = null; trucks.forEach(o => { if (o === t || o.spawn) return; const q2 = o.body.translation(); if (Math.hypot(q2.x - p.x, q2.y - p.y, q2.z - p.z) < 2.4) hook = o; });
         t.hookT = hook && h.going && !r.done ? (t.hookT || 0) + dt : 0;
         const unhook = t.hookT > 1.5 && hook && r.s <= hook.r.s;
-        if ((unhook || t.upsideT > 1.5 || t.offT > 1 || t.bestT > 5 || p.y < -5 || !Number.isFinite(p.x)) && h.going && !r.done) { respawn(t, h); return; }   // crashed: stays a moment, then respawns
-        if (r.s > t.bestS + .5) { t.bestS = r.s; t.bestT = 0; } else if (h.going && !r.done && !t.heave) t.bestT += dt;
+        if ((unhook || t.upsideT > 11 || t.offT > 1 || t.bestT > 5 || p.y < -5 || !Number.isFinite(p.x)) && h.going && !r.done) { respawn(t, h); return; }   // crashed: stays a moment, then respawns
+        if (r.s > t.bestS + .5) { t.bestS = r.s; t.bestT = 0; } else if (h.going && !r.done && !t.heave && !t.roll && !r.flipped) t.bestT += dt;   // (rolling back over isn't being stuck)
       });
       props.forEach(pp => { const p = pp.body.translation(), q = pp.body.rotation(); pp.m.position.set(p.x, p.y, p.z); if (!pp.crushed || pp.kind === 'bus') pp.m.quaternion.set(q.x, q.y, q.z, q.w); });
     },
@@ -266,11 +271,45 @@ export function createPhysicsRace(opts) {
     const b = t.body, p = b.translation(), o = ovalProject(OV, p.x, p.z), sm = o.s, r = t.r;
     if (t.prevSm !== undefined && p.y > .3) [[OV.RAMP_S1, 12, 6.5], [OV.FR_S1, 12, 5.5]].forEach(([s1, vMin, vy]) => {
       if (t.prevSm < s1 && sm >= s1 && sm < s1 + 3 && (t.fwd || 0) > 5) {
+        t.sloppy = Math.random() < TUNE.SLOPPY;
         const yaw = yawOf(b.rotation()), lv = b.linvel(), vf = Math.max(vMin, t.fwd) * (r.lift || 1) ** .5;
         b.setLinvel({ x: Math.cos(yaw) * vf, y: Math.max(lv.y, vy * (r.lift || 1)), z: -Math.sin(yaw) * vf }, true);
       }
     });
     t.prevSm = sm;
+  }
+  // in the air the driver works the gas and the brake to bring the truck level, like real monster truck drivers, so it lands on all four and
+  // bounces instead of coming down on its back tires and going over. It's a nudge, not magic: a truck that just got hit in the air, or
+  // is already most of the way over, tumbles.
+  function levelOut(t) {
+    const b = t.body, p = b.translation(); if (p.y < .5 || t.sloppy || t0 - (t.bumpAt || -9) < .6) return;
+    for (let i = 0; i < 4; i++) if (t.v.wheelIsInContact(i)) return;
+    const q = b.rotation(); _v.set(0, 1, 0).applyQuaternion(_q.set(q.x, q.y, q.z, q.w)); if (_v.y < .35) return;
+    const av = b.angvel(), k = TUNE.LEVEL;
+    b.setAngvel({ x: av.x + (-_v.z * 3.2 - av.x) * k, y: av.y * .98, z: av.z + (_v.x * 3.2 - av.z) * k }, true);
+  }
+  // rolling back over (like real drivers do, spinning the tires): first it rocks side to side, more and more, then it swings all the way over
+  // onto its wheels. Now and then the first try doesn't quite make it: it tips up, hangs there, and falls back before the one that does.
+  // It is a real push on a real truck: other trucks, cars and walls can still bump it, and then it just keeps trying.
+  function rollBack(t, dt) {
+    const b = t.body, q = b.rotation(), L = t.roll; L.t += dt;
+    _q.set(q.x, q.y, q.z, q.w); _v.set(0, 1, 0).applyQuaternion(_q); _f.set(1, 0, 0).applyQuaternion(_q);
+    const up = _v.y, av = b.angvel(), lv = b.linvel();
+    if (up > .8) { b.setAngvel({ x: av.x * .6, y: av.y * .6, z: av.z * .6 }, true); if ((L.okT = (L.okT || 0) + dt) > .12) { t.roll = null; t.upsideT = 0; t.stillT = 0; t.revT = 0; t.bestT = 0; } return; }
+    L.okT = 0;
+    let ax = -_v.z, az = _v.x; const m = Math.hypot(ax, az);                       // the shortest way back up is a turn around this line
+    if (!L.side) L.side = Math.sign(ax * _f.x + az * _f.z) || 1;
+    let w, wx, wy, wz;
+    if (!L.rock) { L.rock = 1 + Math.random() * .8; L.tease = !L.tries && Math.random() < .35; }
+    if (L.t < L.rock) { w = Math.sin(L.t / .62 * Math.PI * 2) * (1.2 + 2 * L.t / L.rock) * L.side; wx = _f.x * w; wy = _f.y * w; wz = _f.z * w; }   // rocking
+    else {
+      if (!L.go) { L.go = true; b.setLinvel({ x: lv.x * .6, y: Math.max(lv.y, 3.2), z: lv.z * .6 }, true); }
+      if (L.tease && L.t > L.rock + .42) { L.t = .35; L.rock = .95; L.go = false; L.tease = false; L.tries = 1; return; }   // so close... it falls back
+      if (m > .35) { w = 1.2 + 3.6 * Math.min(1, (1 - up) / 1.2); wx = ax / m * w; wy = av.y * .9; wz = az / m * w; }
+      else { w = 4.8 * L.side; wx = _f.x * w; wy = _f.y * w; wz = _f.z * w; }     // flat on its roof: over its long side
+      if (L.t > L.rock + 1.9) { L.t = 0; L.go = false; L.side = 0; L.rock = 0; L.tries = 1; }                          // didn't make it: rock and go again
+    }
+    const k = .3; b.setAngvel({ x: av.x + (wx - av.x) * k, y: av.y + (wy - av.y) * k, z: av.z + (wz - av.z) * k }, true);
   }
   // respawn: back on the track where it crashed (past the buses if it got hung up on them), facing the right way,
   // flashing for 3 seconds as a ghost, then it drives off. (Replaces the old hop/pop and the heave.)
@@ -278,7 +317,7 @@ export function createPhysicsRace(opts) {
     const r = t.r; let s = r.s;
     const sm = ((h.s0 + s) % OV.P + OV.P) % OV.P, busEnd = busEndS();
     if (sm > OV.RAMP_S0 - 2 && sm < busEnd) s += busEnd - sm;   // crashed on the jump or the buses: comes back on the far side
-    r.s = s; t.sAt = s; t.raw = null; t.bestS = s; t.bestT = 0; t.upsideT = 0; t.offT = 0; t.lostT = 0; t.revT = 0; t.stillT = 0; t.detour = null;
+    r.s = s; t.sAt = s; t.raw = null; t.bestS = s; t.bestT = 0; t.upsideT = 0; t.offT = 0; t.lostT = 0; t.revT = 0; t.stillT = 0; t.detour = null; t.roll = null; r.rolling = false; r.wrong = false; t.pp = null;
     // a clear spot: never on top of another truck (two that crashed together used to come back together, still stuck)
     let a = null;
     for (const ds of [0, 7, -7, 14]) { for (const lat of [r.latT || 0, -4.5, 4.5, -1.5, 1.5]) {

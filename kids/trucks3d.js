@@ -20,8 +20,8 @@ export const TRUCKS = [
   { name: 'Five Alarm',    body: '#d62828', accent: '#f2c94c', rim: '#d62828', deco: 'fire', real: 'firetruck' },
   // Stinger: a Case-yellow backhoe monster truck: springy front loader bucket, backhoe arm folded over the bed
   { name: 'Stinger',       body: '#f2a900', accent: '#1a1a1a', rim: '#1a1a1a', deco: 'backhoe', face: 'mouth', wsEyes: true },   // his eyes are in the windshield, his grin is on the grille
-  // Lavender Sparkle (Isabel's unicorn) as a truck: lavender paint, glowing rainbow bead stripe, purple horn with a hot pink tuft, stars, pink wheels
-  { name: 'Lavender Sparkle', body: '#c9a8f0', accent: '#ff2f8f', rim: '#ff6fb1', deco: 'lavender', face: 'happy',
+  // Lavender Sparkle (Isabel's unicorn) as a truck: lavender paint, glowing rainbow bead stripe, purple horn with a hot pink tuft, stars, lavender wheels
+  { name: 'Lavender Sparkle', body: '#c9a8f0', accent: '#ff2f8f', rim: '#b48cf0', deco: 'lavender', face: 'happy',
     btn: 'linear-gradient(90deg, #c9a8f0, #ff8fc8)' },
   // Diablo: a low, wide pink sports car body on monster truck wheels (the monster-truck version of the pink sports car in Molly's Wonderland)
   { name: 'Diablo', body: '#ff6fb5', accent: '#1b1b1b', rim: '#1b1b1b', rimStyle: 'ystar', deco: 'pinkrocket', shape: 'sports', face: 'happy', real: 'diablo' },
