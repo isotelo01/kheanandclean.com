@@ -108,7 +108,7 @@
   @keyframes rpPop { 0% { transform: scale(1); } 45% { transform: scale(1.2); } 100% { transform: scale(1); } }
   #rpPrev, #rpNext { flex: none; width: 46px; height: 46px; border-radius: 50%; border: 3px solid #1a1a1a; background: #ffd60a; font-size: 18px; cursor: pointer; }
   /* how many players: six big number buttons */
-  #rpCount { display: none; flex-wrap: wrap; justify-content: center; gap: 12px; padding: 16px 0 8px; }
+  #rpCount { display: none; flex-wrap: wrap; justify-content: center; gap: 14px 18px; width: 258px; margin: 0 auto; padding: 12px 0 10px; }   /* 258px = three buttons across: two rows of three */
   #rpCount button { width: 74px; height: 74px; border-radius: 50%; border: 4px solid #1a1a1a; font: inherit; font-size: 34px; font-weight: 900; color: #fff; box-shadow: 0 5px 0 #1a1a1a; cursor: pointer; }
   #racePick.count #rpCount { display: flex; }
   #racePick.count #rpCar, #racePick.count #rpBar, #racePick.count #rpDadBar, #racePick.count p { display: none; }
@@ -614,14 +614,15 @@ function buildStuntSet() {
 
 // sound: engine rumble while driving, thud on landing
 let actx = null, engine = null;
+const ENGINE_VOL = .25;   // one knob for every engine sound in the game (1 = the old loudness)
 // one sound system for the whole game: the same one the kid voices use (iPhone only lets a page wake one up on a tap)
 const sharedCtx = () => { try { return window.KidVoice && KidVoice.audioCtx ? KidVoice.audioCtx() : null; } catch (e) { return null; } };
-function startEngine(vol = .45) {
+function startEngine() {
   try {
     if (engine) { const e = engine; engine = null; const t0 = actx.currentTime; e.g.gain.setTargetAtTime(.0001, t0, .05); e.oscs.forEach(o => o.stop(t0 + .3)); }   // only one engine at a time
     actx = actx || sharedCtx() || new (window.AudioContext || window.webkitAudioContext)(); actx.resume();
     const t = actx.currentTime, lp = actx.createBiquadFilter(), g = actx.createGain();
-    lp.type = 'lowpass'; lp.frequency.value = 1400; lp.Q.value = 2; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .1);
+    lp.type = 'lowpass'; lp.frequency.value = 1400; lp.Q.value = 2; g.gain.setValueAtTime(.0001, t);   // starts silent; engineRev brings it up to the right loudness (no blast at the start)
     // phone speakers can't play the deep 40-100 Hz rumble, so a growl an octave and two octaves up carries the engine sound,
     // and a "chug" (the cylinders firing) pulses it faster as he revs
     const oscs = [[0, 1, 'sawtooth'], [70, 1, 'sawtooth'], [0, 2, 'square'], [15, 4, 'sawtooth']].map(([d, mul, type]) => {
@@ -631,7 +632,7 @@ function startEngine(vol = .45) {
     const lfo = actx.createOscillator(), lfoAmt = actx.createGain(); lfo.frequency.value = 10; lfoAmt.gain.value = .3; lfo.connect(lfoAmt).connect(chug.gain); lfo.start(); lfo.mul = .25;
     oscs.push(lfo);
     lp.connect(chug).connect(g).connect(actx.destination);
-    engine = { oscs, g, idle: false };
+    engine = { oscs, g, lp, idle: false };
   } catch (e) { engine = null; }
 }
 // iPhone: a talking line that plays through the phone's normal player puts the game's sound to sleep (the engine went quiet after
@@ -647,11 +648,11 @@ function keepAudioAwake(dt) {
 // main screen: the truck idles with a quiet engine rumble (louder while it drives laps)
 // main screen: the truck idles. Switching trucks shuts the engine off; the new truck fires up (a quick rev, then it settles)
 // and idles with an uneven, lumpy beat like a big V8, not a steady drone.
-let idleWait = 0;
+let idleWait = 0, firstIdle = true;   // when the game first opens the truck is already idling, no loud rev
 function idleEngine(dt = .016) {
   if (!actx || actx.state !== 'running' || document.hidden) return;
   if (idleWait > 0) { idleWait -= dt; return; }
-  if (!engine) { startEngine(.03); if (engine) { engine.idle = true; engine.fire = 0; } }
+  if (!engine) { startEngine(); if (engine) { engine.idle = true; engine.fire = firstIdle ? 2 : 0; firstIdle = false; } }
   if (engine && engine.idle) {
     engine.fire += dt; const t = engine.fire;
     const start = t < .35 ? 72 * t / .35 + 30 : t < 1.1 ? 72 - (t - .35) / .75 * 27 : 0;   // crank, rev up, settle
@@ -679,7 +680,8 @@ function engineRev(f) {
   e.lastF = f; e.lastT = now;
   const speed = Math.max(0, Math.min(1, (f - 45) / 55));
   const vol = (e.idle ? .025 : .07) + speed * (e.idle ? .04 : .3) + Math.min(e.idle ? .06 : .2, e.accel * (e.idle ? .004 : .012));   // idle: quiet
-  e.g.gain.setTargetAtTime(Math.max(.0002, vol * (e.shiftT && t - e.shiftT < .18 ? .55 : 1)), t, .05);   // (dips for a blink at each shift)
+  e.lp.frequency.setTargetAtTime(e.idle ? 600 : 700 + speed * 700, t, .1);   // idle: muffled, no buzz; opens up with the revs
+  e.g.gain.setTargetAtTime(Math.max(.0002, ENGINE_VOL * vol * (e.shiftT && t - e.shiftT < .18 ? .55 : 1)), t, .05);   // (dips for a blink at each shift)
 }
 function stopEngine() { if (!engine) return; const t = actx.currentTime; engine.g.gain.setTargetAtTime(.0001, t, .2); engine.oscs.forEach(o => o.stop(t + 1)); engine = null; }
 // iPhone: sound effects need the audio started by a tap, and it goes to sleep after a lock or app switch
