@@ -45,9 +45,10 @@ export function createPhysicsRace(opts) {
   const step = 2.2;
   // inside: a wall along the infield edge. Outside: the trucks can go off the track (bumping over the dirt bank) and run into the
   // trucks parked on the sidelines; the stadium's own round wall (radius 40) stops them, so nobody drives into the stands
-  const ARENA = 38.6;
+  const ARENA = 38.6, EX = OV.EX || 0, fromMid = p => Math.hypot(Math.max(0, Math.abs(p.x) - EX), p.z);   // EX: how far each round end of the stadium is moved out
   for (let k = 0; k < 96; k++) { const a0 = k / 96 * Math.PI * 2, a1 = (k + 1) / 96 * Math.PI * 2, mx = ARENA * Math.cos((a0 + a1) / 2), mz = ARENA * Math.sin((a0 + a1) / 2);
-    fixed(R.RigidBodyDesc.fixed().setTranslation(mx, 1, mz).setRotation(yawQ(-(a0 + a1) / 2 + Math.PI / 2)), R.ColliderDesc.cuboid(ARENA * Math.PI / 96 + .2, 1.4, .3).setFriction(.3).setRestitution(.2)); }
+    fixed(R.RigidBodyDesc.fixed().setTranslation(mx + Math.sign(mx) * EX, 1, mz).setRotation(yawQ(-(a0 + a1) / 2 + Math.PI / 2)), R.ColliderDesc.cuboid(ARENA * Math.PI / 96 + .2, 1.4, .3).setFriction(.3).setRestitution(.2)); }
+  if (EX) [1, -1].forEach(sd => fixed(R.RigidBodyDesc.fixed().setTranslation(0, 1, sd * ARENA), R.ColliderDesc.cuboid(EX + .3, 1.4, .3).setFriction(.3).setRestitution(.2)));   // the straight walls down both long sides
   [-(OV.W / 2 + .5)].forEach(lat => {
     for (let s = 0; s < OV.P; s += step) {
       const a = ovalAt(s, lat), b = ovalAt(s + step, lat), mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, len = Math.hypot(b.x - a.x, b.z - a.z);
@@ -226,7 +227,7 @@ export function createPhysicsRace(opts) {
         if (up < .45 && (Math.hypot(lv.x, lv.z) < 3 || t.upsideT > 0 || up < 0)) t.upsideT += dt; else t.upsideT = 0;   // on its roof: heave even if it's still sliding
         r.flipped = up < .45;
         // way out past the sidelines, or off the track for a long time (lost): respawn. A quick trip off the track is fine, they drive back on
-        const out = Math.abs(pr.lat) > OV.W / 2 + 1.2, far = pr.lat < -(OV.W / 2 + 1.2) || Math.hypot(p.x, p.z) > ARENA + 1;
+        const out = Math.abs(pr.lat) > OV.W / 2 + 1.2, far = pr.lat < -(OV.W / 2 + 1.2) || fromMid(p) > ARENA + 1;
         t.offT = far && h.going ? (t.offT || 0) + dt : 0; t.lostT = out && h.going ? (t.lostT || 0) + dt : 0; if (t.lostT > 7) t.offT = 2;
         // two trucks clipped into each other and hooked together (they can rock each other forever without the stuck timer running):
         // after a moment the one behind respawns

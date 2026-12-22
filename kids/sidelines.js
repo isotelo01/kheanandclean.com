@@ -52,7 +52,7 @@ const noCast = root => root.traverse(o => { if (o.isMesh) o.castShadow = false; 
 
 export function makeSidelines({ scene, trucks, makeCar, bump, suspKick, suspUpdate, onCrunch, onRoar }) {
   const group = new THREE.Group(); group.name = 'sidelines';
-  if (/[?&]sides=0(&|$)/.test(location.search)) return { group, place() {}, update() {}, parked: () => [], level: () => null };
+  if (/[?&]sides=0(&|$)/.test(location.search)) return { group, place() {}, update() {}, parked: () => [], level: () => null, ready: () => true, hurry() {} };
 
   let mode = 'ring', busy = [], clock = 0, wasExcited = false, hidden = false, moves = 0;   // moves: goes up each time things have to be put in their spots again
   // how much is shown in each layout: 0 everything, 1 only one parked truck, 2 no parked trucks, 3 just Dino. It only ever goes up.
@@ -187,7 +187,7 @@ export function makeSidelines({ scene, trucks, makeCar, bump, suspKick, suspUpda
     parked.forEach((ti, k) => fillSlot(k));
   }
 
-  /* ---- everything is added a piece at a time once the game is on the screen, so the game opens just as fast as before ---- */
+  /* ---- everything is added a piece at a time behind the loading screen, which stays up until ready() (so nothing pops in while you watch) ---- */
   // Each piece: [how far 'level' may go before it is left out, how to add it, and (at the end of a batch) the level to fall back to if
   // the game got slow with that batch in]. The ones wanted most come first.
   const BOOT = [[3, buildDino], [2, buildZay, 3],
@@ -198,10 +198,17 @@ export function makeSidelines({ scene, trucks, makeCar, bump, suspKick, suspUpda
     while (BOOT.length) {
       const [need, add, back] = BOOT.shift();
       if (level.ring <= need) { add(); arrange(); }
-      if (back) { fallback = back; skip = 45; return; }      // end of a batch: let it settle, then see how the game runs
-      if (level.ring <= need) { skip = 6; fallback = 0; return; }
+      if (back) { fallback = back; skip = 20; return; }      // end of a batch: let it settle, then see how the game runs
+      if (level.ring <= need) { skip = 2; fallback = 0; return; }
     }
     booting = false;
+  }
+  // the loading screen has waited long enough (a slow phone): put in Dino, Zay Zay and the friends right now and leave out the parked trucks
+  function hurry() {
+    if (!booting) return;
+    level.ring = level.track = Math.max(2, level.ring);
+    while (BOOT.length) { const [need, add] = BOOT.shift(); if (level.ring <= need) add(); }
+    booting = false; fallback = 0; skip = 60; win.length = 0; arrange();
   }
   /* ---- keeping the game smooth: how long the frames take, before and after each batch ---- */
   const median = a => { const b = a.slice().sort((x, y) => x - y); return b[b.length >> 1]; };
@@ -269,5 +276,5 @@ export function makeSidelines({ scene, trucks, makeCar, bump, suspKick, suspUpda
     });
   }
 
-  return { group, place, update, parked: () => parked.slice(), level: () => ({ ...level, booting, base }), dino: () => (corner && corner.parent && dinoHold.visible !== false ? corner : null) };   // dino: so a tap on him can make him breathe fire
+  return { group, place, update, ready: () => !booting, hurry, parked: () => parked.slice(), level: () => ({ ...level, booting, base }), dino: () => (corner && corner.parent && dinoHold.visible !== false ? corner : null) };   // dino: so a tap on him can make him breathe fire
 }

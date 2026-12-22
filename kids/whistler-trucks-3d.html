@@ -312,9 +312,9 @@ let ldPend = 0, ldSettle = 0; const LD_T0 = performance.now();
   M.itemStart = u => { ldPend++; s0(u); }; M.itemEnd = u => { ldPend = Math.max(0, ldPend - 1); e0(u); }; M.itemError = u => { ldPend = Math.max(0, ldPend - 1); x0(u); }; }
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { dinoCorner } from "./dino.js?v=5";
-import { makeSidelines } from "./sidelines.js?v=3";
+import { makeSidelines } from "./sidelines.js?v=4";
 import { zayZayFan } from "./zay-zay3d.js?v=1";
-import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=105";
+import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=106";
 import { makeFlipper, BUILDS, COURSE, ground as flipGround } from "./flip-physics.js?v=13";
 import { bakeFrame } from "./bake.js?v=1";
 const ALL = [...TRUCKS, BIG_TOW];   // Big Tow is pickable here too (last one)
@@ -340,11 +340,12 @@ fitCam();
 const ctl = new OrbitControls(cam, ren.domElement);
 ctl.enableDamping = true; ctl.target.set(0, 1.5, 0);
 ctl.minDistance = 4; ctl.maxDistance = 30; ctl.maxPolarAngle = Math.PI * 0.68; ctl.enablePan = false;
+const ARENA_EX = 10;   // the stadium is longer than it is wide: each round end is moved out this far
 const GROUND_Y = .08;   // the camera never goes below the ground (low enough to peek up under the truck)
 // the camera never goes below the ground, and never under or behind the stands (arena: radius 40, 7 stepped rows out to ~52, back wall 10 high)
 function keepAboveGround() {
   let minY = GROUND_Y;
-  const d = Math.hypot(cam.position.x, cam.position.z);
+  const d = Math.hypot(Math.max(0, Math.abs(cam.position.x) - ARENA_EX), cam.position.z);
   if (d > 39.5) minY = d > 51.5 ? 11.5 : 1.6 + Math.max(0, Math.floor((d - 40.3) / 1.6) + 1) * 1.0 + 1.2;   // above the seats it's over
   if (cam.position.y < minY) cam.position.y = minY;
 }
@@ -364,7 +365,7 @@ const ground = new THREE.Mesh(new THREE.CircleGeometry(7, 64), dirtMaterial('#a0
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 const ring = new THREE.Mesh(new THREE.RingGeometry(4.2, 4.6, 64), new THREE.MeshStandardMaterial({ color: '#ffd60a', roughness: .8 }));
 ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01; scene.add(ring);
-const arena = buildArena(); scene.add(arena);   // outdoor arena with cheering fans
+const arena = buildArena(40, ARENA_EX); scene.add(arena);   // outdoor arena with cheering fans
 const smoke = new Exhaust(scene);
 
 
@@ -458,7 +459,7 @@ function drawStats() {
 // ⚙️ Real physics: races run on the Rapier physics engine (real suspension, real crashes). Tap to switch back to the old driving.
 if (/[?&]debug/.test(location.search)) window.__race = () => race;   // ?debug: lets a test look at the race
 let PHYS = null; const physOn = () => { try { return localStorage.getItem('wmt_physics') !== '0'; } catch (e) { return true; } };   // on unless switched off with the button
-import('./race-physics.js?v=23').then(m => m.loadPhysics().then(() => { PHYS = m; })).catch(() => {});   // loads in the background; until it's ready races use the old driving
+import('./race-physics.js?v=24').then(m => m.loadPhysics().then(() => { PHYS = m; })).catch(() => {});   // loads in the background; until it's ready races use the old driving
 const physBtn = document.getElementById('rpPhys'), drawPhys = () => { physBtn.textContent = physOn() ? '⚙️ Real physics: On' : '⚙️ Real physics: Off'; physBtn.style.background = physOn() ? '#bfe6ff' : ''; };
 physBtn.onclick = () => { try { localStorage.setItem('wmt_physics', physOn() ? '0' : '1'); } catch (e) {} drawPhys(); }; drawPhys();
 document.getElementById('rpStats').onclick = () => { document.getElementById('statsPanel').classList.add('on'); drawStats(); pullShared(); };
@@ -1008,7 +1009,7 @@ function sayVO(key) {
 }
 
 /* ---------- race: oval dirt track, pick the trucks, random winner ---------- */
-const OV = { SL: 24, R: 15, W: 15, LAPS: 2 };          // straight length, middle radius of the turns, track width, laps
+const OV = { SL: 24 + 2 * ARENA_EX, R: 15, W: 15, LAPS: 2, EX: ARENA_EX };   // (EX: the stadium's extra length on each end) straight length, middle radius of the turns, track width, laps
 OV.P = 2 * OV.SL + 2 * Math.PI * OV.R;                  // one lap around the middle of the track
 function ovalAt(s, d) {                                 // spot and heading at distance s around the track, d = lane (+ = outside)
   const { SL, R, P } = OV, h = SL / 2, r = R + d, arc = Math.PI * R;
@@ -1042,7 +1043,7 @@ function buildOvalSet() {
   infield.rotation.x = -Math.PI / 2; infield.position.y = .012; infield.receiveShadow = true; g.add(infield);
   // dirt berms around the outside and the inside of the track
   const dirt = new THREE.MeshStandardMaterial({ color: '#6b4626', roughness: 1, flatShading: true }), lump = new THREE.SphereGeometry(1, 7, 5);
-  [[OV.W / 2 + 1, 130], [-OV.W / 2 - .9, 70]].forEach(([d, n]) => {
+  [[OV.W / 2 + 1, 158], [-OV.W / 2 - .9, 100]].forEach(([d, n]) => {
     for (let i = 0; i < n; i++) {
       const p = ovalAt(i / n * OV.P, d), m = new THREE.Mesh(lump, dirt);
       m.position.set(p.x, 0, p.z); m.scale.set(1.2 + Math.random() * .5, .55 + Math.random() * .3, 1.2 + Math.random() * .5); m.rotation.y = Math.random() * 3;
@@ -1055,7 +1056,7 @@ function buildOvalSet() {
   const lt = new THREE.CanvasTexture(cv); lt.colorSpace = THREE.SRGBColorSpace; lt.magFilter = THREE.NearestFilter;
   const line = new THREE.Mesh(new THREE.PlaneGeometry(1.2, OV.W), new THREE.MeshStandardMaterial({ map: lt, roughness: .8 }));
   line.rotation.x = -Math.PI / 2; line.position.set(-OV.SL / 2 + OV.S0, .02, OV.R); g.add(line);   // where the turn ends and the front straight starts
-  // jump ramp across the whole back straight (trucks drive toward -x there): slopes up from x 4 to x 1
+  // jump ramp across the whole back straight (trucks drive toward -x there): slopes up from RAMP_X0 to RAMP_X1
   const rampMat = std('#8a8a8a', { metalness: .5, roughness: .4 });
   const ramp = mesh(new THREE.ExtrudeGeometry(new THREE.Shape([[OV.RAMP_X0, 0], [OV.RAMP_X1, 0], [OV.RAMP_X1, OV.RAMP_H]].map(p => new THREE.Vector2(...p))), { depth: OV.W, bevelEnabled: false }), rampMat);
   ramp.position.z = -OV.R - OV.W / 2; g.add(ramp);
@@ -1073,10 +1074,10 @@ const smokes = {};
 const G_RACE = 20;
 const GRID_BACK = 30;   // how far back in the turn (behind the start/finish line) the front row of the grid starts
 // the jump on the back straight (distances around the track where the ramp starts and ends)
-Object.assign(OV, { RAMP_X0: 4, RAMP_X1: 1, RAMP_H: 1.4 });
+Object.assign(OV, { RAMP_X0: 8, RAMP_X1: 5, RAMP_H: 1.4 });
 OV.RAMP_S0 = OV.SL + Math.PI * OV.R + (OV.SL / 2 - OV.RAMP_X0); OV.RAMP_S1 = OV.RAMP_S0 + (OV.RAMP_X0 - OV.RAMP_X1);
 // the jump before the cars on the front straight, and the start/finish line where the near turn ends (the grid lines up back in the turn)
-Object.assign(OV, { FR_X0: -2.6, FR_X1: .4, FR_H: 1.3, S0: 4 });   // S0: the line is just past the end of the near turn, at the start of the straight
+Object.assign(OV, { FR_X0: -6.6, FR_X1: -3.6, FR_H: 1.3, S0: 4 });   // S0: the line is just past the end of the near turn, at the start of the straight
 OV.FR_S0 = OV.SL / 2 + OV.FR_X0; OV.FR_S1 = OV.SL / 2 + OV.FR_X1;
 // tire marks left in the dirt: a pool of dark marks that get reused
 const MARKS = 2400;
@@ -1088,8 +1089,9 @@ function clearMarks() { _m.makeScale(0, 0, 0); for (let i = 0; i < MARKS; i++) m
 function addMark(s, lat) { const p = ovalAt(s, lat); _q.setFromAxisAngle(UPV, p.yaw); _p.set(p.x, .016, p.z); _m.compose(_p, _q, _one); marks.setMatrixAt(markN++ % MARKS, _m); marks.instanceMatrix.needsUpdate = true; }
 clearMarks();
 // a pile of cars across the front straight; they stay flat once crushed
-const RCAR_X = [3, 5.6, 8.2, 10.8], RCAR_OFF = [-5.6, -2.8, 0, 2.8, 5.6];
-const RBUS_X = [-6.4, -8.3], RBUS_OFF = [-3.5, 3.5], BUS_HALF_W = 1, BUS_HALF_L = 3.4;
+// (both jumps sit toward the start of their straight: most of the extra length is room to land and settle before the turn)
+const RCAR_X = [-1, 1.6, 4.2, 6.8], RCAR_OFF = [-5.6, -2.8, 0, 2.8, 5.6];
+const RBUS_X = [-2.4, -4.3], RBUS_OFF = [-3.5, 3.5], BUS_HALF_W = 1, BUS_HALF_L = 3.4;
 function buildRaceCars() {
   const g = new THREE.Group(), list = [];
   RCAR_X.forEach(x => RCAR_OFF.forEach(off => {
@@ -1520,13 +1522,13 @@ function startRace(list) {
   const carSet = buildRaceCars(); scene.add(carSet);
   // Dino (from Zay Zay's shirt) on the far sideline past the turn, where the main camera sees him: never on the track, never near the buses;
   // he has his own two junk cars beside him and chomps one now and then
-  const DINO_HOME = { x: 24, z: -26 }, dino = dinoCorner({ home: DINO_HOME, face: Math.atan2(-DINO_HOME.x, -DINO_HOME.z), makeCar: car3d, onCrunch: thud, onRoar: roar });
+  const DINO_HOME = { x: 24 + ARENA_EX, z: -26 }, dino = dinoCorner({ home: DINO_HOME, face: Math.atan2(-DINO_HOME.x, -DINO_HOME.z), makeCar: car3d, onCrunch: thud, onRoar: roar });
   carSet.add(dino); clearMarks(); scene.add(marks);
   // Zay Zay (the boy with Dino on his shirt) is a fan on the far sideline at the other corner from Dino: well outside the track and away from
   // the parked trucks and the buses. He watches, and every few seconds jumps and cheers or does a karate chop (more cheering once there is a winner)
-  const ZAY_HOME = { x: -24, z: -26 }, zay = zayZayFan({ home: ZAY_HOME, face: Math.atan2(-ZAY_HOME.x, -ZAY_HOME.z), height: 3 });
+  const ZAY_HOME = { x: -24 - ARENA_EX, z: -26 }, zay = zayZayFan({ home: ZAY_HOME, face: Math.atan2(-ZAY_HOME.x, -ZAY_HOME.z), height: 3 });
   carSet.add(zay);
-  const n = list.length, gap = Math.min(3, (OV.W - 3) / Math.max(1, n - 1)), Tw = (18 + Math.random() * 4) * raceLaps / 2;   // same speed whatever the lap count
+  const n = list.length, gap = Math.min(3, (OV.W - 3) / Math.max(1, n - 1)), Tw = (18 + Math.random() * 4) * raceLaps / 2 * OV.P / 142.25;   // (142.25: a lap before the track got longer, so the trucks still go the same speed)   // same speed whatever the lap count
   const racers = list.map((ti, k) => {
     const truck = trucks[ti]; scene.add(truck); truck.userData.drop = 1; truck.rotation.order = 'YZX';
     const zappy = ALL[ti].deco === 'bolt', flame = zappy ? makeZap() : makeFlame(); truck.add(flame);
@@ -1558,7 +1560,7 @@ function startRace(list) {
   ctl.maxDistance = 70;   // races start on the overhead arena view; the camera button then goes behind your truck, then following the leader
   racers.forEach(r => { const p = ovalAt(race.s0 + r.s, r.d); r.truck.position.set(p.x, 0, p.z); r.truck.rotation.set(0, p.yaw, 0); });
   if (PHYS && physOn()) try { race.phys = PHYS.createPhysicsRace({ THREE, OV, ovalAt, racers, cars: race.cars, buses: race.buses, parked: race.parked, tireR: TIRE_R, s0: race.s0 }); } catch (e) { console.warn('physics off', e); race.phys = null; }
-  Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 30, bottom: -30 }); sun.shadow.camera.updateProjectionMatrix();
+  Object.assign(sun.shadow.camera, { left: -50, right: 50, top: 30, bottom: -30 }); sun.shadow.camera.updateProjectionMatrix();
   sun.position.set(10, 40, 20); sun.target.position.set(0, 0, 0);
   const ban = document.getElementById('banner'); ban.style.fontSize = 'clamp(26px, 7vw, 64px)'; ban.classList.remove('show');
   document.body.classList.add('racing'); prepVoices(); startEngine(); engineRev(50);
@@ -1778,7 +1780,7 @@ function raceStep(dt) {
   const f = R0.winner || lead, look = new THREE.Vector3(f.truck.position.x, 1.5, f.truck.position.z);
   const back = Math.max(1, .85 / cam.aspect);   // from behind and to the side, so the trucks show side by side
   const mode = R0.camMode || 'chase';
-  { const fov = mode === 'wide' ? Math.min(70, 40 * Math.max(1, 1.25 / cam.aspect)) : 40; if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); } }   // narrow screens see the whole track by widening the lens, not by backing out of the stadium
+  { const fov = mode === 'wide' ? Math.min(78, 40 * Math.max(1, 1.62 / cam.aspect)) : 40; if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); } }   // narrow screens see the whole track by widening the lens, not by backing out of the stadium
   if (mode === 'wide') followCam(R0, new THREE.Vector3(0, 40, 46), new THREE.Vector3(0, 0, -2));   // zoomed out: the whole track
   else if (mode === 'chase') {   // right behind your truck, looking where it's going
     const me = rs.find(r => r.ti === R0.mine) || rs[0], T = me.truck;
@@ -1793,14 +1795,14 @@ function raceStep(dt) {
   // push the haze out past wherever the camera is, and if the camera ever gets lost (bad number), snap it back over the track
   if (!Number.isFinite(cam.position.x + cam.position.y + cam.position.z) || cam.position.y > 160) { cam.position.set(0, 40, 46); ctl.target.set(0, 0, -2); R0.snap = true; }
   // keep the camera inside the stadium: dragging or zooming out used to take it out past the stands, where you saw the edge of the ground and under the arena
-  { const hd = Math.hypot(cam.position.x, cam.position.z), R = 49; if (hd > R) { cam.position.x *= R / hd; cam.position.z *= R / hd; } if (cam.position.y > 55) cam.position.y = 55; keepAboveGround(); }
+  { const cx = cam.position.x, ex = Math.max(-ARENA_EX, Math.min(ARENA_EX, cx)), hd = Math.hypot(cx - ex, cam.position.z), R = 49; if (hd > R) { cam.position.x = ex + (cx - ex) * R / hd; cam.position.z *= R / hd; } if (cam.position.y > 55) cam.position.y = 55; keepAboveGround(); }
   const cd = cam.position.distanceTo(ctl.target); scene.fog.near = Math.max(60, cd + 10); scene.fog.far = Math.max(170, cd + 120);
 }
 // pyrotechnics: flame cannons on the arena wall and fireworks rockets that burst into colored sparks
 let pyroSet = null; const pyroFx = [];
 function buildPyro() {
   const g = new THREE.Group(), steel = std('#3a3a3a', { metalness: .7, roughness: .35 }), red = std('#c62828', { metalness: .4 });
-  const spots = []; for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2 + Math.PI / 8; spots.push([Math.cos(a) * 38.2, Math.sin(a) * 38.2]); }
+  const spots = []; for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2 + Math.PI / 8; spots.push([Math.cos(a) * 38.2 + Math.sign(Math.cos(a)) * ARENA_EX, Math.sin(a) * 38.2]); }
   spots.forEach(([x, z]) => {
     const base = mesh(new THREE.BoxGeometry(1.1, .6, 1.1), steel); base.position.set(x, .3, z); g.add(base);
     const tube = mesh(new THREE.CylinderGeometry(.32, .4, 1.6, 14), red); tube.position.set(x, 1.4, z); tube.lookAt(0, 30, 0); tube.rotateX(Math.PI / 2); g.add(tube);
@@ -2307,9 +2309,9 @@ function loop() {
   sides.update(dt, current && current.position, !!wh, rp.classList.contains('on'));   // the sidelines watch the truck (and cheer a wheelie); they step out while the race picker is open
   ctl.update(); keepAboveGround();
   draw();
-  if (!document.body.classList.contains('ready')) {   // show the game once it's all in: at least 3.5 s, nothing still loading, then a second more so everything is drawn (never more than 12 s)
-    const el = performance.now() - LD_T0; ldSettle = ldPend ? 0 : ldSettle + dt;
-    if ((el > 3500 && ldSettle > 1) || el > 12000) document.body.classList.add('ready');
+  if (!document.body.classList.contains('ready')) {   // show the game once it's all in: at least 6 s, nothing still loading, everybody on the sidelines in place, then 2 seconds more so everything is drawn (never more than 20 s)
+    const el = performance.now() - LD_T0; if (el > 14000) sides.hurry(); ldSettle = ldPend || !sides.ready() ? 0 : ldSettle + dt;
+    if ((el > 6000 && ldSettle > 2) || el > 20000) document.body.classList.add('ready');
   }
   requestAnimationFrame(loop);
 }

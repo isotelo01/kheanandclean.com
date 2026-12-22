@@ -2319,20 +2319,31 @@ function sponsorTex(sp) {
   c.font = '800 44px Arial, sans-serif'; c.fillText(sp.tag, 600, 196, 740);
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
-export function buildArena(R = 40) {
+export function buildArena(R = 40, E = 0) {   // E: how far each round end is moved out, for a longer stadium (straight sides 2 × E long in between; 0 = round)
+  const sx = x => x + (Math.abs(x) < 1e-6 ? 0 : Math.sign(x) * E);   // moves a spot out with its end of the stadium
+  const around = (rad, k) => {   // a spot k (0 to 1) of the way around, rad from the middle line; a: the way it faces out, va: its direction from the middle
+    const arc = Math.PI * rad, tot = 2 * arc + 4 * E; let u = k * tot, a, x;
+    if (u < arc / 2) { a = u / rad; x = E + Math.cos(a) * rad; }
+    else if ((u -= arc / 2) < 2 * E) { a = Math.PI / 2; x = E - u; }
+    else if ((u -= 2 * E) < arc) { a = Math.PI / 2 + u / rad; x = -E + Math.cos(a) * rad; }
+    else if ((u -= arc) < 2 * E) { a = Math.PI * 1.5; x = -E + u; }
+    else { u -= 2 * E; a = Math.PI * 1.5 + u / rad; x = E + Math.cos(a) * rad; }
+    const z = Math.sin(a) * rad; return { x, z, a, va: Math.atan2(z, x) };
+  };
+  const stretch = geo => { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setX(i, sx(p.getX(i))); return geo; };
   const g = new THREE.Group();
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(R + 1, 96), dirtMaterial('#a06a36', 22));
+  const floor = new THREE.Mesh(stretch(new THREE.CircleGeometry(R + 1, 96)), dirtMaterial('#a06a36', 22));
   floor.rotation.x = -Math.PI / 2; floor.position.y = -.01; floor.receiveShadow = true; g.add(floor);
   const TUN = .13;   // the trucks' tunnel is at the west end (angle pi); the wall, signs, stands and fans leave a gap for it
-  const wall = new THREE.Mesh(new THREE.CylinderGeometry(R - .03, R - .03, 1.6, 128, 1, true, Math.PI * 1.5 + TUN, Math.PI * 2 - TUN * 2), new THREE.MeshStandardMaterial({ color: '#1f2a44', side: THREE.BackSide, roughness: .8 }));
+  const wall = new THREE.Mesh(stretch(new THREE.CylinderGeometry(R - .03, R - .03, 1.6, 128, 1, true, Math.PI * 1.5 + TUN, Math.PI * 2 - TUN * 2)), new THREE.MeshStandardMaterial({ color: '#1f2a44', side: THREE.BackSide, roughness: .8 }));
   wall.position.y = .8; g.add(wall);
   // sponsor signs around the wall, facing the middle
   const signMats = SPONSORS.map(sp => new THREE.MeshStandardMaterial({ map: sponsorTex(sp), roughness: .6 }));
   const signGeo = new THREE.PlaneGeometry(5.2, 1.3), nSigns = Math.floor(Math.PI * 2 * R / 6.4);
   for (let i = 0; i < nSigns; i++) {
-    const a = i / nSigns * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(a - Math.PI), Math.cos(a - Math.PI))) < TUN + .07) continue;
+    const { x, z, a } = around(R - .2, i / nSigns); if (Math.abs(Math.atan2(Math.sin(a - Math.PI), Math.cos(a - Math.PI))) < TUN + .07) continue;
     const sign = new THREE.Mesh(signGeo, signMats[i % signMats.length]);
-    sign.position.set(Math.cos(a) * (R - .2), .8, Math.sin(a) * (R - .2)); sign.lookAt(0, .8, 0); g.add(sign);   // flat sign on a curved wall: far enough in front that its ends aren't cut off
+    sign.position.set(x, .8, z); sign.lookAt(x - Math.cos(a), .8, z - Math.sin(a)); g.add(sign);   // flat sign on a curved wall: far enough in front that its ends aren't cut off
   }
   // stepped stands all the way around
   const ROWS = 7, STEP = 1.6, RISE = 1.0, BASE = 1.6;
@@ -2352,7 +2363,8 @@ export function buildArena(R = 40) {
   const addSlice = (p0, pl, pr) => { if (pl <= 1e-4) return; const sp = splitProf(pr), geo = new THREE.LatheGeometry(sp.out, 4, p0, pl), n = geo.attributes.position.count, cols = new Float32Array(n * 3);
     for (let v = 0; v < n; v++) sp.kind[v % sp.out.length].toArray(cols, v * 3); geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
     const sl = new THREE.Mesh(geo, standMat);
-    sl.userData.a = Math.atan2(Math.cos(p0 + pl / 2), Math.sin(p0 + pl / 2)); g.add(sl); slices.push(sl); };   // lathe puts x = sin, z = cos
+    const mid = p0 + pl / 2; sl.position.x = Math.sign(Math.sin(mid)) * E;
+    sl.userData.a = Math.atan2(Math.cos(mid) * R, Math.sin(mid) * R + sl.position.x); g.add(sl); slices.push(sl); };   // lathe puts x = sin, z = cos
   for (let k = 0; k < SLICES; k++) {
     const p0 = k / SLICES * Math.PI * 2, p1 = p0 + Math.PI * 2 / SLICES, t0 = TPHI - TW, t1 = TPHI + TW;
     if (p1 <= t0 || p0 >= t1) { addSlice(p0, p1 - p0, prof); continue; }
@@ -2360,6 +2372,18 @@ export function buildArena(R = 40) {
     const a0 = Math.max(p0, t0), a1 = Math.min(p1, t1); addSlice(a0, a1 - a0, profOver);   // stands bridging over the tunnel
     addSlice(t1, Math.max(0, p1 - t1), prof);                                   // full stands again past the other edge
   }
+  if (E) [1, -1].forEach(sd => {   // the straight stands down both long sides, in pieces that can be hidden like the slices
+    const n = Math.max(2, Math.round(E * 2 / 5)), sp = splitProf(prof), np = sp.out.length;
+    for (let k = 0; k < n; k++) {
+      const x0 = -E + k / n * 2 * E, x1 = x0 + 2 * E / n, pos = [], cols = [], idx = [];
+      [x0, x1].forEach(x => sp.out.forEach((v, i) => { pos.push(x, v.y, sd * v.x); cols.push(...sp.kind[i].toArray()); }));
+      for (let i = 0; i < np; i += 2) idx.push(i, i + 1, np + i, i + 1, np + i + 1, np + i);
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+      if (sd > 0) for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]];
+      geo.setIndex(idx); geo.computeVertexNormals();
+      const sl = new THREE.Mesh(geo, standMat); sl.userData.a = Math.atan2(sd * R, (x0 + x1) / 2); g.add(sl); slices.push(sl);
+    }
+  });
   { // the trucks' tunnel at the west end: an opening under the stands with a dark tunnel going back, a lit portal and a sign
     const D = 12, HW = 4.5, H = 5.6, x0 = -R + .05, tg = new THREE.Group(), TPH = Math.PI * 1.5, TWA = Math.asin(HW / R);
     const box = (sx, sy, sz, mat, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; tg.add(o); return o; };
@@ -2387,7 +2411,7 @@ export function buildArena(R = 40) {
     const st = new THREE.CanvasTexture(sc); st.colorSpace = THREE.SRGBColorSpace;
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2 + 1, (HW * 2 + 1) / 4), new THREE.MeshStandardMaterial({ map: st, roughness: .5, emissive: '#ffffff', emissiveMap: st, emissiveIntensity: .35 }));
     sign.position.set(x0 + .5, H + 1.9, 0); sign.rotation.y = Math.PI / 2; tg.add(sign);
-    g.add(tg); g.userData.tunnel = { x: x0, halfWidth: HW, height: H };
+    tg.position.x = -E; g.add(tg); g.userData.tunnel = { x: x0 - E, halfWidth: HW, height: H };
   }
   let hideA = null;   // angle of the camera when it's back in the stands (null: show everybody)
   const near = a => hideA !== null && Math.abs(Math.atan2(Math.sin(a - hideA), Math.cos(a - hideA))) < .8;
@@ -2397,9 +2421,9 @@ export function buildArena(R = 40) {
     const rad = R + .3 + r * STEP + STEP * .55, n = Math.floor(Math.PI * 2 * rad / .95);
     for (let i = 0; i < n; i++) {
       if (i % 26 < 2) continue;                                // aisles
-      const a = i / n * Math.PI * 2;
+      const { x, z, a, va } = around(rad, i / n);   // same number of fans however long the stadium is
       if (BASE + (r + 1) * RISE < 6.2 && Math.abs(Math.atan2(Math.sin(a - Math.PI), Math.cos(a - Math.PI))) < Math.asin(4.5 / R) + .03) continue;   // no fans in the tunnel opening (rows above it stay full)
-      const st = { x: Math.cos(a) * rad, z: Math.sin(a) * rad, y: BASE + (r + 1) * RISE, a, r, sec: Math.floor(i / 26), ph: Math.random() * 6.28, sp: 4 + Math.random() * 6, jump: Math.random() < .35 };
+      const st = { x, z, y: BASE + (r + 1) * RISE, a, va, r, sec: Math.floor(i / 26), ph: Math.random() * 6.28, sp: 4 + Math.random() * 6, jump: Math.random() < .35 };
       chairs.push(st);
       if (Math.random() < .1) continue;                        // a few empty seats
       seats.push(st);
@@ -2419,7 +2443,7 @@ export function buildArena(R = 40) {
     const holder = new THREE.Group(); holder.add(f); holder.position.set(best.x, best.y, best.z);
     holder.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -best.a + Math.PI / 2 + Math.PI);   // face the track, like the fans
     holder.traverse(o => { if (o.isMesh) { o.castShadow = false; } });
-    g.add(holder); stars.push({ holder, f, a: best.a, ph: Math.random() * 6.28, base: holder.quaternion.clone() });
+    g.add(holder); stars.push({ holder, f, a: best.va, ph: Math.random() * 6.28, base: holder.quaternion.clone() });
   });
   g.userData.stars = stars.map(st => st.holder);
   const shirts = ['#d62828', '#1565c0', '#ffd60a', '#1d7a2e', '#ff8c1a', '#7b2cbf', '#ffffff', '#222222', '#e91e63', '#00acc1'];
@@ -2453,7 +2477,7 @@ export function buildArena(R = 40) {
   g.add(chairSeat, chairBack);
   function placeChairs() {
     chairs.forEach((c, i) => {
-      if (near(c.a)) { chairSeat.setMatrixAt(i, zero); chairBack.setMatrixAt(i, zero); return; }
+      if (near(c.va)) { chairSeat.setMatrixAt(i, zero); chairBack.setMatrixAt(i, zero); return; }
       base.compose(pos.set(c.x, c.y, c.z), c.q, one); chairSeat.setMatrixAt(i, base); chairBack.setMatrixAt(i, base);
     });
     chairSeat.instanceMatrix.needsUpdate = chairBack.instanceMatrix.needsUpdate = true;
@@ -2462,7 +2486,7 @@ export function buildArena(R = 40) {
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
   function place(t) {
     seats.forEach((s, i) => {
-      if (near(s.a) || s.star) { parts.forEach(o => o.setMatrixAt(i, zero)); return; }   // in front of the camera: out of the way (or a character is standing there)
+      if (near(s.va) || s.star) { parts.forEach(o => o.setMatrixAt(i, zero)); return; }   // in front of the camera: out of the way (or a character is standing there)
       const wave = Math.sin(t * s.sp + s.ph), hop = s.jump ? Math.max(0, wave) * .3 : Math.abs(Math.sin(t * s.sp * .5 + s.ph)) * .05;
       const sit = s.cheer ? 0 : -.3;   // fans who aren't cheering sit down in their seats (legs hidden in the row)
       base.compose(pos.set(s.x, s.y + hop + sit, s.z), s.q, one); base.scale(pos.set(1, s.tall, 1));
@@ -2492,14 +2516,14 @@ export function buildArena(R = 40) {
   const pole = std('#777', { metalness: .6 }), lamp = std('#fffbe0', { emissive: '#fff3b0', emissiveIntensity: .8 });
   for (let k = 0; k < 6; k++) {
     const a = k / 6 * Math.PI * 2 + .3, rr = outer + 2;
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(.25, .35, 24, 8), pole); p.position.set(Math.cos(a) * rr, 12, Math.sin(a) * rr); g.add(p);
-    const l = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.6, .5), lamp); l.position.set(Math.cos(a) * rr, 24.5, Math.sin(a) * rr); l.lookAt(0, 0, 0); g.add(l);
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(.25, .35, 24, 8), pole); p.position.set(sx(Math.cos(a) * rr), 12, Math.sin(a) * rr); g.add(p);
+    const l = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.6, .5), lamp); l.position.set(sx(Math.cos(a) * rr), 24.5, Math.sin(a) * rr); l.lookAt(0, 0, 0); g.add(l);
   }
   let last = 0;
   g.userData.update = (t, cam) => {
     if (t - last > 1 / 30) { last = t; place(t); cheerStars(t); }   // cheer at 30 fps to save battery
     if (cam) {   // camera swung into the stands: hide only the part of the crowd between the camera and the track
-      const was = hideA; hideA = Math.hypot(cam.position.x, cam.position.z) < R - 1 ? null : Math.atan2(cam.position.z, cam.position.x);
+      const was = hideA; hideA = Math.hypot(Math.max(0, Math.abs(cam.position.x) - E), cam.position.z) < R - 1 ? null : Math.atan2(cam.position.z, cam.position.x);
       slices.forEach(sl => { sl.visible = !near(sl.userData.a); });
       if ((was === null) !== (hideA === null) || (hideA !== null && Math.abs(hideA - was) > .02)) { place(t); placeChairs(); }
     }
