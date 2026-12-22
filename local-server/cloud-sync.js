@@ -20,13 +20,23 @@ const fromFS = f => "nullValue" in f ? null : "booleanValue" in f ? f.booleanVal
   : "mapValue" in f ? Object.fromEntries(Object.entries(f.mapValue.fields || {}).map(([k, x]) => [k, fromFS(x)])) : null;
 const enc = p => p.split("/").map(encodeURIComponent).join("/");
 
-export function startCloudSync({ read, write, listen }) {
+/* Every Player Tracker document on the website right now, once: { "playerTracker/poc": {...} }. Used to bring the casinos over. */
+export async function pullAll(ms = 25000) {
+  const out = {}; let token = "";
+  do { const r = await fetch(`${process.env.PT_CLOUD || BASE}/playerTracker?pageSize=300&key=${KEY}${token ? "&pageToken=" + token : ""}`, { signal: AbortSignal.timeout(ms) });
+    if (!r.ok) throw new Error("the website said " + r.status);
+    const j = await r.json(); for (const d of j.documents || []) out["playerTracker/" + decodeURIComponent(d.name.split("/documents/playerTracker/")[1])] = fromFS({ mapValue: { fields: d.fields || {} } });
+    token = j.nextPageToken || ""; } while (token);
+  return out;
+}
+
+export function startCloudSync({ read, write, watch }) {
   const status = { online: false, lastPull: 0, lastPush: 0, waiting: 0, error: "" };
   let dirty = new Map();   // path -> when it changed here
   try { dirty = new Map(JSON.parse(fs.readFileSync(PENDING, "utf8"))); } catch (e) {}
   const keep = () => fs.writeFile(PENDING, JSON.stringify([...dirty]), () => {});
   let pulling = false, fromCloud = false;
-  listen("*", p => { if (!fromCloud && p.startsWith("playerTracker/")) { dirty.set(p, Date.now()); status.waiting = dirty.size; keep(); } });
+  watch(p => { if (!fromCloud && p.startsWith("playerTracker/")) { dirty.set(p, Date.now()); status.waiting = dirty.size; keep(); } });
   async function pull() {
     if (pulling) return; pulling = true;
     try {

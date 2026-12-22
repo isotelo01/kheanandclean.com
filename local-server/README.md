@@ -1,25 +1,37 @@
-# Player Tracker local server
+# Player Tracker, computer version
 
-Runs the whole casino on one computer (the PC) on the casino's own network. No internet and no AI needed.
+Runs the whole Player Tracker on one computer, on the casino's own network. No internet, no AI, nothing to install.
+Phones, tablets and TVs on the same Wi-Fi open the pages from that computer.
 
-- Every phone, tablet and TV on the network opens the pages from this computer.
-- All the Player Tracker data is kept here (`data.json`).
-- The test casino (players coming and going, dealers, poker hands) runs here by itself. No browser has to be open.
-- With `--cloud`, it also links up with the cloud (Firebase) whenever the internet is up. Changes go both ways, and anything done offline catches up later.
+Two versions come out of the same code:
 
-## Start it
+- **Demo**: EDH, Capitol and Park West Cordova, with the test room already running.
+- **Blank**: no casinos. The title page goes to a setup screen (name, tables, staff).
 
-1. Install Node.js (version 20 or newer) from nodejs.org.
-2. Double-click `start-server.bat` (Windows), or run `node local-server/server.js --cloud` from the website folder.
-3. It prints the address to open, for example `http://192.168.1.20:8080/inHouseEstimator/player-tracker-hub.html`.
+The website (Player Tracker on the cloud) keeps working on its own. This doesn't replace it.
 
-## Options
+## Make the two downloads
 
-- `--port 8080`: which port to use.
-- `--casino edh`: which casino the test casino runs (`edh`, `capitol`, `parkwest`).
-- `--no-sim`: don't run the test casino.
-- `--cloud`: link up with the cloud when the internet is up.
+    node build.mjs --linux <node for Linux> --windows <node.exe> --out <folder>
 
-## Not available offline
+The page changes for the computer version are in `transform.mjs`. The downloads aren't kept in this folder (they're about 75 MB each).
 
-Photo uploads, texting, email and AI features need the internet.
+## Run it from here
+
+    node server.js --open        demo
+    node server.js --blank       no casinos
+
+Other options: `--port 8080`, `--data <folder>`, `--no-sim` (no test room), `--cloud` (also link up with the website's data).
+
+## What's where
+
+- `server.js`: the web server and the live connection. `store.mjs`: saving, daily backups, picking up where it left off. `ws.mjs`: the live connection itself.
+- `fb/`: stand-ins for Firebase, so the pages don't know the difference.
+- `pages/`: title page and casino setup. `local.js`: which casinos and staff this computer has.
+- `sim-loader.js`, `sim-fb/`: the test room. `seed.json`: the built-in demo room (made-up players).
+- `read-me.txt`: the instructions that go in each download.
+
+## Not in this version
+
+Camera scanning on tablets (browsers only allow the camera on https), photo uploads, texting, email and AI.
+There are no log-ins: anyone on the Wi-Fi with the address can open it. Don't put real players' information in it yet.

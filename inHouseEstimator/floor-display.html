@@ -156,7 +156,7 @@ setInterval(() => { const el = document.getElementById("pushIn"); if (!el) retur
   el.textContent = Math.floor(ms / 60000) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0"); el.style.color = ms < 120000 ? "#f87171" : ""; }, 1000);
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { promoWhen } from "./promo-auto.js";   // a promotion past its end date comes off the TV
-import { casinoDoc, CASINO, CASINO_NAME } from "./pt-people.js";
+import { casinoDoc, CASINO, CASINO_NAME, FRESH } from "./pt-people.js";
 import { db, TREF, sub, esc, money, chips, occurrences, isRepeat } from "./tourney.js";
 import { runsOn, repeatText, isoOf, DAYS_FULL } from "./repeat.js";
 import { STRUCTURES } from "./structures.js";
@@ -172,7 +172,7 @@ document.body.addEventListener("click", () => { const d = document.documentEleme
 
 /* 3D logo: layered copies make the thickness; the face brightness and the glare follow a light
    at the front top right, shining at the logo. */
-const LAYERS = 20, DEPTH = 22, LOGO = "../images/edh-casino-logo-solid.png", EDGE = "../images/edh-casino-logo-edge.png";   // pre-made solid images, so nothing is filtered per frame
+const LAYERS = 20, DEPTH = 22, LOGO = FRESH ? "./img/dino-chip.svg" : "../images/edh-casino-logo-solid.png", EDGE = FRESH ? "./img/dino-chip.svg" : "../images/edh-casino-logo-edge.png";   // pre-made solid images, so nothing is filtered per frame
 const c3d = $("c3d");
 let h = "";
 for (let i = 0; i < LAYERS; i++) { const z = -DEPTH / 2 + DEPTH * i / (LAYERS - 1); h += `<img class="edge" src="${EDGE}" alt="" style="transform:translateZ(${z}px)">`; }
@@ -221,8 +221,10 @@ setInterval(tick, 1000); tick();
 
 /* Bad Beat Jackpot (defaults until set on the Promotions page) */
 let shown = 0;
+const JP0 = FRESH ? 0 : 75325, jpAmt = () => +bb.amount || JP0;   // a casino you set up yourself shows no jackpot until one is entered
 function drawJackpot() {
-  const amt = +bb.amount || 75325, L = bb.loser ?? 40, W = bb.winner ?? 20, T = bb.table ?? 40;
+  document.querySelector(".jp").style.display = jpAmt() ? "" : "none"; document.querySelector(".mid").style.gridTemplateColumns = jpAmt() ? "" : "minmax(0,1fr)";
+  const amt = jpAmt(), L = bb.loser ?? 40, W = bb.winner ?? 20, T = bb.table ?? 40;
   const from = shown || amt * .97, t0 = performance.now();
   const step = now => { const p = Math.min(1, (now - t0) / 1600), v = from + (amt - from) * (1 - Math.pow(1 - p, 3)); $("jpAmt").textContent = money(v); if (p < 1) requestAnimationFrame(step); else shown = amt; };
   requestAnimationFrame(step);
@@ -252,8 +254,9 @@ function buildSlides() {
       ${t.structure && STRUCTURES[t.structure] ? `<span>${esc(STRUCTURES[t.structure].name)}</span>` : ""}${isRepeat(t) ? `<span>${esc(repeatText(t))}</span>` : ""}${t.rebuy ? `<span>Rebuys</span>` : ""}${t.addon ? `<span>Add-on</span>` : ""}</div>
       <p>${esc(t.game || "No-Limit Hold'em")}. Sign up at the poker room.</p>`);
   });
-  const amt = +bb.amount || 75325;
-  S.push(`<div class="kind">Poker</div><h2 class="goldtxt">Lose big. Win big.</h2><div class="big">${money(amt)}</div>
+  const amt = jpAmt();
+  if (!amt && !S.length) S.push(`<div class="kind">Welcome</div><h2 class="goldtxt">${esc(CASINO_NAME)}</h2><p>Promotions and tournaments show here.</p>`);
+  if (amt) S.push(`<div class="kind">Poker</div><h2 class="goldtxt">Lose big. Win big.</h2><div class="big">${money(amt)}</div>
     <p>Bad Beat Jackpot. ${bb.loser ?? 40}% to the losing hand, ${bb.winner ?? 20}% to the winning hand, ${bb.table ?? 40}% shared by the table.${bb.qualifier ? " " + esc(bb.qualifier) + "." : ""}</p>`);
   return S;
 }
@@ -285,7 +288,7 @@ function drawTicker() {
   Object.values(tours).filter(t => t && t.name && runsOn(t, today)).sort((a, b) => (a.time || "").localeCompare(b.time || ""))
     .forEach(t => items.push(`<b>${esc(fmtTime(today, t.time))}</b> ${esc(t.name)}${t.buyIn ? " · " + buyText(t) + " buy-in" : ""}`));
   Object.values(promos).filter(p => p && p.name && promoWhen(p) !== "ended").forEach(p => items.push(`<b>${esc(p.name)}</b>${p.type === "hourly" && p.amount && !String(p.name).includes("$") ? " · " + money(p.amount) + " an hour" : ""}`));
-  items.push(`<b>Bad Beat Jackpot</b> ${money(+bb.amount || 75325)}`);
+  if (jpAmt()) items.push(`<b>Bad Beat Jackpot</b> ${money(jpAmt())}`); else if (!items.length) items.push(`<b>${esc(CASINO_NAME)}</b>`);
   $("botTag").textContent = DAYS_FULL[new Date().getDay()];
   const html = items.map(x => `<span>${x}</span><i>◆</i>`).join("");
   $("track").innerHTML = html + html;   // twice, so the loop is seamless

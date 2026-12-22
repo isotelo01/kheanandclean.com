@@ -14,7 +14,7 @@
    Turn it off: Casino Simulator page (playerTracker/simlock { off: true }). */
 import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { POKER_GAMES } from "./pg-menu.js";
-import { SIM_PERSONA, ROSTER, DEALERS, CAGE, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday } from "./pt-people.js";
+import { SIM_PERSONA, ROSTER, DEALERS, CAGE, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday, FRESH } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
 import { cashSettings, gameDay, cashDocName, newId, SAR_MIN, DEALER_MAX } from "./pt-cash.js";
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";   // dealers' trays (est. cash since the last pickup)   // cash record for Title 31 (Cage page)
@@ -135,6 +135,7 @@ let started = null;
 /* db = the page's Firestore; call once the page is signed in. onStatus gets { driving, off, target, seated, waiting }. */
 export function startSim(dbIn, onStatus) {
   if (started) return started;
+  if (FRESH) return started = { stop() {}, setOff() {} };   // a real casino: no made-up players
   return started = (() => {
     const doc = casinoDoc(fsDoc), D = dbIn;
     const R = n => doc(D, "playerTracker", n);

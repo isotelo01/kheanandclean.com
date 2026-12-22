@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<script src="/local.js"></script>
+<meta charset="utf-8">
+<link rel="icon" href="/app/img/dino-chip.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1220">
+<title>Set up a casino</title>
+<style>
+/* Setting up a casino: its name, how many tables of each game, and who works there. Everything can be changed later. */
+*{box-sizing:border-box}
+body{margin:0;background:#0b1220;color:#fff;font:18px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+.w{max-width:720px;margin:0 auto;padding:22px 20px 120px}
+a{color:#E3B64A}
+h1{font-size:32px;margin:10px 0 24px}
+h2{font-size:21px;margin:34px 0 4px;color:#E3B64A}
+p{margin:0 0 12px;color:rgba(255,255,255,.75)}
+input,textarea{width:100%;background:#000;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:10px;padding:14px;font:inherit}
+textarea{min-height:120px;resize:vertical}
+label{display:block;font-weight:600;margin:14px 0 6px}
+.t{display:flex;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.14)}.t span{flex:1}
+.t button{width:48px;height:48px;border-radius:50%;border:1px solid #E3B64A;background:none;color:#E3B64A;font:700 24px/1 system-ui,sans-serif;cursor:pointer}
+.t button:disabled{opacity:.3}.t output{width:56px;text-align:center;font-weight:700;font-size:22px;font-variant-numeric:tabular-nums}
+.b{font:700 20px system-ui,sans-serif;border-radius:14px;padding:16px 28px;border:2px solid #E3B64A;background:#E3B64A;color:#000;cursor:pointer;text-decoration:none;display:inline-block}
+.bar{margin-top:32px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.err{color:#fca5a5;font-weight:600;min-height:1.5em;margin:14px 0 0}
+.x{background:none;border:0;color:#fca5a5;font:600 16px system-ui,sans-serif;text-decoration:underline;cursor:pointer;padding:12px 0;margin-top:26px}
+ul{columns:2;padding:0;list-style:none;margin:8px 0}li b{color:#E3B64A;font-variant-numeric:tabular-nums;margin-right:8px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}@media (max-width:600px){.two{grid-template-columns:1fr}ul{columns:1}}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}[hidden]{display:none!important}
+</style>
+</head>
+<body><div class="w">
+  <a href="/#casinos">&lsaquo; Player Tracker</a>
+  <form id="f">
+    <h1 id="ttl">Set up a casino</h1>
+    <label for="name">Casino name</label><input id="name" maxlength="40" autocomplete="off" required>
+    <div id="tabs"><h2>Tables</h2><p>How many of each? You can move, add and change them on the Floor Plan later.</p><div id="games"></div></div>
+    <h2>Staff</h2><p>One name on each line. Dealers get a number to log in with. You can leave these empty for now.</p>
+    <div class="two" id="staff"></div>
+    <div class="err" id="err" role="alert"></div>
+    <div class="bar"><button class="b" id="save">Set it up</button></div>
+    <button type="button" class="x" id="del" hidden>Remove this casino</button>
+  </form>
+  <div id="done" hidden><h1 id="dT"></h1><div id="dL"></div><div class="bar"><a class="b" id="dGo">Open it</a></div></div>
+</div>
+<script>
+const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const G = [["bj", "Blackjack", 2], ["bac", "Baccarat", 1], ["tcp", "Three Card Poker", 1], ["uth", "Ultimate Texas Hold'em", 1], ["pg", "Pai Gow", 0], ["pk", "Poker", 1]], R = [["dealers", "Dealers"], ["floor", "Floor managers"], ["shiftmgr", "Shift managers"], ["runners", "Chip runners"], ["cage", "Cage cashiers"], ["servers", "Servers"]];
+const id = new URLSearchParams(location.search).get("id"), num = Object.fromEntries(G.map(g => [g[0], g[2]]));
+$("games").innerHTML = G.map(([k, nm]) => `<div class="t"><span id="l_${k}">${nm}</span><button type="button" data-k="${k}" data-d="-1" aria-label="One less ${nm}">&minus;</button><output id="n_${k}"></output><button type="button" data-k="${k}" data-d="1" aria-label="One more ${nm}">+</button></div>`).join("");
+$("staff").innerHTML = R.map(([k, nm]) => `<div><label for="s_${k}">${nm}</label><textarea id="s_${k}" spellcheck="false"></textarea></div>`).join("");
+const show = () => G.forEach(([k]) => { $("n_" + k).textContent = num[k]; document.querySelector(`[data-k="${k}"][data-d="-1"]`).disabled = !num[k]; }); show();
+$("games").onclick = e => { const b = e.target.closest("button"); if (b) { num[b.dataset.k] = Math.min(60, Math.max(0, num[b.dataset.k] + +b.dataset.d)); show(); } };
+const post = (u, m) => fetch(u, { method: "POST", body: JSON.stringify(m) }).then(r => r.json()).catch(() => ({ error: "Player Tracker isn't running on the computer." }));
+if (id) { $("tabs").hidden = true; $("ttl").textContent = "Edit casino"; $("save").textContent = "Save";
+  fetch("/api/info").then(r => r.json()).then(I => { const c = I.casinos.find(c => c.id === id && c.staff); if (!c) { location.replace("/#casinos"); return; } $("name").value = c.name; R.forEach(([k]) => { $("s_" + k).value = Object.values(c.staff[k] || {}).join("\n"); }); $("del").hidden = false; }); }
+$("f").onsubmit = async e => { e.preventDefault(); $("err").textContent = ""; $("save").disabled = true;
+  const r = await post("/api/casino", { id: id || undefined, name: $("name").value, tables: num, staff: Object.fromEntries(R.map(([k]) => [k, $("s_" + k).value.split("\n")])) }); $("save").disabled = false;
+  if (r.error) { $("err").textContent = r.error; return; }
+  const D = Object.entries(r.staff.dealers || {}); $("f").hidden = true; $("done").hidden = false; $("dT").textContent = $("name").value.trim() + (id ? " is saved" : " is ready"); $("dGo").href = "/app/player-tracker-hub.html?casino=" + encodeURIComponent(r.id);
+  $("dL").innerHTML = D.length ? `<p>Dealer numbers for logging in:</p><ul>${D.map(([k, nm]) => `<li><b>${esc(k)}</b>${esc(nm)}</li>`).join("")}</ul>` : `<p>No dealers yet. Add them any time with Edit on the casino list.</p>`; scrollTo(0, 0); };
+$("del").onclick = async () => { if (!confirm("Remove " + $("name").value + " and everything in it? This can't be undone.")) return; const r = await post("/api/remove", { id }); if (r.error) $("err").textContent = r.error; else location.replace("/#casinos"); };
+</script>
+</body>
+</html>

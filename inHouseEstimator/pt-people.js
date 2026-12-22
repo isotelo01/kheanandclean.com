@@ -5,6 +5,18 @@
    - 10 test dealers. Each dealer's four-digit number is their ID and what they enter on the
      Dealers page keypad to log in. */
 
+/* The computer version (local-server) hands its casinos and their staff to the page in window.PT_LOCAL. On the website
+   there isn't one, and the three casinos below are used. */
+const LOCAL = globalThis.PT_LOCAL || null;
+export const CASINOS = (LOCAL && LOCAL.casinos) || { edh: "EDH Casino", capitol: "Capitol Casino", parkwest: "Park West Cordova Casino" };   // a new casino starts blank
+const qsCasino = new URLSearchParams(location.search).get("casino");
+let pick = CASINOS[qsCasino] ? qsCasino : null;
+try { if (pick && !new URLSearchParams(location.search).has("bg")) localStorage.setItem("playerTracker.casino", pick); else if (!pick) pick = localStorage.getItem("playerTracker.casino"); } catch (e) {}
+export const CASINO = CASINOS[pick] ? pick : CASINOS.edh ? "edh" : Object.keys(CASINOS)[0] || "edh", CASINO_NAME = CASINOS[CASINO] || "";
+/* FRESH: a casino somebody set up themselves on the computer version. Real names only: its own staff, no test players,
+   no simulation, no other casino's logo. */
+export const FRESH = !!(LOCAL && (!LOCAL.casinos[CASINO] || (LOCAL.staff || {})[CASINO]));
+
 const FIRST10 = ["Doyle Brunson", "Phil Ivey", "Stu Ungar", "Johnny Moss", "Amarillo Slim",
   "Puggy Pearson", "Wild Bill Hickok", "Doc Holliday", "Poker Alice", "Wyatt Earp"];
 /* Fake 555 numbers. 100002 and 100009 share the last 4 (0142) to test the "full number" step. */
@@ -27,7 +39,7 @@ const NOTES = ["Likes seat 1.", "Prefers end seats.", "Regular on weekends.", "U
 const pad = (n, w) => String(n).padStart(w, "0");
 
 export const ROSTER = {}, TEST_PHONES = {}, TEST_INFO = {};
-export const TEST_COUNT = 1300;   // 100301-101300 added Dec 18 2026 (1,000 more)
+export const TEST_COUNT = FRESH ? 0 : 1300;   // 100301-101300 added Dec 18 2026 (1,000 more)
 for (let i = 1; i <= TEST_COUNT; i++) {
   const c = String(100000 + i);
   let name;
@@ -198,11 +210,7 @@ export function jobCurfew(c, d = new Date()) {
    Players (roster, profiles, phone sign-in) are shared, so one player works at every casino.
    EDH keeps the original documents (playerTracker/poc ...); Capitol's get a prefix (playerTracker/capitol_poc ...).
    Which casino: ?casino= in the link (the Personal page sub menu sets it), else the last one used on this device. */
-export const CASINOS = { edh: "EDH Casino", capitol: "Capitol Casino", parkwest: "Park West Cordova Casino" };   // a new casino starts blank
-const qsCasino = new URLSearchParams(location.search).get("casino");
-let pick = CASINOS[qsCasino] ? qsCasino : null;
-try { if (pick && !new URLSearchParams(location.search).has("bg")) localStorage.setItem("playerTracker.casino", pick); else if (!pick) pick = localStorage.getItem("playerTracker.casino"); } catch (e) {}
-export const CASINO = CASINOS[pick] ? pick : "edh", CASINO_NAME = CASINOS[CASINO];
+/* (CASINOS, CASINO and CASINO_NAME are worked out at the top of this file: the test players depend on them.) */
 const SHARED = ["roster", "profiles", "phoneIndex", "simPersonas", "dealerProfiles"];
 /* Use in place of Firestore's doc(): only playerTracker documents change. */
 export const casinoDoc = fsDoc => (db, col, name, ...rest) =>
@@ -349,6 +357,7 @@ const PW_SERVERS = pwNames(pwIds("S", 501, 11), 93), PW_CAGE = pwNames(pwIds("C"
 
 const STAFF = CASINO === "edh" ? { dealers: EDH_DEALERS, dual: EDH_DUAL, runners: EDH_RUNNERS, floor: EDH_FLOOR, shiftmgr: EDH_SHIFTMGR, cage: EDH_CAGE, servers: EDH_SERVERS, tds: EDH_TDS, gm: EDH_GM }
   : CASINO === "parkwest" ? { dealers: PW_DEALERS, dual: PW_DUAL, runners: PW_RUNNERS, floor: PW_FLOOR, shiftmgr: PW_SHIFTMGR, cage: PW_CAGE, servers: PW_SERVERS, tds: {}, gm: PW_GM }
+  : FRESH && (LOCAL.staff || {})[CASINO] ? { dealers: {}, dual: [], runners: {}, floor: {}, shiftmgr: {}, cage: {}, servers: {}, tds: {}, gm: {}, ...LOCAL.staff[CASINO] }   // the names typed in when it was set up
   : { dealers: {}, dual: [], runners: {}, floor: {}, shiftmgr: {}, cage: {}, servers: {}, tds: {}, gm: {} };   // other casinos start blank: no staff until they hire
 export const DEALERS = STAFF.dealers, DUAL = STAFF.dual, RUNNERS = STAFF.runners, FLOOR = STAFF.floor, SHIFTMGR = STAFF.shiftmgr,
   CAGE = STAFF.cage, SERVERS = STAFF.servers, TDS = STAFF.tds, GM = STAFF.gm;

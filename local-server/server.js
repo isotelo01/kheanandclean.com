@@ -1,133 +1,183 @@
-/* Player Tracker local server: runs the whole casino on one computer (the PC) on the casino's own network,
-   no internet and no AI needed.
-   - Serves the website pages to every phone, tablet and TV on the network.
-   - Keeps all the Player Tracker data itself (saved in local-server/data.json), in place of Google's cloud database.
-     The pages don't change: their Firebase links are pointed at local stand-ins (local-server/fb) as they're served.
-   - Runs the test casino (players coming and going, dealers, poker hands) on its own, without a browser open.
-   Start it:   node local-server/server.js          (needs Node.js 20 or newer; nothing else to install)
-   Options:    --port 8080   --casino edh   --no-sim   --cloud
-   --cloud turns on the online link-up (cloud-sync.js): while the internet is up, this copy and the cloud (Firebase) stay
-   in step both ways; with no internet everything keeps working here and catches up when it's back.
-   Then open:  http://<this computer's address>:8080/inHouseEstimator/player-tracker-hub.html  (the address is printed at start) */
+/* Player Tracker, on one computer: no internet, no accounts, nothing to install.
+   - Serves the pages to every tablet, phone and TV on the same Wi-Fi.
+   - Keeps all the data on this computer (data/data.json, see store.mjs).
+   - Demo version: comes with the three test casinos and keeps all of them running, whether or not a screen is open.
+   - Blank version: starts at the title page with no casino; setting one up makes its tables and staff.
+   The packages are made by build.mjs. It also runs straight from the website folder:  node local-server/server.js
+   Options:  --port 8080   --open (open the browser)   --data <folder>   --blank   --no-sim
+             --cloud (website folder only: stay in step with the online copy, see cloud-sync.js) */
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { register } from "node:module";
+import { openStore, moveUp } from "./store.mjs";
+import { accept } from "./ws.mjs";
+import { transform, PAGES, TOP } from "./transform.mjs";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.join(HERE, "..");
-const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
-const PORT = +arg("port", 8080), CASINO = arg("casino", "edh"), SIM = !process.argv.includes("--no-sim"), CLOUD = process.argv.includes("--cloud");
-const DATA = path.join(HERE, "data.json");
+const HERE = path.dirname(fileURLToPath(import.meta.url)), has = k => process.argv.includes("--" + k), arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
+const SITE = path.join(HERE, "site"), PACKED = fs.existsSync(SITE), WEB = path.join(HERE, "..");   // packed: the pages are in site/. Otherwise they're the website's own files.
+const readJ = (f, d) => { try { return JSON.parse(fs.readFileSync(path.join(HERE, f), "utf8")); } catch (e) { return d; } };
+const DEMO = !has("blank") && readJ("version.json", { demo: true }).demo, DATA = path.resolve(arg("data", path.join(HERE, PACKED ? "../data" : "data")));
+process.on("uncaughtException", e => console.error("Something went wrong, still running:", e)); process.on("unhandledRejection", e => console.error("Something went wrong, still running:", e));
 
-/* ---- the data: { "playerTracker/poc": {...}, ... } ---- */
-let store = {};
-try { store = JSON.parse(fs.readFileSync(DATA, "utf8")); console.log("Loaded", Object.keys(store).length, "documents from data.json"); } catch (e) { console.log("Starting with empty data"); }
-let saveT = 0;
-const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { fs.writeFile(DATA + ".tmp", JSON.stringify(store), e => { if (!e) fs.rename(DATA + ".tmp", DATA, () => {}); }); }, 1000); };
-const isObj = v => v && typeof v === "object" && !Array.isArray(v);
-function apply(cur, v) {   // one value, with the special operations (delete, arrayUnion, increment, server time)
-  if (isObj(v) && v.__op) {
-    if (v.__op === "del") return undefined;
-    if (v.__op === "au") { const a = Array.isArray(cur) ? cur.slice() : []; for (const x of v.v) if (!a.some(y => JSON.stringify(y) === JSON.stringify(x))) a.push(x); return a; }
-    if (v.__op === "ar") return (Array.isArray(cur) ? cur : []).filter(y => !v.v.some(x => JSON.stringify(x) === JSON.stringify(y)));
-    if (v.__op === "inc") return (+cur || 0) + (+v.v || 0);
-    if (v.__op === "ts") return Date.now();
-  }
-  return v;
+/* ---- the casinos: the three test ones (demo), plus any set up here ---- */
+const S = openStore(DATA), PT = "playerTracker/", REG = "local/casinos", DAY = 864e5;
+const BUILT = DEMO ? { edh: "EDH Casino", capitol: "Capitol Casino", parkwest: "Park West Cordova Casino" } : {};
+const mine = () => S.read(REG) || {}, own = p => Object.keys(mine()).some(id => p.startsWith(PT + id + "_"));   // a document that belongs to a casino set up here
+const iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const LIVE = /^playerTracker\/((capitol|parkwest)_)?(poc|guests|waitlist|rotation|tables|tclock|calls|fills|mmalerts|requests|floorAlerts|heat)$/;   // who's sitting where right now
+/* The starting data (or the copy brought over from the website): its day becomes today, so the room opens full. */
+function putIn(seed) {
+  const by = Date.now() - seed.savedAt, days = Math.round((new Date(iso(new Date()) + "T12:00") - new Date(iso(new Date(seed.savedAt)) + "T12:00")) / DAY);
+  for (const p in S.docs()) if (p.startsWith(PT) && !own(p)) S.write(p, null);
+  for (const [p, d] of Object.entries(seed.docs)) { let to = p, v = d;
+    const m = p.match(/^(.*_)(\d{4}-\d\d-\d\d)$/); if (m) { to = m[1] + iso(new Date(new Date(m[2] + "T12:00").getTime() + days * DAY)); v = moveUp(d, by, 1.5e12); }
+    else if (LIVE.test(p) || /_?log$/.test(p)) v = moveUp(d, by, 1.5e12);
+    S.write(to, v); }
+  fillWeeks();
 }
-function mergeInto(cur, data) {   // Firestore merge: maps merge all the way down, everything else is replaced
-  const out = isObj(cur) ? { ...cur } : {};
-  for (const [k, v] of Object.entries(data || {})) {
-    if (isObj(v) && !v.__op) out[k] = mergeInto(out[k], v);
-    else { const r = apply(out[k], v); if (r === undefined) delete out[k]; else out[k] = r; }
-  }
+/* Dealer schedules of the test casinos: a week nobody filled in gets the last one that was. */
+function fillWeeks() { for (const id in BUILT) { const p = PT + (id === "edh" ? "" : id + "_") + "dealerSched", W = (S.read(p) || {}).weeks; if (!W) continue; const add = {}, m = new Date(); m.setHours(12, 0, 0, 0); m.setDate(m.getDate() - (m.getDay() + 6) % 7);
+  for (let i = 0; i < 4; i++) { const k = iso(m); if (!W[k] || !Object.keys(W[k]).length) { const src = Object.keys(W).filter(x => x < k && Object.keys(W[x] || {}).length).sort().pop() || Object.keys(W).filter(x => Object.keys(W[x] || {}).length).sort()[0]; if (src) add[k] = W[k] = W[src]; } m.setDate(m.getDate() + 7); }
+  if (Object.keys(add).length) S.write(p, { weeks: add }, true); } }
+const SEED = path.join(DATA, "my-casinos.json"), seed = () => { for (const f of [SEED, path.join(HERE, "seed.json")]) { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) {} } return null; };
+let web = "";   // what happened with the website copy (shown on the title page)
+async function bringOver() {   // the three casinos as they are on the website now: floor plans, tables, schedules, promos
+  const { pullAll } = await import("./cloud-sync.js"), docs = await pullAll(); if (Object.keys(docs).length < 5) throw new Error("nothing came back");
+  for (const p of Object.keys(docs)) if (/_?simlock$|\/ptLogin$/.test(p)) delete docs[p];
+  const copy = { savedAt: Date.now(), docs }; fs.writeFileSync(SEED + ".new", JSON.stringify(copy)); fs.renameSync(SEED + ".new", SEED); putIn(copy); return Object.keys(docs).length;
+}
+if (DEMO && !has("cloud")) {
+  const s = seed();
+  if (S.fresh) { if (s) putIn(s);
+    if (PACKED) bringOver().then(n => { web = "Your casinos came over from the website."; console.log(web, n, "documents"); }, () => { web = "Using the built-in setup of your three casinos (no internet yet)."; }); }
+  else { const by = Date.now() - S.savedAt; if (S.savedAt && by > 2 * 60000) for (const p of Object.keys(S.docs())) if (LIVE.test(p)) S.write(p, moveUp(S.docs()[p], by, S.savedAt - 2 * DAY)); fillWeeks(); }   // turned off for a while: the room picks up where it left off
+  setInterval(fillWeeks, 6 * 3600000);
+}
+let cloud = null;
+if (has("cloud") && !PACKED) { const { startCloudSync } = await import("./cloud-sync.js"), ears = []; const w = S.write; S.write = (p, ...a) => { w(p, ...a); ears.forEach(f => f(p)); };
+  cloud = startCloudSync({ read: S.read, write: S.write, watch: f => ears.push(f) }); console.log("Checking the cloud for the latest data..."); await cloud.ready; }
+globalThis.__localStore = { read: S.read, write: S.write, listen: S.listen };
+
+/* ---- setting up a casino ---- */
+const GAMES = { bj: ["Blackjack", "BJ"], bac: ["Baccarat", "BAC"], tcp: ["Three Card Poker", "TCP"], uth: ["Ultimate Texas Hold'em", "UTH"], pg: ["Pai Gow", "PG"], pk: ["Poker", "PK"] };
+const ROLES = { dealers: [1001, ""], floor: [201, "F"], shiftmgr: [301, "M"], runners: [101, "R"], cage: [701, "C"], servers: [501, "S"] };
+const txt = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
+function staffFrom(lists, old = {}) {   // names -> { number: name }. Somebody who was already there keeps their number.
+  const out = {}; for (const [r, [n0, pre]] of Object.entries(ROLES)) { const was = Object.entries(old[r] || {}), used = new Set(was.map(([k]) => k)), o = out[r] = {}; let n = n0;
+    for (const nm of [...new Set((Array.isArray((lists || {})[r]) ? lists[r] : []).map(x => txt(x, 40)).filter(Boolean))].slice(0, 400)) { let k = (was.find(([, x]) => x.toLowerCase() === nm.toLowerCase()) || [])[0]; if (!k) { while (used.has(pre + n)) n++; k = pre + n; used.add(k); } o[k] = nm; } }
   return out;
 }
-function clean(v) { if (isObj(v)) { if (v.__op) return apply(undefined, v); const o = {}; for (const [k, x] of Object.entries(v)) { const r = clean(x); if (r !== undefined) o[k] = r; } return o; } return v; }
-function undot(data) {   // updateDoc("a.b": 1) -> { a: { b: 1 } }
-  const o = {};
-  for (const [k, v] of Object.entries(data || {})) { const p = k.split("."); let t = o; p.slice(0, -1).forEach(s => t = t[s] = isObj(t[s]) ? t[s] : {}); t[p[p.length - 1]] = v; }
-  return o;
+function setUp(m) {
+  const name = txt(m.name, 40); if (!name) throw new Error("The casino needs a name.");
+  const all = { ...BUILT, ...Object.fromEntries(Object.entries(mine()).map(([k, v]) => [k, v.name])) };
+  if (Object.entries(all).some(([k, n]) => k !== m.id && n.toLowerCase() === name.toLowerCase())) throw new Error("There's already a casino called " + name + ".");
+  if (m.id) { const c = mine()[m.id]; if (!c) throw new Error("That casino isn't here anymore."); const all2 = { ...mine(), [m.id]: { ...c, name, staff: staffFrom(m.staff, c.staff) } }; S.write(REG, all2); return { id: m.id, staff: all2[m.id].staff }; }
+  const id = "c" + Date.now().toString(36), P = PT + id + "_", list = {}, plan = {}; let n = 0;
+  for (const [g, [game, tag]] of Object.entries(GAMES)) for (let i = 1; i <= Math.min(60, Math.max(0, Math.floor(+(m.tables || {})[g]) || 0)); i++) { n++;
+    const seats = game === "Poker" ? 9 : 7, S1 = []; for (let k = 1; S1.length < seats; k++) if (!(game === "Baccarat" && k === 4)) S1.push(k);
+    list[n] = { game, seats: S1, shape: game === "Poker" ? "oval" : "half", label: tag + i, ...(game === "Poker" ? { variant: "No-Limit Hold'em", stakes: "1/2" } : {}) }; }
+  const cols = Math.max(3, Math.ceil(Math.sqrt(n * 1.6))); for (let k = 1; k <= n; k++) plan[k] = { x: 40 + ((k - 1) % cols) * 230, y: 30 + Math.floor((k - 1) / cols) * 215 };
+  S.write(P + "tablelist", list); S.write(P + "floorplan", plan); S.write(P + "promoAvail", { _seeded: true }); S.write(P + "promos", { pTopHours: { off: true }, pTopBuyin: { off: true } }); S.write(P + "simlock", { off: true });
+  const staff = staffFrom(m.staff); S.write(REG, { ...mine(), [id]: { name, staff, at: Date.now() } }); return { id, staff };
 }
-const listeners = {};   // path -> Set of (data) => void
-export function write(p, data, merge, dotted) {
-  if (data === null) delete store[p];
-  else store[p] = merge ? mergeInto(store[p], dotted ? undot(data) : data) : clean(data);
-  save();
-  (listeners[p] || new Set()).forEach(f => f(store[p] ?? null));
-  (listeners["*"] || new Set()).forEach(f => f(p));   // anything changed (the cloud link)
-}
-export const read = p => store[p] ?? null;
-export function listen(p, f) { (listeners[p] = listeners[p] || new Set()).add(f); return () => listeners[p].delete(f); }
-globalThis.__localStore = { write, read, listen };
-let cloud = { online: false, error: "off (start with --cloud to link up)" };
-if (CLOUD) {   // catch up with the cloud first, so nothing here writes over newer data there
-  const { startCloudSync } = await import("./cloud-sync.js"); cloud = startCloudSync({ read, write, listen });
-  console.log("Checking the cloud for the latest data..."); await cloud.ready;
-}   // the test casino (run below, in this same program) uses it directly
+function takeDown(id) { const M = { ...mine() }; if (!M[id]) throw new Error("That casino isn't here."); for (const p of Object.keys(S.docs())) if (p.startsWith(PT + id + "_")) S.write(p, null); delete M[id]; S.write(REG, M); }
 
 /* ---- the web server ---- */
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css", ".json": "application/json", ".png": "image/png",
-  ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".webp": "image/webp", ".gif": "image/gif", ".mp3": "audio/mpeg", ".pdf": "application/pdf", ".woff2": "font/woff2" };
-/* Point the pages' internet links at this computer. */
-const rewrite = s => s
-  .replace(/https:\/\/www\.gstatic\.com\/firebasejs\/[0-9.]+\/(firebase-[a-z]+)\.js/g, "/__local/fb/$1.js")
-  .replace(/https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/qrcodejs\/[0-9.]+\/qrcode\.min\.js/g, "/__local/lib/qrcode.min.js")
-  .replace(/https:\/\/cdn\.jsdelivr\.net\/npm\/jsqr@[0-9.]+\/dist\/jsQR\.js/g, "/__local/lib/jsQR.js")
-  .replace(/<link[^>]+fonts\.(googleapis|gstatic)\.com[^>]*>/g, "");
-function sendFile(res, file, urlPath) {
-  fs.readFile(file, (e, buf) => {
-    if (e) { res.writeHead(404, { "Content-Type": "text/plain" }); res.end("Not found"); return; }
-    const ext = path.extname(file).toLowerCase(), type = TYPES[ext] || "application/octet-stream";
-    const body = ext === ".html" || ext === ".js" ? rewrite(buf.toString("utf8")) : buf;
-    res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-cache" }); res.end(body);
-  });
+const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", mjs: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", json: "application/json", webmanifest: "application/json", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
+  svg: "image/svg+xml", ico: "image/x-icon", webp: "image/webp", gif: "image/gif", mp3: "audio/mpeg", pdf: "application/pdf", stl: "model/stl", woff2: "font/woff2", txt: "text/plain; charset=utf-8" };
+let PORT = +arg("port", 8080);
+function address() {   // this computer's address on the Wi-Fi or cable (not a virtual one)
+  const A = Object.entries(os.networkInterfaces()).flatMap(([n, L]) => (L || []).filter(i => i.family === "IPv4" && !i.internal && !i.address.startsWith("169.254.")).map(i => ({ n, a: i.address })));
+  const bad = x => /docker|veth|virbr|vethernet|vmware|virtualbox|vbox|wsl|tailscale|zerotier|tun|tap/i.test(x.n) ? 2 : /^(192\.168|10\.)/.test(x.a) ? 0 : 1;
+  return (A.sort((x, y) => bad(x) - bad(y))[0] || {}).a || ""; }
+const origin = () => { const a = address(); return "http://" + (a || "localhost") + ":" + PORT; };
+const here = req => /^(::1|::ffff:127\.|127\.)/.test(req.socket.remoteAddress || "");   // asked from this computer itself
+const sameSite = req => { const o = req.headers.origin; if (!o) return true; try { return new URL(o).host === req.headers.host; } catch (e) { return false; } };   // not some other website open in the same browser
+const PIECES = { "/": "pages/index.html", "/setup": "pages/setup.html" }, page1 = new Set(PAGES);
+function find(p) {   // web address -> file
+  if (PIECES[p]) return path.join(HERE, PIECES[p]);
+  if (TOP.includes(p.slice(1))) return path.join(PACKED ? SITE : WEB, p.slice(1));
+  const m = p.match(/^\/(app|images|lib|fb)\/(.+)$/); if (!m) return p === "/favicon.ico" ? path.join(PACKED ? path.join(SITE, "app") : path.join(WEB, "inHouseEstimator"), "img/dino-chip.svg") : null;
+  const base = m[1] === "fb" ? path.join(HERE, "fb") : PACKED ? path.join(SITE, m[1]) : m[1] === "app" ? path.join(WEB, "inHouseEstimator") : m[1] === "images" ? path.join(WEB, "images") : path.join(HERE, "lib");
+  let f = path.join(base, m[2]); if (f !== base && !f.startsWith(base + path.sep)) return null;
+  if (m[1] === "app" && !path.extname(f)) f += ".html";
+  if (m[1] === "app" && f.endsWith(".html") && !page1.has(path.basename(f, ".html"))) return null;
+  return f;
 }
-const server = http.createServer((req, res) => {
-  const u = new URL(req.url, "http://x"), p = decodeURIComponent(u.pathname);
-  if (p === "/__local/events") {   // live updates for the documents a page watches
-    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
-    const paths = (u.searchParams.get("paths") || "").split("|").filter(Boolean);
-    const offs = paths.map(pp => { res.write("data: " + JSON.stringify({ path: pp, data: read(pp) }) + "\n\n"); return listen(pp, d => res.write("data: " + JSON.stringify({ path: pp, data: d }) + "\n\n")); });
-    const ka = setInterval(() => res.write(": ok\n\n"), 20000);
-    req.on("close", () => { clearInterval(ka); offs.forEach(f => f()); });
-    return;
-  }
-  if (p === "/__local/get") { res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ data: read(u.searchParams.get("path")) })); return; }
-  if (p === "/__local/set" && req.method === "POST") {
-    let b = ""; req.on("data", c => b += c); req.on("end", () => {
-      try { const m = JSON.parse(b); write(m.path, m.data, m.merge, m.dotted); res.writeHead(200, { "Content-Type": "application/json" }); res.end('{"ok":true}'); }
-      catch (e) { res.writeHead(400); res.end(String(e)); }
-    });
-    return;
-  }
-  if (p === "/__local/status") { res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok: true, docs: Object.keys(store).length, casino: CASINO, sim: SIM, cloud })); return; }
-  if (p.startsWith("/__local/fb/")) return sendFile(res, path.join(HERE, "fb", path.basename(p)), p);
-  if (p.startsWith("/__local/lib/")) return sendFile(res, path.join(HERE, "lib", path.basename(p)), p);
-  if (p === "/") { res.writeHead(302, { Location: "/inHouseEstimator/player-tracker-hub.html" }); res.end(); return; }
-  const file = path.normalize(path.join(ROOT, p));
-  if (!file.startsWith(ROOT) || file.startsWith(HERE)) { res.writeHead(403); res.end(); return; }   // stay inside the website folder; data.json isn't served
-  fs.stat(file, (e, st) => sendFile(res, st && st.isDirectory() ? path.join(file, "index.html") : file, p));
-});
-server.listen(PORT, "0.0.0.0", () => {
-  const ips = Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === "IPv4" && !i.internal).map(i => i.address);
-  console.log("\nPlayer Tracker local server is running.");
-  for (const ip of ips.length ? ips : ["localhost"]) console.log("  Open: http://" + ip + ":" + PORT + "/inHouseEstimator/player-tracker-hub.html");
-  console.log("  Data is saved in", DATA, "\n");
+const send = (res, code, type, body, more) => { res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff", ...more }); res.end(body); };
+const json = (res, v, code = 200) => send(res, code, "application/json", JSON.stringify(v));
+const localJs = fs.readFileSync(path.join(HERE, "local.js"), "utf8");
+const server = http.createServer(async (req, res) => {
+  try {
+    const u = new URL(req.url, "http://x"); let p; try { p = decodeURIComponent(u.pathname); } catch (e) { return send(res, 400, TYPES.txt, "Bad address"); }
+    if (p.includes("\0")) return send(res, 400, TYPES.txt, "Bad address");
+    if (p === "/local.js") { const M = mine(); return send(res, 200, TYPES.js, "window.PT_LOCAL=" + JSON.stringify({ casinos: { ...BUILT, ...Object.fromEntries(Object.entries(M).map(([k, v]) => [k, v.name])) }, staff: Object.fromEntries(Object.entries(M).map(([k, v]) => [k, v.staff])) }).replace(/</g, "\\u003c") + ";window.PT_ORIGIN=" + JSON.stringify(origin()) + ";\n" + localJs); }
+    if (p === "/api/info") { const M = mine(), busy = id => { const P = PT + (id === "edh" ? "" : id + "_"), x = Object.values(S.read(P + "poc") || {}); return { tables: Object.values(S.read(P + "tables") || {}).filter(t => t && t.open).length, players: x.filter(v => v && v.status === "seated" && v.seat).length }; };
+      return json(res, { app: "Player Tracker", demo: DEMO, here: here(req), url: address() ? origin() : "", note: web, sim: Object.fromEntries(sims.map(s => [s.id, s.seen])), casinos: [...Object.entries(BUILT).map(([id, name]) => ({ id, name, test: true, ...busy(id) })), ...Object.entries(M).sort((a, b) => a[1].at - b[1].at).map(([id, v]) => ({ id, name: v.name, staff: here(req) ? v.staff : undefined, ...busy(id) }))] }); }
+    if (p.startsWith("/api/") && req.method === "POST") {
+      if (!sameSite(req) || !here(req)) return json(res, { error: "Do this on the computer that runs Player Tracker." }, 403);   // nobody on the Wi-Fi can set up, remove or reset a casino
+      let b = ""; for await (const c of req) { b += c; if (b.length > 2e6) return json(res, { error: "Too big." }, 413); }
+      try { const m = b ? JSON.parse(b) : {};
+        if (p === "/api/casino") return json(res, setUp(m)); if (p === "/api/remove") { takeDown(m.id); return json(res, {}); }
+        if (p === "/api/reset" && DEMO) { const s = seed(); if (!s) throw new Error("There's no starting copy to go back to."); putIn(s); return json(res, {}); }
+        if (p === "/api/bring" && DEMO) { try { const n = await bringOver(); web = "Your casinos came over from the website."; return json(res, { n }); } catch (e) { throw new Error("Couldn't reach the website. Check the internet and try again."); } }
+      } catch (e) { return json(res, { error: e.message }, 400); }
+      return json(res, { error: "Not here." }, 404);
+    }
+    if (p.startsWith("/inHouseEstimator/")) return send(res, 302, TYPES.txt, "", { Location: "/app/" + p.slice(18) + u.search });
+    const f = find(p); if (!f) return send(res, 404, TYPES.txt, "Not found");
+    fs.readFile(f, (e, buf) => { if (e) return send(res, 404, TYPES.txt, "Not found"); const ext = path.extname(f).slice(1).toLowerCase();
+      if (!PACKED && !/^\/(lib|fb|images)\//.test(p) && p.length > 1 && p !== "/setup" && (ext === "html" || ext === "js")) buf = transform(path.basename(f), buf.toString("utf8"));
+      send(res, 200, TYPES[ext] || "application/octet-stream", buf, /^\/(images|lib)\//.test(p) ? { "Cache-Control": "max-age=86400" } : {}); });
+  } catch (e) { console.error(e); try { send(res, 500, TYPES.txt, "Something went wrong"); } catch (x) {} }
 });
 
-/* ---- the test casino, run right here (no browser needed) ---- */
-if (SIM) {
-  try {
-    register(pathToFileURL(path.join(HERE, "sim-loader.js")));   // points the sim's Firebase links at the local data
-    globalThis.location = { search: "?casino=" + CASINO, pathname: "/", origin: "http://localhost:" + PORT, href: "http://localhost/" };
-    const mem = {}; globalThis.localStorage = { getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: k => { delete mem[k]; } };
-    globalThis.document = { addEventListener() {}, querySelectorAll: () => [], querySelector: () => null, getElementById: () => null, createElement: () => ({ style: {} }), body: { appendChild() {} } };
-    globalThis.window = globalThis;
-    const { startSim } = await import(pathToFileURL(path.join(ROOT, "inHouseEstimator", "pt-sim.js")).href);
-    startSim({ local: true }, s => { if (s && s.driving && Math.random() < .02) console.log(new Date().toLocaleTimeString(), "test casino:", s.seated, "seated,", s.waiting, "waiting"); });
-    console.log("Test casino is running on this computer (" + CASINO + "). Turn it off with --no-sim.");
-  } catch (e) { console.log("Test casino didn't start:", e.message); }
+/* ---- the live connection: one per page ---- */
+const lately = new Map();   // saves already done, so one that's sent again after a dropped connection isn't done twice
+const okPath = p => typeof p === "string" && p.startsWith(PT) && p.length < 200;
+server.on("upgrade", (req, socket, head) => {
+  if (!req.url.startsWith("/live") || !sameSite(req)) return socket.destroy();
+  const offs = new Map(), c = accept(req, socket, head, {
+    close: () => { offs.forEach(f => f()); offs.clear(); },
+    message: s => { const m = JSON.parse(s), done = v => { const a = JSON.stringify({ id: m.id, ...v }); if (m.k !== "get" && m.k !== "list") { lately.set(m.id, a); if (lately.size > 5000) lately.delete(lately.keys().next().value); } c.send(a); };
+      if (m.k === "sub") return m.p.filter(okPath).slice(0, 200).forEach(p => { if (offs.has(p)) return; const go = (d, raw) => c.send("D" + p + "\n" + raw); offs.set(p, S.listen(p, go)); go(0, JSON.stringify(S.read(p))); });
+      if (m.k === "unsub") return m.p.forEach(p => { const f = offs.get(p); if (f) { f(); offs.delete(p); } });
+      if (lately.has(m.id)) return c.send(lately.get(m.id));
+      if (m.k === "tx") { if (!(m.w || []).every(x => okPath(x.p))) return done({ err: "Not allowed" }); if (Object.entries(m.seen || {}).some(([p, v]) => S.ver(p) !== v)) return done({ done: false }); m.w.forEach(x => S.write(x.p, x.d, x.merge, x.dotted)); return done({ done: true }); }
+      if (!okPath(m.p)) return done({ err: "Not allowed" });
+      if (m.k === "set") { S.write(m.p, m.d, m.merge, m.dotted); return done({}); }
+      if (m.k === "get") return done({ d: S.read(m.p), v: S.ver(m.p) });
+      if (m.k === "list") return done({ d: S.list(m.p) }); } });
+});
+
+/* ---- the test casinos, all of them, right here (no browser needed) ---- */
+const sims = [];
+if (DEMO && !has("no-sim")) {
+  register(pathToFileURL(path.join(HERE, "sim-loader.js")));
+  const el = () => ({ style: {}, appendChild() {}, setAttribute() {} });
+  globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+  globalThis.document = { readyState: "complete", title: "", addEventListener() {}, querySelectorAll: () => [], querySelector: () => null, getElementById: () => null, createElement: el, body: el(), head: el(), documentElement: el() };
+  globalThis.window = globalThis;
+  const FILE = pathToFileURL(path.join(PACKED ? path.join(SITE, "app") : path.join(WEB, "inHouseEstimator"), "pt-sim.js")).href;
+  for (const id in BUILT) { try {
+    globalThis.location = { search: "?casino=" + id + "&bg=1", pathname: "/", origin: "http://localhost", href: "http://localhost/", reload() {} };
+    const me = { id, seen: 0 }; sims.push(me); (await import(FILE + "?sim=" + id)).startSim({ local: true }, s => { if (s && (s.driving || s.off)) me.seen = Date.now(); });
+  } catch (e) { console.error("The " + BUILT[id] + " test casino didn't start:", e); } }
 }
+
+/* ---- start ---- */
+const bye = () => { S.saveNow(); process.exit(0); }; for (const s of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) { try { process.on(s, bye); } catch (e) {} }
+function browse(url) { const [c, a] = process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]]; try { spawn(c, a, { detached: true, stdio: "ignore" }).on("error", () => {}).unref(); } catch (e) {} }
+let tries = 0;
+server.on("error", async e => { if (e.code !== "EADDRINUSE") { console.error("Couldn't start:", e.message); process.exit(2); }
+  const other = await fetch("http://localhost:" + PORT + "/api/info", { signal: AbortSignal.timeout(1500) }).then(r => r.json()).catch(() => null);
+  if (other && other.app === "Player Tracker" && !has("port")) { console.log("Player Tracker is already running."); if (has("open")) browse("http://localhost:" + PORT + "/"); setTimeout(() => process.exit(3), 800); return; }   // started twice: just show it
+  if (++tries > 20) { console.error("No free spot to run on."); process.exit(2); } PORT++; server.listen(PORT, "0.0.0.0"); });
+server.on("listening", () => {
+  console.log("\n  Player Tracker is running" + (DEMO ? " (demo)." : ".") + "\n\n  On this computer:      http://localhost:" + PORT + (address() ? "\n  On tablets and phones:  " + origin() : "\n  Not on a network yet, so only this computer can open it.") + "\n\n  Leave this window open. Closing it turns Player Tracker off.\n  Everything is saved in " + DATA + "\n");
+  if (has("open")) browse("http://localhost:" + PORT + "/"); });
+server.listen(PORT, "0.0.0.0");

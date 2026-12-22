@@ -10,3 +10,6 @@ export const setPersistence = async () => {};
 export const browserLocalPersistence = {};
 export const GoogleAuthProvider = function () {};
 export const signInWithPopup = async () => ({ user });
+export const sendPasswordResetEmail = async () => {};
+export const createUserWithEmailAndPassword = async () => ({ user });
+export const updateProfile = async () => {};
