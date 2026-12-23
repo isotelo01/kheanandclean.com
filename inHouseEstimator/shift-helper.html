@@ -126,6 +126,12 @@ const took = s => { const n = k => s.br.filter(x => kindOf(x) === k).length, b =
 const onBreak = s => s.br.length && !s.br[s.br.length - 1][1], brk = (s, to) => s.br.reduce((a, [x, y]) => a + ((y || to) - x), 0);
 /* Pay so far, before taxes. California rules: lunch is off the clock, 10-minute breaks are paid; time and a half
    past 8 hours in a day, double past 12. */
+/* Downs dealt: every stretch from clock in (or back from a break) to the next break, lunch or clock out, in downs of 40 minutes
+   (changeable). He only taps when he goes on break, so he's counted back 10 minutes later. A stretch still going counts full downs only. */
+const dnOf = s => +(s.dn || (S.set[s.at] || {}).dn) || 40;
+const downs = (s, to) => { let t = s.in, n = 0; const live = !s.out; for (const x of s.br) { n += Math.round(Math.max(0, x[0] - t) / MIN / dnOf(s)); if (!x[1]) return n; t = x[1] > x[0] ? x[1] : x[0] + LEN.b * MIN; }
+  const last = Math.max(0, to - t) / MIN / dnOf(s); return n + (live ? Math.floor(last) : Math.round(last)); };
+const dns = (s, to) => { const n = downs(s, to); return n + (n === 1 ? " down" : " downs"); };
 const wageOf = s => +(s.wage ?? Math.max(+(S.set[s.at] || {}).wage || 0, minWage(s.in))) || 0;
 const pay = (s, to) => { const off = s.br.reduce((a, x) => a + (kindOf(x) === "l" ? (x[1] || to) - x[0] : 0), 0), h = Math.max(0, to - s.in - off) / HR; return wageOf(s) * (Math.min(h, 8) + Math.max(0, Math.min(h, 12) - 8) * 1.5 + Math.max(0, h - 12) * 2); };
 const run = ms => { const t = Math.max(0, Math.floor(ms / 1000)); return Math.floor(t / 3600) + ":" + p2(Math.floor(t / 60) % 60) + ":" + p2(t % 60); }, cents = n => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -143,7 +149,7 @@ function cal() {
   for (let i = 1; i <= n; i++) { const k = y + "-" + p2(m + 1) + "-" + p2(i), D = did[k], W = soon[k];
     h += `<button data-cd="${k}" class="${D ? "did" : W ? W[0].at : ""}${k === td ? " today" : ""}${k === calD ? " on" : ""}" aria-label="${new Date(y, m, i).toLocaleDateString("en-US", { month: "long", day: "numeric" })}${D ? ", worked" : W ? ", " + PLACE[W[0].at] + " shift" : ""}">${i}${D ? `<small>${D.some(x => x.live) ? "Now" : usd(Math.round(D.reduce((a, x) => a + pay(x, x.out) + (+x.tips || 0), 0)))}</small>` : W ? `<small>${W.length > 1 ? "Both" : W[0].at === "edh" ? "EDH" : "Cord"}</small>` : ""}</button>`; }
   h += "</div>"; const D = did[calD] || [], W = soon[calD] || [];
-  if (calD) h += `<div class="due">${day(+new Date(calD + "T12:00"))}${D.map(x => `<div class="mut">${PLACE[x.at]}: ${clock(x.in)} to ${x.live ? "now" : clock(x.out)}<br>${cents(pay(x, x.live ? Date.now() : x.out))} wages${x.live ? "" : ", " + (x.tips == null ? "tips not added" : usd(x.tips) + " tips")}, ${took(x)}</div>${x.live ? "" : `<button class="btn sm" data-tip="${x.id}">${x.tips == null ? "Add tips" : "Change tips"}</button>`}`).join("")}${W.map(x => `<div class="mut">${PLACE[x.at]} shift, ${clock(x.s)} to ${clock(x.e)}</div>`).join("")}${D.length || W.length ? "" : '<div class="mut">Nothing on this day.</div>'}</div>`;
+  if (calD) h += `<div class="due">${day(+new Date(calD + "T12:00"))}${D.map(x => `<div class="mut">${PLACE[x.at]}: ${clock(x.in)} to ${x.live ? "now" : clock(x.out)}<br>${cents(pay(x, x.live ? Date.now() : x.out))} wages${x.live ? "" : ", " + (x.tips == null ? "tips not added" : usd(x.tips) + " tips")}, ${dns(x, x.live ? Date.now() : x.out)}, ${took(x)}</div>${x.live ? "" : `<button class="btn sm" data-tip="${x.id}">${x.tips == null ? "Add tips" : "Change tips"}</button>`}`).join("")}${W.map(x => `<div class="mut">${PLACE[x.at]} shift, ${clock(x.s)} to ${clock(x.e)}</div>`).join("")}${D.length || W.length ? "" : '<div class="mut">Nothing on this day.</div>'}</div>`;
   $("calBox").innerHTML = h;
 }
 window.shiftSched = (blocks, gcal, bad) => {
@@ -180,23 +186,24 @@ function draw() {
       <button class="btn" data-a="in">Clock in</button></div>`; } return past(); }
   if (form === "edit") { if (!$("eIn")) M.innerHTML = `<div class="box"><div class="two"><label>Started at<input type="time" id="eIn" value="${hm(s.in)}"></label><label>Shift ends at<input type="time" id="eEnd" value="${hm(s.end)}"></label></div>
     <div class="two"><label>Pay an hour<input id="ePay" inputmode="decimal" value="${wageOf(s)}"></label><label>Lunch after (hours)<input id="eBrk" inputmode="decimal" value="${s.brk}"></label></div>
+    <label>Minutes in a down<input id="eDn" inputmode="numeric" value="${dnOf(s)}"></label>
     <button class="btn" data-a="editSave">Save</button><button class="btn ghost" data-a="editX">Cancel</button></div>`; return past(); }
   form = "on"; const b = onBreak(s), o = b ? s.br[s.br.length - 1] : null, ok = o && kindOf(o), left = o ? o[0] + LEN[ok] * MIN - now : 0, up = b ? [] : next(s), due = up[0], late = now >= s.end;
   M.innerHTML = `<div class="box"><div class="mut">${b ? (ok === "l" ? "Lunch" : "Break") + " started " + clock(o[0]) + ", back at " + clock(o[0] + LEN[ok] * MIN) : "Working at " + PLACE[s.at] + " since " + clock(s.in)}</div>
     <div class="big" id="run">${b ? run(Math.abs(left)) : run(now - s.in)}</div>${b ? `<div class="mut" id="lefty">${left >= 0 ? "left" : "over"}</div>` : ""}
     <div class="earn" id="earn">${cents(pay(s, now))}</div><div class="mut">earned so far at ${cents(wageOf(s))} an hour, before taxes and tips</div>
     ${late ? `<div class="due now">Clock out! Your shift ended at ${clock(s.end)}.</div>` : b && left <= 0 ? `<div class="due now">Lunch is over. Clock back in!</div>` : due && now >= due.t ? `<div class="due now">Take your ${due.k === "l" ? "lunch" : "10-minute break"}.</div>` : ""}
-    <div class="due">${late ? "" : up.filter(x => x.t > now).map(x => (x.k === "l" ? "Lunch at " : "Break at ") + clock(x.t) + "<br>").join("")}${late ? "" : "Clock out at " + clock(s.end) + "<br>"}<span class="mut">${took(s)}</span>${s.br.map((x, i) => `<div class="mut">${kindOf(x) === "l" ? "Lunch " + clock(x[0]) + (x[1] ? " to " + clock(x[1]) : "") : "Break taken " + clock(x[0])}${i === s.br.length - 1 && !b && kindOf(x) === "b" ? ' <button class="btn sm ghost" data-a="undo">Undo</button>' : ""}</div>`).join("")}</div>
-    ${b ? '<button class="btn" data-a="back">' + (ok === "l" ? "Clock back in" : "Back from break") + "</button>" : `<div class="two"><button class="btn${late ? " ghost" : ""}" data-a="brk">Took my break<br><small>10 min</small></button><button class="btn lun" data-a="lun">Start lunch<br><small>30 min timer</small></button></div>`}
+    <div class="due">${late ? "" : up.filter(x => x.t > now).map(x => (x.k === "l" ? "Lunch at " : "Break at ") + clock(x.t) + "<br>").join("")}${late ? "" : "Clock out at " + clock(s.end) + "<br>"}<b>${dns(s, now)} so far</b> <span class="mut">${took(s)}</span>${s.br.map((x, i) => `<div class="mut">${kindOf(x) === "l" ? "Lunch " + clock(x[0]) + (x[1] ? " to " + clock(x[1]) : "") : "Break taken " + clock(x[0])}${i === s.br.length - 1 && !b && kindOf(x) === "b" ? ' <button class="btn sm ghost" data-a="undo">Undo</button>' : ""}</div>`).join("")}</div>
+    ${b ? '<button class="btn" data-a="back">' + (ok === "l" ? "Clock back in" : "Back from break") + "</button>" : `<div class="two"><button class="btn${late ? " ghost" : ""}" data-a="brk">I'm going on break<br><small>10 min</small></button><button class="btn lun" data-a="lun">Start lunch<br><small>30 min timer</small></button></div>`}
     <button class="btn out" data-a="out">Clock out</button><button class="btn ghost" data-a="cal">${b ? "Put a lunch alarm on my phone" : "Put alerts on my phone"}</button><button class="btn ghost" data-a="edit">Fix my times or pay</button>
     <p class="mut" style="margin:8px 0 0">Alerts go in your iPhone calendar, so they go off even with this page closed.</p></div>${saveBad ? '<div class="due now">This phone isn\'t saving. Turn off private browsing.</div>' : ""}`;
   past();
 }
 function past() {
   const now = new Date(), wk = new Date(now); wk.setHours(0, 0, 0, 0); wk.setDate(wk.getDate() - (wk.getDay() + 6) % 7); const mo = new Date(now.getFullYear(), now.getMonth(), 1);
-  const tot = f => S.list.filter(x => x.in >= f).reduce((a, x) => [a[0] + (+x.tips || 0), a[1] + x.out - x.in, a[2] + pay(x, x.out)], [0, 0, 0]);
-  $("sum").innerHTML = [["This week", tot(+wk)], ["This month", tot(+mo)]].map(([n, [t, h, w]]) => `<div><div class="mut">${n}</div><div class="big">${usd(Math.round(t + w))}</div><div class="mut">${usd(Math.round(t))} tips<br>${usd(Math.round(w))} wages<br>${dur(h)}</div></div>`).join("");
-  $("past").innerHTML = S.list.slice().sort((a, b) => b.in - a.in).slice(0, 60).map(x => `<div class="sh"><div><b>${day(x.in)}, ${esc(PLACE[x.at])}</b><span class="mut">${clock(x.in)} to ${clock(x.out)}, ${took(x)}, ${cents(pay(x, x.out))} wages${x.note ? "<br>" + esc(x.note) : ""}</span></div>
+  const tot = f => S.list.filter(x => x.in >= f).reduce((a, x) => [a[0] + (+x.tips || 0), a[1] + x.out - x.in, a[2] + pay(x, x.out), a[3] + downs(x, x.out)], [0, 0, 0, 0]);
+  $("sum").innerHTML = [["This week", tot(+wk)], ["This month", tot(+mo)]].map(([n, [t, h, w, dn]]) => `<div><div class="mut">${n}</div><div class="big">${usd(Math.round(t + w))}</div><div class="mut">${usd(Math.round(t))} tips<br>${usd(Math.round(w))} wages<br>${dur(h)}<br>${dn} downs</div></div>`).join("");
+  $("past").innerHTML = S.list.slice().sort((a, b) => b.in - a.in).slice(0, 60).map(x => `<div class="sh"><div><b>${day(x.in)}, ${esc(PLACE[x.at])}</b><span class="mut">${clock(x.in)} to ${clock(x.out)}, ${dns(x, x.out)}, ${took(x)}, ${cents(pay(x, x.out))} wages${x.note ? "<br>" + esc(x.note) : ""}</span></div>
     ${x.tips == null || x.tips === "" ? `<button class="btn sm" data-tip="${x.id}">Add tips</button>` : `<button class="btn sm ghost" data-tip="${x.id}">${usd(x.tips)}</button>`}<button class="btn sm ghost" data-del="${x.id}" aria-label="Delete this shift">&times;</button></div>`).join("") || '<span class="mut">None yet.</span>';
   $("csv").hidden = !S.list.length; cal();
 }
@@ -217,9 +224,9 @@ document.addEventListener("click", e => {
   if (b.dataset.at) { at = b.dataset.at; S.draft = null; save(); form = ""; draw(); return; }
   if (b.dataset.tip) { tipFor = b.dataset.tip; form = ""; draw(); scrollTo(0, 0); return; }
   if (b.dataset.del) { const x = S.list.find(x => x.id === b.dataset.del); if (x && confirm("Delete the " + day(x.in) + " shift?")) { S.list = S.list.filter(y => y !== x); S.del.push(x.id); save(); push(); draw(); } return; }
-  if (b.id === "csv") { file("my-shifts.csv", "text/csv", ["Date,Casino,In,Out,Hours,Break minutes,Pay an hour,Wages before taxes,Tips,Note", ...S.list.slice().sort((a, b) => a.in - b.in).map(x => [new Date(x.in).toLocaleDateString("en-US"), PLACE[x.at], clock(x.in), clock(x.out), ((x.out - x.in) / HR).toFixed(2), Math.round(brk(x, x.out) / MIN), wageOf(x), pay(x, x.out).toFixed(2), x.tips ?? "", '"' + String(x.note || "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"'].join(","))].join("\r\n")); return; }
+  if (b.id === "csv") { file("my-shifts.csv", "text/csv", ["Date,Casino,In,Out,Hours,Downs,Break minutes,Pay an hour,Wages before taxes,Tips,Note", ...S.list.slice().sort((a, b) => a.in - b.in).map(x => [new Date(x.in).toLocaleDateString("en-US"), PLACE[x.at], clock(x.in), clock(x.out), ((x.out - x.in) / HR).toFixed(2), downs(x, x.out), Math.round(brk(x, x.out) / MIN), wageOf(x), pay(x, x.out).toFixed(2), x.tips ?? "", '"' + String(x.note || "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"'].join(","))].join("\r\n")); return; }
   if (a === "in") { const st = before($("fIn").value || hm(now), now), en = $("fEnd").value || hm(st + 8 * HR), h = Math.min(12, Math.max(.5, parseFloat($("fBrk").value) || 4.5));
-    const w = Math.max(0, parseFloat($("fPay").value.replace(/[$,\s]/g, "")) || 0); S.set[at] = { end: en, brk: h, wage: w }; S.on = { id: "s" + now.toString(36), at, in: st, end: after(en, st), brk: h, wage: w, br: [] }; }
+    const w = Math.max(0, parseFloat($("fPay").value.replace(/[$,\s]/g, "")) || 0); S.set[at] = { ...(S.set[at] || {}), end: en, brk: h, wage: w }; S.on = { dn: dnOf({ at }), id: "s" + now.toString(36), at, in: st, end: after(en, st), brk: h, wage: w, br: [] }; }
   else if (!s && a !== "tipSave" && a !== "tipLater") return;
   else if (a === "brk") s.br.push([now, now, "b"]);   // took it
   else if (a === "lun") s.br.push([now, 0, "l"]);
@@ -227,8 +234,9 @@ document.addEventListener("click", e => {
   else if (a === "back") s.br[s.br.length - 1][1] = now;
   else if (a === "cal") { alerts(); return; }
   else if (a === "edit" || a === "editX") { form = a === "edit" ? "edit" : ""; draw(); return; }
-  else if (a === "editSave") { const st = before($("eIn").value || hm(s.in), now), v = parseFloat($("ePay").value.replace(/[$,\s]/g, "")), h = parseFloat($("eBrk").value);
-    s.in = st; s.end = after($("eEnd").value || hm(s.end), st); if (v >= 0) s.wage = v; if (h > 0) s.brk = Math.min(12, h); S.set[s.at] = { ...(S.set[s.at] || {}), end: hm(s.end), brk: s.brk, wage: wageOf(s) }; form = ""; }
+  else if (a === "editSave") { const st = before($("eIn").value || hm(s.in), now), v = parseFloat($("ePay").value.replace(/[$,\s]/g, "")), h = parseFloat($("eBrk").value), dn = parseInt($("eDn").value, 10);
+    if (dn >= 10 && dn <= 120) s.dn = dn;
+    s.in = st; s.end = after($("eEnd").value || hm(s.end), st); if (v >= 0) s.wage = v; if (h > 0) s.brk = Math.min(12, h); S.set[s.at] = { ...(S.set[s.at] || {}), end: hm(s.end), brk: s.brk, dn: dnOf(s), wage: wageOf(s) }; form = ""; }
   else if (a === "out") { if (!confirm("Clock out now?")) return; if (onBreak(s)) s.br[s.br.length - 1][1] = now; S.list.push({ ...s, out: now, tips: null, note: "" }); tipFor = s.id; S.on = null; form = ""; }
   else if (a === "tipSave" || a === "tipLater") { const t = S.list.find(x => x.id === tipFor); if (a === "tipSave" && t) { const v = parseFloat($("tAmt").value.replace(/[$,\s]/g, "")); if (!(v >= 0)) { $("tAmt").focus(); return; } t.tips = v; t.note = $("tNote").value.trim(); } tipFor = null; form = ""; }
   else return;

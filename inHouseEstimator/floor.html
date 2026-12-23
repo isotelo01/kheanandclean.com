@@ -641,7 +641,7 @@ function draw() {
     { const h = `<div class="tph"><h3>${tb.label ? esc(tb.label) + ` <span class="hint">(table ${n})</span>` : "Table " + n} &middot; ${esc(tblLabel(tb))}${tb.mustMove ? ` &middot; Must move${tb.mmInto && TABLES[tb.mmInto] ? " &rarr; Table " + esc(tb.mmInto) : ""}` : ""}</h3>
         <span class="tag" style="${open ? "background:var(--ok);color:#000" : "background:#5a1d1d"}">${open ? "Open" : "Closed"}</span>
         <button class="x" data-ta="x" aria-label="Close" title="Close">&times;</button></div>
-      <div class="sec btns"><button class="btn ${open ? "" : "ok"}" data-ta="open">${open ? "Close table" : "Open table"}</button>${!open && closeSnap[n] && Date.now() - closeSnap[n].at < 40 * 60000 ? `<button class="btn" data-restore="${n}">Restore</button>` : ""}
+      <div class="sec btns"><button class="btn ${open ? "" : "ok"}" data-ta="open">${open ? "Close table" : "Open table"}</button>${!open && canRestore(n) ? `<button class="btn" data-restore="${n}">Restore</button>` : ""}
         ${callsAt(n, "floor").length ? `<button class="btn ok" data-calldone="${n}" data-kind="floor">Floor done</button>` : ""}
         ${callsAt(n, "chips").length ? `<button class="btn ok" data-calldone="${n}" data-kind="chips">Chips delivered</button>` : ""}
         <a class="btn ghost" href="./dealer-table.html?t=${n}&floor=1">Dealer Control &rsaquo;</a>
@@ -659,7 +659,7 @@ function draw() {
       ${mmList}
       <div class="sec"><div class="lbl">Corporation seat (third-party prop player)</div><div class="btns" style="flex-wrap:wrap">${tb.seats.map(st => `<button class="btn ${+tb.corpSeat === +st ? "" : "ghost "}sm" data-ta="corp" data-s="${st}" style="min-width:40px${+tb.corpSeat === +st ? ";background:#14b8a6;border-color:#14b8a6;color:#000" : ""}">${st}</button>`).join("")}</div></div>
       ${moveMode ? "" : "<!--"}<div class="sec"><div class="lbl">On the floor plan &middot; ${Math.round(((q.rot || 0) % 360 + 360) % 360)}&deg; &middot; ${Math.round((q.scale || 1) * 100)}%</div>
-        <div class="btns"><button class="btn ghost" data-ta="rl">&#10226; Rotate</button><button class="btn ghost" data-ta="rr">Rotate &#10227;</button>
+        <div class="btns"><button class="btn ghost" data-ta="rl">&#10226; Rotate</button><button class="btn ghost" data-ta="rr">Rotate &#10227;</button><button class="btn ghost" data-ta="turn">&#8645; Turn around</button>
         <button class="btn ghost" data-ta="sm">&minus; Smaller</button><button class="btn ghost" data-ta="lg">+ Bigger</button><button class="btn ghost" data-ta="reset">Reset</button></div></div>${moveMode ? "" : "-->"}`;   // only redraw when something changed, so a tap on the X or a button isn't lost mid-redraw
       const el = $("tpLive"); if (el._h !== h) { el._h = h; el.innerHTML = h; } };
     if (panelFor !== n) {
@@ -728,6 +728,7 @@ document.addEventListener("click", e => {
     }
     if (a === "rl") q.rot = ((q.rot || 0) - 5) % 360;   // 5 degrees a tap: fine turns for tables set on a curve
     if (a === "rr") q.rot = ((q.rot || 0) + 5) % 360;
+    if (a === "turn") { q.rot = ((q.rot || 0) + 180) % 360; q.flip = !q.flip; }   // facing the other way (3D follows), its words stay right side up
     if (a === "sm") q.scale = Math.max(.5, Math.round(((q.scale || 1) - .1) * 10) / 10);
     if (a === "lg") q.scale = Math.min(1.5, Math.round(((q.scale || 1) + .1) * 10) / 10);
     if (a === "reset") { q.rot = 0; q.scale = 1; }
@@ -749,15 +750,17 @@ document.addEventListener("click", e => {
 /* Open or close a table. Hours only count at an open table: closing stops the clock for everyone seated there
    (their time so far is kept), opening starts it again (not for anyone on break). */
 /* Restore a table closed by accident: reopens it and puts back everyone who was there (players, dealer, guests).
-   Offered for 40 minutes after the close (one push): a bar at the bottom of the screen, and a Restore button in the table's menu. */
+   Offered until the end of the push (the "Push 12:34" countdown on Floor Control: every 40 minutes from 1 AM): a bar at the bottom of the screen, and a Restore button in the table's menu. */
+const pushEnd = at => { const d = new Date(at - 3600000); return at + ((40 - (d.getHours() * 60 + d.getMinutes()) % 40) * 60 - d.getSeconds()) * 1000; };   // when the push running at that time ends (same clock as waitlist.html nextRotAt)
+const canRestore = n => !!closeSnap[n] && Date.now() < pushEnd(closeSnap[n].at);
 const closeSnap = {}, SNAPREF = doc(db, "playerTracker", "closeSnaps");   // saved, so Restore survives a refresh (and shows on every device)
 function showRestore(n) {
   let bar = $("restoreBar"); if (!bar) { bar = document.createElement("div"); bar.id = "restoreBar"; document.body.appendChild(bar); }
   bar.innerHTML = `${esc(tLbl(n))} closed <button class="btn sm" data-restore="${n}">Restore</button><button class="x" data-rclose="1" aria-label="Dismiss">&times;</button>`;
-  bar.hidden = false; clearTimeout(bar._t); bar._t = setTimeout(() => { bar.hidden = true; }, 60000);
+  bar.hidden = false; clearTimeout(bar._t); bar._t = setTimeout(() => { bar.hidden = true; }, Math.max(5000, pushEnd(Date.now()) - Date.now()));   // stays up till the push ends (or the X)
 }
 function restoreTable(n, keep = true) {   // keep = false: the table opens empty (no players, guests or dealer back)
-  const S = closeSnap[n]; if (!S || Date.now() - S.at > 40 * 60000) { alert("It's been over 40 minutes: too late to restore this one."); return; }
+  const S = closeSnap[n]; if (!canRestore(n)) { alert("That push is over: too late to restore this one."); return; }
   const now = Date.now(), upd = {}, gu = {};
   tables[n] = { ...(tables[n] || {}), open: true }; setDoc(TBLREF, { [n]: { open: true } }, { merge: true }).catch(fail);
   for (const [c, p] of Object.entries(S.players)) {
@@ -777,8 +780,8 @@ document.addEventListener("click", e => {
 });
 function toggleOpen(n) {
   const open = !(tables[n] && tables[n].open), now = Date.now(), upd = {};
-  /* Opening a table that was closed in the last 40 minutes: offer to put it back the way it was. */
-  if (open && closeSnap[n] && now - closeSnap[n].at < 40 * 60000) {
+  /* Opening a table that was closed during this push: offer to put it back the way it was. */
+  if (open && canRestore(n)) {
     if (confirm("Restore " + tLbl(n) + " the way it was?")) { restoreTable(n, confirm("Keep the players and the dealer?\n\nOK = keep them   ·   Cancel = clear them (open it empty)")); return; }
     delete closeSnap[n]; setDoc(SNAPREF, { [n]: deleteField() }, { merge: true }).catch(fail);   // no: open it fresh
   }
@@ -1220,8 +1223,8 @@ onAuthStateChanged(getAuth(app), u => {
   onSnapshot(doc(db, "playerTracker", "tournaments"), snap => { tourSeats = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});   // tournament seating
   onSnapshot(doc(db, "playerTracker", "tclock"), snap => { const v = (snap.exists() && snap.data().shortT) || {}; shortTs = new Set(Object.values(v).filter(Boolean).map(Number)); drawSoon(); }, () => {});
   onSnapshot(doc(db, "playerTracker", "guests"), snap => { guests = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
-  onSnapshot(SNAPREF, snap => { const v = snap.exists() ? snap.data() : {}; for (const k of Object.keys(closeSnap)) delete closeSnap[k];   // who was at each closed table (40 minutes)
-    for (const [k, x] of Object.entries(v)) if (x && Date.now() - x.at < 40 * 60000) closeSnap[k] = x; drawSoon(); }, () => {});
+  onSnapshot(SNAPREF, snap => { const v = snap.exists() ? snap.data() : {}; for (const k of Object.keys(closeSnap)) delete closeSnap[k];   // who was at each closed table (kept till the push ends)
+    for (const [k, x] of Object.entries(v)) if (x && Date.now() < pushEnd(x.at)) closeSnap[k] = x; drawSoon(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
   onSnapshot(PROMREF, snap => { promos = snap.exists() ? snap.data() : {}; promosLoaded = true; drawSoon(); }, () => {});
   onSnapshot(AVAILREF, snap => { avail = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});

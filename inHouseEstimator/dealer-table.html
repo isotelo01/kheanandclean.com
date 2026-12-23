@@ -417,6 +417,7 @@ const shownReqs = new Set();
 function data3d() {   // what the 3D picture shows: table points (200,136 = middle) turned into 3D units
   const U = ([x, y]) => [Math.round(x - 200) / 100, Math.round(y - 136) / 100];
   return { shape: TB.shape === "oval" ? "oval" : "half", label: TB.label || "", game: TB.tourney ? tourneyName() : TB.variant || TB.game,
+    ...(o => ({ open: o, dealer: o && Object.keys(DEALERS).some(x => state[x] && state[x].status === "seated" && (state[x].table || 1) === T) }))(!!TB.tourney || clockStart(tables, T) != null),   // closed: no spotlight, no dealer
     stakes: TB.stakes && !TB.tourney ? TB.stakes.split("/").map(x => "$" + x).join("/") : "",
     seats: TB.seats.map((i, k) => {
       const c = whoIn(i), gu = !c && guestIn(i), [x, z] = U(seatXY(k)), [rx, rz] = U(nfcXY(k)), s = { n: i, x, z, rx, rz, st: "open" }, wg = w => w && TB.shape !== "oval" ? "$" + w + " · " : "";
@@ -892,6 +893,7 @@ function openSeat(n) {
       <p class="note" id="scanMsg">Scan the player's QR code.</p><button class="btn ghost" id="scanAgain" style="width:100%;margin-bottom:8px">Scan again</button>
       <div class="grid"><button class="btn" id="seatGuest">Seat guest</button><button class="btn ghost" id="seatQr">This seat's sign-in QR</button></div><div id="seatQrBox" style="margin-top:10px;text-align:center"></div>`);
     $("seatGuest").onclick = () => {   // someone sits without logging in: their chair becomes a guest chair and their time starts
+      if (shutHere()) return;
       saveGuest("g" + Date.now(), { t: T, s: n, chair: T === 1 ? n : T * 100 + n, start: Date.now(), end: null, to: null });
       closeModal();
     };
@@ -1086,7 +1088,10 @@ function openPad(c, n, gid, ask) {   // gid: a guest's wager instead of a player
   };
 }
 
+/* Nobody sits at a closed game: the floor opens the table first (Floor Control). */
+const shutHere = () => !TB.tourney && clockStart(tables, T) == null && (alert("This table is closed. The floor has to open it first."), true);
 function seatPlayer(c, n, how = "scanned") {
+  if (shutHere()) return;
   if (TB.corpSeat && +n === +TB.corpSeat) { alert("Seat " + n + " is the corporation seat (third-party player). A player can't sit there."); return; }
   const p = get(c);
   if (guestIn(n)) endGuest(guestIn(n));   // a player takes the seat: the guest's time ends there

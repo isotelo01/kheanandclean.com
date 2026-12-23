@@ -295,7 +295,7 @@ async function loadTables() {   // tables added or changed on the Floor page
       if (!t) continue;
       if (t.deleted) { delete TABLES[n]; continue; }
       const b = BASE_TABLES[n] || {}, seats = Array.isArray(t.seats) ? t.seats : b.seats;
-      if ((t.game || b.game) && seats) TABLES[n] = { game: t.game || b.game, seats, shape: t.shape || b.shape || "half", ...(t.variant ? { gname: (t.stakes ? t.stakes + " " : "") + t.variant } : {}) };
+      if ((t.game || b.game) && seats) TABLES[n] = { game: t.game || b.game, seats, shape: t.shape || b.shape || "half", ...(t.tourney || t.simTourney ? { tourney: true } : {}), ...(t.variant ? { gname: (t.stakes ? t.stakes + " " : "") + t.variant } : {}) };
     }
   } catch (e) {}
 }
@@ -337,13 +337,20 @@ function openSeat() {
   for (const s of SEATL) if (!taken.includes(s)) return s;
   return 0;
 }
+/* Nobody sits at a closed game (players or dealers): the floor opens the table first. Phones don't have the open tables loaded, so
+   a seat link looks them up (if it can't, the seat is allowed). A tournament's table is the tournament's. */
+const isShut = (n, t = tables) => !(TABLES[n] && TABLES[n].tourney) && clockStart(t, n) == null;
+const shutMsg = n => "Table " + n + " is closed right now. The floor has to open it first.";
+const lookShut = async n => { let t = tables; if (!t) try { const s = await getDoc(doc(db, "playerTracker", "tables")); t = s.exists() ? s.data() : {}; } catch (e) { return false; } return isShut(n, t); };
 /* Actions shared by floor and player views. */
 const act = {
   wait(c)  { const p = get(c); save(c, { ...p, status: "wait", waitAt: Date.now() }); },
   seat(c, n) { const p = get(c); const s = n || openSeat(); if (!s) { alert("Table is full."); return; }
+             if (isShut(TT)) { alert(shutMsg(TT)); return; }
              save(c, { ...p, status: "seated", seat: s, table: TT, since: clockStart(tables, TT), waitAt: null, sim: null }); },
   out(c)   { const p = get(c); save(c, { status: "out", totalMs: liveMs(p), seat: null, since: null, waitAt: null }); },
-  deal(c)  { for (const d of Object.keys(DEALERS)) if (d !== c && get(d).status === "seated" && (get(d).table || 1) === TT) act.out(d);
+  deal(c)  { if (isShut(TT)) { alert(shutMsg(TT)); return; }
+             for (const d of Object.keys(DEALERS)) if (d !== c && get(d).status === "seated" && (get(d).table || 1) === TT) act.out(d);
              const p = get(c); save(c, { ...p, status: "seated", seat: 0, table: TT, since: Date.now() }); }
 };
 /* Seat button on a profile: asks which seat. */
@@ -480,6 +487,7 @@ function applyChair(n) {
                                           : "Chair " + n + " moved: seat " + p.seat + " to seat " + s);
     return { r: "seated", seat: s };
   }
+  if (isShut(TT)) { logEvent(c, "Chair " + n + ": table " + TT + " is closed, not seated"); return { r: "shut" }; }
   save(c, { ...p, status: "seated", seat: s, table: TT, since: clockStart(tables, TT), waitAt: null, breakAt: null, sessionMs: 0, sim: null });
   logEvent(c, "Chair " + n + ": seated at seat " + s);
   return { r: "seated", seat: s };
@@ -1199,6 +1207,7 @@ function showChair(n) {
       const ns = nearSeat(n);
       if (ns.ft > PULL_FT) { alert("Chair " + n + " is pulled out. Push it up to a seat first."); return; }
       if (seatTaken(ns.seat)) { alert("Seat " + ns.seat + " is taken."); return; }
+      if (isShut(TT)) { alert(shutMsg(TT)); return; }
       saveGuest("g" + Date.now(), { t: TT, s: ns.seat, chair: cid(n), start: Date.now(), end: null, to: null });
     }
     render(); showChair(n);
@@ -1337,6 +1346,7 @@ async function maybeRequestSeat() {
     const res = applyChair(reqCh);
     if (res.r === "seated") say("You're seated at table " + TT + ", seat " + res.seat + " (Chair " + reqCh + ").", "var(--ok)");
     else if (res.r === "taken") say("Someone's already seated at seat " + res.seat + ". Please pick another seat.", "#fca5a5");
+    else if (res.r === "shut") say(shutMsg(TT), "#fca5a5");
     else say("You're logged into Chair " + reqCh + ". Pull it up to the table to sit.", "#fff");
     return;
   }
@@ -1352,6 +1362,8 @@ async function maybeRequestSeat() {
     box.innerHTML = `<div class="status" style="margin:0;color:#fca5a5">Someone's already seated there. Please pick another seat.</div>`;
     return;
   }
+  await loadTables();
+  if (await lookShut(reqT)) { box.hidden = false; box.innerHTML = `<div class="status" style="margin:0;color:#fca5a5">${shutMsg(reqT)}</div>`; return; }
   /* Chair QR: seat them right away, no dealer approval. */
   if (params.has("sit")) {
     const p = all[c] || get(c);
@@ -1441,6 +1453,7 @@ async function signInStart() {
         const taken = Object.values(st).some(p => p && p.status === "seated" && (p.table || 1) === reqT && p.seat === reqS)
                    || Object.values(gs).some(g => g && !g.end && g.t === reqT && g.s === reqS);
         if (taken) { $("siMsg").textContent = "Someone's already in that seat. Please pick another seat."; return; }
+        await loadTables(); if (await lookShut(reqT)) { $("siMsg").textContent = shutMsg(reqT); return; }
         saveGuest("g" + Date.now(), { t: reqT, s: reqS, start: Date.now(), end: null, to: null });
         $("siBox").innerHTML = `<div class="who" style="font-size:22px">You're in!</div><p class="note">Logged in as a guest at table ${reqT}, seat ${reqS}.</p>`;
       };

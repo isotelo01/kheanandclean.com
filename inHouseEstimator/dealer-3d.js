@@ -217,7 +217,7 @@ export async function start3d(o) {
     ["#f4f4f4", "#f4f4f4", "#d62828", "#d62828", "#1f9d55", "#1f9d55", "#1b1b1b", "#7b3fbf", "#f08c00"].forEach((c, i) => { const [cv, g] = canvas(8, 64); g.fillStyle = c; g.fillRect(0, 0, 8, 64); g.fillStyle = "rgba(0,0,0,.32)"; for (let y = 0; y < 64; y += 4) g.fillRect(0, y, 8, 1);
       const m = mesh(new THREE.CylinderGeometry(.052, .052, .23, 18), std("#fff", { map: cvTex(cv), roughness: .4 }), (i - 4) * .114, .055, tz); m.rotation.x = Math.PI / 2; });
     if (d.shape === "oval") for (let i = 0; i < 5; i++) card((i - 2) * .2, -.33, 0); else { card(-.72, .42, 0); card(-.65, .43, -.06, .019); }
-    ghost(d); shine({ x: 0, z: -.1 }, live, true);
+    if (d.open && d.dealer) ghost(d); if (d.open) shine({ x: 0, z: -.1 }, live, true);   // nobody dealing: no dealer; table closed: light out
     d.seats.forEach(s => {
       const out = V(s.rx - s.x, 0, s.rz - s.z).normalize(), side = V(-out.z, 0, out.x), yaw = Math.atan2(-out.x, -out.z), h = hash(s.who || s.n);
       const g = new THREE.Group(); g.position.set(s.rx + out.x * .4, -.28, s.rz + out.z * .4); g.rotation.y = yaw; live.add(g); g.userData.seat = s.n; picks.push(g);
