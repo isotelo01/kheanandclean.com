@@ -119,6 +119,22 @@ export async function start3d(o) {
     [-1, 1].forEach(q => { const a = mesh(new THREE.CapsuleGeometry(.055, .3, 4, 10), shirt, q * .2, .07, .17, g); a.rotation.set(1.2, 0, -q * .15); mesh(new THREE.SphereGeometry(.058, 12, 10), skin, q * .18, .02, .36, g); });
     chars.push({ g, head, p: h % 100 / 10 });
   }
+  /* The dealer, from behind, see-through so the whole table shows through them: green polo, black pants. Each part is drawn
+     into the depth first, so it reads as one ghost and not a pile of overlapping pieces. Taps go right through. */
+  function ghost(shape) {
+    const g = new THREE.Group(), polo = "#22a85a", M = (c, a) => std(c, { transparent: true, opacity: a, roughness: .85, emissive: c, emissiveIntensity: .45 }), P = M(polo, .5), C = M("#0f5c33", .6), K = M("#e8b48c", .42), H = M("#2b1c12", .45), B = M("#111114", .4);
+    g.scale.setScalar(1.12); g.position.set(0, .2, shape === "oval" ? 1.32 : 1.18); g.rotation.y = Math.PI; live.add(g);
+    const part = (geo, m, x, y, z, par = g) => { const q = mesh(geo, m, x, y, z, par); q.castShadow = q.receiveShadow = false; q.renderOrder = 6; const d = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true })); d.renderOrder = 5; q.add(d); return q; };
+    part(new THREE.CapsuleGeometry(.2, .32, 6, 18), P, 0, -.03, 0).scale.z = .76;
+    part(new THREE.TorusGeometry(.085, .03, 8, 20), C, 0, .315, 0).rotation.x = Math.PI / 2;   // collar
+    part(new THREE.CylinderGeometry(.06, .07, .12, 12), K, 0, .37, 0);
+    const head = new THREE.Group(); head.position.y = .53; g.add(head);
+    part(new THREE.SphereGeometry(.145, 22, 18), K, 0, 0, 0, head).scale.y = 1.1; part(new THREE.SphereGeometry(.155, 20, 14, 0, 7, 0, 1.65), H, 0, .02, -.014, head).rotation.x = -.35;
+    [-1, 1].forEach(q => { const s = part(new THREE.CapsuleGeometry(.07, .11, 4, 12), P, q * .235, .13, .05); s.rotation.set(.75, 0, -q * .2);   // short sleeve, then a bare arm to the table
+      const a = part(new THREE.CapsuleGeometry(.045, .26, 4, 10), K, q * .22, .02, .22); a.rotation.set(1.25, 0, q * .1); part(new THREE.SphereGeometry(.055, 12, 10), K, q * .2, -.03, .39);
+      part(new THREE.CylinderGeometry(.095, .08, 1.12, 14), B, q * .1, -.88, 0); });
+    chars.push({ g, head, p: 3 });
+  }
   function tag(s) {   // floating name card: number, name, time
     const [c, g] = canvas(384, 150), col = { in: "#e3b64a", break: s.color, guest: "#c084fc", tpp: "#5eead4" }[s.st] || "#e3b64a";
     g.fillStyle = "rgba(10,8,12,.84)"; g.beginPath(); g.roundRect ? g.roundRect(3, 3, 378, 144, 34) : g.rect(3, 3, 378, 144); g.fill(); g.strokeStyle = col; g.lineWidth = 5; g.stroke();
@@ -184,6 +200,7 @@ export async function start3d(o) {
     ["#f4f4f4", "#f4f4f4", "#d62828", "#d62828", "#1f9d55", "#1f9d55", "#1b1b1b", "#7b3fbf", "#f08c00"].forEach((c, i) => { const [cv, g] = canvas(8, 64); g.fillStyle = c; g.fillRect(0, 0, 8, 64); g.fillStyle = "rgba(0,0,0,.32)"; for (let y = 0; y < 64; y += 4) g.fillRect(0, y, 8, 1);
       const m = mesh(new THREE.CylinderGeometry(.052, .052, .23, 18), std("#fff", { map: cvTex(cv), roughness: .4 }), (i - 4) * .114, .055, tz); m.rotation.x = Math.PI / 2; });
     if (d.shape === "oval") for (let i = 0; i < 5; i++) card((i - 2) * .2, -.33, 0); else { card(-.72, .42, 0); card(-.65, .43, -.06, .019); }
+    ghost(d.shape);
     d.seats.forEach(s => {
       const out = V(s.rx - s.x, 0, s.rz - s.z).normalize(), side = V(-out.z, 0, out.x), yaw = Math.atan2(-out.x, -out.z), h = hash(s.who || s.n);
       const g = new THREE.Group(); g.position.set(s.rx + out.x * .4, -.28, s.rz + out.z * .4); g.rotation.y = yaw; live.add(g); g.userData.seat = s.n; picks.push(g);
@@ -197,7 +214,7 @@ export async function start3d(o) {
       const at = (o1, s1) => [s.x + out.x * o1 + side.x * s1, s.z + out.z * o1 + side.z * s1];
       const n = 2 + h % 3; for (let i = 0; i < n; i++) stack(...at(.05 + (i % 2) * .03, .19 + i * .125), 3 + (h >>> (i * 3)) % 9, (h >>> i) % 5);
       if (s.st !== "break") { card(...at(-.23, -.06), yaw + .1); card(...at(-.23, .06), yaw - .08, .019); }
-      const t = tag(s); const nr = out.z > .5; t.position.set(s.rx + out.x * (nr ? .5 : .4), nr ? .5 : s.st === "break" ? .34 : .68, s.rz + out.z * (nr ? .9 : .4)); t.userData.seat = s.n; live.add(t); tags.push(t); picks.push(t);
+      const t = tag(s); const nr = out.z > .5; t.position.set(s.rx + out.x * (nr ? .5 : .4), nr ? .12 : s.st === "break" ? .34 : .68, s.rz + out.z * (nr ? .9 : .4)); t.userData.seat = s.n; live.add(t); tags.push(t); picks.push(t);
     });
     ren.shadowMap.needsUpdate = true;
   }
@@ -205,10 +222,12 @@ export async function start3d(o) {
     const rm = o.room && o.room(), rk = JSON.stringify(rm || ""), now = performance.now(); if (rm && rk !== roomKey && (!roomAt || now - roomAt > 20000)) { roomKey = rk; roomAt = now; buildRoom(rm); } };   // the room redraws at most every 20 seconds
 
   /* ---- the window ---- */
-  const TIP = .34;   // how far the table tips toward the dealer: lower shows more of the room
+  /* Where you look from: just behind the dealer, about eye high, far enough back that every seat fits without looking around.
+     TIP: how far the table tips toward you (lower = closer to eye level). BACK: your distance from the glass (smaller = wider view). */
+  const TIP = .17, BACK = 2.4;
   const cam = new THREE.PerspectiveCamera(); let HW = 1, HH = 1;
   function size() { const [w, h] = o.size(); ren.setSize(w, h, false); HW = w >= h ? w / h : 1; HH = w >= h ? 1 : h / w; world.scale.setScalar(Math.min(HW / (o.data().shape === "oval" ? 2.55 : 2.15), HH * .72)); }
-  const eye = V(0, 0, 3), aim = V(0, 0, 3), clock = new THREE.Clock(); let T0 = 0, touching = false, face = 0, gen = 0;
+  const eye = V(0, 0, BACK), aim = V(0, 0, BACK), clock = new THREE.Clock(); let T0 = 0, touching = false, face = 0, gen = 0;
   function project() { const n = .05, z = Math.max(.6, eye.z); cam.position.copy(eye); cam.updateMatrixWorld();
     cam.projectionMatrix.makePerspective((-HW - eye.x) * n / z, (HW - eye.x) * n / z, (HH - eye.y) * n / z, (-HH - eye.y) * n / z, n, 40); cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); }
 
@@ -216,7 +235,7 @@ export async function start3d(o) {
   const cv = ren.domElement, ray = new THREE.Raycaster(); let dn = null;
   const at = e => { const [x, y] = o.toPage(e.clientX, e.clientY), [w, h] = o.size(); return [x / w * 2 - 1, 1 - y / h * 2]; };
   cv.addEventListener("pointerdown", e => { dn = { x: e.clientX, y: e.clientY, far: false }; });
-  cv.addEventListener("pointermove", e => { if (dn && Math.hypot(e.clientX - dn.x, e.clientY - dn.y) > 10) dn.far = true; if (dn ? dn.far : e.pointerType === "mouse") { touching = true; const [x, y] = at(e); if (!face) aim.set(x * HW * 1.1, y * HH * .8, 3); } });
+  cv.addEventListener("pointermove", e => { if (dn && Math.hypot(e.clientX - dn.x, e.clientY - dn.y) > 10) dn.far = true; if (dn ? dn.far : e.pointerType === "mouse") { touching = true; const [x, y] = at(e); if (!face) aim.set(x * HW * .9, .38 + y * HH * .3, BACK); } });
   cv.addEventListener("pointerleave", () => { touching = false; dn = null; }); cv.addEventListener("pointercancel", () => { touching = false; dn = null; });
   cv.addEventListener("pointerup", e => { const d = dn; dn = null; if (e.pointerType !== "mouse") touching = false; if (!d || d.far) return;
     const [x, y] = at(e); ray.ray.origin.copy(cam.position); ray.ray.direction.set(x, y, .5).unproject(cam).sub(cam.position).normalize(); ray.camera = cam;
@@ -238,8 +257,8 @@ export async function start3d(o) {
     if (!lm || !video || video.readyState < 2 || video.currentTime === lastT || ++tick % 2) { if (face && now - face > 1500) face = 0; return; }
     lastT = video.currentTime; let f = null; try { f = lm.detectForVideo(video, performance.now()).faceLandmarks[0]; } catch (e) {} if (!f) return;
     const ar = video.videoWidth / video.videoHeight, L = f[33], R = f[263], x = (L.x + R.x) / 2, y = (L.y + R.y) / 2, gap = Math.hypot((L.x - R.x) * ar, L.y - R.y) || .1;
-    if (!base) base = { x, y, gap }; const z = THREE.MathUtils.clamp(3 * base.gap / gap, 1.8, 5), k = z * 1.15; let ex = -(x - base.x) * k * ar, ey = -(y - base.y) * k;
-    if (o.turned()) [ex, ey] = [-ey, ex]; aim.set(THREE.MathUtils.clamp(ex, -1.6 * HW, 1.6 * HW), THREE.MathUtils.clamp(ey, -.9, 1.3), z); face = now;
+    if (!base) base = { x, y, gap }; const z = THREE.MathUtils.clamp(BACK * base.gap / gap, BACK * .7, BACK * 1.5), k = z * 1.15; let ex = -(x - base.x) * k * ar, ey = -(y - base.y) * k;
+    if (o.turned()) [ex, ey] = [-ey, ex]; aim.set(THREE.MathUtils.clamp(ex, -1.6 * HW, 1.6 * HW), .38 + THREE.MathUtils.clamp(ey * .5, -.25, .45), z); face = now;
   }
 
   /* ---- loop: slows its picture down on weak tablets instead of stuttering ---- */
@@ -249,9 +268,9 @@ export async function start3d(o) {
     if (++frames > 20 && raw < 1) { slow = slow * .95 + raw * .05; if (slow > .034 && pr > .8) { pr = Math.max(.75, pr * .75); ren.setPixelRatio(pr); size(); slow = 0; frames = 0; } }
     if (busy !== camOff) { camOff = busy; busy ? stopEyes() : eyes(); }   // a menu is open: the camera is free for the QR scanner
     if (busy && frames % 6) return;
-    look(now); if (!face && !touching) aim.set(Math.sin(t * .55) * .55, .12 + Math.sin(t * .37) * .16, 3);
+    look(now); if (!face && !touching) aim.set(Math.sin(t * .4) * .22, .38 + Math.sin(t * .37) * .03, BACK);
     eye.lerp(aim, 1 - Math.pow(face ? .0005 : .04, dt));
-    const u = Math.min(1, t / 1.6), e = u * u * (3 - 2 * u); world.rotation.x = Math.PI / 2 + (TIP - Math.PI / 2) * e; world.position.set(0, -.52 * e, -.55 - .25 * e);
+    const u = Math.min(1, t / 1.6), e = u * u * (3 - 2 * u); world.rotation.x = Math.PI / 2 + (TIP - Math.PI / 2) * e; world.position.set(0, -.14 * e, -.55 + -.25 * e);
     chars.forEach(c => { c.g.rotation.z = Math.sin(t * .9 + c.p) * .025; c.head.rotation.y = Math.sin(t * .5 + c.p * 2) * .3; c.head.rotation.x = .1 + Math.sin(t * .7 + c.p) * .06; });
     if (u < 1 || !settled) { ren.shadowMap.needsUpdate = true; settled = u >= 1; }   // the light tips up with the table: its shadows follow until it settles
     project(); ren.render(scene, cam); o.frame && o.frame();

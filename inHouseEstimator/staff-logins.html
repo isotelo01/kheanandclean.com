@@ -6,9 +6,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#172239">
 <meta name="robots" content="noindex, nofollow">
-<title>Staff Logins</title>
+<title>Staff</title>
 <style>
-/* Staff Logins (Player Tracker): every staff member signs in with a username and password (test until they change it).
+/* Staff (Player Tracker): sign in, everyone's login, and adding employees. Managers signed in here (GM, shift and floor
+   managers) can add people and change logins for anybody under them; saved in playerTracker/staffAdded (pt-people.js).
+   Sign-in: every staff member signs in with a username and password (test until they change it).
    Signed in, they go straight to their own page (floor: their Floor Control layout, chip runner: runner screen...).
    The list below: everyone on staff, their PIN (set or still 0000), and where they land when they sign in.
    PINs are saved scrambled (pt-pin.js); the floor PIN is also the floor approval for adding time and MTL / SAR. */
@@ -43,7 +45,7 @@ input,select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);bo
 </head>
 <body>
 <div class="wrap">
-  <div class="top"><h1>Staff Logins</h1><a class="back" id="back" href="./player-tracker-hub.html">&lsaquo; Hub</a></div>
+  <div class="top"><h1>Staff</h1><a class="back" id="back" href="./player-tracker-hub.html">&lsaquo; Hub</a></div>
   <div class="warn" id="warn">Not syncing with the server.</div>
   <!-- Sign in: name, PIN, go to your page -->
   <div class="box" id="inBox">
@@ -57,6 +59,12 @@ input,select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);bo
   </div>
   <div class="box" id="meBox" hidden></div>
   <div class="note" style="font-size:14px;color:rgba(255,255,255,.7);margin-top:10px">Username: your name or staff number. Everyone's password is test until they change it. The floor approval keypad (adding time, MTL / SAR) is numbers only: 0000 until they change it.</div>
+  <div class="box" id="addBox" hidden>
+    <div style="font-weight:700;margin-bottom:8px">Add employee</div>
+    <div class="inG"><input id="adName" maxlength="40" placeholder="Name" autocomplete="off" autocapitalize="words"><select id="adRole" aria-label="Job"></select><button class="btn" id="adGo">Add</button></div>
+    <div class="msg" id="adMsg" role="status"></div>
+  </div>
+  <div class="note" id="mgHint" style="font-size:14px;color:rgba(255,255,255,.7);margin-top:10px">Managers: sign in to add employees and change logins.</div>
   <div class="box"><input id="find" type="search" placeholder="Find a staff member" autocomplete="off"><div id="list"></div></div>
 </div>
 <!-- First sign-in: set up your page -->
@@ -78,14 +86,15 @@ input,select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);bo
     <input id="pinNew" type="password" inputmode="numeric" maxlength="6" placeholder="New password (4 to 6 digits)" autocomplete="off">
     <input id="pinNew2" type="password" inputmode="numeric" maxlength="6" placeholder="New password again" autocomplete="off">
     <div class="msg" id="pinMsg" style="color:var(--bad)"></div>
+    <button class="btn ghost sm" id="pinReset" hidden>Set it back to test</button>
     <div style="display:flex;gap:8px;justify-content:space-between"><button class="btn ghost sm" id="pinX">Cancel</button><button class="btn sm" id="pinSave">Save password</button></div>
   </div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
-import { getFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { casinoDoc, withCasino, CASINO_NAME } from "./pt-people.js";
-import { allStaff, ROLE_NAME, HOME, HOME_PAGES, isFloor, pinHash, pinOk, findStaff, signedIn, signIn, signOut } from "./pt-pin.js";
+import { getFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { casinoDoc, withCasino, CASINO_NAME, mergeStaff, nextStaffId, staffAdded } from "./pt-people.js";
+import { allStaff, ROLE_NAME, HOME, HOME_PAGES, isFloor, canManage, pinHash, pinOk, findStaff, signedIn, signIn, signOut } from "./pt-pin.js";
 const doc = casinoDoc(fsDoc);
 const app = initializeApp({ apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg", authDomain: "khean-estimator-78f3e.firebaseapp.com", projectId: "khean-estimator-78f3e",
   storageBucket: "khean-estimator-78f3e.firebasestorage.app", messagingSenderId: "581692353222", appId: "1:581692353222:web:21f62f057ac5506bbb45c7" });
@@ -95,13 +104,37 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const fail = () => { $("warn").style.display = "block"; };
 $("back").href = withCasino("./player-tracker-hub.html");
-document.querySelector("h1").textContent = "Staff Logins · " + CASINO_NAME;
-const STAFF = allStaff(), ORDER = ["floor", "dual", "shiftmgr", "gm", "runner", "cage", "dealer", "server", "td"];
+document.querySelector("h1").textContent = "Staff · " + CASINO_NAME;
+let STAFF = allStaff(); const ORDER = ["floor", "dual", "shiftmgr", "gm", "runner", "cage", "dealer", "server", "td"];
 let pins = {}, prefs = {}, layouts = {};
 onSnapshot(PINREF, s => { pins = s.exists() ? s.data() : {}; draw(); }, fail);
 onSnapshot(PREFREF, s => { prefs = s.exists() ? s.data() : {}; draw(); }, fail);
 onSnapshot(LAYREF, s => { layouts = s.exists() ? s.data() : {}; draw(); }, () => {});
-$("names").innerHTML = Object.values(STAFF).map(p => `<option value="${esc(p.name)}">`).join("");
+const ADDREF = doc(db, "playerTracker", "staffAdded");
+const names = () => { $("names").innerHTML = Object.values(STAFF).map(p => `<option value="${esc(p.name)}">`).join(""); }; names();
+const refresh = v => { mergeStaff(v, true); STAFF = allStaff(); names(); draw(); };
+onSnapshot(ADDREF, s => refresh(s.exists() ? s.data() : {}), fail);
+/* The job of the person signed in here, and whether they can change this person's login. */
+const myRole = () => { const me = signedIn(); return me && STAFF[me.id] ? STAFF[me.id].role : ""; };
+const over = id => !!STAFF[id] && canManage(myRole(), STAFF[id].role);
+const saved = p => Promise.race([p, new Promise((_, no) => setTimeout(no, 6000))]);
+let adOpts = null;
+function drawAdd() {
+  const r = myRole(), can = ORDER.filter(x => canManage(r, x)); $("addBox").hidden = !can.length; $("mgHint").hidden = !!can.length;
+  if (adOpts !== r) { adOpts = r; $("adRole").innerHTML = `<option value="">Job</option>` + can.map(x => `<option value="${x}">${esc(ROLE_NAME[x])}</option>`).join(""); $("adMsg").textContent = ""; }
+}
+$("adGo").onclick = async () => {
+  const name = $("adName").value.replace(/[<>&"]/g, "").replace(/\s+/g, " ").trim(), role = $("adRole").value, M = (t, ok) => { $("adMsg").textContent = t; $("adMsg").style.color = ok ? "var(--ok)" : "var(--bad)"; };
+  if (!name) return M("Type their name."); if (!role || !canManage(myRole(), role)) return M("Pick their job.");
+  if (Object.values(STAFF).some(p => p.name.toLowerCase() === name.toLowerCase())) return M("There's already a " + name + ". Add a last name or initial.");
+  const id = nextStaffId(role), who = { name, role, at: Date.now() }; $("adGo").disabled = true;
+  try { await saved(setDoc(ADDREF, { [id]: who }, { merge: true })); refresh({ ...staffAdded, [id]: who }); $("adName").value = ""; $("adRole").value = ""; M(name + " is added. Username: " + name + " or " + id + ". Password: test.", true); }
+  catch (e) { M("Didn't save. Try again."); }
+  $("adGo").disabled = false;
+};
+document.addEventListener("click", async e => { const b = e.target.closest("[data-gone]"); if (!b) return; const id = b.dataset.gone, p = staffAdded[id];
+  if (!p || !over(id) || !confirm("Remove " + p.name + "? They won't be able to sign in.")) return;
+  try { await saved(setDoc(ADDREF, { [id]: { ...p, gone: Date.now() } }, { merge: true })); refresh({ ...staffAdded, [id]: { ...p, gone: Date.now() } }); } catch (x) { fail(); } });
 
 /* Where someone lands: their own pick, else their role's page. A floor person with a layout opens that layout. */
 function homeOf(id) {
@@ -141,13 +174,13 @@ $("inGo").onclick = async () => {
   const id = findStaff($("inName").value), pin = $("inPin").value.trim();
   if (!id) { $("inMsg").textContent = "No staff member by that username."; $("inMsg").style.color = "var(--bad)"; return; }
   if (!(await pinOk(pins, id, pin))) { $("inMsg").textContent = "Wrong password."; $("inMsg").style.color = "var(--bad)"; $("inPin").value = ""; return; }
-  signIn(id); enter(id);
+  signIn(id); draw(); enter(id);
 };
 $("inPin").addEventListener("keydown", e => { if (e.key === "Enter") $("inGo").click(); });
-document.addEventListener("click", e => { if (e.target.id === "outGo") { signOut(); drawMe(); } else if (e.target.id === "myGo") enter(signedIn().id); });
+document.addEventListener("click", e => { if (e.target.id === "outGo") { signOut(); draw(); } else if (e.target.id === "myGo") enter(signedIn().id); });
 
 function draw() {
-  drawMe();
+  drawMe(); drawAdd();
   const q = $("find").value.trim().toLowerCase();
   const L = Object.entries(STAFF).filter(([id, p]) => !q || p.name.toLowerCase().includes(q) || id.toLowerCase().includes(q));
   const lays = Object.entries(layouts).filter(([, v]) => v && v.name);
@@ -159,7 +192,7 @@ function draw() {
         ${pins[id] && pins[id].h ? `<span class="tag set">Password set</span>` : `<span class="tag def">Password: test</span>`}
         <label style="font-size:13px">Lands on <select data-home="${esc(id)}">${Object.entries(HOME_PAGES).map(([u, n]) => `<option value="${esc(u)}"${u === home ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
         ${isFloor(p.role) && lays.length ? `<label style="font-size:13px">Layout <select data-lay="${esc(id)}"><option value="">Everything</option>${lays.map(([k, v]) => `<option value="${esc(k)}"${pr.layout === k ? " selected" : ""}>${esc(v.name)}</option>`).join("")}</select></label>` : ""}
-        <button class="btn ghost sm" data-pin="${esc(id)}">Change password</button></div>`; }).join("");
+        <button class="btn ghost sm" data-pin="${esc(id)}">Change password</button>${staffAdded[id] && over(id) ? `<button class="btn ghost sm" data-gone="${esc(id)}" style="color:var(--bad);border-color:var(--bad)">Remove</button>` : ""}</div>`; }).join("");
   }).join("") || `<div class="note" style="margin-top:8px">No staff found.</div>`;
 }
 $("find").addEventListener("input", draw);
@@ -170,11 +203,13 @@ document.addEventListener("change", e => {
 });
 let pinFor = null;
 document.addEventListener("click", e => { const b = e.target.closest("[data-pin]"); if (!b) return; pinFor = b.dataset.pin;
-  $("pinT").textContent = "Password for " + STAFF[pinFor].name; ["pinOld", "pinNew", "pinNew2"].forEach(i => $(i).value = ""); $("pinMsg").textContent = ""; $("pinM").hidden = false; $("pinOld").focus(); });
+  $("pinT").textContent = "Password for " + STAFF[pinFor].name; ["pinOld", "pinNew", "pinNew2"].forEach(i => $(i).value = ""); $("pinMsg").textContent = ""; $("pinM").hidden = false;
+  const o = over(pinFor) && pinFor !== (signedIn() || {}).id; $("pinOld").hidden = o; $("pinReset").hidden = !o || !(pins[pinFor] || {}).h; $(o ? "pinNew" : "pinOld").focus(); });   // a manager over them doesn't need the old one
+$("pinReset").onclick = async () => { if (!pinFor || !over(pinFor)) return; try { await saved(setDoc(PINREF, { [pinFor]: deleteField() }, { merge: true })); $("pinM").hidden = true; pinFor = null; } catch (e) { $("pinMsg").textContent = "Didn't save. Try again."; } };
 $("pinX").onclick = () => { $("pinM").hidden = true; pinFor = null; };
 $("pinSave").onclick = async () => {
   const o = $("pinOld").value.trim(), n = $("pinNew").value.trim(), n2 = $("pinNew2").value.trim();
-  if (!(await pinOk(pins, pinFor, o))) { $("pinMsg").textContent = "Current password is wrong."; return; }
+  if (!$("pinOld").hidden && !(await pinOk(pins, pinFor, o))) { $("pinMsg").textContent = "Current password is wrong."; return; }
   if (!/^\d{4,6}$/.test(n)) { $("pinMsg").textContent = "New password: 4 to 6 digits."; return; }
   if (n !== n2) { $("pinMsg").textContent = "The new passwords don't match."; return; }
   await setDoc(PINREF, { [pinFor]: { h: await pinHash(pinFor, n), at: Date.now() } }, { merge: true }).catch(fail);

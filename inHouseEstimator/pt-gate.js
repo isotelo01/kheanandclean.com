@@ -6,7 +6,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { CASINO } from "./pt-people.js";
+import { CASINO, casinoDoc, mergeStaff } from "./pt-people.js";
 const inFrame = (() => { try { return window.top !== window; } catch (e) { return true; } })();
 if (!inFrame) {
   const app = initializeApp({ apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg", authDomain: "khean-estimator-78f3e.firebaseapp.com", projectId: "khean-estimator-78f3e",
@@ -32,6 +32,7 @@ if (!inFrame) {
     box.querySelector("[data-f]").onclick = async e => { e.preventDefault(); const em = f.elements.e.value.trim(); if (!em) { m.textContent = "Type your email first."; return; }
       try { await sendPasswordResetEmail(auth, em); m.style.color = "#4ade80"; m.textContent = "Reset email sent."; } catch (x) { m.textContent = "Couldn't send it."; } };
   };
+  onSnapshot(casinoDoc(doc)(getFirestore(app), "playerTracker", "staffAdded"), s => mergeStaff(s.exists() ? s.data() : {}, true), () => {});   // employees added on the Staff page
   onAuthStateChanged(auth, u => { user = u; known = true; draw(); });
   onSnapshot(doc(getFirestore(app), "playerTracker", "ptLogin"), s => { on = !!(s.exists() && (s.data().on || {})[CASINO]); draw(); }, () => {});
 }

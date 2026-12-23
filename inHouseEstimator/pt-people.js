@@ -466,6 +466,21 @@ export const DEALER_PERSONA = {};
   }
 }
 
+/* ---- Employees added on the Staff page (staff-logins.html), on top of the built-in names above.
+   playerTracker/staffAdded { id: { name, role, at, gone } }   gone = removed (the number is never given to anybody else)
+   pt-gate.js, on every staff page, watches it and keeps a copy on the device, so the names are there the moment a page opens. ---- */
+const ADD_KEY = "ptStaffAdded_" + CASINO, ADD_LIST = { floor: FLOOR, shiftmgr: SHIFTMGR, gm: GM, runner: RUNNERS, cage: CAGE, dealer: DEALERS, dual: DEALERS, server: SERVERS, td: TDS };
+const NUM_FROM = { floor: ["F", 201], shiftmgr: ["M", 301], gm: ["G", 401], runner: ["R", 101], cage: ["C", 701], server: ["S", 501], td: ["T", 601], dealer: ["", 3001], dual: ["", 3001] };   // dealers: four digits, what they log in with
+export let staffAdded = {};
+export function mergeStaff(v, keep) {
+  for (const [id, p] of Object.entries(staffAdded)) if (p && ADD_LIST[p.role]) { delete ADD_LIST[p.role][id]; if (DUAL.includes(id)) DUAL.splice(DUAL.indexOf(id), 1); }
+  staffAdded = v || {};
+  for (const [id, p] of Object.entries(staffAdded)) if (p && p.name && !p.gone && ADD_LIST[p.role]) { ADD_LIST[p.role][id] = p.name; if (p.role === "dual" && !DUAL.includes(id)) DUAL.push(id); }
+  if (keep) try { localStorage.setItem(ADD_KEY, JSON.stringify(staffAdded)); } catch (e) {}
+}
+export function nextStaffId(role) { const [pre, from] = NUM_FROM[role]; let n = from; while (staffAdded[pre + n] || ADD_LIST[role][pre + n]) n++; return pre + n; }
+try { mergeStaff(JSON.parse(localStorage.getItem(ADD_KEY) || "{}")); } catch (e) {}
+
 /* ---- Park West Cordova colors: the same pages in Cordova's green (gold stays). Swaps the navy blues for greens in the
    page's styles, and in anything drawn later (style, fill and stroke). Other casinos are untouched. ---- */
 if (CASINO === "parkwest" && typeof document !== "undefined" && !new URLSearchParams(location.search).has("bg")) {

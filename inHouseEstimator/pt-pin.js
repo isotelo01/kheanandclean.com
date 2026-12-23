@@ -27,6 +27,9 @@ export function allStaff() {
   put(FLOOR, "floor"); put(SHIFTMGR, "shiftmgr"); put(GM, "gm"); put(RUNNERS, "runner"); put(CAGE, "cage"); put(DEALERS, "dealer"); put(SERVERS, "server"); put(TDS, "td");
   return out;
 }
+/* Who can change whose login (and add or remove them): the GM everybody, a shift manager everybody under them, a floor manager or dual rate everybody under them. */
+const RANK = { gm: 3, shiftmgr: 2, floor: 1, dual: 1 };
+export const canManage = (mine, theirs) => mine === "gm" || (RANK[mine] || 0) > (RANK[theirs] || 0);
 export const isFloor = role => FLOOR_ROLES.includes(role);
 export async function pinHash(id, pin) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(CASINO + "|" + id + "|" + pin));
