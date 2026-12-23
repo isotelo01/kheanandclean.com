@@ -1700,7 +1700,10 @@ async function openMine() {
 }
 $("lyPickF").onclick = askLayout;
 $("lySaveF").onclick = () => {   // done laying out: this screen opens Floor Control on this layout, clean (no gold bars)
-  if (!layouts[layId]) return; saveFree(layId); pickLayout(layId); location.href = withCasino("./waitlist.html");
+  if (!layouts[layId]) return; saveFree(layId); pickLayout(layId);
+  const me = signedIn(), out = () => { location.href = withCasino("./waitlist.html"); };
+  if (!me || layId !== window._lyNewKey) { out(); return; }   // made during page setup (Staff Logins): it's this person's layout from now on
+  Promise.race([setDoc(doc(db, "playerTracker", "staffPrefs"), { [me.id]: { layout: layId } }, { merge: true }).catch(fail), new Promise(r => setTimeout(r, 6000))]).then(out);
 };
 $("lyDelF").onclick = () => { const l = layouts[layId]; if (!l || !confirm("Delete the layout \"" + l.name + "\"?")) return;
   const id = layId; delete layouts[id]; pickLayout("all"); setDoc(LAYREF, { [id]: deleteField() }, { merge: true }).catch(fail); };
@@ -1726,14 +1729,15 @@ function editLayout(id){
 }
 $("lySel").onchange = e => pickLayout(e.target.value);
 $("lyEdit").onclick = () => editLayout(layId);
+const SETUP = new URLSearchParams(location.search).get("layout") === "new";   // from page setup on Staff Logins: straight to naming a new layout
 $("lyNew").onclick = () => {   // a new layout starts as a blank page: name it (Save 1, Save 2...), Enter, then add widgets from the top menu
   let k = 1; while (Object.values(layouts).some(l => l && l.name === "Save " + k)) k++;
   $("lyTitle").textContent = "New layout";
-  $("lyBody").innerHTML = `<input type="text" id="lyName" maxlength="40" value="Save ${k}" autocomplete="off"><div class="hint" id="lyErr" style="color:var(--bad)"></div>
+  $("lyBody").innerHTML = `<input type="text" id="lyName" maxlength="40" value="${SETUP && signedIn() ? esc(signedIn().name.slice(0, 32)) + "'s floor" : "Save " + k}" autocomplete="off"><div class="hint" id="lyErr" style="color:var(--bad)"></div>
     <div style="display:flex;gap:8px"><button class="btn sm" id="lySave" type="button">Start</button><button class="btn ghost sm" id="lyCancel" type="button">Cancel</button></div>`;
   $("lyModal").hidden = false; const inp = $("lyName"); inp.focus(); inp.select();
   const go = () => { const name = inp.value.trim(); if (!name) { $("lyErr").textContent = "Give it a name."; return; }
-    const key = "L" + Date.now().toString(36); layouts[key] = { name, free: 1, w: [], box: {} }; $("lyModal").hidden = true; saveFree(key); pickLayout(key); };
+    const key = "L" + Date.now().toString(36); layouts[key] = { name, free: 1, w: [], box: {} }; if (SETUP) window._lyNewKey = key; $("lyModal").hidden = true; saveFree(key); pickLayout(key); };
   $("lySave").onclick = go; inp.onkeydown = e => { if (e.key === "Enter") go(); };
   $("lyCancel").onclick = () => { $("lyModal").hidden = true; };
 };
@@ -1765,7 +1769,8 @@ onAuthStateChanged(getAuth(app), u => {
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
   onSnapshot(doc(db, "playerTracker", "dealerSched"), snap => { dSched = snap.exists() ? snap.data() : {}; try { drawComing(); } catch (e) {} }, () => {});   // for Coming on shift
   onSnapshot(LAYREF, snap => { if (lyDragging) return; layouts = snap.exists() ? snap.data() : {}; applyLayout();
-    if (!window._lyAsked && !document.body.classList.contains("lyMode")) { window._lyAsked = true; openMine(); } }, () => {});   // the casino's saved layouts
+    if (!window._lyAsked && !document.body.classList.contains("lyMode")) { window._lyAsked = true; openMine(); }
+    else if (SETUP && !window._lyAsked) { window._lyAsked = true; $("lyNew").click(); } }, () => {});   // the casino's saved layouts
   setInterval(draw, 30000);   // keep the wait times ticking
   /* Must move pop-ups: newest on top, three at a time; the X clears it. */
   onSnapshot(MMREF, snap => {

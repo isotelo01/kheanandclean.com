@@ -10,7 +10,7 @@
    Signed-in person on this device: localStorage "ptStaff_<casino>" = { id, name, role }. */
 import { DEALERS, DUAL, RUNNERS, FLOOR, SHIFTMGR, CAGE, SERVERS, TDS, GM, CASINO } from "./pt-people.js";
 
-export const DEFAULT_PIN = "0000";
+export const DEFAULT_PIN = "0000", TEST_PASS = "test";   // until someone sets their own: "test" on the sign-in page, 0000 on the number-only approval keypad
 export const FLOOR_ROLES = ["floor", "dual", "shiftmgr", "gm"];
 export const ROLE_NAME = { floor: "Floor manager", dual: "Dual rate (dealer / floor)", shiftmgr: "Shift manager", gm: "General manager",
   runner: "Chip runner", cage: "Cage cashier", dealer: "Dealer", server: "Server", td: "Tournament director" };
@@ -32,8 +32,8 @@ export async function pinHash(id, pin) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(CASINO + "|" + id + "|" + pin));
   return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
 }
-/* Is this the person's PIN? No PIN set yet: 0000. */
-export async function pinOk(pins, id, pin) { const v = (pins || {})[id]; return v && v.h ? v.h === await pinHash(id, pin) : pin === DEFAULT_PIN; }
+/* Is this the person's password / PIN? None set yet: test (or 0000). */
+export async function pinOk(pins, id, pin) { const v = (pins || {})[id]; return v && v.h ? v.h === await pinHash(id, pin) : pin === DEFAULT_PIN || String(pin).toLowerCase() === TEST_PASS; }
 /* Find a staff member by a typed name (exact first, then the only one it starts / is in). */
 export function findStaff(typed) {
   const q = String(typed || "").trim().toLowerCase(); if (!q) return null;

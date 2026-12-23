@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Staff Logins</title>
 <style>
-/* Staff Logins (Player Tracker): every staff member signs in with their name and PIN (0000 until they change it).
+/* Staff Logins (Player Tracker): every staff member signs in with a username and password (test until they change it).
    Signed in, they go straight to their own page (floor: their Floor Control layout, chip runner: runner screen...).
    The list below: everyone on staff, their PIN (set or still 0000), and where they land when they sign in.
    PINs are saved scrambled (pt-pin.js); the floor PIN is also the floor approval for adding time and MTL / SAR. */
@@ -35,6 +35,8 @@ input,select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);bo
 .tag.set{background:var(--ok);color:#000}.tag.def{background:rgba(255,255,255,.15)}
 .grp{color:var(--gold);font-weight:700;margin-top:14px}
 .msg{min-height:22px;font-size:14px}
+.inG{display:grid;gap:8px;grid-template-columns:2fr 1fr auto;align-items:start}
+@media(max-width:560px){.inG{grid-template-columns:1fr}}
 .warn{background:#5a1d1d;border:1px solid var(--bad);border-radius:10px;padding:10px;font-size:14px;margin-top:12px;display:none}
 </style>
 <script type="module" src="./pt-gate.js"></script>
@@ -46,26 +48,37 @@ input,select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);bo
   <!-- Sign in: name, PIN, go to your page -->
   <div class="box" id="inBox">
     <div style="font-weight:700;margin-bottom:8px">Sign in</div>
-    <div style="display:grid;gap:8px;grid-template-columns:2fr 1fr auto">
-      <input id="inName" list="names" placeholder="Your name" autocomplete="off"><datalist id="names"></datalist>
-      <input id="inPin" type="password" inputmode="numeric" maxlength="6" placeholder="PIN" autocomplete="off">
+    <div class="inG">
+      <input id="inName" list="names" placeholder="Username" autocomplete="off" autocapitalize="none"><datalist id="names"></datalist>
+      <div><input id="inPin" type="password" maxlength="6" placeholder="Password" autocomplete="off"><div style="font-size:14px;color:var(--gold);margin-top:4px">* test</div></div>
       <button class="btn" id="inGo">Sign in</button>
     </div>
     <div class="msg" id="inMsg"></div>
   </div>
   <div class="box" id="meBox" hidden></div>
-  <div class="note" style="font-size:14px;color:rgba(255,255,255,.7);margin-top:10px">Everyone's PIN is 0000 until they change it. Floor PINs also approve adding time to a player and opening MTL / SAR.</div>
+  <div class="note" style="font-size:14px;color:rgba(255,255,255,.7);margin-top:10px">Username: your name or staff number. Everyone's password is test until they change it. The floor approval keypad (adding time, MTL / SAR) is numbers only: 0000 until they change it.</div>
   <div class="box"><input id="find" type="search" placeholder="Find a staff member" autocomplete="off"><div id="list"></div></div>
+</div>
+<!-- First sign-in: set up your page -->
+<div id="setM" hidden style="position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:16px">
+  <div style="background:var(--navy);border:1px solid var(--gold);border-radius:14px;padding:18px;width:100%;max-width:380px;display:grid;gap:10px">
+    <b style="color:var(--gold);font-size:20px">Set up your page</b>
+    <div id="setHi" style="font-size:15px"></div>
+    <label>When I sign in, open<select id="setHome" style="margin-top:4px"></select></label>
+    <label id="setLayL">My floor layout<select id="setLay" style="margin-top:4px"></select></label>
+    <div class="msg" id="setMsg" style="color:var(--bad)"></div>
+    <button class="btn" id="setGo">Save and open my page</button>
+  </div>
 </div>
 <!-- Change PIN -->
 <div id="pinM" hidden style="position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:16px">
   <div style="background:var(--navy);border:1px solid var(--gold);border-radius:14px;padding:18px;width:100%;max-width:340px;display:grid;gap:8px">
     <b id="pinT" style="color:var(--gold);font-size:18px"></b>
-    <input id="pinOld" type="password" inputmode="numeric" maxlength="6" placeholder="Current PIN (0000 if never set)" autocomplete="off">
-    <input id="pinNew" type="password" inputmode="numeric" maxlength="6" placeholder="New PIN (4 to 6 digits)" autocomplete="off">
-    <input id="pinNew2" type="password" inputmode="numeric" maxlength="6" placeholder="New PIN again" autocomplete="off">
+    <input id="pinOld" type="password" maxlength="6" placeholder="Current password (test if never set)" autocomplete="off">
+    <input id="pinNew" type="password" inputmode="numeric" maxlength="6" placeholder="New password (4 to 6 digits)" autocomplete="off">
+    <input id="pinNew2" type="password" inputmode="numeric" maxlength="6" placeholder="New password again" autocomplete="off">
     <div class="msg" id="pinMsg" style="color:var(--bad)"></div>
-    <div style="display:flex;gap:8px;justify-content:space-between"><button class="btn ghost sm" id="pinX">Cancel</button><button class="btn sm" id="pinSave">Save PIN</button></div>
+    <div style="display:flex;gap:8px;justify-content:space-between"><button class="btn ghost sm" id="pinX">Cancel</button><button class="btn sm" id="pinSave">Save password</button></div>
   </div>
 </div>
 <script type="module">
@@ -96,21 +109,42 @@ function homeOf(id) {
   if (page === "waitlist.html" && pr.layout) { try { localStorage.setItem("ptLayout", pr.layout); } catch (e) {} }
   return withCasino("./" + page);
 }
+/* Signed in: a new profile (nothing saved yet) sets up its page first; everyone else goes straight to theirs. */
+let setFor = null;
+async function enter(id) {
+  let isNew = false;
+  try { const s = await getDoc(PREFREF); prefs = s.exists() ? s.data() : {}; isNew = !prefs[id]; } catch (e) {}   // can't tell: don't ask
+  if (!isNew) { location.href = homeOf(id); return; }
+  setFor = id; const p = STAFF[id];
+  $("setHi").textContent = "Welcome, " + p.name + ". This is asked once.";
+  $("setHome").innerHTML = Object.entries(HOME_PAGES).map(([u, n]) => `<option value="${esc(u)}"${u === HOME[p.role] ? " selected" : ""}>${esc(n)}</option>`).join("");
+  $("setLay").innerHTML = `<option value="new">Make my own</option>` + Object.entries(layouts).filter(([, v]) => v && v.name).map(([k, v]) => `<option value="${esc(k)}">${esc(v.name)}</option>`).join("") + `<option value="">Ask me each time</option>`;
+  $("setMsg").textContent = ""; setLayShow(); $("setM").hidden = false;
+}
+const setLayShow = () => { $("setLayL").hidden = !(isFloor(STAFF[setFor].role) && $("setHome").value === "waitlist.html"); };
+$("setHome").onchange = setLayShow;
+$("setGo").onclick = async () => {
+  const id = setFor, lay = $("setLayL").hidden ? "" : $("setLay").value, mine = { home: $("setHome").value, layout: lay === "new" ? "" : lay };
+  $("setGo").disabled = true; $("setMsg").textContent = "";
+  try { await Promise.race([setDoc(PREFREF, { [id]: mine }, { merge: true }), new Promise((_, no) => setTimeout(no, 6000))]); }
+  catch (e) { $("setGo").disabled = false; $("setMsg").textContent = "Didn't save. Try again."; return; }
+  prefs[id] = mine; location.href = lay === "new" ? withCasino("./waitlist.html?layout=new") : homeOf(id);   // Make my own: the Floor Layout Creator, which saves it as theirs
+};
 function drawMe() {
   const me = signedIn(), B = $("meBox");
   if (!me || !STAFF[me.id]) { B.hidden = true; $("inBox").hidden = false; return; }
   $("inBox").hidden = true; B.hidden = false;
   B.innerHTML = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div style="flex:1"><b>${esc(me.name)}</b> <span style="color:rgba(255,255,255,.65);font-size:14px">signed in on this screen &middot; ${esc(ROLE_NAME[STAFF[me.id].role])}</span></div>
-    <a class="btn sm" href="${homeOf(me.id)}">Go to my page</a><button class="btn ghost sm" id="outGo">Sign out</button></div>`;
+    <button class="btn sm" id="myGo">Go to my page</button><button class="btn ghost sm" id="outGo">Sign out</button></div>`;
 }
 $("inGo").onclick = async () => {
   const id = findStaff($("inName").value), pin = $("inPin").value.trim();
-  if (!id) { $("inMsg").textContent = "No staff member by that name."; $("inMsg").style.color = "var(--bad)"; return; }
-  if (!(await pinOk(pins, id, pin))) { $("inMsg").textContent = "Wrong PIN."; $("inMsg").style.color = "var(--bad)"; $("inPin").value = ""; return; }
-  signIn(id); location.href = homeOf(id);
+  if (!id) { $("inMsg").textContent = "No staff member by that username."; $("inMsg").style.color = "var(--bad)"; return; }
+  if (!(await pinOk(pins, id, pin))) { $("inMsg").textContent = "Wrong password."; $("inMsg").style.color = "var(--bad)"; $("inPin").value = ""; return; }
+  signIn(id); enter(id);
 };
 $("inPin").addEventListener("keydown", e => { if (e.key === "Enter") $("inGo").click(); });
-document.addEventListener("click", e => { if (e.target.id === "outGo") { signOut(); drawMe(); } });
+document.addEventListener("click", e => { if (e.target.id === "outGo") { signOut(); drawMe(); } else if (e.target.id === "myGo") enter(signedIn().id); });
 
 function draw() {
   drawMe();
@@ -121,11 +155,11 @@ function draw() {
     const R = L.filter(([, p]) => p.role === r).sort((a, b) => a[1].name.localeCompare(b[1].name)); if (!R.length) return "";
     return `<div class="grp">${esc(ROLE_NAME[r])}s</div>` + R.map(([id, p]) => {
       const pr = prefs[id] || {}, home = pr.home || HOME[p.role] || "";
-      return `<div class="row"><div class="nm"><b>${esc(p.name)}</b><span>#${esc(id)} &middot; name to sign in: ${esc(p.name)}</span></div>
-        ${pins[id] && pins[id].h ? `<span class="tag set">PIN set</span>` : `<span class="tag def">PIN 0000</span>`}
+      return `<div class="row"><div class="nm"><b>${esc(p.name)}</b><span>#${esc(id)} &middot; username: ${esc(p.name)} or ${esc(id)}</span></div>
+        ${pins[id] && pins[id].h ? `<span class="tag set">Password set</span>` : `<span class="tag def">Password: test</span>`}
         <label style="font-size:13px">Lands on <select data-home="${esc(id)}">${Object.entries(HOME_PAGES).map(([u, n]) => `<option value="${esc(u)}"${u === home ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
         ${isFloor(p.role) && lays.length ? `<label style="font-size:13px">Layout <select data-lay="${esc(id)}"><option value="">Everything</option>${lays.map(([k, v]) => `<option value="${esc(k)}"${pr.layout === k ? " selected" : ""}>${esc(v.name)}</option>`).join("")}</select></label>` : ""}
-        <button class="btn ghost sm" data-pin="${esc(id)}">Change PIN</button></div>`; }).join("");
+        <button class="btn ghost sm" data-pin="${esc(id)}">Change password</button></div>`; }).join("");
   }).join("") || `<div class="note" style="margin-top:8px">No staff found.</div>`;
 }
 $("find").addEventListener("input", draw);
@@ -136,13 +170,13 @@ document.addEventListener("change", e => {
 });
 let pinFor = null;
 document.addEventListener("click", e => { const b = e.target.closest("[data-pin]"); if (!b) return; pinFor = b.dataset.pin;
-  $("pinT").textContent = "PIN for " + STAFF[pinFor].name; ["pinOld", "pinNew", "pinNew2"].forEach(i => $(i).value = ""); $("pinMsg").textContent = ""; $("pinM").hidden = false; $("pinOld").focus(); });
+  $("pinT").textContent = "Password for " + STAFF[pinFor].name; ["pinOld", "pinNew", "pinNew2"].forEach(i => $(i).value = ""); $("pinMsg").textContent = ""; $("pinM").hidden = false; $("pinOld").focus(); });
 $("pinX").onclick = () => { $("pinM").hidden = true; pinFor = null; };
 $("pinSave").onclick = async () => {
   const o = $("pinOld").value.trim(), n = $("pinNew").value.trim(), n2 = $("pinNew2").value.trim();
-  if (!(await pinOk(pins, pinFor, o))) { $("pinMsg").textContent = "Current PIN is wrong."; return; }
-  if (!/^\d{4,6}$/.test(n)) { $("pinMsg").textContent = "New PIN: 4 to 6 digits."; return; }
-  if (n !== n2) { $("pinMsg").textContent = "The new PINs don't match."; return; }
+  if (!(await pinOk(pins, pinFor, o))) { $("pinMsg").textContent = "Current password is wrong."; return; }
+  if (!/^\d{4,6}$/.test(n)) { $("pinMsg").textContent = "New password: 4 to 6 digits."; return; }
+  if (n !== n2) { $("pinMsg").textContent = "The new passwords don't match."; return; }
   await setDoc(PINREF, { [pinFor]: { h: await pinHash(pinFor, n), at: Date.now() } }, { merge: true }).catch(fail);
   $("pinM").hidden = true; pinFor = null;
 };
