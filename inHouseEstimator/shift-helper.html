@@ -37,7 +37,7 @@ h2{font-size:14px;color:var(--gold);margin:26px 0 8px}
 .chip.on{background:var(--gold);color:#000;border-color:var(--gold)}
 label{display:block;font-size:14px;color:rgba(255,255,255,.75);margin-top:12px}
 input{width:100%;background:#000;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:10px;padding:12px;font:inherit;min-height:50px;margin-top:4px;min-width:0;max-width:100%}
-input[type=time]{-webkit-appearance:none;appearance:none;display:block}input[type=time]::-webkit-date-and-time-value{text-align:left}   /* iPhone makes these wider than their box otherwise */
+input[type=time]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%}input[type=time]::-webkit-date-and-time-value{text-align:left}   /* iPhone makes these wider than their box otherwise */
 .earn{color:var(--ok);font-weight:800;font-size:26px;font-variant-numeric:tabular-nums}
 .big{font-size:44px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
 .mut{color:rgba(255,255,255,.7);font-size:15px}
@@ -242,6 +242,17 @@ document.addEventListener("click", e => {
   else return;
   if (a !== "tipSave" && a !== "tipLater") { S.upd = now; S.draft = null; } save(); push(); draw();
 });
+/* Updates itself: a tab left open on the phone kept showing the old page for hours. Coming back to it, and every 10 minutes, it looks for
+   a newer copy and loads it (not while he's typing or adding tips). Each new copy is tried once, so it can't loop. */
+const mine = [...document.querySelectorAll("style,script")].map(x => x.textContent).filter(x => x.length > 500); let lookAt = 0;
+async function fresh() {
+  if (document.hidden || Date.now() - lookAt < 60000) return; lookAt = Date.now();
+  try { const r = await fetch(location.pathname, { cache: "reload" }), t = r.ok ? (await r.text()).replace(/\r\n?/g, "\n") : ""; if (!t.includes("<title>Shift Helper</title>") || mine.every(x => t.includes(x))) return;
+    let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; if (sessionStorage.getItem("kcShiftNew") === String(h)) return;
+    if (tipFor || form === "edit" || /^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName)) { lookAt = 0; return; }
+    sessionStorage.setItem("kcShiftNew", String(h)); location.reload(); } catch (e) {}
+}
+setTimeout(fresh, 1500); setInterval(fresh, 600000); addEventListener("pageshow", fresh); document.addEventListener("visibilitychange", fresh);
 /* What's typed before Clock in is kept too, for the next 12 hours. */
 if (S.draft && Date.now() - S.draft.t > 12 * HR) S.draft = null; if (S.draft) at = S.draft.at;
 document.addEventListener("input", e => { if (!/^f(In|End|Pay|Brk)$/.test(e.target.id)) return; S.draft = { at, t: Date.now() }; ["fIn", "fEnd", "fPay", "fBrk"].forEach(i => { S.draft[i] = $(i).value; }); save(); });
