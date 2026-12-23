@@ -46,6 +46,11 @@ input[type=time]{-webkit-appearance:none;appearance:none;display:block}input[typ
 .sh{border-bottom:1px solid rgba(255,255,255,.13);padding:12px 0;display:flex;gap:10px;align-items:center}
 .sh:last-child{border-bottom:0}.sh>div{flex:1;min-width:0}.sh b{display:block}
 .tip{color:var(--ok);font-weight:800;font-size:18px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.cal span{text-align:center;font-size:12px;color:rgba(255,255,255,.7)}
+.cal button{background:#000;color:#fff;border:1px solid rgba(255,255,255,.14);border-radius:8px;min-height:54px;padding:4px 1px;font:600 15px/1.15 system-ui,sans-serif;cursor:pointer;overflow:hidden}
+.cal button small{display:block;font-size:11px;font-weight:700;margin-top:3px;border-radius:4px;color:#000}.cal .edh small{background:var(--gold)}.cal .cordova small{background:#c4b5fd}.cal .did small{background:var(--ok)}
+.cal button.today{border:2px solid #fff}.cal button.on{outline:2px solid var(--gold);outline-offset:1px}
+.mo{display:flex;align-items:center;gap:8px;margin-bottom:10px}.mo b{flex:1;text-align:center;font-size:18px}
 .sum{display:grid;grid-template-columns:1fr 1fr;gap:10px}.sum .big{font-size:28px}
 </style>
 </head>
@@ -53,12 +58,17 @@ input[type=time]{-webkit-appearance:none;appearance:none;display:block}input[typ
 <div class="wrap">
   <div class="top"><h1>Shift Helper</h1><a class="back" href="./personal.html">&lsaquo; Personal</a></div>
   <div id="main"></div>
-  <h2>My schedule</h2>
+  <h2>My shifts</h2>
+  <div class="two"><button class="chip" data-view="cal">Calendar</button><button class="chip" data-view="list">List</button></div>
+  <div class="box" id="calBox"></div>
+  <div id="listBox" hidden>
+  <h2>Coming up</h2>
   <div class="box" id="sched"><span class="mut">Loading&hellip;</span></div>
-  <h2>Totals</h2>
-  <div class="box sum" id="sum"></div>
   <h2>Past shifts</h2>
   <div class="box" id="past"></div>
+  </div>
+  <h2>Totals</h2>
+  <div class="box sum" id="sum"></div>
   <button class="btn ghost" id="csv" hidden>Save my shifts as a spreadsheet</button>
   <p class="mut" id="kept">Saved on this phone.</p>
   <p class="mut">Tips and pay stay on this phone only. This doesn't clock you out at the casino, it just reminds you to.</p>
@@ -77,7 +87,7 @@ function start(uid) {
   const db = getFirestore(app), ref = doc(db, "meta", "shiftHelper_" + uid), no = e => { console.error("shift backup", e); shiftKept(false); };
   window.shiftPush = v => setDoc(ref, JSON.parse(JSON.stringify(v))).then(() => shiftKept(true), no);
   onSnapshot(ref, s => { if (!s.metadata || !s.metadata.hasPendingWrites) shiftMerge(s.exists() ? s.data() : null); }, no);
-  const k = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"), y = new Date(); y.setDate(y.getDate() - 1);
+  const k = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"), y = new Date(); y.setDate(y.getDate() - 62);   // two months back too, for the calendar
   let bad = 0; const oops = e => { console.error("schedule", e); bad++; return []; };
   Promise.all([getDocs(query(collection(db, "calendarBlocks"), where("date", ">=", k(y)))).then(s => s.docs.map(d => d.data())).catch(oops), getDoc(doc(db, "meta", "gcalPersonal")).then(s => (s.data() || {}).events || []).catch(oops)]).then(([b, g]) => shiftSched(b, g, bad));
 }
@@ -117,12 +127,27 @@ const pay = (s, to) => { const off = s.br.reduce((a, x) => a + (kindOf(x) === "l
 const run = ms => { const t = Math.max(0, Math.floor(ms / 1000)); return Math.floor(t / 3600) + ":" + p2(Math.floor(t / 60) % 60) + ":" + p2(t % 60); }, cents = n => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /* My schedule. An EDH shift from the Calendar page is 8 hours; Cordova is 10:45 PM to 7:45 AM. The same shift from both places shows once. */
 let plan = null;
+/* The month: green = worked (what it paid), gold = EDH coming up, purple = Cordova coming up. Tap a day to see it. A night shift
+   sits on the day it starts. Shifts that were on the calendar but never clocked here stay in their casino's color. */
+let every = [], calM = new Date(new Date().getFullYear(), new Date().getMonth(), 1), calD = "";
+const dk = t => { const d = new Date(t); return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()); };
+function cal() {
+  const L = S.view === "list"; $("calBox").hidden = L; $("listBox").hidden = !L; document.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("on", (b.dataset.view === "list") === L)); if (L) return;   // one or the other, never both
+  const y = calM.getFullYear(), m = calM.getMonth(), n = new Date(y, m + 1, 0).getDate(), first = calM.getDay(), td = dk(Date.now()), did = {}, soon = {};
+  [...S.list, ...(S.on ? [{ ...S.on, live: 1 }] : [])].forEach(x => (did[dk(x.in)] = did[dk(x.in)] || []).push(x)); every.forEach(x => { const k = dk(x.s); if (!(did[k] || []).some(q => q.at === x.at)) (soon[k] = soon[k] || []).push(x); });
+  let h = `<div class="mo"><button class="btn sm ghost" data-mo="-1" aria-label="Last month">&lsaquo;</button><b>${calM.toLocaleDateString("en-US", { month: "long", year: "numeric" })}</b><button class="btn sm ghost" data-mo="1" aria-label="Next month">&rsaquo;</button></div><div class="cal">${["S", "M", "T", "W", "T", "F", "S"].map(d => `<span>${d}</span>`).join("")}${"<span></span>".repeat(first)}`;
+  for (let i = 1; i <= n; i++) { const k = y + "-" + p2(m + 1) + "-" + p2(i), D = did[k], W = soon[k];
+    h += `<button data-cd="${k}" class="${D ? "did" : W ? W[0].at : ""}${k === td ? " today" : ""}${k === calD ? " on" : ""}" aria-label="${new Date(y, m, i).toLocaleDateString("en-US", { month: "long", day: "numeric" })}${D ? ", worked" : W ? ", " + PLACE[W[0].at] + " shift" : ""}">${i}${D ? `<small>${D.some(x => x.live) ? "Now" : usd(Math.round(D.reduce((a, x) => a + pay(x, x.out) + (+x.tips || 0), 0)))}</small>` : W ? `<small>${W.length > 1 ? "Both" : W[0].at === "edh" ? "EDH" : "Cord"}</small>` : ""}</button>`; }
+  h += "</div>"; const D = did[calD] || [], W = soon[calD] || [];
+  if (calD) h += `<div class="due">${day(+new Date(calD + "T12:00"))}${D.map(x => `<div class="mut">${PLACE[x.at]}: ${clock(x.in)} to ${x.live ? "now" : clock(x.out)}<br>${cents(pay(x, x.live ? Date.now() : x.out))} wages${x.live ? "" : ", " + (x.tips == null ? "tips not added" : usd(x.tips) + " tips")}, ${took(x)}</div>${x.live ? "" : `<button class="btn sm" data-tip="${x.id}">${x.tips == null ? "Add tips" : "Change tips"}</button>`}`).join("")}${W.map(x => `<div class="mut">${PLACE[x.at]} shift, ${clock(x.s)} to ${clock(x.e)}</div>`).join("")}${D.length || W.length ? "" : '<div class="mut">Nothing on this day.</div>'}</div>`;
+  $("calBox").innerHTML = h;
+}
 window.shiftSched = (blocks, gcal, bad) => {
   const T = /^\d\d:\d\d$/, L = [], put = (date, from, to, k) => { if (!/^\d{4}-\d\d-\d\d$/.test(date) || !T.test(from)) return; const s = +new Date(date + "T" + from + ":00"); let e = to == null ? s + 8 * HR : T.test(to) ? +new Date(date + "T00:00:00") + (+to.slice(0, 2) * 60 + +to.slice(3)) * MIN : s + 8 * HR; if (e <= s) e += 24 * HR; if (!L.some(x => x.at === k && Math.abs(x.s - s) < 3 * HR)) L.push({ at: k, s, e }); };
   for (const b of blocks) if (b.kind === "edh") put(b.date, b.time, null, "edh"); else if (b.shift === "cordova") b.end > "24:00" ? put(b.date, b.time, b.end, "cordova") : put(b.date, "22:45", "31:45", "cordova");
   for (const g of gcal) if (!g.allDay) { const n = (g.title || "") + " " + (g.location || ""), k = /\bedh\b|el dorado hills casino/i.test(n) ? "edh" : /cordova|park\s?west/i.test(n) ? "cordova" : ""; if (k) put(g.day, g.time, g.end, k); }
-  plan = L.filter(x => x.e > Date.now()).sort((a, b) => a.s - b.s);
-  $("sched").innerHTML = (plan.slice(0, 21).map(x => `<div class="sh"><div><b>${day(x.s)}, ${PLACE[x.at]}</b><span class="mut">${clock(x.s)} to ${clock(x.e)}</span></div>${x.s <= Date.now() ? '<span class="tip">Now</span>' : ""}</div>`).join("") || `<div class="mut">${bad ? "Couldn't load your calendar. Refresh to try again." : "No shifts on your calendar yet."}</div>`) + '<a class="btn ghost" href="./calendar.html">Open my calendar</a>';
+  every = L; cal(); plan = L.filter(x => x.e > Date.now()).sort((a, b) => a.s - b.s);
+  $("sched").innerHTML = (plan.slice(0, 5).map(x => `<div class="sh"><div><b>${day(x.s)}, ${PLACE[x.at]}</b><span class="mut">${clock(x.s)} to ${clock(x.e)}</span></div>${x.s <= Date.now() ? '<span class="tip">Now</span>' : ""}</div>`).join("") || `<div class="mut">${bad ? "Couldn't load your calendar. Refresh to try again." : "No shifts on your calendar yet."}</div>`) + '<a class="btn ghost" href="./calendar.html">Open my calendar</a>';
   const n = plan.find(x => x.s - 2 * HR <= Date.now()); if (n && !S.on && !tipFor && !S.draft) { at = n.at; form = ""; draw(); }
 };
 const planNow = k => (plan || []).find(x => x.at === k && x.s - 2 * HR <= Date.now());
@@ -169,7 +194,7 @@ function past() {
   $("sum").innerHTML = [["This week", tot(+wk)], ["This month", tot(+mo)]].map(([n, [t, h, w]]) => `<div><div class="mut">${n}</div><div class="big">${usd(Math.round(t + w))}</div><div class="mut">${usd(Math.round(t))} tips<br>${usd(Math.round(w))} wages<br>${dur(h)}</div></div>`).join("");
   $("past").innerHTML = S.list.slice().sort((a, b) => b.in - a.in).slice(0, 60).map(x => `<div class="sh"><div><b>${day(x.in)}, ${esc(PLACE[x.at])}</b><span class="mut">${clock(x.in)} to ${clock(x.out)}, ${took(x)}, ${cents(pay(x, x.out))} wages${x.note ? "<br>" + esc(x.note) : ""}</span></div>
     ${x.tips == null || x.tips === "" ? `<button class="btn sm" data-tip="${x.id}">Add tips</button>` : `<button class="btn sm ghost" data-tip="${x.id}">${usd(x.tips)}</button>`}<button class="btn sm ghost" data-del="${x.id}" aria-label="Delete this shift">&times;</button></div>`).join("") || '<span class="mut">None yet.</span>';
-  $("csv").hidden = !S.list.length;
+  $("csv").hidden = !S.list.length; cal();
 }
 /* Files: phone alerts (.ics, opens in the calendar) and the spreadsheet (.csv). */
 function file(name, type, text) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
@@ -182,6 +207,9 @@ function alerts() {
 }
 document.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return; const now = Date.now(), s = S.on, a = b.dataset.a;
+  if (b.dataset.view) { S.view = b.dataset.view; save(); cal(); return; }
+  if (b.dataset.mo) { calM = new Date(calM.getFullYear(), calM.getMonth() + +b.dataset.mo, 1); calD = ""; cal(); return; }
+  if (b.dataset.cd) { calD = calD === b.dataset.cd ? "" : b.dataset.cd; cal(); return; }
   if (b.dataset.at) { at = b.dataset.at; S.draft = null; save(); form = ""; draw(); return; }
   if (b.dataset.tip) { tipFor = b.dataset.tip; form = ""; draw(); scrollTo(0, 0); return; }
   if (b.dataset.del) { const x = S.list.find(x => x.id === b.dataset.del); if (x && confirm("Delete the " + day(x.in) + " shift?")) { S.list = S.list.filter(y => y !== x); S.del.push(x.id); save(); push(); draw(); } return; }
