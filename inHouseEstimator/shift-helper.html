@@ -12,8 +12,10 @@
 <link rel="apple-touch-icon" href="../images/icon-180.png">
 <style>
 /* Shift Helper: Israel's own casino shifts. Clock in, breaks, clock out, tips. It only reminds; the casino's own time clock is separate.
-   Saved on this phone only (localStorage kcShifts): tips never go to the server.
-   { set: { edh: { end, brk }, cordova: {...} }, on: <the shift going now>, list: [ { id, at, in, out, end, brk, br: [[from, to]], tips, note } ] }  times in ms.
+   Saved on this phone (localStorage kcShifts). The clock itself (times and breaks) is also backed up to meta/shiftHelper_<his login>, so
+   it carries on if the phone forgets the page or it's opened in another browser. Tips, notes and pay stay on the phone only.
+   My schedule: calendarBlocks (EDH and Cordova shifts from the Calendar page) and meta/gcalPersonal (Homebase shifts from Google Calendar), read only.
+   { set: { edh: { end, brk }, cordova: {...} }, on: <the shift going now>, list: [ { id, at, in, out, end, brk, wage, br: [[from, to, "b" break or "l" lunch]], tips, note } ] }  times in ms.
    Alerts: a web page can't wake a phone up once it's closed, so "Phone alerts" makes calendar events with alarms. */
 :root{--navy:#172239;--gold:#E3B64A;--ok:#4ade80;--bad:#f87171}
 *{box-sizing:border-box}
@@ -27,13 +29,16 @@ h2{font-size:14px;color:var(--gold);margin:26px 0 8px}
 .box{background:var(--navy);border:1px solid rgba(227,182,74,.6);border-radius:14px;padding:16px;margin-top:12px}
 .btn{display:block;width:100%;background:var(--gold);color:#000;border:0;border-radius:999px;padding:16px;font:700 19px system-ui,sans-serif;cursor:pointer;text-align:center;margin-top:10px}
 .btn.ghost{background:none;color:var(--gold);border:1px solid var(--gold);font-size:17px;padding:13px}
-.btn.out{background:var(--bad)}
+.btn.out{background:var(--bad)}.btn.lun{background:#7dd3fc}
+.btn small{font-weight:600;font-size:14px}
 .btn.sm{display:inline-block;width:auto;margin:0;padding:6px 14px;font-size:14px}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
 .chip{background:none;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:12px;font:700 17px system-ui,sans-serif;cursor:pointer}
 .chip.on{background:var(--gold);color:#000;border-color:var(--gold)}
 label{display:block;font-size:14px;color:rgba(255,255,255,.75);margin-top:12px}
-input{width:100%;background:#000;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:10px;padding:12px;font:inherit;min-height:50px;margin-top:4px}
+input{width:100%;background:#000;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:10px;padding:12px;font:inherit;min-height:50px;margin-top:4px;min-width:0;max-width:100%}
+input[type=time]{-webkit-appearance:none;appearance:none;display:block}input[type=time]::-webkit-date-and-time-value{text-align:left}   /* iPhone makes these wider than their box otherwise */
+.earn{color:var(--ok);font-weight:800;font-size:26px;font-variant-numeric:tabular-nums}
 .big{font-size:44px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
 .mut{color:rgba(255,255,255,.7);font-size:15px}
 .due{border-radius:12px;padding:14px;margin-top:12px;background:#000;font-weight:600}
@@ -48,40 +53,91 @@ input{width:100%;background:#000;color:#fff;border:1px solid rgba(255,255,255,.3
 <div class="wrap">
   <div class="top"><h1>Shift Helper</h1><a class="back" href="./personal.html">&lsaquo; Personal</a></div>
   <div id="main"></div>
+  <h2>My schedule</h2>
+  <div class="box" id="sched"><span class="mut">Loading&hellip;</span></div>
   <h2>Totals</h2>
   <div class="box sum" id="sum"></div>
   <h2>Past shifts</h2>
   <div class="box" id="past"></div>
   <button class="btn ghost" id="csv" hidden>Save my shifts as a spreadsheet</button>
-  <p class="mut">Saved on this phone only. This doesn't clock you out at the casino, it just reminds you to.</p>
+  <p class="mut" id="kept">Saved on this phone.</p>
+  <p class="mut">Tips and pay stay on this phone only. This doesn't clock you out at the casino, it just reminds you to.</p>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
+import { getFirestore, doc, getDoc, setDoc, getDocs, onSnapshot, collection, query, where } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 const app = initializeApp({ apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg", authDomain: "khean-estimator-78f3e.firebaseapp.com", projectId: "khean-estimator-78f3e",
   storageBucket: "khean-estimator-78f3e.firebasestorage.app", messagingSenderId: "581692353222", appId: "1:581692353222:web:21f62f057ac5506bbb45c7" });
 const STAFF = ["6lZy8VTy4gTBeLg4HrEGnTNPixg1", "eoYah1xNcaT7R4lAMOVFFMS7ITN2", "p0cjvQnfHiWXDxRvMuAWm5dyb9e2"];
-onAuthStateChanged(getAuth(app), u => { if (!u) { location.replace("./login.html?next=shift-helper.html"); return; } if (!STAFF.includes(u.uid)) location.replace("./partner.html"); });
+onAuthStateChanged(getAuth(app), u => { if (!u) { location.replace("./login.html?next=shift-helper.html"); return; } if (!STAFF.includes(u.uid)) { location.replace("./partner.html"); return; } start(u.uid); });
+let begun = false;
+function start(uid) {
+  if (begun) return; begun = true;
+  const db = getFirestore(app), ref = doc(db, "meta", "shiftHelper_" + uid), no = e => { console.error("shift backup", e); shiftKept(false); };
+  window.shiftPush = v => setDoc(ref, JSON.parse(JSON.stringify(v))).then(() => shiftKept(true), no);
+  onSnapshot(ref, s => { if (!s.metadata || !s.metadata.hasPendingWrites) shiftMerge(s.exists() ? s.data() : null); }, no);
+  const k = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"), y = new Date(); y.setDate(y.getDate() - 1);
+  let bad = 0; const oops = e => { console.error("schedule", e); bad++; return []; };
+  Promise.all([getDocs(query(collection(db, "calendarBlocks"), where("date", ">=", k(y)))).then(s => s.docs.map(d => d.data())).catch(oops), getDoc(doc(db, "meta", "gcalPersonal")).then(s => (s.data() || {}).events || []).catch(oops)]).then(([b, g]) => shiftSched(b, g, bad));
+}
 </script>
 <script>
 const $ = id => document.getElementById(id), KEY = "kcShifts", MIN = 6e4, HR = 36e5;
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const PLACE = { edh: "EDH", cordova: "Cordova" };
 let S; try { S = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { S = {}; }
-S.list = S.list || []; S.set = S.set || {}; S.on = S.on || null;
+S.list = S.list || []; S.set = S.set || {}; S.on = S.on || null; S.del = S.del || []; S.upd = S.upd || 0;
 let saveBad = false; const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); saveBad = false; } catch (e) { saveBad = true; } };
 const p2 = n => String(n).padStart(2, "0"), hm = t => { const d = new Date(t); return p2(d.getHours()) + ":" + p2(d.getMinutes()); };
 const clock = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), day = t => new Date(t).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 const dur = ms => { const m = Math.max(0, Math.round(ms / MIN)); return Math.floor(m / 60) + "h " + p2(m % 60) + "m"; }, usd = n => "$" + (+n || 0).toLocaleString("en-US", { minimumFractionDigits: +n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+/* The backup: what goes up has no tips, note or pay in it. The newest clock wins; past shifts from either side are kept. */
+const bare = ({ tips, note, wage, ...x }) => ({ ...x, br: (x.br || []).map(([a, b, k]) => ({ a, b, k: k || "" })) }), full = x => ({ ...x, br: (x.br || []).map(q => Array.isArray(q) ? q : [q.a, q.b, q.k]) });   // the database can't hold a list inside a list
+const push = () => { if (window.shiftPush) window.shiftPush({ upd: S.upd, on: S.on && bare(S.on), list: S.list.map(bare), del: S.del.slice(-300) }); };
+window.shiftKept = ok => { $("kept").textContent = ok ? "Backed up to your login, so it keeps running if you close this page." : "Saved on this phone. The backup didn't go through."; };
+window.shiftMerge = c => {
+  if (!c) { push(); return; } shiftKept(true); let ch = false;
+  for (const id of c.del || []) if (!S.del.includes(id)) { S.del.push(id); S.list = S.list.filter(x => x.id !== id); ch = true; }
+  for (const x of c.list || []) if (!S.del.includes(x.id) && !S.list.some(y => y.id === x.id)) { S.list.push({ tips: null, note: "", ...full(x) }); ch = true; }
+  if ((c.upd || 0) > S.upd) { S.upd = c.upd; const w = S.on && c.on && S.on.id === c.on.id ? S.on.wage : undefined; S.on = c.on ? { ...full(c.on), ...(w != null ? { wage: w } : {}) } : null; ch = true; if (!tipFor) form = ""; }
+  if (ch) { save(); if (!tipFor && !editing()) draw(); else past(); }
+  if (S.upd > (c.upd || 0) || S.list.some(x => !(c.list || []).some(y => y.id === x.id))) push();
+};
+const editing = () => form === "edit" || (form.startsWith("in") && !!S.draft);
 /* A typed clock time as the nearest real moment before "now" (started) or after the start (ends). Shifts run past midnight. */
 const before = (v, now) => { const [h, m] = v.split(":").map(Number), d = new Date(now); d.setHours(h, m, 0, 0); if (d > now + 5 * MIN) d.setDate(d.getDate() - 1); return +d; };
 const after = (v, from) => { const [h, m] = v.split(":").map(Number), d = new Date(from); d.setHours(h, m, 0, 0); if (d <= from) d.setDate(d.getDate() + 1); return +d; };
+const took = s => { const n = k => s.br.filter(x => kindOf(x) === k).length, b = n("b"), l = n("l"); return [b && b + (b > 1 ? " breaks" : " break"), l && (l > 1 ? l + " lunches" : "lunch")].filter(Boolean).join(" and ") || "no breaks yet"; };
 const onBreak = s => s.br.length && !s.br[s.br.length - 1][1], brk = (s, to) => s.br.reduce((a, [x, y]) => a + ((y || to) - x), 0);
-/* Break due: so many hours after clocking in, or after the last break ended; not in the last hour of the shift. */
-const dueAt = s => { const last = s.br.length ? s.br[s.br.length - 1][1] : s.in, t = last + s.brk * HR; return t < s.end - HR ? t : 0; };
+/* Pay so far, before taxes. California rules: lunch is off the clock, 10-minute breaks are paid; time and a half
+   past 8 hours in a day, double past 12. */
+const wageOf = s => +(s.wage ?? setOf(s.at).wage) || 0;
+const pay = (s, to) => { const off = s.br.reduce((a, x) => a + (kindOf(x) === "l" ? (x[1] || to) - x[0] : 0), 0), h = Math.max(0, to - s.in - off) / HR; return wageOf(s) * (Math.min(h, 8) + Math.max(0, Math.min(h, 12) - 8) * 1.5 + Math.max(0, h - 12) * 2); };
+const run = ms => { const t = Math.max(0, Math.floor(ms / 1000)); return Math.floor(t / 3600) + ":" + p2(Math.floor(t / 60) % 60) + ":" + p2(t % 60); }, cents = n => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/* My schedule. An EDH shift from the Calendar page is 8 hours; Cordova is 10:45 PM to 7:45 AM. The same shift from both places shows once. */
+let plan = null;
+window.shiftSched = (blocks, gcal, bad) => {
+  const T = /^\d\d:\d\d$/, L = [], put = (date, from, to, k) => { if (!/^\d{4}-\d\d-\d\d$/.test(date) || !T.test(from)) return; const s = +new Date(date + "T" + from + ":00"); let e = to == null ? s + 8 * HR : T.test(to) ? +new Date(date + "T00:00:00") + (+to.slice(0, 2) * 60 + +to.slice(3)) * MIN : s + 8 * HR; if (e <= s) e += 24 * HR; if (!L.some(x => x.at === k && Math.abs(x.s - s) < 3 * HR)) L.push({ at: k, s, e }); };
+  for (const b of blocks) if (b.kind === "edh") put(b.date, b.time, null, "edh"); else if (b.shift === "cordova") b.end > "24:00" ? put(b.date, b.time, b.end, "cordova") : put(b.date, "22:45", "31:45", "cordova");
+  for (const g of gcal) if (!g.allDay) { const n = (g.title || "") + " " + (g.location || ""), k = /\bedh\b|el dorado hills casino/i.test(n) ? "edh" : /cordova|park\s?west/i.test(n) ? "cordova" : ""; if (k) put(g.day, g.time, g.end, k); }
+  plan = L.filter(x => x.e > Date.now()).sort((a, b) => a.s - b.s);
+  $("sched").innerHTML = (plan.slice(0, 21).map(x => `<div class="sh"><div><b>${day(x.s)}, ${PLACE[x.at]}</b><span class="mut">${clock(x.s)} to ${clock(x.e)}</span></div>${x.s <= Date.now() ? '<span class="tip">Now</span>' : ""}</div>`).join("") || `<div class="mut">${bad ? "Couldn't load your calendar. Refresh to try again." : "No shifts on your calendar yet."}</div>`) + '<a class="btn ghost" href="./calendar.html">Open my calendar</a>';
+  const n = plan.find(x => x.s - 2 * HR <= Date.now()); if (n && !S.on && !tipFor && !S.draft) { at = n.at; form = ""; draw(); }
+};
+const planNow = k => (plan || []).find(x => x.at === k && x.s - 2 * HR <= Date.now());
+/* Breaks: "b" = his 10-minute break, paid: one tap says he took it, no timer and nothing to come back from. "l" = lunch, 30 minutes, off the clock. What's coming up: lunch so many hours in (s.brk), and a
+   10 about every 2 hours between, not right before lunch or in the last hour. next(s) = [{ t, k }], soonest first. */
+const LEN = { b: 10, l: 30 }, kindOf = x => x[2] || (x[1] && x[1] - x[0] >= 30 * MIN ? "l" : "b");
+const next = s => { const now = Date.now(), L = s.br, o = onBreak(s) ? L[L.length - 1] : null; let last = L.length ? (L[L.length - 1][1] || Math.max(now, o[0] + LEN[kindOf(o)] * MIN)) : s.in, ate = L.some(x => kindOf(x) === "l"); const out = [];
+  for (let n = 0; n < 8; n++) { const lun = ate ? 0 : Math.max(s.in + s.brk * HR, o ? last : 0), t = last + 2 * HR;
+    if (lun && t > lun - HR) { if (lun < s.end - HR) out.push({ t: lun, k: "l" }); ate = true; last = Math.max(lun, now) + 30 * MIN; continue; }
+    if (t >= s.end - HR) break; out.push({ t, k: "b" }); last = Math.max(t, now) + 10 * MIN; } return out; };
 /* Cordova is 10:45 PM to 7:45 AM. EDH: whatever was used last. */
 let at = (h => h >= 21 || h < 9 ? "cordova" : "edh")(new Date().getHours()), form = "", tipFor = null;
-const setOf = k => ({ end: k === "cordova" ? "07:45" : "", brk: 4.5, ...(S.set[k] || {}) });
+const setOf = k => ({ end: k === "cordova" ? "07:45" : "", brk: 4.5, wage: 16.75, ...(S.set[k] || {}) });
+/* Opened partway through the usual Cordova shift (10:45 PM to 7:45 AM): start from 10:45, not from now. */
+const startOf = (k, now) => { const p = planNow(k); if (p) return p.s < now ? p.s : now; if (k !== "cordova") return now; const t = before("22:45", now); return now - t < 9 * HR ? t : now; };
 
 function draw() {
   const now = Date.now(), s = S.on, M = $("main");
@@ -89,25 +145,29 @@ function draw() {
     if (t) { if (form !== "tip" + tipFor) { form = "tip" + tipFor; M.innerHTML = `<div class="box"><div class="due now">Did you clock out on the casino's clock too?</div>
       <label>Tips from ${esc(PLACE[t.at])}, ${day(t.in)}<input id="tAmt" inputmode="decimal" placeholder="0" value="${esc(t.tips ?? "")}"></label><label>Note<input id="tNote" maxlength="120" value="${esc(t.note || "")}"></label>
       <button class="btn" data-a="tipSave">Save tips</button><button class="btn ghost" data-a="tipLater">Later</button></div>`; } return past(); } }
-  if (!s) { if (form !== "in" + at) { form = "in" + at; const o = setOf(at); M.innerHTML = `<div class="box"><div class="two">${Object.entries(PLACE).map(([k, n]) => `<button class="chip${k === at ? " on" : ""}" data-at="${k}">${n}</button>`).join("")}</div>
-      <div class="two"><label>Started at<input type="time" id="fIn" value="${hm(now)}"></label><label>Shift ends at<input type="time" id="fEnd" value="${o.end || hm(now + 8 * HR)}"></label></div>
-      <label>Remind me to take a break after this many hours<input id="fBrk" inputmode="decimal" value="${o.brk}"></label>
+  if (!s) { if (form !== "in" + at) { form = "in" + at; const o = setOf(at), pl = planNow(at), f = S.draft && S.draft.at === at ? S.draft : {}; M.innerHTML = `<div class="box"><div class="two">${Object.entries(PLACE).map(([k, n]) => `<button class="chip${k === at ? " on" : ""}" data-at="${k}">${n}</button>`).join("")}</div>
+      <div class="two"><label>Started at<input type="time" id="fIn" value="${esc(f.fIn || hm(startOf(at, now)))}"></label><label>Shift ends at<input type="time" id="fEnd" value="${esc(f.fEnd || (pl ? hm(pl.e) : o.end || hm(now + 8 * HR)))}"></label></div>
+      <div class="two"><label>Pay an hour<input id="fPay" inputmode="decimal" value="${esc(f.fPay || o.wage)}"></label><label>Lunch after (hours)<input id="fBrk" inputmode="decimal" value="${esc(f.fBrk || o.brk)}"></label></div>
       <button class="btn" data-a="in">Clock in</button></div>`; } return past(); }
-  form = "on"; const b = onBreak(s), due = b ? 0 : dueAt(s), late = now >= s.end;
-  M.innerHTML = `<div class="box"><div class="mut">${b ? "On break since " + clock(s.br[s.br.length - 1][0]) : "Working at " + PLACE[s.at] + " since " + clock(s.in)}</div>
-    <div class="big">${dur(b ? now - s.br[s.br.length - 1][0] : now - s.in)}</div>
-    ${late ? `<div class="due now">Clock out! Your shift ended at ${clock(s.end)}.</div>` : due && now >= due ? `<div class="due now">Take your break.</div>` : ""}
-    <div class="due">${due && now < due ? "Break by " + clock(due) + "<br>" : ""}${late ? "" : "Clock out at " + clock(s.end) + "<br>"}<span class="mut">${s.br.length ? s.br.length + (s.br.length > 1 ? " breaks, " : " break, ") + dur(brk(s, now)) : "No breaks yet"}</span></div>
-    ${b ? '<button class="btn" data-a="back">Back from break</button>' : `<button class="btn${late ? " ghost" : ""}" data-a="brk">Start break</button>`}
-    <button class="btn out" data-a="out">Clock out</button><button class="btn ghost" data-a="cal">Put alerts on my phone</button>
+  if (form === "edit") { if (!$("eIn")) M.innerHTML = `<div class="box"><div class="two"><label>Started at<input type="time" id="eIn" value="${hm(s.in)}"></label><label>Shift ends at<input type="time" id="eEnd" value="${hm(s.end)}"></label></div>
+    <div class="two"><label>Pay an hour<input id="ePay" inputmode="decimal" value="${wageOf(s)}"></label><label>Lunch after (hours)<input id="eBrk" inputmode="decimal" value="${s.brk}"></label></div>
+    <button class="btn" data-a="editSave">Save</button><button class="btn ghost" data-a="editX">Cancel</button></div>`; return past(); }
+  form = "on"; const b = onBreak(s), o = b ? s.br[s.br.length - 1] : null, ok = o && kindOf(o), left = o ? o[0] + LEN[ok] * MIN - now : 0, up = b ? [] : next(s), due = up[0], late = now >= s.end;
+  M.innerHTML = `<div class="box"><div class="mut">${b ? (ok === "l" ? "Lunch" : "Break") + " started " + clock(o[0]) + ", back at " + clock(o[0] + LEN[ok] * MIN) : "Working at " + PLACE[s.at] + " since " + clock(s.in)}</div>
+    <div class="big" id="run">${b ? run(Math.abs(left)) : run(now - s.in)}</div>${b ? `<div class="mut" id="lefty">${left >= 0 ? "left" : "over"}</div>` : ""}
+    <div class="earn" id="earn">${cents(pay(s, now))}</div><div class="mut">earned so far at ${cents(wageOf(s))} an hour, before taxes and tips</div>
+    ${late ? `<div class="due now">Clock out! Your shift ended at ${clock(s.end)}.</div>` : b && left <= 0 ? `<div class="due now">Lunch is over. Clock back in!</div>` : due && now >= due.t ? `<div class="due now">Take your ${due.k === "l" ? "lunch" : "10-minute break"}.</div>` : ""}
+    <div class="due">${late ? "" : up.filter(x => x.t > now).map(x => (x.k === "l" ? "Lunch at " : "Break at ") + clock(x.t) + "<br>").join("")}${late ? "" : "Clock out at " + clock(s.end) + "<br>"}<span class="mut">${took(s)}</span>${s.br.map((x, i) => `<div class="mut">${kindOf(x) === "l" ? "Lunch " + clock(x[0]) + (x[1] ? " to " + clock(x[1]) : "") : "Break taken " + clock(x[0])}${i === s.br.length - 1 && !b && kindOf(x) === "b" ? ' <button class="btn sm ghost" data-a="undo">Undo</button>' : ""}</div>`).join("")}</div>
+    ${b ? '<button class="btn" data-a="back">' + (ok === "l" ? "Clock back in" : "Back from break") + "</button>" : `<div class="two"><button class="btn${late ? " ghost" : ""}" data-a="brk">Took my break<br><small>10 min</small></button><button class="btn lun" data-a="lun">Start lunch<br><small>30 min timer</small></button></div>`}
+    <button class="btn out" data-a="out">Clock out</button><button class="btn ghost" data-a="cal">${b ? "Put a lunch alarm on my phone" : "Put alerts on my phone"}</button><button class="btn ghost" data-a="edit">Fix my times or pay</button>
     <p class="mut" style="margin:8px 0 0">Alerts go in your iPhone calendar, so they go off even with this page closed.</p></div>${saveBad ? '<div class="due now">This phone isn\'t saving. Turn off private browsing.</div>' : ""}`;
   past();
 }
 function past() {
   const now = new Date(), wk = new Date(now); wk.setHours(0, 0, 0, 0); wk.setDate(wk.getDate() - (wk.getDay() + 6) % 7); const mo = new Date(now.getFullYear(), now.getMonth(), 1);
-  const tot = f => S.list.filter(x => x.in >= f).reduce((a, x) => [a[0] + (+x.tips || 0), a[1] + x.out - x.in], [0, 0]);
-  $("sum").innerHTML = [["This week", tot(+wk)], ["This month", tot(+mo)]].map(([n, [t, h]]) => `<div><div class="mut">${n}</div><div class="big">${usd(t)}</div><div class="mut">tips, ${dur(h)}</div></div>`).join("");
-  $("past").innerHTML = S.list.slice().sort((a, b) => b.in - a.in).slice(0, 60).map(x => `<div class="sh"><div><b>${day(x.in)}, ${esc(PLACE[x.at])}</b><span class="mut">${clock(x.in)} to ${clock(x.out)}, ${x.br.length ? dur(brk(x, x.out)) + " break" : "no break"}${x.note ? "<br>" + esc(x.note) : ""}</span></div>
+  const tot = f => S.list.filter(x => x.in >= f).reduce((a, x) => [a[0] + (+x.tips || 0), a[1] + x.out - x.in, a[2] + pay(x, x.out)], [0, 0, 0]);
+  $("sum").innerHTML = [["This week", tot(+wk)], ["This month", tot(+mo)]].map(([n, [t, h, w]]) => `<div><div class="mut">${n}</div><div class="big">${usd(Math.round(t + w))}</div><div class="mut">${usd(Math.round(t))} tips<br>${usd(Math.round(w))} wages<br>${dur(h)}</div></div>`).join("");
+  $("past").innerHTML = S.list.slice().sort((a, b) => b.in - a.in).slice(0, 60).map(x => `<div class="sh"><div><b>${day(x.in)}, ${esc(PLACE[x.at])}</b><span class="mut">${clock(x.in)} to ${clock(x.out)}, ${took(x)}, ${cents(pay(x, x.out))} wages${x.note ? "<br>" + esc(x.note) : ""}</span></div>
     ${x.tips == null || x.tips === "" ? `<button class="btn sm" data-tip="${x.id}">Add tips</button>` : `<button class="btn sm ghost" data-tip="${x.id}">${usd(x.tips)}</button>`}<button class="btn sm ghost" data-del="${x.id}" aria-label="Delete this shift">&times;</button></div>`).join("") || '<span class="mut">None yet.</span>';
   $("csv").hidden = !S.list.length;
 }
@@ -115,33 +175,43 @@ function past() {
 function file(name, type, text) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
 const Z = t => new Date(t).toISOString().replace(/[-:]|\.\d{3}/g, "");
 function alerts() {
-  const s = S.on, now = Date.now(), ev = []; let t = onBreak(s) ? now + s.brk * HR : dueAt(s); for (let i = 0; t && i < 4 && t < s.end - HR; i++, t += s.brk * HR) if (t > now) ev.push([t, "Take your break"]);
-  if (s.end > now) ev.push([s.end, "Clock out at " + PLACE[s.at] + ", and log your tips"]); if (!ev.length) { alert("Your shift is already over. Clock out!"); return; }
-  file("shift-alerts.ics", "text/calendar", ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Shift Helper//EN", ...ev.flatMap(([t, n], i) => ["BEGIN:VEVENT", "UID:" + s.id + "-" + i + "-" + t + "@kheanandclean.com", "DTSTAMP:" + Z(now), "DTSTART:" + Z(t), "DTEND:" + Z(t + 5 * MIN), "SUMMARY:" + n.replace(/,/g, "\\,"),
+  const s = S.on, now = Date.now(), ev = []; for (const x of next(s)) if (x.t > now) ev.push([x.t, x.k === "l" ? "Take your lunch" : "Take your 10-minute break"]); if (onBreak(s)) { const o = s.br[s.br.length - 1], t = o[0] + LEN[kindOf(o)] * MIN; if (t > now) ev.splice(0, ev.length, [t, "Lunch is over, clock back in"]); }
+  if (s.end > now && !onBreak(s)) ev.push([s.end, "Clock out at " + PLACE[s.at] + ", and log your tips"]); if (!ev.length) { alert(onBreak(s) ? "Lunch is already over. Clock back in!" : "Your shift is already over. Clock out!"); return; }
+  file("shift-alerts.ics", "text/calendar", ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Shift Helper//EN", ...ev.flatMap(([t, n]) => ["BEGIN:VEVENT", "UID:" + s.id + "-" + t + "@kheanandclean.com", "DTSTAMP:" + Z(now), "DTSTART:" + Z(t), "DTEND:" + Z(t + 5 * MIN), "SUMMARY:" + n.replace(/,/g, "\\,"),
     ...[0, 5].flatMap(m => ["BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + n.replace(/,/g, "\\,"), "TRIGGER:" + (m ? "PT" + m + "M" : "PT0S"), "END:VALARM"]), "END:VEVENT"]), "END:VCALENDAR"].join("\r\n"));
 }
 document.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return; const now = Date.now(), s = S.on, a = b.dataset.a;
-  if (b.dataset.at) { at = b.dataset.at; form = ""; draw(); return; }
+  if (b.dataset.at) { at = b.dataset.at; S.draft = null; save(); form = ""; draw(); return; }
   if (b.dataset.tip) { tipFor = b.dataset.tip; form = ""; draw(); scrollTo(0, 0); return; }
-  if (b.dataset.del) { const x = S.list.find(x => x.id === b.dataset.del); if (x && confirm("Delete the " + day(x.in) + " shift?")) { S.list = S.list.filter(y => y !== x); save(); draw(); } return; }
-  if (b.id === "csv") { file("my-shifts.csv", "text/csv", ["Date,Casino,In,Out,Hours,Break minutes,Tips,Note", ...S.list.slice().sort((a, b) => a.in - b.in).map(x => [new Date(x.in).toLocaleDateString("en-US"), PLACE[x.at], clock(x.in), clock(x.out), ((x.out - x.in) / HR).toFixed(2), Math.round(brk(x, x.out) / MIN), x.tips ?? "", '"' + String(x.note || "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"'].join(","))].join("\r\n")); return; }
+  if (b.dataset.del) { const x = S.list.find(x => x.id === b.dataset.del); if (x && confirm("Delete the " + day(x.in) + " shift?")) { S.list = S.list.filter(y => y !== x); S.del.push(x.id); save(); push(); draw(); } return; }
+  if (b.id === "csv") { file("my-shifts.csv", "text/csv", ["Date,Casino,In,Out,Hours,Break minutes,Pay an hour,Wages before taxes,Tips,Note", ...S.list.slice().sort((a, b) => a.in - b.in).map(x => [new Date(x.in).toLocaleDateString("en-US"), PLACE[x.at], clock(x.in), clock(x.out), ((x.out - x.in) / HR).toFixed(2), Math.round(brk(x, x.out) / MIN), wageOf(x), pay(x, x.out).toFixed(2), x.tips ?? "", '"' + String(x.note || "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"'].join(","))].join("\r\n")); return; }
   if (a === "in") { const st = before($("fIn").value || hm(now), now), en = $("fEnd").value || hm(st + 8 * HR), h = Math.min(12, Math.max(.5, parseFloat($("fBrk").value) || 4.5));
-    S.set[at] = { end: en, brk: h }; S.on = { id: "s" + now.toString(36), at, in: st, end: after(en, st), brk: h, br: [] }; }
+    const w = Math.max(0, parseFloat($("fPay").value.replace(/[$,\s]/g, "")) || 0); S.set[at] = { end: en, brk: h, wage: w }; S.on = { id: "s" + now.toString(36), at, in: st, end: after(en, st), brk: h, wage: w, br: [] }; }
   else if (!s && a !== "tipSave" && a !== "tipLater") return;
-  else if (a === "brk") s.br.push([now, 0]);
+  else if (a === "brk") s.br.push([now, now, "b"]);   // took it
+  else if (a === "lun") s.br.push([now, 0, "l"]);
+  else if (a === "undo") { if (!onBreak(s) && s.br.length && kindOf(s.br[s.br.length - 1]) === "b") s.br.pop(); }
   else if (a === "back") s.br[s.br.length - 1][1] = now;
   else if (a === "cal") { alerts(); return; }
+  else if (a === "edit" || a === "editX") { form = a === "edit" ? "edit" : ""; draw(); return; }
+  else if (a === "editSave") { const st = before($("eIn").value || hm(s.in), now), v = parseFloat($("ePay").value.replace(/[$,\s]/g, "")), h = parseFloat($("eBrk").value);
+    s.in = st; s.end = after($("eEnd").value || hm(s.end), st); if (v >= 0) s.wage = v; if (h > 0) s.brk = Math.min(12, h); S.set[s.at] = { ...(S.set[s.at] || {}), end: hm(s.end), brk: s.brk, wage: wageOf(s) }; form = ""; }
   else if (a === "out") { if (!confirm("Clock out now?")) return; if (onBreak(s)) s.br[s.br.length - 1][1] = now; S.list.push({ ...s, out: now, tips: null, note: "" }); tipFor = s.id; S.on = null; form = ""; }
   else if (a === "tipSave" || a === "tipLater") { const t = S.list.find(x => x.id === tipFor); if (a === "tipSave" && t) { const v = parseFloat($("tAmt").value.replace(/[$,\s]/g, "")); if (!(v >= 0)) { $("tAmt").focus(); return; } t.tips = v; t.note = $("tNote").value.trim(); } tipFor = null; form = ""; }
   else return;
-  save(); draw();
+  if (a !== "tipSave" && a !== "tipLater") { S.upd = now; S.draft = null; } save(); push(); draw();
 });
+/* What's typed before Clock in is kept too, for the next 12 hours. */
+if (S.draft && Date.now() - S.draft.t > 12 * HR) S.draft = null; if (S.draft) at = S.draft.at;
+document.addEventListener("input", e => { if (!/^f(In|End|Pay|Brk)$/.test(e.target.id)) return; S.draft = { at, t: Date.now() }; ["fIn", "fEnd", "fPay", "fBrk"].forEach(i => { S.draft[i] = $(i).value; }); save(); });
+/* The running clock and pay, every second. It counts from the time you clocked in, so it's right even after the page was closed. */
+setInterval(() => { const s = S.on, r = $("run"); if (!s || tipFor || !r) return; const now = Date.now(); const o = onBreak(s) ? s.br[s.br.length - 1] : null, left = o ? o[0] + LEN[kindOf(o)] * MIN - now : 0; r.textContent = o ? run(Math.abs(left)) : run(now - s.in); if (o && $("lefty")) { const w = left >= 0 ? "left" : "over"; if ($("lefty").textContent !== w) draw(); } $("earn").textContent = cents(pay(s, now)); }, 1000);
 /* Page open: it also beeps and buzzes, once per reminder. */
 let ac = null, rang = ""; document.addEventListener("pointerdown", () => { try { ac = ac || new (window.AudioContext || webkitAudioContext)(); ac.resume(); } catch (e) {} });
-setInterval(() => { if (tipFor || !S.on) return; draw(); const s = S.on, d = onBreak(s) ? 0 : dueAt(s), now = Date.now(), k = now >= s.end ? "end" + s.end : d && now >= d ? "brk" + d : ""; if (!k || k === rang) return; rang = k;
+setInterval(() => { if (tipFor || !S.on || form === "edit") return; draw(); const s = S.on, now = Date.now(), o = onBreak(s) ? s.br[s.br.length - 1] : null, d = o ? { t: o[0] + LEN[kindOf(o)] * MIN, k: "back" } : next(s)[0], k = now >= s.end ? "end" + s.end : d && now >= d.t ? d.k + d.t : ""; if (!k || k === rang) return; rang = k;
   try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch (e) {} if (ac) [0, .35, .7].forEach(x => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(.3, ac.currentTime + x); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + x + .3); o.connect(g).connect(ac.destination); o.start(ac.currentTime + x); o.stop(ac.currentTime + x + .3); }); }, 10000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && !tipFor && S.on) draw(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !tipFor && S.on && form !== "edit") draw(); });
 draw();
 </script>
 </body>
