@@ -39,6 +39,11 @@ input,select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);bo
 .msg{min-height:22px;font-size:14px}
 .inG{display:grid;gap:8px;grid-template-columns:2fr 1fr auto;align-items:start}
 @media(max-width:560px){.inG{grid-template-columns:1fr}}
+/* Nobody signed in: just the front page (logo, casino, sign in). The staff list is for managers. */
+#front{text-align:center;margin:clamp(10px,7vh,70px) 0 18px}#front img{width:clamp(110px,24vh,170px);height:auto}#front b{display:block;font-size:34px;line-height:1.15;margin-top:8px}#front span{color:var(--gold);font-size:18px}
+body.out .wrap{max-width:400px}body.out h1,body.out .staffOnly,body.in #front{display:none}body.out .top{justify-content:flex-end}body.out .inG{grid-template-columns:1fr}body.out #inGo{padding:14px;font-size:18px}
+body.in:not(.mgr) .mgrOnly{display:none}
+details.duty{font-size:14px;color:rgba(255,255,255,.75)}details.duty summary{cursor:pointer;color:var(--gold);padding:4px 0}details.duty ul{margin:0 0 6px;padding-left:20px}
 .warn{background:#5a1d1d;border:1px solid var(--bad);border-radius:10px;padding:10px;font-size:14px;margin-top:12px;display:none}
 </style>
 <script type="module" src="./pt-gate.js"></script>
@@ -47,6 +52,7 @@ input,select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);bo
 <div class="wrap">
   <div class="top"><h1>Staff</h1><a class="back" id="back" href="./player-tracker-hub.html">&lsaquo; Hub</a></div>
   <div class="warn" id="warn">Not syncing with the server.</div>
+  <div id="front"><img src="./img/dino-chip.svg" alt=""><b>Player Tracker</b><span id="frontC"></span></div>
   <!-- Sign in: name, PIN, go to your page -->
   <div class="box" id="inBox">
     <div style="font-weight:700;margin-bottom:8px">Sign in</div>
@@ -58,24 +64,25 @@ input,select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);bo
     <div class="msg" id="inMsg"></div>
   </div>
   <div class="box" id="meBox" hidden></div>
-  <div class="note" style="font-size:14px;color:rgba(255,255,255,.7);margin-top:10px">Username: your name or staff number. Everyone's password is test until they change it. The floor approval keypad (adding time, MTL / SAR) is numbers only: 0000 until they change it.</div>
+  <div class="note staffOnly" style="font-size:14px;color:rgba(255,255,255,.7);margin-top:10px">Username: your name or staff number. Everyone's password is test until they change it. The floor approval keypad (adding time, MTL / SAR) is numbers only: 0000 until they change it.</div>
   <div class="box" id="addBox" hidden>
     <div style="font-weight:700;margin-bottom:8px">Add employee</div>
     <div class="inG"><input id="adName" maxlength="40" placeholder="Name" autocomplete="off" autocapitalize="words"><select id="adRole" aria-label="Job"></select><button class="btn" id="adGo">Add</button></div>
     <div class="msg" id="adMsg" role="status"></div>
   </div>
-  <div class="note" id="mgHint" style="font-size:14px;color:rgba(255,255,255,.7);margin-top:10px">Managers: sign in to add employees and change logins.</div>
-  <div class="box"><input id="find" type="search" placeholder="Find a staff member" autocomplete="off"><div id="list"></div></div>
+  <div class="box staffOnly mgrOnly"><input id="find" type="search" placeholder="Find a staff member" autocomplete="off"><div id="list"></div>
+    <details class="duty" style="margin-top:14px"><summary>Restaurant jobs (off to the side, not used yet)</summary><ul id="rest"></ul></details></div>
 </div>
 <!-- First sign-in: set up your page -->
 <div id="setM" hidden style="position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:16px">
   <div style="background:var(--navy);border:1px solid var(--gold);border-radius:14px;padding:18px;width:100%;max-width:380px;display:grid;gap:10px">
-    <b style="color:var(--gold);font-size:20px">Set up your page</b>
+    <b style="color:var(--gold);font-size:20px" id="setT">Set up your page</b>
     <div id="setHi" style="font-size:15px"></div>
     <label>When I sign in, open<select id="setHome" style="margin-top:4px"></select></label>
     <label id="setLayL">My floor layout<select id="setLay" style="margin-top:4px"></select></label>
     <div class="msg" id="setMsg" style="color:var(--bad)"></div>
     <button class="btn" id="setGo">Save and open my page</button>
+    <button class="btn ghost sm" id="setX" hidden>Cancel</button>
   </div>
 </div>
 <!-- Change PIN -->
@@ -94,7 +101,7 @@ input,select{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);bo
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { casinoDoc, withCasino, CASINO_NAME, mergeStaff, nextStaffId, staffAdded } from "./pt-people.js";
-import { allStaff, ROLE_NAME, HOME, HOME_PAGES, isFloor, canManage, pinHash, pinOk, findStaff, signedIn, signIn, signOut } from "./pt-pin.js";
+import { allStaff, ROLE_NAME, HOME, HOME_PAGES, isFloor, canManage, canOpen, DUTIES, RESTAURANT, pinHash, pinOk, findStaff, signedIn, signIn, signOut } from "./pt-pin.js";
 const doc = casinoDoc(fsDoc);
 const app = initializeApp({ apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg", authDomain: "khean-estimator-78f3e.firebaseapp.com", projectId: "khean-estimator-78f3e",
   storageBucket: "khean-estimator-78f3e.firebasestorage.app", messagingSenderId: "581692353222", appId: "1:581692353222:web:21f62f057ac5506bbb45c7" });
@@ -120,7 +127,8 @@ const over = id => !!STAFF[id] && canManage(myRole(), STAFF[id].role);
 const saved = p => Promise.race([p, new Promise((_, no) => setTimeout(no, 6000))]);
 let adOpts = null;
 function drawAdd() {
-  const r = myRole(), can = ORDER.filter(x => canManage(r, x)); $("addBox").hidden = !can.length; $("mgHint").hidden = !!can.length;
+  const r = myRole(), can = ORDER.filter(x => canManage(r, x)); $("addBox").hidden = !can.length;
+  document.body.classList.toggle("out", !r); document.body.classList.toggle("in", !!r); document.body.classList.toggle("mgr", !!can.length);
   if (adOpts !== r) { adOpts = r; $("adRole").innerHTML = `<option value="">Job</option>` + can.map(x => `<option value="${x}">${esc(ROLE_NAME[x])}</option>`).join(""); $("adMsg").textContent = ""; }
 }
 $("adGo").onclick = async () => {
@@ -144,18 +152,20 @@ function homeOf(id) {
 }
 /* Signed in: a new profile (nothing saved yet) sets up its page first; everyone else goes straight to theirs. */
 let setFor = null;
-async function enter(id) {
+async function enter(id, again) {
   let isNew = false;
   try { const s = await getDoc(PREFREF); prefs = s.exists() ? s.data() : {}; isNew = !prefs[id]; } catch (e) {}   // can't tell: don't ask
-  if (!isNew) { location.href = homeOf(id); return; }
+  if (!isNew && !again) { location.href = homeOf(id); return; }
   setFor = id; const p = STAFF[id];
-  $("setHi").textContent = "Welcome, " + p.name + ". This is asked once.";
-  $("setHome").innerHTML = Object.entries(HOME_PAGES).map(([u, n]) => `<option value="${esc(u)}"${u === HOME[p.role] ? " selected" : ""}>${esc(n)}</option>`).join("");
+  $("setHi").textContent = again ? p.name : "Welcome, " + p.name + ". You can change this any time under My settings."; $("setT").textContent = again ? "My settings" : "Set up your page"; $("setX").hidden = !again; const pr = prefs[id] || {};
+  $("setHome").innerHTML = Object.entries(HOME_PAGES).filter(([u]) => canOpen(p.role, u)).map(([u, n]) => `<option value="${esc(u)}"${u === (pr.home || HOME[p.role]) ? " selected" : ""}>${esc(n)}</option>`).join("");
   $("setLay").innerHTML = `<option value="new">Make my own</option>` + Object.entries(layouts).filter(([, v]) => v && v.name).map(([k, v]) => `<option value="${esc(k)}">${esc(v.name)}</option>`).join("") + `<option value="">Ask me each time</option>`;
-  $("setMsg").textContent = ""; setLayShow(); $("setM").hidden = false;
+  if (again) $("setLay").value = pr.layout && layouts[pr.layout] ? pr.layout : "";
+  $("setGo").disabled = false; $("setMsg").textContent = ""; setLayShow(); $("setM").hidden = false;
 }
 const setLayShow = () => { $("setLayL").hidden = !(isFloor(STAFF[setFor].role) && $("setHome").value === "waitlist.html"); };
 $("setHome").onchange = setLayShow;
+$("setX").onclick = () => { $("setM").hidden = true; };
 $("setGo").onclick = async () => {
   const id = setFor, lay = $("setLayL").hidden ? "" : $("setLay").value, mine = { home: $("setHome").value, layout: lay === "new" ? "" : lay };
   $("setGo").disabled = true; $("setMsg").textContent = "";
@@ -167,8 +177,8 @@ function drawMe() {
   const me = signedIn(), B = $("meBox");
   if (!me || !STAFF[me.id]) { B.hidden = true; $("inBox").hidden = false; return; }
   $("inBox").hidden = true; B.hidden = false;
-  B.innerHTML = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div style="flex:1"><b>${esc(me.name)}</b> <span style="color:rgba(255,255,255,.65);font-size:14px">signed in on this screen &middot; ${esc(ROLE_NAME[STAFF[me.id].role])}</span></div>
-    <button class="btn sm" id="myGo">Go to my page</button><button class="btn ghost sm" id="outGo">Sign out</button></div>`;
+  B.innerHTML = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div style="flex:1 1 240px"><b>${esc(me.name)}</b> <span style="color:rgba(255,255,255,.65);font-size:14px">signed in on this screen &middot; ${esc(ROLE_NAME[STAFF[me.id].role])}</span></div>
+    <button class="btn sm" id="myGo">Go to my page</button><button class="btn ghost sm" id="mySet">My settings</button><button class="btn ghost sm" data-pin="${esc(me.id)}">My password</button><button class="btn ghost sm" id="outGo">Sign out</button></div>`;
 }
 $("inGo").onclick = async () => {
   const id = findStaff($("inName").value), pin = $("inPin").value.trim();
@@ -177,7 +187,7 @@ $("inGo").onclick = async () => {
   signIn(id); draw(); enter(id);
 };
 $("inPin").addEventListener("keydown", e => { if (e.key === "Enter") $("inGo").click(); });
-document.addEventListener("click", e => { if (e.target.id === "outGo") { signOut(); draw(); } else if (e.target.id === "myGo") enter(signedIn().id); });
+document.addEventListener("click", e => { if (e.target.id === "outGo") { signOut(); draw(); } else if (e.target.id === "myGo") enter(signedIn().id); else if (e.target.id === "mySet") enter(signedIn().id, true); });
 
 function draw() {
   drawMe(); drawAdd();
@@ -186,7 +196,7 @@ function draw() {
   const lays = Object.entries(layouts).filter(([, v]) => v && v.name);
   $("list").innerHTML = ORDER.map(r => {
     const R = L.filter(([, p]) => p.role === r).sort((a, b) => a[1].name.localeCompare(b[1].name)); if (!R.length) return "";
-    return `<div class="grp">${esc(ROLE_NAME[r])}s</div>` + R.map(([id, p]) => {
+    return `<div class="grp">${esc(ROLE_NAME[r])}s</div><details class="duty"><summary>What they do</summary><ul>${(DUTIES[r] || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>` + R.map(([id, p]) => {
       const pr = prefs[id] || {}, home = pr.home || HOME[p.role] || "";
       return `<div class="row"><div class="nm"><b>${esc(p.name)}</b><span>#${esc(id)} &middot; username: ${esc(p.name)} or ${esc(id)}</span></div>
         ${pins[id] && pins[id].h ? `<span class="tag set">Password set</span>` : `<span class="tag def">Password: test</span>`}
@@ -215,6 +225,7 @@ $("pinSave").onclick = async () => {
   await setDoc(PINREF, { [pinFor]: { h: await pinHash(pinFor, n), at: Date.now() } }, { merge: true }).catch(fail);
   $("pinM").hidden = true; pinFor = null;
 };
+$("frontC").textContent = CASINO_NAME; $("rest").innerHTML = RESTAURANT.map(([a, b]) => `<li><b>${esc(a)}:</b> ${esc(b)}</li>`).join("");
 draw();
 </script>
 </body>

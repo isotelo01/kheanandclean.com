@@ -30,6 +30,30 @@ export function allStaff() {
 /* Who can change whose login (and add or remove them): the GM everybody, a shift manager everybody under them, a floor manager or dual rate everybody under them. */
 const RANK = { gm: 3, shiftmgr: 2, floor: 1, dual: 1 };
 export const canManage = (mine, theirs) => mine === "gm" || (RANK[mine] || 0) > (RANK[theirs] || 0);
+/* What each job can open. null = everything. Only pages on the hub are limited, and only while somebody is signed in on the
+   screen (nobody signed in = open, for testing). Everybody can always open the hub and Staff. pt-gate.js does the stopping. */
+const NOT_FLOOR = ["gm.html", "labor.html", "shifts.html", "player-import.html", "player-analytics.html", "casino-sim.html", "player-tracker.html", "test-logins.html", "demo-script.html", "player-tracker-hardware.html"];
+const HUB_PAGES = [...NOT_FLOOR, "cage.html", "dealer-schedule.html", "dealer-table.html", "dealers.html", "floor-alerts.html", "floor-display.html", "floor.html", "game-map.html", "game-profiles.html", "games.html", "kitchen.html",
+  "lucky-chip.html", "players.html", "promotions.html", "security.html", "servers.html", "tournament-calendar.html", "tournament-hub.html", "waitlist-display.html", "waitlist.html"];
+const FLOOR_PAGES = HUB_PAGES.filter(p => !NOT_FLOOR.includes(p));
+export const CAN_OPEN = { gm: null, shiftmgr: HUB_PAGES.filter(p => p !== "gm.html"), floor: FLOOR_PAGES, dual: FLOOR_PAGES,
+  td: ["tournament-hub.html", "tournament-calendar.html", "waitlist.html", "waitlist-display.html", "floor.html", "floor-display.html", "dealer-table.html", "dealer-schedule.html", "players.html", "promotions.html"],
+  cage: ["cage.html", "floor-alerts.html", "players.html", "promotions.html", "lucky-chip.html"],
+  runner: ["floor-alerts.html", "floor.html"], dealer: ["dealers.html", "dealer-table.html"], server: ["servers.html", "kitchen.html"] };
+export const canOpen = (role, page) => { const L = CAN_OPEN[role], p = String(page || "").split(/[?#]/)[0]; return !L || !HUB_PAGES.includes(p) || L.includes(p); };
+/* What each job does, for the simulation. A first draft to correct. */
+export const DUTIES = {
+  gm: ["Runs the whole casino; every manager answers to them", "Reviews the daily reports, cash and labor", "Sets promotions, limits and budgets", "Hires, and approves the big decisions"],
+  shiftmgr: ["Runs the casino for one shift: floor, cage, security and the restaurant", "Backs up the floor man on disputes and barred players", "Watches staffing: calls people in or sends them home early", "Reviews MTLs, incidents and big wins and losses", "Hands the shift over to the next manager"],
+  floor: ["Runs the games for one shift", "Opens and closes tables, and works the wait lists", "Seats and moves players", "Pushes the dealers and gives breaks", "Makes rulings and settles disputes", "Approves fills and picks up dealers' cash", "Logs buy-ins and describes players for MTLs", "Fixes players' hours and approves comps"],
+  dual: ["Deals some shifts and runs the floor on others", "On the floor, does everything a floor manager does"],
+  td: ["Sets up tournaments: buy-ins, blinds, payouts", "Signs up and seats players", "Runs the clock, balances and breaks tables", "Makes tournament rulings", "Pays out the winners with the cage"],
+  cage: ["Sells and cashes chips", "Handles player accounts (front money)", "Sends fills to the tables", "Counts the drawer at shift change", "Logs cash for MTLs"],
+  runner: ["Brings chips to the tables", "Sells chips to players at the table", "Brings dealers' extra cash to the cage"],
+  dealer: ["Deals the game and protects the pot", "Takes the drop", "Logs buy-ins and wagers", "Calls the floor for disputes and fills"],
+  server: ["Takes food and drink orders on the floor", "Brings orders out from the kitchen"] };
+/* Off to the side: not staff yet, nothing uses them. The shift manager is over the restaurant manager. */
+export const RESTAURANT = [["Restaurant manager", "Runs the restaurant; answers to the shift manager"], ["Kitchen manager / head chef", "Runs the kitchen: menu, ordering, food cost"], ["Sous chef", "Second in charge in the kitchen"], ["Line cook", "Cooks the orders"], ["Prep cook", "Gets the food ready ahead of time"], ["Dishwasher", "Dishes and kitchen cleanup"], ["Host", "Seats guests"], ["Busser", "Clears and resets tables"], ["Bartender", "Makes the drinks"]];
 export const isFloor = role => FLOOR_ROLES.includes(role);
 export async function pinHash(id, pin) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(CASINO + "|" + id + "|" + pin));

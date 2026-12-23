@@ -7,6 +7,8 @@ import * as THREE from "../kids/vendor/three.module.min.js";
 import { evenAng, rrPt } from "./pt-tables.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), FLOOR_Y = -1.35;
+/* Which dealers sit: every game but blackjack. BJ4 is the seated blackjack table. */
+const sits = t => t.shape === "oval" || !/black\s*jack/i.test(t.game || "") || /^bj\s*-?4$/i.test(String(t.label || "").trim());
 const hash = s => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; h = Math.imul(h ^ h >>> 15, 0x45d9f3b); h = Math.imul(h ^ h >>> 13, 0x45d9f3b); return (h ^ h >>> 16) >>> 0; };
 const SKIN = ["#f1c9a5", "#d9a066", "#a86b3c", "#7a4a2a", "#e8b48c"], HAIR = ["#1b1512", "#3d2817", "#6b4423", "#b9b4ae", "#c79a4b"],
   SHIRT = ["#1d4e9e", "#8f1d2c", "#1f6f4a", "#3a3f4b", "#b3541e", "#0f766e", "#6d597a", "#c2a14a"], CHIP = ["#f4f4f4", "#d62828", "#1f9d55", "#1b1b1b", "#7b3fbf"];
@@ -56,8 +58,8 @@ export async function start3d(o) {
 
   /* world: tipped toward the dealer. It opens looking straight down (the regular view) and tips up into 3D. */
   const world = new THREE.Group(), live = new THREE.Group(); scene.add(world); world.add(live);
-  world.add(new THREE.HemisphereLight("#fff1dc", "#5a3038", 1.15));
-  const lamp = new THREE.SpotLight("#ffe9c4", 34, 16, .82, .7, 1.4); lamp.position.set(-.7, 5.2, .5); lamp.target.position.set(0, 0, 0);
+  world.add(new THREE.HemisphereLight("#fff1dc", "#5a3038", .8));
+  const lamp = new THREE.SpotLight("#ffe9c4", 44, 16, .82, .7, 1.4); lamp.position.set(-.7, 5.2, .5); lamp.target.position.set(0, 0, 0);
   lamp.castShadow = true; lamp.shadow.mapSize.set(1024, 1024); lamp.shadow.bias = -.0006; lamp.shadow.normalBias = .02; world.add(lamp, lamp.target);
 
   const std = (color, x = {}) => new THREE.MeshStandardMaterial({ color, roughness: .7, ...x });
@@ -121,9 +123,10 @@ export async function start3d(o) {
   }
   /* The dealer, from behind, see-through so the whole table shows through them: green polo, black pants. Each part is drawn
      into the depth first, so it reads as one ghost and not a pile of overlapping pieces. Taps go right through. */
-  function ghost(shape) {
+  function ghost(d) {
+    const shape = d.shape, sit = sits(d);
     const g = new THREE.Group(), polo = "#22a85a", M = (c, a) => std(c, { transparent: true, opacity: a, roughness: .85, emissive: c, emissiveIntensity: .45 }), P = M(polo, .5), C = M("#0f5c33", .6), K = M("#e8b48c", .42), H = M("#2b1c12", .45), B = M("#111114", .4);
-    g.scale.setScalar(1.12); g.position.set(0, .2, shape === "oval" ? 1.32 : 1.18); g.rotation.y = Math.PI; live.add(g);
+    g.scale.setScalar(1.12); g.position.set(0, sit ? -.2 : .2, shape === "oval" ? 1.32 : 1.18); g.rotation.y = Math.PI; live.add(g);
     const part = (geo, m, x, y, z, par = g) => { const q = mesh(geo, m, x, y, z, par); q.castShadow = q.receiveShadow = false; q.renderOrder = 6; const d = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true })); d.renderOrder = 5; q.add(d); return q; };
     part(new THREE.CapsuleGeometry(.2, .32, 6, 18), P, 0, -.03, 0).scale.z = .76;
     part(new THREE.TorusGeometry(.085, .03, 8, 20), C, 0, .315, 0).rotation.x = Math.PI / 2;   // collar
@@ -132,7 +135,9 @@ export async function start3d(o) {
     part(new THREE.SphereGeometry(.145, 22, 18), K, 0, 0, 0, head).scale.y = 1.1; part(new THREE.SphereGeometry(.155, 20, 14, 0, 7, 0, 1.65), H, 0, .02, -.014, head).rotation.x = -.35;
     [-1, 1].forEach(q => { const s = part(new THREE.CapsuleGeometry(.07, .11, 4, 12), P, q * .235, .13, .05); s.rotation.set(.75, 0, -q * .2);   // short sleeve, then a bare arm to the table
       const a = part(new THREE.CapsuleGeometry(.045, .26, 4, 10), K, q * .22, .02, .22); a.rotation.set(1.25, 0, q * .1); part(new THREE.SphereGeometry(.055, 12, 10), K, q * .2, -.03, .39);
-      part(new THREE.CylinderGeometry(.095, .08, 1.12, 14), B, q * .1, -.88, 0); });
+      if (!sit) part(new THREE.CylinderGeometry(.095, .08, 1.12, 14), B, q * .1, -.88, 0);
+      else { part(new THREE.CapsuleGeometry(.085, .26, 4, 12), B, q * .11, -.26, .2).rotation.x = Math.PI / 2; part(new THREE.CylinderGeometry(.07, .06, .6, 12), B, q * .11, -.58, .36); } });
+    if (sit) { const S = M("#3a3a40", .55); part(new THREE.CylinderGeometry(.25, .23, .09, 24), S, 0, -.4, 0); part(new THREE.CylinderGeometry(.035, .035, .52, 10), S, 0, -.7, 0); part(new THREE.CylinderGeometry(.2, .22, .03, 20), S, 0, -.97, 0); }   // their stool
     chars.push({ g, head, p: 3 });
   }
   function tag(s) {   // floating name card: number, name, time
@@ -142,18 +147,28 @@ export async function start3d(o) {
     g.textAlign = "left"; g.fillStyle = "#fff"; g.font = "700 46px system-ui"; g.fillText(s.name, 124, s.sub ? 68 : 91, 244); if (s.sub) { g.fillStyle = s.st === "break" ? col : "#e8dcc0"; g.font = "600 36px system-ui"; g.fillText(s.sub, 124, 118, 244); }
     const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: cvTex(c), depthTest: false, fog: false, toneMapped: false })); m.scale.set(.66, .258, 1); m.renderOrder = 10; return m;
   }
-  function wipe(g) { g.traverse(x => { if (x.geometry && x.geometry !== cardG && x.geometry !== chipG && !x.isSprite) x.geometry.dispose(); [].concat(x.material || []).forEach(m => { if (m.map && m.map !== backT) m.map.dispose(); if (![leather, goldM, dark, white, ...chipM].includes(m)) m.dispose(); }); }); g.clear(); }
+  function wipe(g) { g.traverse(x => { if (x.geometry && x.geometry !== cardG && x.geometry !== chipG && !x.isSprite) x.geometry.dispose(); [].concat(x.material || []).forEach(m => { if (m.map && ![backT, beamT, poolT].includes(m.map)) m.map.dispose(); if (![leather, goldM, dark, white, ...chipM].includes(m)) m.dispose(); }); }); g.clear(); }
 
   /* The base. Poker tables stand on two posts; the table games have the horseshoe base, same proportions as Table 4
      (table-underside-11.html): a curved wall under the half-moon, open on the dealer's side, with a foot step. */
   function base3(shape, par) {
-    if (shape === "oval") { [-1, 1].forEach(q => { mesh(new THREE.CylinderGeometry(.16, .24, 1.2, 24), dark, q * .85, FLOOR_Y + .62, .1, par); mesh(new THREE.CylinderGeometry(.42, .46, .06, 28), std("#5a4218", { metalness: .7, roughness: .4 }), q * .85, FLOOR_Y + .03, .1, par); }); return; }
+    if (shape === "oval") { [-1, 1].forEach(q => { mesh(new THREE.CylinderGeometry(.16, .24, 1.2, 24), dark, q * .85, FLOOR_Y + .62, .1, par); mesh(new THREE.CylinderGeometry(.42, .46, .06, 28), std("#0c0c0e", { metalness: .5, roughness: .35 }), q * .85, FLOOR_Y + .03, .1, par); }); return; }
     const arc = (r0, r1, y, h, m) => { const c = new THREE.Shape(); c.absarc(0, -.8, r1, 0, Math.PI, false); c.absarc(0, -.8, r0, Math.PI, 0, true); c.closePath();
       mesh(new THREE.ExtrudeGeometry(c, { depth: h, bevelEnabled: false, curveSegments: 48 }), m, 0, y, 0, par).rotation.x = -Math.PI / 2; };
-    arc(1.29, 1.36, FLOOR_Y, -FLOOR_Y - .125, std("#7a4526", { roughness: .5, side: THREE.DoubleSide, emissive: "#2a150a" }));
-    arc(1.35, 1.57, FLOOR_Y, .15, std("#4a3026", { roughness: .6, emissive: "#140b07" })); arc(1.555, 1.58, FLOOR_Y + .13, .025, goldM);
+    arc(1.29, 1.36, FLOOR_Y, -FLOOR_Y - .125, std("#101012", { roughness: .4, side: THREE.DoubleSide }));
+    arc(1.35, 1.57, FLOOR_Y, .15, std("#0a0a0b", { roughness: .45 })); arc(1.555, 1.58, FLOOR_Y + .13, .025, goldM);
   }
 
+  /* A spotlight over a game: a lamp hanging above it, its beam, and a bright pool on the felt. Drawn, not real lights, so a full room stays quick. */
+  const beamT = (() => { const [c, g] = canvas(4, 128), q = g.createLinearGradient(0, 0, 0, 128); q.addColorStop(0, "rgba(255,236,190,.55)"); q.addColorStop(.5, "rgba(255,226,170,.16)"); q.addColorStop(1, "rgba(255,220,160,0)"); g.fillStyle = q; g.fillRect(0, 0, 4, 128); return cvTex(c); })();
+  const poolT = (() => { const [c, g] = canvas(128, 128), q = g.createRadialGradient(64, 64, 4, 64, 64, 64); q.addColorStop(0, "rgba(255,238,196,.42)"); q.addColorStop(.6, "rgba(255,226,170,.18)"); q.addColorStop(1, "rgba(255,220,160,0)"); g.fillStyle = q; g.fillRect(0, 0, 128, 128); return cvTex(c); })();
+  const glow = map => new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false, toneMapped: false });
+  function shine(t, par, soft) {
+    const top = 2.7, add = (geo, m, y) => { const q = new THREE.Mesh(geo, m); q.position.set(t.x || 0, y, t.z || 0); q.renderOrder = 3; par.add(q); return q; };
+    const b = add(new THREE.CylinderGeometry(.1, 1.75, top, 28, 1, true), glow(beamT), top / 2); b.material.opacity = soft ? .5 : 1;
+    if (!soft) add(new THREE.PlaneGeometry(3.6, 3), glow(poolT), .02).rotation.x = -Math.PI / 2;
+    add(new THREE.CylinderGeometry(.07, .17, .2, 18), new THREE.MeshBasicMaterial({ color: "#15151a" }), top + .08); add(new THREE.CylinderGeometry(.13, .13, .01, 18), new THREE.MeshBasicMaterial({ color: "#fff3cf", toneMapped: false }), top - .02);
+  }
   /* The rest of the room: the real tables where the Floor Plan has them (layRoom above), with whoever is seated, and the
      walls. Melted into a single mesh so it costs the tablet less than one real table; only the name signs are separate. */
   const room = new THREE.Group(); world.add(room); let roomKey = "", roomAt = 0;
@@ -170,10 +185,12 @@ export async function start3d(o) {
         const q = new THREE.Group(), cz = oval ? -.04 : .8, h = hash(w || i); q.position.set(x, -.28, z); q.rotation.y = Math.atan2((oval ? cx : 0) - x, cz - z); g.add(q);
         mesh(new THREE.CylinderGeometry(.24, .22, .09, 14), cush, 0, -.32, 0, q); mesh(new THREE.CylinderGeometry(.035, .035, .7, 8), goldM, 0, -.7, 0, q); mesh(new THREE.CylinderGeometry(.2, .22, .03, 14), dark, 0, FLOOR_Y + .3, 0, q);
         if (w) { person(q, { who: w, st: "in" }); const n = 2 + h % 6; mesh(new THREE.CylinderGeometry(.06, .06, n * .021, 10), std(CHIP[h % 5]), cx + (x - cx) * .66, n * .0105, cz + (z - cz) * .66, g); } });
-      if (t.dealer) { const q = new THREE.Group(); q.position.set(0, 0, oval ? 1.3 : 1.15); q.rotation.y = Math.PI; g.add(q); person(q, { who: t.dealer, st: "in" }); mesh(new THREE.CylinderGeometry(.17, .15, 1.1, 12), dark, 0, -.8, 0, q); }
+      if (t.dealer) { const q = new THREE.Group(); const sit = sits(t); q.position.set(0, sit ? -.28 : 0, oval ? 1.3 : 1.15); q.rotation.y = Math.PI; g.add(q); person(q, { who: t.dealer, st: "in" });
+        if (!sit) mesh(new THREE.CylinderGeometry(.17, .15, 1.1, 12), dark, 0, -.8, 0, q); else { mesh(new THREE.CylinderGeometry(.24, .22, .09, 14), cush, 0, -.32, 0, q); mesh(new THREE.CylinderGeometry(.035, .035, .7, 8), dark, 0, -.7, 0, q); mesh(new THREE.CylinderGeometry(.2, .22, .03, 14), dark, 0, FLOOR_Y + .3, 0, q); } }
       const [c, x] = canvas(384, 120); x.fillStyle = "rgba(10,8,12,.8)"; x.beginPath(); x.roundRect ? x.roundRect(2, 2, 380, 116, 26) : x.rect(2, 2, 380, 116); x.fill(); x.textAlign = "center"; x.fillStyle = "#f0d58a"; x.font = "800 50px system-ui"; x.fillText(t.label, 192, 54, 360);
       x.fillStyle = t.open ? "#fff" : "#f87171"; x.font = "600 34px system-ui"; x.fillText(t.open ? t.game : "Closed", 192, 98, 360);
-      const sg = new THREE.Sprite(new THREE.SpriteMaterial({ map: cvTex(c), fog: false, toneMapped: false })); sg.scale.set(1.05, .328, 1); sg.position.set(t.x, .95, t.z); room.add(sg); });
+      const sg = new THREE.Sprite(new THREE.SpriteMaterial({ map: cvTex(c), fog: false, toneMapped: false })); sg.scale.set(1.05, .328, 1); sg.position.set(t.x, .95, t.z); sg.userData.table = t.n; room.add(sg);
+      const hit = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.9, 1.9, 10), new THREE.MeshBasicMaterial({ visible: false })); hit.position.set(t.x, -.35, t.z); hit.userData.table = t.n; room.add(hit); if (t.open) shine(t, room); });   // tap anywhere on a table to go to it
     d.walls.forEach(([x1, z1, x2, z2]) => { const L = Math.hypot(x2 - x1, z2 - z1); if (L < .05) return; const g = new THREE.Group(); g.position.set((x1 + x2) / 2, FLOOR_Y, (z1 + z2) / 2); g.rotation.y = -Math.atan2(z2 - z1, x2 - x1); all.add(g);
       mesh(new THREE.BoxGeometry(L, 3.3, .1), wallM, 0, 1.65, 0, g); [[.12, .24], [1.15, .05], [3.27, .09]].forEach(([y, h]) => mesh(new THREE.BoxGeometry(L, h, .14), trim, 0, y, 0, g)); });
     chars = keep.filter(c => { let q = c.g; while (q.parent) q = q.parent; return q !== all; });   // people in the background don't move
@@ -200,7 +217,7 @@ export async function start3d(o) {
     ["#f4f4f4", "#f4f4f4", "#d62828", "#d62828", "#1f9d55", "#1f9d55", "#1b1b1b", "#7b3fbf", "#f08c00"].forEach((c, i) => { const [cv, g] = canvas(8, 64); g.fillStyle = c; g.fillRect(0, 0, 8, 64); g.fillStyle = "rgba(0,0,0,.32)"; for (let y = 0; y < 64; y += 4) g.fillRect(0, y, 8, 1);
       const m = mesh(new THREE.CylinderGeometry(.052, .052, .23, 18), std("#fff", { map: cvTex(cv), roughness: .4 }), (i - 4) * .114, .055, tz); m.rotation.x = Math.PI / 2; });
     if (d.shape === "oval") for (let i = 0; i < 5; i++) card((i - 2) * .2, -.33, 0); else { card(-.72, .42, 0); card(-.65, .43, -.06, .019); }
-    ghost(d.shape);
+    ghost(d); shine({ x: 0, z: -.1 }, live, true);
     d.seats.forEach(s => {
       const out = V(s.rx - s.x, 0, s.rz - s.z).normalize(), side = V(-out.z, 0, out.x), yaw = Math.atan2(-out.x, -out.z), h = hash(s.who || s.n);
       const g = new THREE.Group(); g.position.set(s.rx + out.x * .4, -.28, s.rz + out.z * .4); g.rotation.y = yaw; live.add(g); g.userData.seat = s.n; picks.push(g);
@@ -211,9 +228,14 @@ export async function start3d(o) {
       const pad = new THREE.Mesh(new THREE.CircleGeometry(.24, 16), new THREE.MeshBasicMaterial({ visible: false })); pad.rotation.x = -Math.PI / 2; pad.position.set(s.x, .02, s.z); pad.userData.seat = s.n; live.add(pad); picks.push(pad);
       if (s.st === "open") return;
       if (s.st !== "break") person(g, s);
+      if (s.st === "tpp") {   // the third-party player's box of chips, on the felt in front of them
+        const q = new THREE.Group(); q.position.set(s.x - out.x * .02, 0, s.z - out.z * .02); q.rotation.y = yaw; live.add(q); const wood = std("#5a3418", { roughness: .5 });
+        mesh(new THREE.BoxGeometry(.66, .03, .34), wood, 0, .018, 0, q); [[0, .165, .66, .02], [0, -.165, .66, .02], [-.32, 0, .02, .34], [.32, 0, .02, .34]].forEach(([a, b, w, l]) => mesh(new THREE.BoxGeometry(w, .11, l), wood, a, .055, b, q));
+        for (let i = 0; i < 5; i++) for (let j = 0; j < 2; j++) for (let k = 0; k < 7; k++) mesh(chipG, chipM[(i + (k === 6 ? 1 : 0)) % 5], (i - 2) * .122, .045 + k * .021, (j - .5) * .14, q);
+      }
       const at = (o1, s1) => [s.x + out.x * o1 + side.x * s1, s.z + out.z * o1 + side.z * s1];
-      const n = 2 + h % 3; for (let i = 0; i < n; i++) stack(...at(.05 + (i % 2) * .03, .19 + i * .125), 3 + (h >>> (i * 3)) % 9, (h >>> i) % 5);
-      if (s.st !== "break") { card(...at(-.23, -.06), yaw + .1); card(...at(-.23, .06), yaw - .08, .019); }
+      if (s.st !== "tpp") { const n = 2 + h % 3; for (let i = 0; i < n; i++) stack(...at(.05 + (i % 2) * .03, .19 + i * .125), 3 + (h >>> (i * 3)) % 9, (h >>> i) % 5); }
+      if (s.st !== "break" && s.st !== "tpp") { card(...at(-.23, -.06), yaw + .1); card(...at(-.23, .06), yaw - .08, .019); }
       const t = tag(s); const nr = out.z > .5; t.position.set(s.rx + out.x * (nr ? .5 : .4), nr ? .12 : s.st === "break" ? .34 : .68, s.rz + out.z * (nr ? .9 : .4)); t.userData.seat = s.n; live.add(t); tags.push(t); picks.push(t);
     });
     ren.shadowMap.needsUpdate = true;
@@ -239,7 +261,8 @@ export async function start3d(o) {
   cv.addEventListener("pointerleave", () => { touching = false; dn = null; }); cv.addEventListener("pointercancel", () => { touching = false; dn = null; });
   cv.addEventListener("pointerup", e => { const d = dn; dn = null; if (e.pointerType !== "mouse") touching = false; if (!d || d.far) return;
     const [x, y] = at(e); ray.ray.origin.copy(cam.position); ray.ray.direction.set(x, y, .5).unproject(cam).sub(cam.position).normalize(); ray.camera = cam;
-    const hit = tags.length && ray.intersectObjects(tags)[0] || ray.intersectObjects(picks)[0]; let q = hit && hit.object; while (q && q.userData.seat == null) q = q.parent; if (q) o.tap(q.userData.seat); });
+    const hit = tags.length && ray.intersectObjects(tags)[0] || ray.intersectObjects(picks)[0]; let q = hit && hit.object; while (q && q.userData.seat == null) q = q.parent; if (q) { o.tap(q.userData.seat); return; }
+    const far = o.go && ray.intersectObjects(room.children.filter(c => c.userData.table))[0]; if (far) o.go(far.object.userData.table); });   // another table: go to it
 
   /* eyes: MediaPipe face tracker, all on the device. The first look is the middle, wherever the camera sits on the tablet. */
   let stream = null, video = null, lm = null, lastT = -1, base = null, tick = 0, camOff = false;

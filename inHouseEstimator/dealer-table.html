@@ -97,6 +97,13 @@ html.pw,html.pw body{background-color:#2a1f1c;background-image:radial-gradient(e
    drop is small on the right, by the dealer; tap it to change the game's drop. */
 html.floorv #callBar [data-qcall="chips"],html.floorv #callBar [data-qcall="floor"]{display:none}
 html.floorv #dropPill{top:auto;bottom:calc(env(safe-area-inset-bottom) + 12px);left:auto;right:14px;min-height:30px;max-width:42vw;padding:4px 12px;font-size:13px;cursor:pointer}
+/* 3D view: the dealer, their next table and the drop list along the bottom (the regular view draws them on the table). */
+#info3{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 10px);z-index:20;pointer-events:none;height:0;font:700 clamp(12px,2vmin,15px)/1.3 system-ui,sans-serif}
+#info3[hidden]{display:none}
+#info3>div{position:absolute;bottom:0;background:rgba(11,18,32,.85);border:1px solid var(--gold);border-radius:10px;padding:6px 12px;color:var(--gold);text-align:center;white-space:nowrap}
+#info3 .d3{left:50%;transform:translateX(-50%)}#info3 .d3 span{display:block;color:#fff;font-weight:600}
+#info3 .r3{left:calc(50% + clamp(90px,13vw,150px));font-size:clamp(11px,1.7vmin,13px)}
+#info3 .r3 td{padding:0 0 0 12px;text-align:right;color:#fff}#info3 .r3 td:first-child{padding:0;text-align:left;color:rgba(255,255,255,.75)}
 /* Always landscape: when the phone is upright, the whole page is turned sideways (iPhone won't let a page lock rotation). */
 html.turned body{position:fixed;top:0;left:0;transform-origin:0 0;transform:rotate(90deg) translateY(-100%)}
 #modal{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:clamp(6px,1.5vmin,16px)}
@@ -145,6 +152,7 @@ input{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-ra
 <div id="tnum"></div>
 <button id="btn3d" aria-label="3D view" aria-pressed="false">3D</button>
 <div id="view3d" hidden></div>
+<div id="info3" hidden></div>
 <div id="callBar"><button data-qcall="chips"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>Chips</button><button data-qcall="floor"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="7" r="3.5"/><path d="M5 21a7 7 0 0 1 14 0"/><path d="M12 13v3"/></svg>Floor</button><button data-qcall="service"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18h18M5 18a7 7 0 0 1 14 0M12 8V6M10 6h4"/></svg>Service</button></div>
 <div id="floorBar" hidden><a id="floorBack" href="./floor.html">&lsaquo; Floor Plan</a></div>
 <div id="dropPill" hidden onclick="if (document.documentElement.classList.contains('floorv')) window.open(location.pathname.replace(/dealer-table(\.html)?$/, 'game-profiles.html') + location.search.replace(/[?&](t|floor)=[^&]*/g, '').replace(/^&/, '?'), '_blank')"></div>
@@ -358,7 +366,7 @@ function draw() {
     const wants = !c && Object.keys(requests).some(q => requests[q].t === T && requests[q].s === i);
     if (TB.corpSeat && +TB.corpSeat === +i && !c && !gu) {   // the third-party player's (corporation) seat: shown taken (lit number, TPP under it), no one else sits there
       s += `<g data-seat="${i}"><text x="${x}" y="${y + 5}" fill="#5eead4" stroke="rgba(0,0,0,.45)" stroke-width=".6" paint-order="stroke" filter="url(#numSh)" font-size="16" font-weight="800" text-anchor="middle">${i}</text>`
-        + `<text x="${x}" y="${y + 18}" fill="#5eead4" font-size="11" font-weight="700" text-anchor="middle">TPP</text></g>`;
+        + `<text x="${x}" y="${y + 18}" fill="#5eead4" font-size="11" font-weight="700" text-anchor="middle">TPP</text>${chipBox(x, y + 22)}</g>`;
       return; }
     s += `<g data-seat="${i}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="24" fill="transparent"/>`
        + (wants ? `<circle class="pending" cx="${x}" cy="${y}" r="17" fill="none" stroke="var(--ok)" stroke-width="2.5"/>` : "")
@@ -388,6 +396,7 @@ function draw() {
     s += `<g data-nfc="${i}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="11" fill="transparent"/>${warm ? `<circle cx="${x}" cy="${y}" r="8.5" fill="#22c55e" opacity=".18"/><circle cx="${x}" cy="${y}" r="6" fill="#22c55e" opacity=".35"/>` : ""}<circle cx="${x}" cy="${y}" r="3.6" fill="${warm ? "#22c55e" : "#0b0b0b"}" stroke="${warm ? "#bbf7d0" : "rgba(255,255,255,.22)"}" stroke-width=".6"/><circle cx="${x - 1}" cy="${y - 1.1}" r="1" fill="rgba(255,255,255,.18)"/></g>`; });
   paintTbl($("tbl"), base, s.slice(base.length));
   if (view3) view3.update();   // the 3D picture follows along
+  drawInfo3(d);
   /* Seat requests for this table: a speech bubble pops out of that seat number; dealer taps Seat or No.
      One bubble per seat (the earliest request). It only pops in the first time it shows. */
   const ctm = $("tbl").getBoundingClientRect().width > 0, bySeatReq = {};
@@ -407,7 +416,7 @@ const shownReqs = new Set();
 /* ---- 3D button: the same table as a 3D picture (dealer-3d.js, loaded the first time it's tapped) ---- */
 function data3d() {   // what the 3D picture shows: table points (200,136 = middle) turned into 3D units
   const U = ([x, y]) => [Math.round(x - 200) / 100, Math.round(y - 136) / 100];
-  return { shape: TB.shape === "oval" ? "oval" : "half", game: TB.tourney ? tourneyName() : TB.variant || TB.game,
+  return { shape: TB.shape === "oval" ? "oval" : "half", label: TB.label || "", game: TB.tourney ? tourneyName() : TB.variant || TB.game,
     stakes: TB.stakes && !TB.tourney ? TB.stakes.split("/").map(x => "$" + x).join("/") : "",
     seats: TB.seats.map((i, k) => {
       const c = whoIn(i), gu = !c && guestIn(i), [x, z] = U(seatXY(k)), [rx, rz] = U(nfcXY(k)), s = { n: i, x, z, rx, rz, st: "open" }, wg = w => w && TB.shape !== "oval" ? "$" + w + " · " : "";
@@ -440,17 +449,19 @@ function room3d(layRoom) {
 $("btn3d").onclick = async () => {
   const b = $("btn3d"), box = $("view3d"), show = on => { box.hidden = !on; $("tbl").style.visibility = on ? "hidden" : ""; b.classList.toggle("on", on); b.classList.remove("wait"); b.textContent = on ? "2D" : "3D"; b.setAttribute("aria-pressed", on); };
   if (b.classList.contains("wait")) return;
-  if (view3) { view3.stop(); view3 = null; show(false); draw(); return; }
+  if (view3) { view3.stop(); view3 = null; show(false); draw(); return; }   // draw() also clears the 3D name and drop
   b.classList.add("wait");
   try {
     const [{ start3d, layRoom }] = await Promise.all([import("./dealer-3d.js"), loadPlan3()]), pw = CASINO === "parkwest";
-    show(true);
+    show(true); drawInfo3(dealerOn());
     view3 = await start3d({ el: box, data: data3d, room: () => room3d(layRoom), gone: () => box.hidden, toPage, turned, size: () => turned() ? [innerHeight, innerWidth] : [innerWidth, innerHeight],
       carpet: pw ? "../images/pw-carpet-crisp.svg" : "../images/edh-carpet.svg", tile: pw ? 2.2 : 1.5, logo: pw ? "../images/parkwest-cordova-logo.png" : FRESH ? "" : "../images/edh-casino-logo.png", logoW: pw ? .96 : .6,
-      tap: n => { if ($("modal").hidden) openSeat(n); }, busy: () => !$("modal").hidden,
+      tap: n => { if ($("modal").hidden) openSeat(n); },
+      go: n => { if (!TABLES[n] || !$("modal").hidden) return; const q = new URLSearchParams(location.search); q.set("t", n); q.set("3d", "1"); location.href = location.pathname + "?" + q; },   // tapped another table in the room: go there, still in 3D
+      busy: () => !$("modal").hidden,
       frame: () => document.querySelectorAll("#reqs .bub").forEach(q => { const [x, y] = seatXY(+q.dataset.bs), [px, py] = view3 ? view3.page((x - 200) / 100, (y - 136) / 100) : [0, 0];   // seat requests stay on their seats
         if (view3) { q.style.left = Math.min(Math.max(px, 92), pageW() - 92) + "px"; q.style.top = py + "px"; } }) });
-  } catch (e) { box.innerHTML = ""; view3 = null; show(false); b.textContent = "No 3D"; setTimeout(() => { b.textContent = "3D"; }, 2500); }   // this tablet can't do 3D: stays on the regular view
+  } catch (e) { box.innerHTML = ""; view3 = null; show(false); $("info3").hidden = true; b.textContent = "No 3D"; setTimeout(() => { b.textContent = "3D"; }, 2500); }   // this tablet can't do 3D: stays on the regular view
 };
 /* Sideways page: screen point <-> page point, and SVG table point <-> page point (works turned or not). */
 const turned = () => document.documentElement.classList.contains("turned");
@@ -524,6 +535,39 @@ function doneReq(c) { delete requests[c]; draw(); setDoc(REQREF, { [c]: deleteFi
 const RAIL = [[17, "#1a0e06"], [14, "#3e2410"], [11, "#6b3f1d"], [7, "#8f5e33"], [4, "#b07a46"], [1.5, "#d09a62"]];
 /* A casino without a logo picture: its name in gold on the felt. */
 const feltName = (x, y, max) => `<text x="${x}" y="${y}" fill="#d4a843" opacity=".9" font-size="${Math.min(12, max * 6 / Math.max(6, CASINO_NAME.length)).toFixed(1)}" font-weight="800" letter-spacing="1" text-anchor="middle">${esc(CASINO_NAME.toUpperCase())}</text>`;
+/* Where this table's dealer goes at the next push: the next spot in the rotation (Floor Control's list and arrow), the same
+   way the push moves them. "Break" = a break spot. "" = not on the rotation, or nobody else is. */
+let rotn = {};
+function nextStop(d) {
+  if (!d) return "";
+  const at = n => { const p = state[n] || {}, t = p.table || 1; return p.status === "seated" ? ((tables && tables[t] && tables[t].open) || (TABLES[t] && TABLES[t].tourney) ? +t : "B") : p.status === "break" && !p.redBrk ? "B" : ""; };
+  const L = (rotn.order || []).filter(n => DEALERS[n] && at(n) !== ""), i = L.indexOf(d); if (i < 0 || L.length < 2) return "";
+  const to = at(L[(i + (rotn.dir === "up" ? L.length - 1 : 1)) % L.length]);
+  return to === "B" ? "Break" : (TABLES[to] && TABLES[to].label) || "Table " + to;
+}
+/* The dealer's name with their next table under it. */
+const dealerSvg = (d, y, w) => { const nx = nextStop(d), nm = d ? nameOf(d) : "NO DEALER";
+  return `<rect x="${200 - w / 2}" y="${y}" width="${w}" height="${nx ? 30 : 23}" rx="6" fill="#222" stroke="var(--gold)"/>`
+    + `<text x="200" y="${y + (nx ? 13 : 16)}" fill="var(--gold)" font-size="${nm.length > 16 ? 9 : 11}" font-weight="700" text-anchor="middle">${esc(nm)}</text>`
+    + (nx ? `<text x="200" y="${y + 25}" fill="#fff" font-size="9" font-weight="600" text-anchor="middle">Next: ${esc(nx)}</text>` : ""); };
+/* Table games: the drop schedule as a small list, to the right of the dealer, off the felt so it's clear of the players. The
+   floor's own view has the tappable drop there instead. */
+function dropList() {
+  if (FLOOR || !TB || TB.tourney || TB.shape === "oval") return "";
+  const gi = gameInfo(), R = (gi.rows || []).slice(0, 10), x0 = 272, y0 = 229, two = R.length > 5, h = two ? 5 : R.length, fs = 7;
+  const row = ([a, b], i) => { const x = x0 + (two && i > 4 ? 66 : 0), y = y0 + 8.5 + (i % 5) * 7.8;
+    return `<text x="${x}" y="${y}" fill="rgba(255,255,255,.8)" font-size="${fs}">${esc(a)}</text><text x="${x + 58}" y="${y}" fill="#fff" font-size="${fs}" font-weight="700" text-anchor="end">${esc(b)}</text>`; };
+  return `<rect x="${x0 - 6}" y="${y0 - 8.5}" width="${two ? 136 : 70}" height="${12 + h * 7.8}" rx="4" fill="rgba(11,18,32,.88)" stroke="var(--gold)" stroke-width=".6"/>`
+    + `<text x="${x0}" y="${y0}" fill="var(--gold)" font-size="7.5" font-weight="800">${esc(gi.rows ? gi.head : "DROP: not set")}</text>` + R.map(row).join("")
+    + (gi.jackpot ? `<text x="${x0 + (two ? 124 : 58)}" y="${y0}" fill="var(--gold)" font-size="6.5" font-weight="700" text-anchor="end">+${esc(gi.jackpot)} JP</text>` : "");
+}
+function drawInfo3(d) {
+  const B = $("info3"); B.hidden = $("view3d").hidden; if (B.hidden) return;
+  const nx = nextStop(d), gi = !TB.tourney && !FLOOR ? gameInfo() : {}, sd = TB.shape === "oval" ? suggestedDrop(gi.tiers) : "";
+  const h = `<div class="d3">${esc(d ? nameOf(d) : "NO DEALER")}${nx ? `<span>Next: ${esc(nx)}</span>` : ""}</div>`
+    + (gi.rows ? `<div class="r3">${esc(gi.head)}<table>${gi.rows.slice(0, 10).map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join("")}</table>${gi.jackpot ? "+ " + esc(gi.jackpot) + " jackpot" : ""}</div>` : sd ? `<div class="r3">SD ${esc(sd)}</div>` : "");
+  if (B._h !== h) { B._h = h; B.innerHTML = h; }
+}
 /* Poker table: black leather rail (from the El Dorado Hills emerald table picture): dark edges to a silver-grey shine on top. */
 function tableBody(d) {
   const name = TB.game.toUpperCase(), long = name.length > 12;
@@ -563,19 +607,16 @@ function tableBody(d) {
     + RAIL_BLACK.map(([w, col]) => `<path d="${rp}" fill="none" stroke="${col}" stroke-width="${w}"/>`).join("")
     + `<path d="${rp}" fill="none" stroke="url(#leatherImg)" stroke-width="16" opacity=".45" style="mix-blend-mode:overlay"/>`;   // leather grain
 }
+/* The third-party player's box of chips: a rack with every color in it. */
+const chipBox = (x, y) => `<rect x="${x - 23}" y="${y}" width="46" height="17" rx="2.5" fill="#3b2414" stroke="#d4a843" stroke-width=".8"/><rect x="${x - 21}" y="${y + 2}" width="42" height="13" rx="1.5" fill="#0c0a0a"/>`
+  + ["#f4f4f4", "#d62828", "#1f9d55", "#1b1b1b", "#7b3fbf", "#f08c00"].map((c, i) => `<rect x="${x - 20 + i * 6.8}" y="${y + 2.6}" width="6" height="11.8" rx="1" fill="${c}" stroke="rgba(255,255,255,.25)" stroke-width=".3"/>` + [1, 2, 3, 4, 5].map(k => `<line x1="${x - 20 + i * 6.8}" x2="${x - 14 + i * 6.8}" y1="${y + 2.6 + k * 2}" y2="${y + 2.6 + k * 2}" stroke="rgba(0,0,0,.45)" stroke-width=".4"/>`).join("")).join("");
 /* Dealer name box, logo and game name, drawn upright on the turned table (dealer box at the bottom). */
 function tableDeco(d) {
-  const name = TB.game.toUpperCase(), long = name.length > 12;
-  const label = (y) => `<text x="200" y="${y}" fill="rgba(255,255,255,.75)" font-size="${long ? 9 : 12}" font-weight="700" letter-spacing="${long ? 1.5 : 3}" text-anchor="middle">${esc(name)}</text>`;
-  const dealerBox = (y) => `<rect x="140" y="${y}" width="120" height="24" rx="6" fill="#222" stroke="var(--gold)"/>`
-    + `<text x="200" y="${y + 17}" fill="var(--gold)" font-size="11" font-weight="700" text-anchor="middle">${esc(d ? nameOf(d) : "NO DEALER")}</text>`;
   if (TB.shape === "oval") {
     /* Poker: the game and its stakes posted on the felt, e.g. NO-LIMIT HOLD'EM, then $1/$2 under it. */
     const gm = (TB.tourney ? tourneyName() : TB.variant || TB.game).toUpperCase(), lg = gm.length > 14;
     const stakes = TB.stakes && !TB.tourney ? TB.stakes.split("/").map(x => "$" + x).join("/") : "";
-    const dy = 2 * FY - (OY - OH - 15) + 6;   // just past the thin dealer rail
-    const dlr = `<rect x="150" y="${dy}" width="100" height="22" rx="6" fill="#222" stroke="var(--gold)"/>`
-      + `<text x="200" y="${dy + 15}" fill="var(--gold)" font-size="${d && nameOf(d).length > 14 ? 9 : 11}" font-weight="700" text-anchor="middle">${esc(d ? nameOf(d) : "NO DEALER")}</text>`;
+    const dlr = dealerSvg(d, 2 * FY - (OY - OH - 15) + 4, 104);   // just past the thin dealer rail
     return dlr
       + (CASINO === "parkwest" ? `<image href="../images/parkwest-cordova-logo.png" x="152" y="${2 * FY - OY - 26}" width="96" height="45" opacity=".9"/>`   // Park West Cordova's logo on its tables
         : FRESH ? feltName(200, 2 * FY - OY, 26) : `<image href="../images/edh-casino-logo.png" x="172" y="${2 * FY - OY - 28}" width="56" height="44" opacity=".9"/>`)
@@ -594,7 +635,7 @@ function tableDeco(d) {
           if (sd) t += `<text x="200" y="${y + 6}" fill="var(--gold)" font-size="12" font-weight="800" text-anchor="middle">SD ${esc(sd)}</text>`;
           return t; })());
   }
-  return dealerBox(2 * FY - (cy - 24))
+  return dealerSvg(d, 2 * FY - (cy - 24) - 2, 120) + dropList()
     + (CASINO === "parkwest" ? `<image href="../images/parkwest-cordova-logo.png" x="${cx - 50}" y="${2 * FY - cy - 82}" width="100" height="47" opacity=".9"/>`
       : FRESH ? feltName(cx, 2 * FY - cy - 56, 24) : `<image href="../images/edh-casino-logo.png" x="${cx - 30}" y="${2 * FY - cy - 84}" width="60" height="47" opacity=".9"/>`)
     + cornerLabel();
@@ -680,12 +721,16 @@ function gameInfo() {
     const sc = p.actShow != null && p.actShow !== "auto" && S[+p.actShow] ? S[+p.actShow] : S.find(inWin) || S.find(c => !c.start || !c.end) || S[0], AT = sc.tiers || [];
     if (p.tgMode === "action" && AT.some(x => x.fee !== "" && x.fee != null)) out.drop = (sc.name && S.length > 1 ? sc.name + " drop: " : "Drop: ") + AT.filter(x => x.fee !== "" && x.fee != null).map(x => money(x.from || 0) + (x.upTo ? "–" + money(x.upTo) : "+") + " " + money(x.fee)).join(" · ");
     else if (p.flatDrop) out.drop = "Drop " + money(p.flatDrop) + " per hand";
+    if (out.drop) {   // the same thing as rows, for the drop list by the dealer
+      out.head = (sc.name && S.length > 1 && p.tgMode === "action" ? sc.name.toUpperCase() : "DROP"); if (+p.jp) out.jackpot = money(p.jp);
+      out.rows = p.tgMode === "action" && AT.some(x => x.fee !== "" && x.fee != null) ? AT.filter(x => x.fee !== "" && x.fee != null).map(x => [money(x.from || 0) + (x.upTo ? "–" + money(x.upTo) : "+"), money(x.fee)]) : [["Every hand", money(p.flatDrop)]];
+    }
     if (out.drop && +p.jp) out.drop += " + " + money(p.jp) + " jackpot";
   }
   return out;
 }
 function showDrop() {
-  const txt = TB && TB.shape !== "oval" ? gameInfo().drop : "";   // poker: it's on the felt instead
+  const txt = FLOOR && TB && TB.shape !== "oval" ? gameInfo().drop : "";   // the floor's view only: the dealer has the list by their name, and poker has it on the felt
   $("dropPill").textContent = txt + (FLOOR && txt ? " \u270E" : ""); $("dropPill").hidden = !txt;
   $("dropPill").title = FLOOR ? "Tap to change this game's drop (Game Profiles)" : "";
   try { draw(); } catch (e) {}
@@ -1154,7 +1199,8 @@ onAuthStateChanged(getAuth(app), async u => {
     const x = here[k], n = x.n; askedWager.add(k + ":" + x.at);
     x.gid ? openPad("", n, x.gid, true) : openPad(k, n, "", true);   // straight to the number pad
   }, 10000);
-  onSnapshot(doc(db, "playerTracker", "tables"), snap => { tables = snap.exists() ? snap.data() : {}; }, () => {});
+  onSnapshot(doc(db, "playerTracker", "tables"), snap => { tables = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
+  onSnapshot(doc(db, "playerTracker", "rotation"), snap => { rotn = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});   // for the dealer's next table
   onSnapshot(doc(db, "playerTracker", "layout"), snap => { layout = snap.exists() ? snap.data() : {}; }, () => {});   // where table 1's chairs are
   onSnapshot(doc(db, "playerTracker", "tournaments"), snap => { tours = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});   // tournament names for tournament tables
   onSnapshot(GUESTREF, snap => { guests = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
@@ -1166,6 +1212,7 @@ onAuthStateChanged(getAuth(app), async u => {
     drawSoon(); }, () => {});
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
+  if (new URLSearchParams(location.search).has("3d")) setTimeout(() => { if (!view3) $("btn3d").click(); }, 300);   // came from another table in 3D
 });
 
 /* ---- Tournament seating light: Live Tournament Control (auto seating on) asks the dealer at a full table to move one

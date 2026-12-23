@@ -6,9 +6,21 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { CASINO, casinoDoc, mergeStaff } from "./pt-people.js";
+import { CASINO, casinoDoc, mergeStaff, withCasino } from "./pt-people.js";
+import { signedIn, signOut, allStaff, canOpen, HOME, ROLE_NAME } from "./pt-pin.js";
 const inFrame = (() => { try { return window.top !== window; } catch (e) { return true; } })();
+/* Job limits: somebody signed in on this screen (Staff page) can only open their job's pages. Nobody signed in: open. */
+function jobLimit() {
+  const me = signedIn(), who = me && allStaff()[me.id], page = location.pathname.split("/").pop().replace(/(\.html)?$/, ".html"); if (!who || canOpen(who.role, page)) return;
+  const box = document.createElement("div"), b = "display:block;width:100%;border-radius:999px;padding:12px;margin-top:10px;font:700 16px system-ui,sans-serif;text-align:center;text-decoration:none;box-sizing:border-box;cursor:pointer;border:1px solid #E3B64A;";
+  box.style.cssText = "position:fixed;inset:0;z-index:99998;background:#0b1220;display:flex;align-items:center;justify-content:center;padding:16px;font:16px/1.4 system-ui,-apple-system,sans-serif;color:#fff";
+  box.innerHTML = `<div style="width:100%;max-width:340px;background:#172239;border:1px solid #E3B64A;border-radius:14px;padding:20px;text-align:center"><div style="color:#E3B64A;font-size:20px;font-weight:700">Not on your profile</div>
+    <div style="margin-top:6px" data-w></div><a data-h style="${b}background:#E3B64A;color:#000">Go to my page</a><button data-o style="${b}background:none;color:#E3B64A">Sign in as somebody else</button></div>`;
+  box.querySelector("[data-w]").textContent = who.name + " is signed in here (" + ROLE_NAME[who.role] + "). This page isn't one they can open."; box.querySelector("[data-h]").href = withCasino("./" + (HOME[who.role] || "player-tracker-hub.html"));
+  box.querySelector("[data-o]").onclick = () => { signOut(); location.href = withCasino("./staff-logins.html"); }; document.body.appendChild(box);
+}
 if (!inFrame) {
+  jobLimit();
   const app = initializeApp({ apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg", authDomain: "khean-estimator-78f3e.firebaseapp.com", projectId: "khean-estimator-78f3e",
     storageBucket: "khean-estimator-78f3e.firebasestorage.app", messagingSenderId: "581692353222", appId: "1:581692353222:web:21f62f057ac5506bbb45c7" }, "ptgate");
   const auth = getAuth(app);
