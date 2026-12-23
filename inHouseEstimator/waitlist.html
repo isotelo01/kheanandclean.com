@@ -1534,7 +1534,7 @@ function placeFree() {
   document.body.classList.toggle("free", free);
   document.querySelectorAll(".lyChrome").forEach(c => c.remove());
   WIDGETS.forEach(([k]) => { const el = freeEl(k); if (!el) return; el.classList.toggle("fw", free); if (!free) { ["left", "top", "width", "height"].forEach(p => el.style[p] = ""); } });
-  $("lyEditF").style.display = "none"; $("lyPickF").style.display = "none";   // taken off: Floor Control asks which layout every time it opens $("lyEditF").href = withCasino("./waitlist.html?layout");
+  $("lyEditF").style.display = "none"; $("lyPickF").style.display = window._lyMine ? "" : "none";   // Switch button only for a signed-in floor person on their own layout; everyone else is asked which layout every time it opens $("lyEditF").href = withCasino("./waitlist.html?layout");
   $("lyTop").hidden = !edit; $("lyEmpty").hidden = !(edit && !(l.w || []).length);
   if (!free) { const sc0 = $("lyScreen"); if (sc0) sc0.remove(); fitTurn(); const fe = freeEl("floor"); if (fe) turnFloor(fe, null); $("board").style.removeProperty("--nl"); return; }
   const top = $("lyBar").offsetTop + $("lyBar").offsetHeight + 10 + (edit && !(l.w || []).length ? 0 : 0);
@@ -1691,6 +1691,13 @@ function askLayout() {
       if (Object.values(layouts).some(v => v && v.name)) askLayout(); else $("lyModal").hidden = true; return; }
     const b = e.target.closest("[data-lypick]"); if (!b) return; $("lyModal").hidden = true; pickLayout(b.dataset.lypick); };
 }
+/* Signed in (Staff Logins) with a layout of their own: it opens by itself. Nobody signed in, or no layout set: ask. */
+async function openMine() {
+  const me = signedIn(); let id = "";
+  if (me) try { const sn = await getDoc(doc(db, "playerTracker", "staffPrefs")); id = ((sn.exists() && sn.data()[me.id]) || {}).layout || ""; } catch (e) {}
+  if (!id || !layouts[id] || !layouts[id].name) { askLayout(); return; }
+  window._lyMine = true; pickLayout(id);
+}
 $("lyPickF").onclick = askLayout;
 $("lySaveF").onclick = () => {   // done laying out: this screen opens Floor Control on this layout, clean (no gold bars)
   if (!layouts[layId]) return; saveFree(layId); pickLayout(layId); location.href = withCasino("./waitlist.html");
@@ -1758,7 +1765,7 @@ onAuthStateChanged(getAuth(app), u => {
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
   onSnapshot(doc(db, "playerTracker", "dealerSched"), snap => { dSched = snap.exists() ? snap.data() : {}; try { drawComing(); } catch (e) {} }, () => {});   // for Coming on shift
   onSnapshot(LAYREF, snap => { if (lyDragging) return; layouts = snap.exists() ? snap.data() : {}; applyLayout();
-    if (!window._lyAsked && !document.body.classList.contains("lyMode")) { window._lyAsked = true; askLayout(); } }, () => {});   // the casino's saved layouts
+    if (!window._lyAsked && !document.body.classList.contains("lyMode")) { window._lyAsked = true; openMine(); } }, () => {});   // the casino's saved layouts
   setInterval(draw, 30000);   // keep the wait times ticking
   /* Must move pop-ups: newest on top, three at a time; the X clears it. */
   onSnapshot(MMREF, snap => {
