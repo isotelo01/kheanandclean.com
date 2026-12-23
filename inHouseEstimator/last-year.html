@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Last Year</title>
+<style>
+/* Last Year (Player Tracker): a made-up but steady year of history for each test casino, so there's something to compare to.
+   Nothing is saved: every day is worked out from its date (pt-history.js), so the same day always shows the same numbers. */
+:root{--navy:#172239;--gold:#E3B64A;--mut:rgba(255,255,255,.7)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--navy);color:#fff;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top) + 12px) 16px 48px}
+.wrap{max-width:1000px;margin:0 auto}
+.top{display:flex;align-items:center;gap:10px}h1{margin:0;font-size:26px;color:var(--gold);flex:1}
+a.back{color:var(--gold);text-decoration:none}
+.sim{border:1px dashed var(--gold);border-radius:10px;padding:8px 12px;font-size:14px;margin:12px 0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.box{background:#0b1220;border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:14px;margin-top:12px}
+.tiles .box{margin:0}.tiles b{display:block;font-size:26px;line-height:1.2}.mut{color:var(--mut);font-size:14px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.chip{background:none;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:10px 16px;font:600 15px system-ui,sans-serif;cursor:pointer}
+.chip.on{background:var(--gold);color:#000;border-color:var(--gold)}
+h2{font-size:16px;margin:0 0 10px}
+.bars{display:flex;gap:2px;height:200px;border-bottom:1px solid rgba(255,255,255,.3)}
+.bars button{flex:1;min-width:0;background:none;border:0;padding:0 1px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;cursor:pointer;color:#fff;font:600 12px system-ui,sans-serif;position:relative}
+.bars i{display:block;width:100%;max-width:46px;background:var(--gold);border-radius:4px 4px 0 0;opacity:.8}.bars button:hover i,.bars button:focus-visible i,.bars button.on i{opacity:1;outline:2px solid #fff}
+.lab{display:flex;gap:2px;font-size:12px;color:var(--mut)}.lab span{flex:1;text-align:center;min-width:0;overflow:hidden}
+#tip{position:fixed;z-index:50;background:#000;border:1px solid var(--gold);border-radius:8px;padding:6px 10px;font-size:14px;pointer-events:none;white-space:nowrap}
+.two{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px}@media(max-width:720px){.two{grid-template-columns:minmax(0,1fr);gap:0}.tiles{grid-template-columns:1fr 1fr}.tiles b{font-size:21px}.bars button{font-size:10px}.bars{height:160px}}
+input[type=date]{background:#000;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:10px;padding:10px;font:inherit;min-height:46px;color-scheme:dark}
+.day{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}.day b{display:block;font-size:19px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:7px 8px;border-bottom:1px solid rgba(255,255,255,.12);white-space:nowrap}th:first-child,td:first-child{text-align:left}th{color:var(--gold)}
+.btn{background:none;color:var(--gold);border:1px solid var(--gold);border-radius:999px;padding:9px 16px;font:700 15px system-ui,sans-serif;cursor:pointer}
+</style>
+<script type="module" src="./pt-gate.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><h1 id="h">Last Year</h1><a class="back" id="back" href="./player-tracker-hub.html">&lsaquo; Hub</a></div>
+  <div class="sim"><b>Simulated.</b> Made-up history for the demo, not real casino results. House money is the collection fees and poker rake. What players lose at table games goes to the third-party bank, not the house.</div>
+  <div class="tiles" id="tiles"></div>
+  <div class="chips" id="chips"></div>
+  <div class="two"><div class="box"><h2 id="mT"></h2><div class="bars" id="mB"></div><div class="lab" id="mL"></div></div>
+  <div class="box"><h2 id="wT"></h2><div class="bars" id="wB"></div><div class="lab" id="wL"></div></div></div>
+  <div class="box"><h2>Pick a day</h2><input type="date" id="pick" aria-label="Pick a day"><div class="day" id="day"></div></div>
+  <div class="box"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><h2 style="flex:1;margin:0" id="tT"></h2><button class="btn" id="csv">Save the year as a spreadsheet</button></div><div class="scroll"><table id="tb"></table></div></div>
+</div>
+<div id="tip" hidden></div>
+<script type="module">
+import { CASINO, CASINO_NAME, FRESH, withCasino } from "./pt-people.js";
+import { yearOf, histDay } from "./pt-history.js";
+const $ = id => document.getElementById(id), usd = n => "$" + Math.round(n).toLocaleString("en-US"), num = n => Math.round(n).toLocaleString("en-US");
+const short = (n, m) => (m ? "$" : "") + (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e4 ? Math.round(n / 1e3) + "K" : n >= 1e3 ? (n / 1e3).toFixed(1) + "K" : Math.round(n));
+$("back").href = withCasino("./player-tracker-hub.html");
+const Y = new Date().getFullYear() - 1, D = FRESH ? [] : yearOf(CASINO, Y), MON = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" "), DOW = "Mon Tue Wed Thu Fri Sat Sun".split(" ");
+$("h").textContent = Y + " · " + CASINO_NAME;
+if (!D.length) { document.querySelector(".wrap").insertAdjacentHTML("beforeend", '<div class="box">No made-up history for this casino.</div>'); document.querySelectorAll(".tiles,.chips,.two,.two~.box,.sim").forEach(e => { if (!e.textContent.startsWith("No made")) e.hidden = true; }); }
+else {
+  const sum = (L, k) => L.reduce((a, d) => a + d[k], 0), M = [["house", "House money", 1], ["visits", "Visits", 0], ["buyin", "Buy-ins", 1]]; let k = "house", mon = new Date().getMonth();
+  const long = d => new Date(d.date + "T12:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }), top = D.slice().sort((a, b) => b.house - a.house), open = D.filter(d => d.visits);
+  $("tiles").innerHTML = [["House money", usd(sum(D, "house")), usd(sum(D, "house") / 365) + " a day"], ["Visits", num(sum(D, "visits")), num(sum(D, "visits") / 365) + " a day"], ["Buy-ins", usd(sum(D, "buyin")), usd(sum(D, "buyin") / sum(D, "visits")) + " a visit"],
+    ["Players' losses", usd(sum(D, "lost")), Math.round(sum(D, "lost") / sum(D, "buyin") * 100) + "% of buy-ins"], ["Best day", usd(top[0].house), long(top[0]) + (top[0].note ? ", " + top[0].note : "")], ["Slowest day", usd(top[364].house), long(top[364]) + (top[364].note ? ", " + top[364].note : "")]]
+    .map(([a, b, c]) => `<div class="box"><span class="mut">${a}</span><b>${b}</b><span class="mut">${c}</span></div>`).join("");
+  const bars = (B, L, V, names, full, on) => { const mx = Math.max(...V), m = M.find(x => x[0] === k)[2]; $(B).innerHTML = V.map((v, i) => `<button data-i="${i}" class="${i === on ? "on" : ""}" aria-label="${full[i]}: ${m ? usd(v) : num(v)}" data-t="${full[i]}: ${m ? usd(v) : num(v)}">${short(v, m)}<i style="height:${v / mx * 82}%"></i></button>`).join(""); $(L).innerHTML = names.map(n => `<span>${n}</span>`).join(""); };
+  function draw() {
+    const nm = M.find(x => x[0] === k)[1]; $("chips").innerHTML = M.map(([a, b]) => `<button class="chip${a === k ? " on" : ""}" data-k="${a}">${b}</button>`).join("");
+    $("mT").textContent = nm + " by month"; bars("mB", "mL", MON.map((_, i) => sum(D.filter(d => +d.date.slice(5, 7) === i + 1), k)), MON.map(m => innerWidth < 720 ? m[0] : m), MON, mon);
+    $("wT").textContent = "Average by day of the week"; bars("wB", "wL", DOW.map((_, i) => { const L = D.filter(d => d.dow === i); return sum(L, k) / L.length; }), DOW, DOW, -1);
+    const L = D.filter(d => +d.date.slice(5, 7) === mon + 1); $("tT").textContent = "Every day in " + new Date(Y, mon, 1).toLocaleDateString("en-US", { month: "long" });
+    $("tb").innerHTML = "<tr><th>Day</th><th>Visits</th><th>Buy-ins</th><th>Cash-outs</th><th>Table fees</th><th>Rake</th><th>House money</th></tr>" + L.map(d => `<tr><td>${long(d)}${d.note ? " (" + d.note + ")" : ""}</td><td>${num(d.visits)}</td><td>${usd(d.buyin)}</td><td>${usd(d.buyin - d.lost)}</td><td>${usd(d.fees)}</td><td>${usd(d.rake)}</td><td>${usd(d.house)}</td></tr>`).join("");
+  }
+  const P = $("pick"); P.min = Y + "-01-01"; P.max = Y + "-12-31"; P.value = (n => Y + "-" + String(n.getMonth() + 1).padStart(2, "0") + "-" + String(Math.min(28, n.getDate())).padStart(2, "0"))(new Date());
+  const day = () => { const d = D.find(x => x.date === P.value); $("day").innerHTML = d ? [["Day", long(d) + (d.note ? ", " + d.note : "")], ["House money", usd(d.house)], ["Table game visits", num(d.tg)], ["Poker visits", num(d.pk)], ["Tournament players", num(d.tour)], ["Buy-ins", usd(d.buyin)], ["Cash-outs", usd(d.buyin - d.lost)], ["Table fees", usd(d.fees)], ["Poker rake", usd(d.rake)]].map(([a, b]) => `<div><span class="mut">${a}</span><b>${b}</b></div>`).join("") : '<span class="mut">Pick a day in ' + Y + ".</span>"; };
+  P.onchange = day; day(); draw(); addEventListener("resize", draw);
+  document.addEventListener("click", e => { const c = e.target.closest("[data-k]"), b = e.target.closest("#mB [data-i]"); if (c) { k = c.dataset.k; draw(); } if (b) { mon = +b.dataset.i; draw(); } });
+  const tip = $("tip"), hov = e => { const b = e.target.closest && e.target.closest(".bars [data-t]"); tip.hidden = !b; if (b) { tip.textContent = b.dataset.t; const r = b.getBoundingClientRect(); tip.style.left = Math.max(6, Math.min(innerWidth - tip.offsetWidth - 6, r.left + r.width / 2 - tip.offsetWidth / 2)) + "px"; tip.style.top = Math.max(6, r.top - 8) + "px"; } };
+  document.addEventListener("pointerover", hov); document.addEventListener("focusin", hov); document.addEventListener("pointerdown", e => { if (!e.target.closest(".bars")) tip.hidden = true; });
+  $("csv").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([["SIMULATED DATA - " + CASINO_NAME + " " + Y, "Date,Day,Note,Table visits,Poker visits,Tournament players,Visits,Buy-ins,Cash-outs,Table fees,Rake,House money", ...D.map(d => [d.date, DOW[d.dow], d.note, d.tg, d.pk, d.tour, d.visits, d.buyin, d.buyin - d.lost, d.fees, d.rake, d.house].join(","))].join("\r\n")], { type: "text/csv" })); a.download = CASINO + "-" + Y + "-simulated.csv"; document.body.appendChild(a); a.click(); a.remove(); };
+}
+</script>
+<script src="pt-logo.js"></script>
+</body>
+</html>
