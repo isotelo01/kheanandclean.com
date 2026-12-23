@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1b2a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="robots" content="noindex, nofollow">
+<title>Shift Helper</title>
+<link rel="apple-touch-icon" href="../images/icon-180.png">
+<style>
+/* Shift Helper: Israel's own casino shifts. Clock in, breaks, clock out, tips. It only reminds; the casino's own time clock is separate.
+   Saved on this phone only (localStorage kcShifts): tips never go to the server.
+   { set: { edh: { end, brk }, cordova: {...} }, on: <the shift going now>, list: [ { id, at, in, out, end, brk, br: [[from, to]], tips, note } ] }  times in ms.
+   Alerts: a web page can't wake a phone up once it's closed, so "Phone alerts" makes calendar events with alarms. */
+:root{--navy:#172239;--gold:#E3B64A;--ok:#4ade80;--bad:#f87171}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#000;color:#fff;font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:560px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 18px) 16px 80px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+h1{font-size:28px;margin:0;color:var(--gold);flex:1}
+.back{color:var(--gold);text-decoration:none;font-weight:600}
+h2{font-size:14px;color:var(--gold);margin:26px 0 8px}
+.box{background:var(--navy);border:1px solid rgba(227,182,74,.6);border-radius:14px;padding:16px;margin-top:12px}
+.btn{display:block;width:100%;background:var(--gold);color:#000;border:0;border-radius:999px;padding:16px;font:700 19px system-ui,sans-serif;cursor:pointer;text-align:center;margin-top:10px}
+.btn.ghost{background:none;color:var(--gold);border:1px solid var(--gold);font-size:17px;padding:13px}
+.btn.out{background:var(--bad)}
+.btn.sm{display:inline-block;width:auto;margin:0;padding:6px 14px;font-size:14px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.chip{background:none;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:12px;font:700 17px system-ui,sans-serif;cursor:pointer}
+.chip.on{background:var(--gold);color:#000;border-color:var(--gold)}
+label{display:block;font-size:14px;color:rgba(255,255,255,.75);margin-top:12px}
+input{width:100%;background:#000;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:10px;padding:12px;font:inherit;min-height:50px;margin-top:4px}
+.big{font-size:44px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.mut{color:rgba(255,255,255,.7);font-size:15px}
+.due{border-radius:12px;padding:14px;margin-top:12px;background:#000;font-weight:600}
+.due.now{background:var(--bad);color:#000;font-size:20px;font-weight:800}
+.sh{border-bottom:1px solid rgba(255,255,255,.13);padding:12px 0;display:flex;gap:10px;align-items:center}
+.sh:last-child{border-bottom:0}.sh>div{flex:1;min-width:0}.sh b{display:block}
+.tip{color:var(--ok);font-weight:800;font-size:18px}
+.sum{display:grid;grid-template-columns:1fr 1fr;gap:10px}.sum .big{font-size:28px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><h1>Shift Helper</h1><a class="back" href="./personal.html">&lsaquo; Personal</a></div>
+  <div id="main"></div>
+  <h2>Totals</h2>
+  <div class="box sum" id="sum"></div>
+  <h2>Past shifts</h2>
+  <div class="box" id="past"></div>
+  <button class="btn ghost" id="csv" hidden>Save my shifts as a spreadsheet</button>
+  <p class="mut">Saved on this phone only. This doesn't clock you out at the casino, it just reminds you to.</p>
+</div>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
+import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
+const app = initializeApp({ apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg", authDomain: "khean-estimator-78f3e.firebaseapp.com", projectId: "khean-estimator-78f3e",
+  storageBucket: "khean-estimator-78f3e.firebasestorage.app", messagingSenderId: "581692353222", appId: "1:581692353222:web:21f62f057ac5506bbb45c7" });
+const STAFF = ["6lZy8VTy4gTBeLg4HrEGnTNPixg1", "eoYah1xNcaT7R4lAMOVFFMS7ITN2", "p0cjvQnfHiWXDxRvMuAWm5dyb9e2"];
+onAuthStateChanged(getAuth(app), u => { if (!u) { location.replace("./login.html?next=shift-helper.html"); return; } if (!STAFF.includes(u.uid)) location.replace("./partner.html"); });
+</script>
+<script>
+const $ = id => document.getElementById(id), KEY = "kcShifts", MIN = 6e4, HR = 36e5;
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const PLACE = { edh: "EDH", cordova: "Cordova" };
+let S; try { S = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { S = {}; }
+S.list = S.list || []; S.set = S.set || {}; S.on = S.on || null;
+let saveBad = false; const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); saveBad = false; } catch (e) { saveBad = true; } };
+const p2 = n => String(n).padStart(2, "0"), hm = t => { const d = new Date(t); return p2(d.getHours()) + ":" + p2(d.getMinutes()); };
+const clock = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), day = t => new Date(t).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+const dur = ms => { const m = Math.max(0, Math.round(ms / MIN)); return Math.floor(m / 60) + "h " + p2(m % 60) + "m"; }, usd = n => "$" + (+n || 0).toLocaleString("en-US", { minimumFractionDigits: +n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+/* A typed clock time as the nearest real moment before "now" (started) or after the start (ends). Shifts run past midnight. */
+const before = (v, now) => { const [h, m] = v.split(":").map(Number), d = new Date(now); d.setHours(h, m, 0, 0); if (d > now + 5 * MIN) d.setDate(d.getDate() - 1); return +d; };
+const after = (v, from) => { const [h, m] = v.split(":").map(Number), d = new Date(from); d.setHours(h, m, 0, 0); if (d <= from) d.setDate(d.getDate() + 1); return +d; };
+const onBreak = s => s.br.length && !s.br[s.br.length - 1][1], brk = (s, to) => s.br.reduce((a, [x, y]) => a + ((y || to) - x), 0);
+/* Break due: so many hours after clocking in, or after the last break ended; not in the last hour of the shift. */
+const dueAt = s => { const last = s.br.length ? s.br[s.br.length - 1][1] : s.in, t = last + s.brk * HR; return t < s.end - HR ? t : 0; };
+/* Cordova is 10:45 PM to 7:45 AM. EDH: whatever was used last. */
+let at = (h => h >= 21 || h < 9 ? "cordova" : "edh")(new Date().getHours()), form = "", tipFor = null;
+const setOf = k => ({ end: k === "cordova" ? "07:45" : "", brk: 4.5, ...(S.set[k] || {}) });
+
+function draw() {
+  const now = Date.now(), s = S.on, M = $("main");
+  if (tipFor) { const t = S.list.find(x => x.id === tipFor);
+    if (t) { if (form !== "tip" + tipFor) { form = "tip" + tipFor; M.innerHTML = `<div class="box"><div class="due now">Did you clock out on the casino's clock too?</div>
+      <label>Tips from ${esc(PLACE[t.at])}, ${day(t.in)}<input id="tAmt" inputmode="decimal" placeholder="0" value="${esc(t.tips ?? "")}"></label><label>Note<input id="tNote" maxlength="120" value="${esc(t.note || "")}"></label>
+      <button class="btn" data-a="tipSave">Save tips</button><button class="btn ghost" data-a="tipLater">Later</button></div>`; } return past(); } }
+  if (!s) { if (form !== "in" + at) { form = "in" + at; const o = setOf(at); M.innerHTML = `<div class="box"><div class="two">${Object.entries(PLACE).map(([k, n]) => `<button class="chip${k === at ? " on" : ""}" data-at="${k}">${n}</button>`).join("")}</div>
+      <div class="two"><label>Started at<input type="time" id="fIn" value="${hm(now)}"></label><label>Shift ends at<input type="time" id="fEnd" value="${o.end || hm(now + 8 * HR)}"></label></div>
+      <label>Remind me to take a break after this many hours<input id="fBrk" inputmode="decimal" value="${o.brk}"></label>
+      <button class="btn" data-a="in">Clock in</button></div>`; } return past(); }
+  form = "on"; const b = onBreak(s), due = b ? 0 : dueAt(s), late = now >= s.end;
+  M.innerHTML = `<div class="box"><div class="mut">${b ? "On break since " + clock(s.br[s.br.length - 1][0]) : "Working at " + PLACE[s.at] + " since " + clock(s.in)}</div>
+    <div class="big">${dur(b ? now - s.br[s.br.length - 1][0] : now - s.in)}</div>
+    ${late ? `<div class="due now">Clock out! Your shift ended at ${clock(s.end)}.</div>` : due && now >= due ? `<div class="due now">Take your break.</div>` : ""}
+    <div class="due">${due && now < due ? "Break by " + clock(due) + "<br>" : ""}${late ? "" : "Clock out at " + clock(s.end) + "<br>"}<span class="mut">${s.br.length ? s.br.length + (s.br.length > 1 ? " breaks, " : " break, ") + dur(brk(s, now)) : "No breaks yet"}</span></div>
+    ${b ? '<button class="btn" data-a="back">Back from break</button>' : `<button class="btn${late ? " ghost" : ""}" data-a="brk">Start break</button>`}
+    <button class="btn out" data-a="out">Clock out</button><button class="btn ghost" data-a="cal">Put alerts on my phone</button>
+    <p class="mut" style="margin:8px 0 0">Alerts go in your iPhone calendar, so they go off even with this page closed.</p></div>${saveBad ? '<div class="due now">This phone isn\'t saving. Turn off private browsing.</div>' : ""}`;
+  past();
+}
+function past() {
+  const now = new Date(), wk = new Date(now); wk.setHours(0, 0, 0, 0); wk.setDate(wk.getDate() - (wk.getDay() + 6) % 7); const mo = new Date(now.getFullYear(), now.getMonth(), 1);
+  const tot = f => S.list.filter(x => x.in >= f).reduce((a, x) => [a[0] + (+x.tips || 0), a[1] + x.out - x.in], [0, 0]);
+  $("sum").innerHTML = [["This week", tot(+wk)], ["This month", tot(+mo)]].map(([n, [t, h]]) => `<div><div class="mut">${n}</div><div class="big">${usd(t)}</div><div class="mut">tips, ${dur(h)}</div></div>`).join("");
+  $("past").innerHTML = S.list.slice().sort((a, b) => b.in - a.in).slice(0, 60).map(x => `<div class="sh"><div><b>${day(x.in)}, ${esc(PLACE[x.at])}</b><span class="mut">${clock(x.in)} to ${clock(x.out)}, ${x.br.length ? dur(brk(x, x.out)) + " break" : "no break"}${x.note ? "<br>" + esc(x.note) : ""}</span></div>
+    ${x.tips == null || x.tips === "" ? `<button class="btn sm" data-tip="${x.id}">Add tips</button>` : `<button class="btn sm ghost" data-tip="${x.id}">${usd(x.tips)}</button>`}<button class="btn sm ghost" data-del="${x.id}" aria-label="Delete this shift">&times;</button></div>`).join("") || '<span class="mut">None yet.</span>';
+  $("csv").hidden = !S.list.length;
+}
+/* Files: phone alerts (.ics, opens in the calendar) and the spreadsheet (.csv). */
+function file(name, type, text) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
+const Z = t => new Date(t).toISOString().replace(/[-:]|\.\d{3}/g, "");
+function alerts() {
+  const s = S.on, now = Date.now(), ev = []; let t = onBreak(s) ? now + s.brk * HR : dueAt(s); for (let i = 0; t && i < 4 && t < s.end - HR; i++, t += s.brk * HR) if (t > now) ev.push([t, "Take your break"]);
+  if (s.end > now) ev.push([s.end, "Clock out at " + PLACE[s.at] + ", and log your tips"]); if (!ev.length) { alert("Your shift is already over. Clock out!"); return; }
+  file("shift-alerts.ics", "text/calendar", ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Shift Helper//EN", ...ev.flatMap(([t, n], i) => ["BEGIN:VEVENT", "UID:" + s.id + "-" + i + "-" + t + "@kheanandclean.com", "DTSTAMP:" + Z(now), "DTSTART:" + Z(t), "DTEND:" + Z(t + 5 * MIN), "SUMMARY:" + n.replace(/,/g, "\\,"),
+    ...[0, 5].flatMap(m => ["BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + n.replace(/,/g, "\\,"), "TRIGGER:" + (m ? "PT" + m + "M" : "PT0S"), "END:VALARM"]), "END:VEVENT"]), "END:VCALENDAR"].join("\r\n"));
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return; const now = Date.now(), s = S.on, a = b.dataset.a;
+  if (b.dataset.at) { at = b.dataset.at; form = ""; draw(); return; }
+  if (b.dataset.tip) { tipFor = b.dataset.tip; form = ""; draw(); scrollTo(0, 0); return; }
+  if (b.dataset.del) { const x = S.list.find(x => x.id === b.dataset.del); if (x && confirm("Delete the " + day(x.in) + " shift?")) { S.list = S.list.filter(y => y !== x); save(); draw(); } return; }
+  if (b.id === "csv") { file("my-shifts.csv", "text/csv", ["Date,Casino,In,Out,Hours,Break minutes,Tips,Note", ...S.list.slice().sort((a, b) => a.in - b.in).map(x => [new Date(x.in).toLocaleDateString("en-US"), PLACE[x.at], clock(x.in), clock(x.out), ((x.out - x.in) / HR).toFixed(2), Math.round(brk(x, x.out) / MIN), x.tips ?? "", '"' + String(x.note || "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"'].join(","))].join("\r\n")); return; }
+  if (a === "in") { const st = before($("fIn").value || hm(now), now), en = $("fEnd").value || hm(st + 8 * HR), h = Math.min(12, Math.max(.5, parseFloat($("fBrk").value) || 4.5));
+    S.set[at] = { end: en, brk: h }; S.on = { id: "s" + now.toString(36), at, in: st, end: after(en, st), brk: h, br: [] }; }
+  else if (!s && a !== "tipSave" && a !== "tipLater") return;
+  else if (a === "brk") s.br.push([now, 0]);
+  else if (a === "back") s.br[s.br.length - 1][1] = now;
+  else if (a === "cal") { alerts(); return; }
+  else if (a === "out") { if (!confirm("Clock out now?")) return; if (onBreak(s)) s.br[s.br.length - 1][1] = now; S.list.push({ ...s, out: now, tips: null, note: "" }); tipFor = s.id; S.on = null; form = ""; }
+  else if (a === "tipSave" || a === "tipLater") { const t = S.list.find(x => x.id === tipFor); if (a === "tipSave" && t) { const v = parseFloat($("tAmt").value.replace(/[$,\s]/g, "")); if (!(v >= 0)) { $("tAmt").focus(); return; } t.tips = v; t.note = $("tNote").value.trim(); } tipFor = null; form = ""; }
+  else return;
+  save(); draw();
+});
+/* Page open: it also beeps and buzzes, once per reminder. */
+let ac = null, rang = ""; document.addEventListener("pointerdown", () => { try { ac = ac || new (window.AudioContext || webkitAudioContext)(); ac.resume(); } catch (e) {} });
+setInterval(() => { if (tipFor || !S.on) return; draw(); const s = S.on, d = onBreak(s) ? 0 : dueAt(s), now = Date.now(), k = now >= s.end ? "end" + s.end : d && now >= d ? "brk" + d : ""; if (!k || k === rang) return; rang = k;
+  try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch (e) {} if (ac) [0, .35, .7].forEach(x => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(.3, ac.currentTime + x); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + x + .3); o.connect(g).connect(ac.destination); o.start(ac.currentTime + x); o.stop(ac.currentTime + x + .3); }); }, 10000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !tipFor && S.on) draw(); });
+draw();
+</script>
+</body>
+</html>
