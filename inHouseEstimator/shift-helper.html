@@ -98,6 +98,10 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&a
 const PLACE = { edh: "EDH", cordova: "Cordova" };
 let S; try { S = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { S = {}; }
 S.list = S.list || []; S.set = S.set || {}; S.on = S.on || null; S.del = S.del || []; S.upd = S.upd || 0;
+/* He makes minimum wage (California): $16.90 in 2026, $17.40 from January 1, 2027 (dir.ca.gov). Add the next year's rate here. The pay box
+   starts at this unless he saved a higher rate. Shifts saved at the first guess, $16.75, are corrected. */
+const MIN_WAGE = [["2027-01-01", 17.40], ["2026-01-01", 16.90]], minWage = t => (MIN_WAGE.find(([d]) => t >= +new Date(d + "T00:00")) || MIN_WAGE[MIN_WAGE.length - 1])[1];
+[S.on, ...S.list].forEach(x => { if (x && x.wage === 16.75) x.wage = minWage(x.in); }); if (S.draft && S.draft.fPay === "16.75") S.draft.fPay = "16.90";
 let saveBad = false; const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); saveBad = false; } catch (e) { saveBad = true; } };
 const p2 = n => String(n).padStart(2, "0"), hm = t => { const d = new Date(t); return p2(d.getHours()) + ":" + p2(d.getMinutes()); };
 const clock = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), day = t => new Date(t).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
@@ -122,7 +126,7 @@ const took = s => { const n = k => s.br.filter(x => kindOf(x) === k).length, b =
 const onBreak = s => s.br.length && !s.br[s.br.length - 1][1], brk = (s, to) => s.br.reduce((a, [x, y]) => a + ((y || to) - x), 0);
 /* Pay so far, before taxes. California rules: lunch is off the clock, 10-minute breaks are paid; time and a half
    past 8 hours in a day, double past 12. */
-const wageOf = s => +(s.wage ?? setOf(s.at).wage) || 0;
+const wageOf = s => +(s.wage ?? Math.max(+(S.set[s.at] || {}).wage || 0, minWage(s.in))) || 0;
 const pay = (s, to) => { const off = s.br.reduce((a, x) => a + (kindOf(x) === "l" ? (x[1] || to) - x[0] : 0), 0), h = Math.max(0, to - s.in - off) / HR; return wageOf(s) * (Math.min(h, 8) + Math.max(0, Math.min(h, 12) - 8) * 1.5 + Math.max(0, h - 12) * 2); };
 const run = ms => { const t = Math.max(0, Math.floor(ms / 1000)); return Math.floor(t / 3600) + ":" + p2(Math.floor(t / 60) % 60) + ":" + p2(t % 60); }, cents = n => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /* My schedule. An EDH shift from the Calendar page is 8 hours; Cordova is 10:45 PM to 7:45 AM. The same shift from both places shows once. */
@@ -160,7 +164,7 @@ const next = s => { const now = Date.now(), L = s.br, o = onBreak(s) ? L[L.lengt
     if (t >= s.end - HR) break; out.push({ t, k: "b" }); last = Math.max(t, now) + 10 * MIN; } return out; };
 /* Cordova is 10:45 PM to 7:45 AM. EDH: whatever was used last. */
 let at = (h => h >= 21 || h < 9 ? "cordova" : "edh")(new Date().getHours()), form = "", tipFor = null;
-const setOf = k => ({ end: k === "cordova" ? "07:45" : "", brk: 4.5, wage: 16.75, ...(S.set[k] || {}) });
+const setOf = k => ({ end: k === "cordova" ? "07:45" : "", brk: 4.5, ...(S.set[k] || {}), wage: Math.max(+(S.set[k] || {}).wage || 0, minWage(Date.now())) });
 /* Opened partway through the usual Cordova shift (10:45 PM to 7:45 AM): start from 10:45, not from now. */
 const startOf = (k, now) => { const p = planNow(k); if (p) return p.s < now ? p.s : now; if (k !== "cordova") return now; const t = before("22:45", now); return now - t < 9 * HR ? t : now; };
 
