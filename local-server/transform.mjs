@@ -7,7 +7,7 @@ promotions pt-settings security sensor-test servers shifts sim-players staff-log
 tournament-clock tournament-dealer tournament-hub tournament-live tournament-report tournament-signups tournaments wait-history waitlist waitlist-display`.split(/\s+/);
 
 /* Files next to the inHouseEstimator folder that the pages also use. */
-export const TOP = ["cam-keep.js"];
+export const TOP = ["cam-keep.js", "kids/molly-figures3d.js", "kids/kawaii-figures3d.js", "kids/zay-zay3d.js"];   // (the kids' figures: Molly's friends at the tables in the 3D view)
 
 export function transform(name, s) {
   if (name === "sim-bg.js") return "/* Not needed here: the server runs the test casinos itself. */\n";

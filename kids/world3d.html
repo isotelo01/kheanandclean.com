@@ -37,6 +37,8 @@ const PLACES = {
   forest: [-34, -48],   // up in the mountains: pines, waterfall, lake
   park:   [44, -18],    // Theme Park: Ferris wheel, coaster, carousel
   castle: [30, 40],     // the castle on a little hill
+  beach:  [-62, 4],     // sand and sea out west
+  school: [-4, 56],     // the schoolhouse, south of the shop
   dress:  [30, 40], shop: [6, 30], cave: [-30, -60]
 };
 
@@ -47,7 +49,8 @@ function hgt(x, z) {
   h += north * north * 26 * (0.75 + .25 * Math.sin(x * .12) * Math.cos(z * .1)) + north * Math.abs(Math.sin(x * .07)) * 14;
   const hill = Math.exp(-((x - 30) ** 2 + (z - 40) ** 2) / 260); h += hill * 7;    // castle hill
   const lake = Math.exp(-((x - 4) ** 2 + (z + 30) ** 2) / 160); h -= lake * 6;    // lake between meadow and mountains
-  [[0, 0], [-28, 22], [44, -18]].forEach(([px, pz]) => { const k = Math.exp(-((x - px) ** 2 + (z - pz) ** 2) / 220); h = h * (1 - k) + .3 * k; });  // flat spots for places
+  h -= Math.exp(-((x + 84) ** 2 + (z - 2) ** 2) / 260) * 7;                        // the sea
+  [[0, 0], [-28, 22], [44, -18], [-62, 4], [-4, 56]].forEach(([px, pz]) => { const k = Math.exp(-((x - px) ** 2 + (z - pz) ** 2) / 220); h = h * (1 - k) + .3 * k; });  // flat spots for places
   return h;
 }
 const SIZE = 240, SEG = 160;
@@ -56,7 +59,7 @@ const pos = geo.attributes.position, cols = [];
 const cGrass = new THREE.Color('#8ee08e'), cGrass2 = new THREE.Color('#6cc96c'), cRock = new THREE.Color('#a9a4c8'), cSnow = new THREE.Color('#ffffff'), cSand = new THREE.Color('#f2e2b0');
 for (let i = 0; i < pos.count; i++) {
   const x = pos.getX(i), z = pos.getZ(i), h = hgt(x, z); pos.setY(i, h);
-  const c = h > 22 ? cSnow : h > 11 ? cRock.clone().lerp(cSnow, (h - 11) / 22) : h < -2 ? cSand : cGrass.clone().lerp(cGrass2, (Math.sin(x * .3) * Math.cos(z * .3) + 1) / 2);
+  const c = Math.hypot(x + 80, z - 2) < 27 && h < 8 ? cSand : h > 22 ? cSnow : h > 11 ? cRock.clone().lerp(cSnow, (h - 11) / 22) : h < -2 ? cSand : cGrass.clone().lerp(cGrass2, (Math.sin(x * .3) * Math.cos(z * .3) + 1) / 2);
   cols.push(c.r, c.g, c.b);
 }
 geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3)); geo.computeVertexNormals();
@@ -71,7 +74,9 @@ const ROADS = {
   forest: [[0, 0], [-8, -10], [-20, -22], [-26, -36], [-34, -48]],
   park:   [[0, 0], [14, -6], [30, -12], [44, -18]],
   castle: [[0, 0], [10, 14], [22, 30], [30, 40]],
-  shop:   [[0, 0], [3, 16], [6, 30]]
+  shop:   [[0, 0], [3, 16], [6, 30]],
+  beach:  [[0, 0], [-16, 1], [-34, -3], [-50, 1], [-62, 4]],
+  school: [[0, 0], [-7, 16], [-10, 36], [-4, 56]]
 };
 const roadMat = mat('#e8c48a', { roughness: 1 });
 Object.values(ROADS).forEach(pts => {
@@ -157,8 +162,29 @@ const PARK_OBJS = scene.children.slice(parkFrom);   // hidden while you stand in
 /* the little shop cottage */
 (() => { const [x, z] = PLACES.shop, g = new THREE.Group(); const b = new THREE.Mesh(new THREE.BoxGeometry(4, 3, 3.4), mat('#fff6d6')); b.position.y = 1.5; g.add(b);
   const r = new THREE.Mesh(new THREE.ConeGeometry(3.4, 2, 4), mat('#2fbf71', { flat: true })); r.position.y = 4; r.rotation.y = Math.PI / 4; g.add(r); g.rotation.y = 2.6; put(g, x + 3, z); })();
+/* the beach: sea, umbrellas and palms */
+(() => {
+  const [x, z] = PLACES.beach;
+  const sea = new THREE.Mesh(new THREE.CircleGeometry(17, 48), mat('#4fc3e8', { roughness: .15, metalness: .2, transparent: true, opacity: .92 })); sea.rotation.x = -Math.PI / 2; sea.position.set(x - 22, -1.2, z - 2); scene.add(sea);
+  [[-2, -7, '#ff6fb1'], [-3, 8, '#ffd34d'], [2, 1, '#b77dff']].forEach(([a, b, c]) => { const g = new THREE.Group(), p = new THREE.Mesh(new THREE.CylinderGeometry(.1, .1, 3.4, 8), mat('#ffffff')); p.position.y = 1.7; g.add(p);
+    const top = new THREE.Mesh(new THREE.ConeGeometry(2, 1, 12), mat(c, { flat: true })); top.position.y = 3.5; g.add(top); put(g, x + a, z + b); });
+  [[4, -10], [5, 11], [-6, 17], [-7, -16]].forEach(([a, b]) => { const g = new THREE.Group(), t = new THREE.Mesh(new THREE.CylinderGeometry(.22, .35, 6, 7), mat('#b07a45')); t.position.y = 3; g.add(t);
+    for (let i = 0; i < 6; i++) { const h = new THREE.Group(), l = new THREE.Mesh(new THREE.ConeGeometry(.55, 3.2, 5), mat('#4fc06a', { flat: true })); l.scale.z = .3; l.rotation.z = -1.9; l.position.set(1.4, -.4, 0); h.add(l); h.rotation.y = i / 6 * Math.PI * 2; h.position.y = 6; g.add(h); } put(g, x + a, z + b); });
+})();
+/* the schoolhouse with its bell tower */
+(() => {
+  const [x, z] = PLACES.school, g = new THREE.Group(), wall = mat('#ff9a7a'), roof = mat('#a24bd1', { flat: true });
+  const box = (w, h, d, m, a, b, c) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(a, b, c); g.add(o); return o; };
+  box(11, 4.4, 5, wall, 0, 2.2, 0); box(3.4, 7, 5.6, mat('#ffb59a'), 0, 3.5, 0);
+  box(11.6, .7, 5.8, roof, 0, 4.7, 0);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(3.4, 2.6, 4), roof); cap.position.y = 8.3; cap.rotation.y = Math.PI / 4; g.add(cap);
+  const bell = new THREE.Mesh(new THREE.SphereGeometry(.6, 14, 10), mat('#ffd34d', { metalness: .4, roughness: .3 })); bell.position.set(0, 5.8, 2.9); g.add(bell);
+  box(1.8, 2.8, .2, mat('#7b2cbf'), 0, 1.4, 2.85);
+  [-4.3, -2.6, 2.6, 4.3].forEach(a => box(1.1, 1.5, .15, mat('#bfe9ff'), a, 2.4, 2.55));
+  g.rotation.y = Math.PI; put(g, x, z);
+})();
 /* trees and bushes sprinkled around the meadow */
-for (let i = 0; i < 70; i++) { const px = (Math.random() - .5) * 200, pz = (Math.random() - .5) * 120 + 20; const near = Object.values(PLACES).some(([a, b]) => Math.hypot(px - a, pz - b) < 12) || Math.hypot(px, pz) < 8 || Math.hypot(px - 44, pz + 8) < 20 || Math.hypot(px - 4, pz + 30) < 17;
+for (let i = 0; i < 70; i++) { const px = (Math.random() - .5) * 200, pz = (Math.random() - .5) * 120 + 20; const near = Object.values(PLACES).some(([a, b]) => Math.hypot(px - a, pz - b) < 12) || Math.hypot(px, pz) < 8 || Math.hypot(px - 44, pz + 8) < 20 || Math.hypot(px - 4, pz + 30) < 17 || Math.hypot(px + 80, pz - 2) < 27;
   if (!near && hgt(px, pz) < 10) put(Math.random() < .5 ? bush() : (Math.random() < .5 ? pine(.9) : blossom(.9)), px, pz); }
 /* fluffy clouds */
 const clouds = [];

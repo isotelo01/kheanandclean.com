@@ -9,6 +9,22 @@
   };
 
   const SHOE = { pink: '#ff6fb1', purple: '#a24bd1', blue: '#3fa0e0', gold: '#ffc21a', red: '#e8344e' };
+  // the rainbow crown: top = the zigzag from left to right (starts and ends on the band), base = the bottom edge
+  const RAINBOW = ['#ff5a6e', '#ff9d3b', '#ffe14d', '#5fd068', '#4fb3ff', '#b77dff'];
+  function rainbowCrown(top, base, sw) {
+    const x0 = top[0][0], x1 = top[top.length - 1][0], w = (x1 - x0) / RAINBOW.length;
+    const yAt = x => { for (let i = 1; i < top.length; i++) if (x <= top[i][0]) { const [ax, ay] = top[i - 1], [bx, by] = top[i]; return ay + (by - ay) * (x - ax) / (bx - ax); } return base; };
+    return RAINBOW.map((c, i) => {
+      const a = x0 + w * i, b = i === RAINBOW.length - 1 ? x1 : a + w;
+      const mid = top.filter(p => p[0] > a && p[0] < b);
+      return '<path d="M' + a + ' ' + base + ' L' + [[a, yAt(a)], ...mid, [b, yAt(b)]].map(p => p.join(' ')).join(' L') + ' L' + b + ' ' + base + ' Z" fill="' + c + '" stroke="' + c + '" stroke-width=".4"/>';
+    }).join('') + '<path d="M' + top.map(p => p.join(' ')).join(' L') + ' Z" fill="none" stroke="#e0a800" stroke-width="' + sw + '" stroke-linejoin="round"/>';
+  }
+  function heartNeck(cx, cy, rx, ry, r) {      // rainbow beads with a pink heart in the middle
+    let s = '';
+    for (let i = 0; i <= 10; i++) { const a = Math.PI * (0.1 + 0.8 * i / 10); s += '<circle cx="' + (cx - Math.cos(a) * rx).toFixed(1) + '" cy="' + (cy + Math.sin(a) * ry).toFixed(1) + '" r="' + r * .8 + '" fill="' + RAINBOW[i % 6] + '" stroke="#fff" stroke-width="' + r * .15 + '"/>'; }
+    return s + '<path transform="translate(' + cx + ' ' + (cy + ry + r * .6) + ') scale(' + r / 3.8 + ')" d="M0 11 l-8 -8 a5.4 5.4 0 0 1 8 -6 a5.4 5.4 0 0 1 8 6 z" fill="#ff4f9a" stroke="#fff" stroke-width="1.6"/>';
+  }
   function shoe(x, y, rx, ry, c) {
     return '<g><ellipse cx="' + x + '" cy="' + y + '" rx="' + rx + '" ry="' + ry + '" fill="' + c + '" stroke="#fff" stroke-width="1.5"/>' +
       '<ellipse cx="' + (x - rx * .3) + '" cy="' + (y - ry * .35) + '" rx="' + rx * .3 + '" ry="' + ry * .25 + '" fill="#fff" opacity=".55"/>' +
@@ -63,13 +79,14 @@
       for (let i = 0; i <= 8; i++) { const a = Math.PI * (0.15 + 0.7 * i / 8); s += '<circle cx="' + (100 - Math.cos(a) * 30).toFixed(1) + '" cy="' + (176 + Math.sin(a) * 12).toFixed(1) + '" r="3.6"/>'; }
       s += '</g><path d="M100 190 l-6 -6 a4 4 0 0 1 6 -4 a4 4 0 0 1 6 4 z" fill="#ff4f9a"/>';
     }
+    if (o.heartneck) s += heartNeck(100, 176, 32, 14, 3.8);
     // wand
     if (o.wand) s += '<line x1="160" y1="208" x2="186" y2="150" stroke="#b77dff" stroke-width="6" stroke-linecap="round"/>' +
       '<path d="M188 120 l6 13 14 2 -10 10 3 14 -13 -7 -13 7 3 -14 -10 -10 14 -2z" fill="#ffe27a" stroke="#f5b400" stroke-width="2"/>' +
       '<circle cx="176" cy="116" r="3" fill="#fff"/><circle cx="200" cy="168" r="2.5" fill="#ffb3d9"/>';
     // crown
-    if (o.crown) s += '<path d="M70 86 L74 52 L88 70 L100 44 L112 70 L126 52 L130 86 Z" fill="#ffd23f" stroke="#e0a800" stroke-width="2.5" stroke-linejoin="round"/>' +
-      '<circle cx="100" cy="72" r="6" fill="#ff4f9a"/><circle cx="82" cy="78" r="4" fill="#6fc3ff"/><circle cx="118" cy="78" r="4" fill="#b77dff"/>' +
+    if (o.crown) s += rainbowCrown([[70, 86], [74, 52], [88, 70], [100, 44], [112, 70], [126, 52], [130, 86]], 86, 2.5) +
+      '<circle cx="100" cy="74" r="5.5" fill="#fff" stroke="#ff8fc8" stroke-width="2"/><circle cx="82" cy="78" r="3.5" fill="#fff"/><circle cx="118" cy="78" r="3.5" fill="#fff"/>' +
       '<circle cx="74" cy="52" r="3.5" fill="#fff6c2"/><circle cx="100" cy="44" r="3.5" fill="#fff6c2"/><circle cx="126" cy="52" r="3.5" fill="#fff6c2"/>';
     // bow
     if (o.bow) s += '<g transform="translate(140 30) rotate(15)"><path d="M0 0 L-20 -12 L-20 12 Z M0 0 L20 -12 L20 12 Z" fill="#ff6fb1" stroke="#e0458f" stroke-width="2" stroke-linejoin="round"/><circle r="6" fill="#ffd23f"/></g>';
@@ -102,6 +119,7 @@
       '<path d="M40 91 l-4 6 M40 91 l0 7 M40 91 l4 6 M60 91 l-4 6 M60 91 l0 7 M60 91 l4 6" stroke="#ff9a2e" stroke-width="3" stroke-linecap="round"/>';
     if (o.shoes && SHOE[o.shoes]) s += shoe(40, 96, 9, 5.5, SHOE[o.shoes]) + shoe(60, 96, 9, 5.5, SHOE[o.shoes]);
     if (o.earrings) s += '<g transform="translate(12 56) scale(0.55)"><circle r="3.2" fill="#ffd23f"/><path d="M0 3v5" stroke="#ffd23f" stroke-width="1.6"/><path d="M0 20l-6.5-6.5a4.2 4.2 0 0 1 6.5-5.3 4.2 4.2 0 0 1 6.5 5.3z" fill="#ff4f9a" stroke="#ffd23f" stroke-width="1.2"/><circle cx="-2" cy="11.5" r="1.2" fill="#fff"/></g>' + '<g transform="translate(88 56) scale(0.55)"><circle r="3.2" fill="#ffd23f"/><path d="M0 3v5" stroke="#ffd23f" stroke-width="1.6"/><path d="M0 20l-6.5-6.5a4.2 4.2 0 0 1 6.5-5.3 4.2 4.2 0 0 1 6.5 5.3z" fill="#ff4f9a" stroke="#ffd23f" stroke-width="1.2"/><circle cx="-2" cy="11.5" r="1.2" fill="#fff"/></g>';
+    if (o.heartneck) s += heartNeck(50, 68, 17, 7, 2.5);
     if (o.necklace) {
       s += '<g fill="#fffaf0" stroke="#e5d7b8" stroke-width=".8">';
       for (let i = 0; i <= 6; i++) { const a = Math.PI * (0.2 + 0.6 * i / 6); s += '<circle cx="' + (50 - Math.cos(a) * 16).toFixed(1) + '" cy="' + (68 + Math.sin(a) * 6).toFixed(1) + '" r="2.4"/>'; }
@@ -109,7 +127,7 @@
     }
     if (o.wand) s += '<line x1="88" y1="70" x2="102" y2="40" stroke="#b77dff" stroke-width="4" stroke-linecap="round"/><path d="M103 26 l3.5 7.5 8 1 -6 5.6 1.7 8 -7.2 -4 -7.2 4 1.7 -8 -6 -5.6 8 -1z" fill="#ffe27a" stroke="#f5b400" stroke-width="1.5"/>';
     if (o.flower) s += '<g transform="translate(66 22)"><g fill="#ff8fc8"><circle cx="0" cy="-6" r="5"/><circle cx="6" cy="0" r="5"/><circle cx="0" cy="6" r="5"/><circle cx="-6" cy="0" r="5"/></g><circle r="4" fill="#ffe27a"/></g>';
-    if (o.crown) s += '<path d="M33 26 L35 6 L43 16 L50 0 L57 16 L65 6 L67 26 Z" fill="#ffd23f" stroke="#e0a800" stroke-width="2" stroke-linejoin="round"/><circle cx="50" cy="18" r="3.5" fill="#ff4f9a"/><circle cx="40" cy="21" r="2.4" fill="#6fc3ff"/><circle cx="60" cy="21" r="2.4" fill="#b77dff"/>';
+    if (o.crown) s += rainbowCrown([[33, 26], [35, 6], [43, 16], [50, 0], [57, 16], [65, 6], [67, 26]], 26, 2) + '<circle cx="50" cy="19" r="3.2" fill="#fff" stroke="#ff8fc8" stroke-width="1.4"/><circle cx="40" cy="21" r="2" fill="#fff"/><circle cx="60" cy="21" r="2" fill="#fff"/>';
     if (o.bow) s += '<g transform="translate(30 24) rotate(-15)"><path d="M0 0 L-11 -7 L-11 7 Z M0 0 L11 -7 L11 7 Z" fill="#ff6fb1" stroke="#e0458f" stroke-width="1.5" stroke-linejoin="round"/><circle r="3.5" fill="#ffd23f"/></g>';
     if (o.glitter) s += '<g fill="#ffe27a"><path d="M2 40 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z"/><path d="M96 80 l2 4.5 4.5 2 -4.5 2 -2 4.5 -2 -4.5 -4.5 -2 4.5 -2z"/><path d="M8 88 l1.6 4 4 1.6 -4 1.6 -1.6 4 -1.6 -4 -4 -1.6 4 -1.6z"/></g>';
     return s + '</svg>';
@@ -296,5 +314,5 @@
     }));
   }
   const HOUSE = { ROOMS3D, K2T, FACE, inner, spot, to3, to2, upgradeRooms };
-  window.MollyArt = { molly, pippi, PIECES, DRESS, SHOE, CAT, HOUSE };
+  window.MollyArt = { rainbowCrown, molly, pippi, PIECES, DRESS, SHOE, CAT, HOUSE };
 })();

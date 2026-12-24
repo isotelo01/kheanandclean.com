@@ -1,6 +1,6 @@
 // 3D figures for the playable characters (Peaches, Biscuit, Bamboo, Puddles, Cloudy) — big heads, tiny bodies.
 import * as THREE from "three";
-import { zayZayFigure } from "./zay-zay3d.js?v=1";
+import { zayZayFigure } from "./zay-zay3d.js?v=2";
 
 const mat = (c, x = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .55, ...x });
 function ball(g, r, c, pos, sc = [1, 1, 1], rot) {

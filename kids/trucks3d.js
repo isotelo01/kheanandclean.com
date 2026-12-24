@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { makeKawaii, KAWAII_IDS } from "./kawaii-figures3d.js";
 import { makeFigure } from "./molly-figures3d.js";
-import { makeZayZay } from "./zay-zay3d.js?v=1";
+import { makeZayZay } from "./zay-zay3d.js?v=2";
 
 // Same four trucks as the 2D game.
 export const TRUCKS = [

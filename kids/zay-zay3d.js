@@ -79,6 +79,11 @@ export function makeZayZay(opts = {}) {
     lipUpper: std(0xbf715a, { roughness: 0.5 }),
     lipLower: std(0xcd8068, { roughness: 0.45 }),
     nostril: std(0x9a5c3a, { roughness: 0.6 }),
+    clog: std(0x35c46a, { roughness: 0.7 }),
+    clogSole: std(0xd8ffe4, { roughness: 0.8 }),
+    clogHole: std(0x1a6e3a),
+    dinoBody: std(0xf4561d, { roughness: 0.5 }),
+    dinoSpike: std(0x22b5a8),
   };
 
   function add(parent, geo, material, cast = true) {
@@ -280,17 +285,27 @@ export function makeZayZay(opts = {}) {
     foot.position.set(0, -0.7, 0);
     foot.rotation.y = s * 0.24;
     hip.add(foot);
-    const sole = new THREE.SphereGeometry(1, seg(24), seg(16));
-    sole.scale(0.118, 0.08, 0.205); sole.translate(0, 0, 0.075);
-    add(foot, sole, M.skin);
-    const toeR = [0.049, 0.04, 0.036, 0.033, 0.03];
-    for (let i = 0; i < 5; i++) {
-      const x = -s * (0.074 - i * 0.039);
-      const z = 0.075 + 0.19 * Math.sqrt(Math.max(1 - (x / 0.126) ** 2, 0));
-      const toe = new THREE.SphereGeometry(toeR[i], seg(14), seg(10));
-      toe.translate(x, -0.028 + (toeR[i] - 0.049) * 0.6, z);
-      add(foot, toe, M.skin);
-    }
+    // green foam clogs: a round shell, a pale sole, air holes, a heel strap, and a little dinosaur on top
+    const shell = new THREE.SphereGeometry(1, seg(28), seg(18));
+    shell.scale(0.142, 0.115, 0.225); shell.translate(0, 0.0, 0.08);
+    add(foot, shell, M.clog);
+    const sole = new THREE.CylinderGeometry(1, 0.96, 0.045, seg(30));
+    sole.scale(0.15, 1, 0.235); sole.translate(0, -0.062, 0.08);
+    add(foot, sole, M.clogSole);
+    const strap = new THREE.TorusGeometry(0.108, 0.02, seg(8), seg(24), Math.PI);
+    strap.rotateX(-Math.PI / 2 - 0.25); strap.translate(0, 0.045, 0.0);
+    add(foot, strap, M.clog);
+    const onTop = (x, z) => 0.115 * Math.sqrt(Math.max(1 - (x / 0.142) ** 2 - ((z - 0.08) / 0.225) ** 2, 0));
+    [[-0.092, 0.13], [0.092, 0.13], [-0.075, 0.2], [0.075, 0.2], [0, 0.265]].forEach(([x, z]) => {
+      const hole = new THREE.SphereGeometry(0.013, seg(10), seg(8)); hole.translate(x, onTop(x, z), z);
+      add(foot, hole, M.clogHole, false);
+    });
+    const dy = onTop(0, 0.18) + 0.018, part = (r, x, y, z, sx, sy, sz, m) => { const g = new THREE.SphereGeometry(r, seg(16), seg(12)); g.scale(sx, sy, sz); g.translate(x, y, z); add(foot, g, m); };
+    part(0.038, 0.006, dy, 0.17, 1.25, 0.9, 0.9, M.dinoBody);            // body
+    part(0.027, -0.04, dy + 0.024, 0.185, 1.15, 0.95, 1, M.dinoBody);     // head
+    part(0.022, 0.056, dy - 0.004, 0.165, 1.7, 0.6, 0.7, M.dinoBody);     // tail
+    part(0.0065, -0.05, dy + 0.034, 0.208, 1, 1, 1, M.pupil);             // eye
+    for (let i = 0; i < 3; i++) { const sp = new THREE.ConeGeometry(0.013, 0.03, 4); sp.translate(-0.012 + i * 0.024, dy + 0.042 - i * 0.007, 0.168); add(foot, sp, M.dinoSpike); }
     return { hip, s };
   }
   const legs = [buildLeg(-1), buildLeg(1)];

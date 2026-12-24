@@ -112,8 +112,26 @@ export async function start3d(o) {
     rows.forEach((n, i) => { if (!n) return; const l = .3 * n / 20, x = (i - 2) * .118, m = mesh(new THREE.CylinderGeometry(.054, .054, l, 22), [rowM(c), chipM[CHIP.indexOf(c)] || rowM(c), chipM[CHIP.indexOf(c)] || rowM(c)], x, y + .066, -.15 + l / 2, par); m.rotation.x = Math.PI / 2; if (n < 20) { m.material = [std("#fff", { map: rowM(c).map.clone(), roughness: .42 }), m.material[1], m.material[2]]; m.material[0].map.repeat.y = n / 20; m.material[0].map.needsUpdate = true; } });
     q(W, .012, L, 0, .008, 0); for (const s of [-1, 1]) { q(W, .085, .012, 0, .045, s * L / 2); q(W, .008, .016, 0, .09, s * L / 2, lip); q(.012, .085, L, s * W / 2, .045, 0); q(.016, .008, L, s * W / 2, .09, 0, lip); } for (let i = -1.5; i < 2; i++) q(.007, .04, L, i * .118, .026, 0);
   }
+  /* Molly's friends from the kids' games (Settings > "Molly's friends at the tables"): some of the seated players are drawn as one
+     of them. Which players, and who they turn into, is random and changes every 20 minutes. Only the picture: the name card stays the player's. */
+  const CAST = ["molly", "pippi", "zayzay", "kitty", "puppy", "panda", "duck", "lamb", "alicorn", "lavender", "star", "sparkle", "shootingstar", "sparklestar", "puffy", "buttons", "rosie", "chompers"];
+  let kit = null, kitTry = false, cast = {}, back = {};
+  const toonOn = () => !!(o.toons && o.toons() && kit), slot = () => Math.floor(Date.now() / 1200000);
+  function loadKit() {   // the characters' 3D figures, fetched the first time they're wanted
+    if (kit || kitTry || !o.toons || !o.toons()) return; kitTry = true;
+    Promise.all([import("../kids/molly-figures3d.js?v=2"), import("../kids/kawaii-figures3d.js?v=13")]).then(([a, b]) => { kit = { a, b }; key = roomKey = ""; roomAt = 0; if (!o.gone()) update(); }).catch(() => { kitTry = false; });
+  }
+  function castFor(ids, max, no = []) {   // player id -> character, nobody twice
+    const out = {}; if (!toonOn() || !ids.length || max < 1) return out; const t = slot(), who = [...new Set(ids)].sort((x, y) => hash(x + "/" + t) - hash(y + "/" + t)).slice(0, max), all = CAST.filter(c => !no.includes(c)).sort((x, y) => hash(x + "*" + t) - hash(y + "*" + t));
+    who.forEach((w, i) => { if (all[i]) out[w] = all[i]; }); return out;
+  }
+  function toon(par, id, h) {
+    const k = kit, f = id === "molly" ? k.a.makeFigure("molly", { dress: "pink", crown: true, bow: true }) : id === "pippi" ? k.a.makeFigure("pippi", { bow: true }) : k.b.makeKawaii(id), g = new THREE.Group(), body = f.group;
+    const box = new THREE.Box3().setFromObject(body), tall = Math.max(.1, box.max.y - box.min.y), wide = Math.max(.1, box.max.x - box.min.x), s = Math.min((id === "pippi" ? .7 : .9) / tall, .72 / wide), lean = new THREE.Group(); body.scale.multiplyScalar(s); body.position.y = -box.min.y * s; lean.position.set(0, id === "pippi" ? .08 : -.06, .02); lean.rotation.x = -.3; lean.add(body);   // up on a booster and leaning back a little, so their faces show over the rail
+    body.traverse(q => { if (q.isMesh) q.castShadow = q.receiveShadow = true; }); g.add(lean); par.add(g); chars.push({ g, head: body, p: h % 100 / 10, tick: body.userData.tick });
+  }
   function person(par, s) {
-    const h = hash(s.who || s.name || s.n), g = new THREE.Group(); par.add(g);
+    const h = hash(s.who || s.name || s.n), pal = cast[s.who] || back[s.who]; if (pal && kit && s.st !== "tpp") { toon(par, pal, h); return; } const g = new THREE.Group(); par.add(g);
     const shirt = std(s.st === "guest" ? "#7e3fbf" : s.st === "tpp" ? "#0f9488" : SHIRT[h % SHIRT.length], { roughness: .85 }), skin = std(SKIN[(h >>> 3) % 5], { roughness: .6 }), hair = std(HAIR[(h >>> 6) % 5], { roughness: .9 });
     const b = mesh(new THREE.CapsuleGeometry(.19, .3, 6, 16), shirt, 0, -.02, 0, g); b.scale.z = .78;
     mesh(new THREE.CylinderGeometry(.06, .07, .12, 12), skin, 0, .36, 0, g); const head = new THREE.Group(); head.position.y = .52; g.add(head);
@@ -180,6 +198,7 @@ export async function start3d(o) {
      walls. Melted into a single mesh so it costs the tablet less than one real table; only the name signs are separate. */
   const room = new THREE.Group(); world.add(room); let roomKey = "", roomAt = 0;
   function buildRoom(d) {
+    back = castFor(d.tables.flatMap(t => t.seats.filter(w => w && !String(w).startsWith("tpp"))), 5, Object.values(cast).concat("zayzay"));   // a few at the other tables too
     wipe(room); const all = new THREE.Group(), keep = chars, cush = std("#6b1524"), wallM = std("#d8687e"), trim = std("#d4a843");
     d.tables.forEach(t => {
       const oval = t.shape === "oval", g = new THREE.Group(); g.position.set(t.x, 0, t.z); g.rotation.y = t.turn; all.add(g);
@@ -212,6 +231,7 @@ export async function start3d(o) {
 
   function build(d) {
     wipe(live); picks = []; tags = []; chars = [];
+    { const L = d.seats.filter(s => s.st === "in" || s.st === "guest").map(s => s.who); cast = castFor(L, Math.max(1, Math.round(L.length * .45))); }
     const { P, R } = outline(d), sh = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x, -z))), ft = feltTexture(d);
     const top = new THREE.ShapeGeometry(sh, 1), pos = top.attributes.position, uv = top.attributes.uv; for (let i = 0; i < pos.count; i++) uv.setXY(i, .5 + pos.getX(i) / ft.userData.W, .5 + pos.getY(i) / ft.userData.H);
     mesh(top, std("#ffffff", { map: ft, roughness: .95, envMapIntensity: .25 })).rotation.x = -Math.PI / 2;
@@ -243,12 +263,12 @@ export async function start3d(o) {
       const at = (o1, s1) => [s.x + out.x * o1 + side.x * s1, s.z + out.z * o1 + side.z * s1];
       if (s.st !== "tpp") { const n = 2 + h % 3; for (let i = 0; i < n; i++) stack(...at(.05 + (i % 2) * .03, .19 + i * .125), 3 + (h >>> (i * 3)) % 9, (h >>> i) % 5); }
       if (s.st !== "break" && s.st !== "tpp") { card(...at(-.23, -.06), yaw + .1); card(...at(-.23, .06), yaw - .08, .019); }
-      const t = tag(s); const nr = out.z > .5; t.position.set(s.rx + out.x * (nr ? .5 : .4), nr ? .12 : s.st === "break" ? .34 : .68, s.rz + out.z * (nr ? .9 : .4)); t.userData.seat = s.n; live.add(t); tags.push(t); picks.push(t);
+      const t = tag(s); const nr = out.z > .5; t.position.set(s.rx + out.x * (nr ? .5 : .4), nr ? .12 : s.st === "break" ? .34 : cast[s.who] && kit ? 1.02 : .68, s.rz + out.z * (nr ? .9 : .4)); t.userData.seat = s.n; live.add(t); tags.push(t); picks.push(t);
     });
     ren.shadowMap.needsUpdate = true;
   }
-  const update = () => { const d = o.data(), k = JSON.stringify(d); if (k !== key) { key = k; build(d); }
-    const rm = o.room && o.room(), rk = JSON.stringify(rm || ""), now = performance.now(); if (rm && rk !== roomKey && (!roomAt || now - roomAt > 20000)) { roomKey = rk; roomAt = now; buildRoom(rm); } };   // the room redraws at most every 20 seconds
+  const update = () => { loadKit(); const d = o.data(), k = JSON.stringify(d) + (toonOn() ? "|" + slot() : ""); if (k !== key) { key = k; build(d); }
+    const rm = o.room && o.room(), rk = JSON.stringify(rm || "") + (toonOn() ? "|" + slot() : ""), now = performance.now(); if (rm && rk !== roomKey && (!roomAt || now - roomAt > 20000)) { roomKey = rk; roomAt = now; buildRoom(rm); } };   // the room redraws at most every 20 seconds
 
   /* ---- the window ---- */
   /* Where you look from: just behind the dealer, about eye high, far enough back that every seat fits without looking around.
@@ -301,12 +321,12 @@ export async function start3d(o) {
     look(now); if (!face && !touching) aim.set(Math.sin(t * .4) * .22, .38 + Math.sin(t * .37) * .03, BACK);
     eye.lerp(aim, 1 - Math.pow(face ? .0005 : .04, dt));
     const u = Math.min(1, t / 1.6), e = u * u * (3 - 2 * u); world.rotation.x = Math.PI / 2 + (TIP - Math.PI / 2) * e; world.position.set(0, -.14 * e, -.55 + -.25 * e);
-    chars.forEach(c => { c.g.rotation.z = Math.sin(t * .9 + c.p) * .025; c.head.rotation.y = Math.sin(t * .5 + c.p * 2) * .3; c.head.rotation.x = .1 + Math.sin(t * .7 + c.p) * .06; });
+    chars.forEach(c => { c.g.rotation.z = Math.sin(t * .9 + c.p) * .025; c.head.rotation.y = Math.sin(t * .5 + c.p * 2) * .3; c.head.rotation.x = .1 + Math.sin(t * .7 + c.p) * .06; if (c.tick) c.tick(dt); });
     if (u < 1 || !settled) { ren.shadowMap.needsUpdate = true; settled = u >= 1; }   // the light tips up with the table: its shadows follow until it settles
     project(); ren.render(scene, cam); o.frame && o.frame();
   }
   const wp = V(0, 0, 0), page = (x, z) => { wp.set(x, .1, z); world.updateMatrixWorld(); world.localToWorld(wp); wp.project(cam); const [w, h] = o.size(); return [(wp.x + 1) / 2 * w, (1 - wp.y) / 2 * h]; };
   size(); update(); project(); addEventListener("resize", size); ren.setAnimationLoop(frame); eyes();
-  return { update, page, stop() { ren.setAnimationLoop(null); stopEyes(); if (lm) { try { lm.close(); } catch (e) {} lm = null; } removeEventListener("resize", size);
+  return { update, page, toons() { key = roomKey = ""; roomAt = 0; update(); }, stop() { ren.setAnimationLoop(null); stopEyes(); if (lm) { try { lm.close(); } catch (e) {} lm = null; } removeEventListener("resize", size);
     wipe(live); wipe(room); scene.traverse(x => { if (x.geometry) x.geometry.dispose(); }); ren.dispose(); ren.forceContextLoss && ren.forceContextLoss(); cv.remove(); } };
 }

@@ -88,6 +88,7 @@
   body.racing #raceFollow { display: flex; }
   #raceSnow { position: fixed; top: 76px; right: 270px; display: none; }
   body.racing #raceSnow { display: flex; }
+  #raceSnow { touch-action: manipulation; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
   #raceSnow.on { background: #bfe6ff; }
   #followTag { position: fixed; top: 140px; right: 14px; background: rgba(255,255,255,.92); padding: 6px 14px; border-radius: 16px; font-weight: 900; font-size: 17px; opacity: 0; transition: opacity .3s; pointer-events: none; }
   #followTag.on { opacity: 1; }
@@ -330,7 +331,7 @@ if (IS_PHONE) document.body.classList.add('phone');</script>
 <button class="round" id="raceCam" aria-label="Change camera">🎥</button>
 <button class="round" id="raceRedo" aria-label="Race again">🔁</button>
 <button class="round" id="raceFollow" aria-label="Watch a different truck">👀</button>
-<button class="round" id="raceSnow" aria-label="Snow on or off">❄️</button>
+<button class="round" id="raceSnow" aria-label="Make it snow (hold to stop)">❄️</button>
 <div id="followTag"></div>
 <div id="statsPanel"><div class="box"><button id="spX" aria-label="Close">✕</button><h2>📊 Truck stats</h2><div id="spTotal"></div><div id="spList"></div><div id="spSync"></div></div></div>
 <div id="racePick"><div class="box">
@@ -343,7 +344,7 @@ if (IS_PHONE) document.body.classList.add('phone');</script>
   <div id="rpBar">
     <button id="rpPlayers">👥 1 player</button>
     <button id="rpUndo" aria-label="Take back the last pick" style="display:none">↩</button>
-    <div id="rpLaps"><button data-l="2" class="on">2 laps</button><button data-l="5">5 laps</button></div>
+    <div id="rpLaps"><button data-l="3" class="on">3 laps</button><button data-l="5">5 laps</button></div>
     <button id="rpDad" style="display:none">💵 Race Dad</button>
     <button id="rpGo">Go!</button>
     <button id="rpStats">📊 Stats</button>
@@ -368,7 +369,7 @@ let ldPend = 0, ldSettle = 0; const LD_T0 = performance.now();
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { dinoCorner } from "./dino.js?v=5";
 import { makeSidelines } from "./sidelines.js?v=4";
-import { zayZayFan } from "./zay-zay3d.js?v=1";
+import { zayZayFan } from "./zay-zay3d.js?v=2";
 import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=108";
 import { makeFlipper, BUILDS, COURSE, ground as flipGround } from "./flip-physics.js?v=13";
 import { bakeFrame } from "./bake.js?v=1";
@@ -1095,6 +1096,7 @@ function buildOvalSet() {
   const g = new THREE.Group(), h = OV.SL / 2;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(140, 90), dirtMaterial('#b08458', 35, 22));
   floor.rotation.x = -Math.PI / 2; floor.position.y = .004; floor.receiveShadow = true; g.add(floor);
+  const lot = new THREE.Mesh(new THREE.CircleGeometry(420, 48), new THREE.MeshStandardMaterial({ color: '#6f4d2c', roughness: 1 })); lot.rotation.x = -Math.PI / 2; lot.position.y = -.3; g.add(lot);   // dirt all around outside, so the overhead view never shows where the ground ends
   const stadium = r => { const sh = new THREE.Shape(); sh.moveTo(-h, r); sh.lineTo(h, r); sh.absarc(h, 0, r, Math.PI / 2, -Math.PI / 2, true); sh.lineTo(-h, -r); sh.absarc(-h, 0, r, -Math.PI / 2, Math.PI / 2, true); return sh; };
   const ringShape = stadium(OV.R + OV.W / 2); ringShape.holes.push(stadium(OV.R - OV.W / 2));
   const track = new THREE.Mesh(new THREE.ShapeGeometry(ringShape, 64), dirtMaterial('#8a5a30', .28));   // shape UVs are in world units: one dirt tile every ~3.5 units
@@ -1128,6 +1130,13 @@ function buildOvalSet() {
   slopeTracks(g, OV.FR_X0, 0, OV.FR_X1, OV.FR_H, [-4.7, -2.2, 1.7, 4.2].map(d => OV.R + d));
   const lip2 = mesh(new THREE.BoxGeometry(.15, .12, OV.W), std('#ffd60a')); lip2.position.set(OV.FR_X1, OV.FR_H, OV.R); g.add(lip2);
   return g;
+}
+// the overhead race view: high up inside the stadium, with the lens opened just enough for this screen to fit the whole floor, wall to wall
+const WIDE_AT = new THREE.Vector3(0, 62, 34), WIDE_LOOK = new THREE.Vector3(0, 0, 6);
+function wideFov() {
+  const f = WIDE_LOOK.clone().sub(WIDE_AT).normalize(), r = new THREE.Vector3(1, 0, 0), u = r.clone().cross(f), p = new THREE.Vector3(); let v = 0;
+  for (let i = 0; i < 32; i++) { const a = i / 32 * Math.PI * 2; p.set(Math.cos(a) * 41 + Math.sign(Math.cos(a)) * ARENA_EX, 0, Math.sin(a) * 41).sub(WIDE_AT); const d = p.dot(f); v = Math.max(v, Math.abs(p.dot(u)) / d, Math.abs(p.dot(r)) / d / cam.aspect); }
+  return Math.min(88, Math.atan(v) * 360 / Math.PI);
 }
 let race = null;
 const smokes = {};
@@ -1660,7 +1669,7 @@ function startRace(list) {
   parked.forEach(([i, x, z, yaw]) => { const t = trucks[i]; t.position.set(x, 0, z); t.rotation.set(0, yaw, 0); t.userData.drop = 1; scene.add(t); });
   pyroSet = pyroSet || buildPyro(); scene.add(pyroSet);
   race = { racers, mine: list.includes(rpMine) ? rpMine : list.includes(curIdx) ? curIdx : list[0], camMode: 'wide', loose: [], parked: parked.map(p => trucks[p[0]]), cars: carSet.userData.cars, buses: carSet.userData.buses, carSet, dino, zay, t: -3.3, snap: true, D: raceLaps * OV.P, s0: OV.S0, winner: null, go: false, finished: 0, endAt: 0, hitCool: {} };
-  ctl.maxDistance = 70;   // races start on the overhead arena view; the camera button then goes behind your truck, then following the leader
+  ctl.maxDistance = 80;   // races start on the overhead arena view; the camera button then goes behind your truck, then following the leader
   racers.forEach(r => { const p = ovalAt(race.s0 + r.s, r.d); r.truck.position.set(p.x, 0, p.z); r.truck.rotation.set(0, p.yaw, 0); });
   if (PHYS && physOn()) try { race.phys = PHYS.createPhysicsRace({ THREE, OV, ovalAt, racers, cars: race.cars, buses: race.buses, parked: race.parked, tireR: TIRE_R, s0: race.s0 }); } catch (e) { console.warn('physics off', e); race.phys = null; }
   Object.assign(sun.shadow.camera, { left: -50, right: 50, top: 30, bottom: -30 }); sun.shadow.camera.updateProjectionMatrix();
@@ -1668,8 +1677,17 @@ function startRace(list) {
   const ban = document.getElementById('banner'); ban.style.fontSize = 'clamp(26px, 7vw, 64px)'; ban.classList.remove('show');
   document.body.classList.add('racing'); prepVoices(); startEngine(); engineRev(50);
 }
-// snow: tap the ❄️ button in a race to make it snow over the stadium (tap again to stop)
-let snow = null;
+// snow: tap the ❄️ button in a race and it snows from then on, race after race (this device remembers), and piles up on the ground.
+// Tapping again doesn't stop it, so the kids can't flicker it on and off: hold the button for a second and a half to stop it.
+let snow = null, snowCover = null;
+function makeSnowCover() {   // white over the stadium floor, a little patchy; it fades in as the snow piles up
+  const h = ARENA_EX, r = 39.4, sh = new THREE.Shape(); sh.moveTo(-h, r); sh.lineTo(h, r); sh.absarc(h, 0, r, Math.PI / 2, -Math.PI / 2, true); sh.lineTo(-h, -r); sh.absarc(-h, 0, r, -Math.PI / 2, Math.PI / 2, true);
+  const S = 256, cv = document.createElement('canvas'); cv.width = cv.height = S; const c = cv.getContext('2d'); c.fillStyle = '#f7fbff'; c.fillRect(0, 0, S, S);
+  for (let i = 0; i < 90; i++) { const x = Math.random() * S, y = Math.random() * S, q = 10 + Math.random() * 34; for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { const g = c.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, q); g.addColorStop(0, i % 3 ? 'rgba(255,255,255,.7)' : 'rgba(196,214,238,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, S, S); } }
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.repeat.set(.06, .06);
+  const m = new THREE.Mesh(new THREE.ShapeGeometry(sh, 48), new THREE.MeshStandardMaterial({ map: tx, roughness: .95, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  m.rotation.x = -Math.PI / 2; m.position.y = .03; m.receiveShadow = true; return m;
+}
 function makeSnow() {
   const N = 3000, pos = new Float32Array(N * 3), spd = new Float32Array(N);
   for (let i = 0; i < N; i++) { pos[i * 3] = (Math.random() - .5) * 60; pos[i * 3 + 1] = Math.random() * 30; pos[i * 3 + 2] = (Math.random() - .5) * 60; spd[i] = 2 + Math.random() * 2.5; }
@@ -1681,6 +1699,7 @@ function makeSnow() {
 }
 function snowStep(dt) {
   if (!snow || !snow.pts.parent) return;
+  { const m = snowCover.material; if (m.opacity < .86) m.opacity = Math.min(.86, m.opacity + dt * .035); }   // about 25 seconds to turn the ground white
   snow.t += dt; const p = snow.pts.geometry.attributes.position, a = p.array;
   for (let i = 0; i < snow.spd.length; i++) {
     a[i * 3 + 1] -= snow.spd[i] * dt; a[i * 3] += Math.sin(snow.t * .8 + i) * .4 * dt; a[i * 3 + 2] += Math.cos(snow.t * .6 + i * .7) * .3 * dt;   // falls and drifts
@@ -1691,11 +1710,44 @@ function snowStep(dt) {
   }
   p.needsUpdate = true;
 }
-document.getElementById('raceSnow').onclick = () => {
-  snow = snow || makeSnow();
-  const on = !snow.pts.parent; if (on) scene.add(snow.pts); else scene.remove(snow.pts);
+function setSnow(on, deep) {
+  if (on) { snow = snow || makeSnow(); snowCover = snowCover || makeSnowCover(); snowCover.material.opacity = deep ? .86 : 0; scene.add(snow.pts); scene.add(snowCover); }
+  else if (snow) { scene.remove(snow.pts); scene.remove(snowCover); }
   document.getElementById('raceSnow').classList.toggle('on', on);
-};
+  try { localStorage.setItem('wmt_snow', on ? '1' : '0'); } catch (e) {}
+}
+{
+  const b = document.getElementById('raceSnow'); let hold = 0, stopped = false;
+  const say = t => { const tag = document.getElementById('followTag'); tag.textContent = t; tag.classList.add('on'); clearTimeout(tag._t); tag._t = setTimeout(() => tag.classList.remove('on'), 1600); };
+  b.addEventListener('pointerdown', () => { stopped = false; clearTimeout(hold); if (b.classList.contains('on')) hold = setTimeout(() => { stopped = true; setSnow(false); say('Snow is off'); }, 1500); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => b.addEventListener(t, () => clearTimeout(hold)));
+  b.addEventListener('contextmenu', e => e.preventDefault());
+  b.onclick = () => { if (stopped) { stopped = false; return; } if (b.classList.contains('on')) say('❄️ Hold to stop the snow'); else setSnow(true); };
+}
+try { if (localStorage.getItem('wmt_snow') === '1') setSnow(true, true); } catch (e) {}
+// gold, silver and bronze: a medal floats over the trucks in 1st, 2nd and 3rd, and moves when they pass each other
+let medals = null;
+function makeMedals() {
+  return [['#ffd23f', '#a87400', '#fff3b8'], ['#dfe6ee', '#76828f', '#ffffff'], ['#e2955a', '#8a4a1c', '#ffd9b8']].map(([col, edge, hi], i) => {
+    const cv = document.createElement('canvas'); cv.width = 128; cv.height = 150; const c = cv.getContext('2d');
+    c.fillStyle = edge; c.beginPath(); c.moveTo(46, 112); c.lineTo(82, 112); c.lineTo(64, 148); c.fill();   // the point under it, aimed at the truck
+    const g = c.createRadialGradient(46, 42, 6, 64, 62, 62); g.addColorStop(0, hi); g.addColorStop(.55, col); g.addColorStop(1, edge);
+    c.fillStyle = '#1a1a1a'; c.beginPath(); c.arc(64, 62, 61, 0, 7); c.fill(); c.fillStyle = g; c.beginPath(); c.arc(64, 62, 55, 0, 7); c.fill(); c.strokeStyle = 'rgba(255,255,255,.65)'; c.lineWidth = 4; c.beginPath(); c.arc(64, 62, 45, 0, 7); c.stroke();
+    c.font = '900 76px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 9; c.lineJoin = 'round'; c.strokeStyle = '#fff'; c.strokeText(i + 1, 64, 66); c.fillStyle = '#1a1a1a'; c.fillText(i + 1, 64, 66);
+    const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false, sizeAttenuation: false }));
+    s.center.set(.5, 0); s.renderOrder = 20 - i; return s;
+  });
+}
+function medalStep(R0, dt, going) {
+  medals = medals || makeMedals();
+  if (!going) { medals.forEach(m => scene.remove(m)); return; }
+  R0.racers.filter(r => r.done && !r.place).sort((a, b) => b.s - a.s).forEach(r => { r.place = R0.placed = (R0.placed || 0) + 1; });   // crossed the line: that place is theirs
+  R0.medT = (R0.medT || 0) - dt;
+  if (!R0.order || R0.medT <= 0) { R0.medT = .3; R0.order = R0.racers.slice().sort((a, b) => (a.place || 99) - (b.place || 99) || b.s - a.s); }   // looked at three times a second, so a tight pass doesn't make them flicker
+  const k = Math.tan(cam.fov * Math.PI / 360) * (IS_PHONE ? .17 : .12);   // the same size on the screen in every camera view
+  medals.forEach((m, i) => { const r = R0.order[i]; if (!r) { scene.remove(m); return; } if (!m.parent) scene.add(m); m.scale.set(k, k * 150 / 128, 1); m.position.copy(r.truck.position); m.position.y += 4; });
+}
 function raceStep(dt) {
   const R0 = race, ban = document.getElementById('banner'), rs = R0.racers;
   R0.t += dt;
@@ -1875,7 +1927,7 @@ function raceStep(dt) {
   }
   }   // end of the old (no physics) driving
   let lead = rs[0]; rs.forEach(r => { if (r.s > lead.s) lead = r; });
-  looseStep(dt); pyroStep(dt); snowStep(dt);
+  looseStep(dt); pyroStep(dt); medalStep(R0, dt, going);
   if (going) engineRev(R0.winner && R0.winner.vic ? 95 : 55 + Math.min(45, lead.v * 2.2));
   if (R0.finished === rs.length && !R0.endAt) R0.endAt = Math.max(R0.t + 3, R0.winner.doneT + 10);   // let the winner finish the donuts
   if ((R0.endAt && R0.t > R0.endAt) || R0.t > 30 + R0.D / OV.P * 25) return endRace();
@@ -1883,8 +1935,8 @@ function raceStep(dt) {
   const f = R0.winner || lead, look = new THREE.Vector3(f.truck.position.x, 1.5, f.truck.position.z);
   const back = Math.max(1, .85 / cam.aspect);   // from behind and to the side, so the trucks show side by side
   const mode = R0.camMode || 'chase';
-  { const fov = mode === 'wide' ? Math.min(78, 40 * Math.max(1, 1.62 / cam.aspect)) : 40; if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); } }   // narrow screens see the whole track by widening the lens, not by backing out of the stadium
-  if (mode === 'wide') followCam(R0, new THREE.Vector3(0, 40, 46), new THREE.Vector3(0, 0, -2));   // zoomed out: the whole track
+  { const fov = mode === 'wide' ? wideFov() : 40; if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); } }   // narrow screens see the whole track by widening the lens, not by backing out of the stadium
+  if (mode === 'wide') followCam(R0, WIDE_AT, WIDE_LOOK);   // zoomed out: the whole stadium
   else if (mode === 'chase') {   // right behind your truck, looking where it's going
     const me = rs.find(r => r.ti === R0.mine) || rs[0], T = me.truck;
     R0.chYaw = R0.chYaw === undefined ? T.rotation.y : R0.chYaw + Math.atan2(Math.sin(T.rotation.y - R0.chYaw), Math.cos(T.rotation.y - R0.chYaw)) * Math.min(1, dt * 4);
@@ -1896,9 +1948,9 @@ function raceStep(dt) {
   else followCam(R0, look.clone().add(new THREE.Vector3(-15 * back, 12, 17 * back)), look);   // from the side, following the leader
   // on a tall phone the whole-track view sits way up high, and the haze used to swallow the track (all you saw was blue sky):
   // push the haze out past wherever the camera is, and if the camera ever gets lost (bad number), snap it back over the track
-  if (!Number.isFinite(cam.position.x + cam.position.y + cam.position.z) || cam.position.y > 160) { cam.position.set(0, 40, 46); ctl.target.set(0, 0, -2); R0.snap = true; }
+  if (!Number.isFinite(cam.position.x + cam.position.y + cam.position.z) || cam.position.y > 160) { cam.position.copy(WIDE_AT); ctl.target.copy(WIDE_LOOK); R0.snap = true; }
   // keep the camera inside the stadium: dragging or zooming out used to take it out past the stands, where you saw the edge of the ground and under the arena
-  { const cx = cam.position.x, ex = Math.max(-ARENA_EX, Math.min(ARENA_EX, cx)), hd = Math.hypot(cx - ex, cam.position.z), R = 49; if (hd > R) { cam.position.x = ex + (cx - ex) * R / hd; cam.position.z *= R / hd; } if (cam.position.y > 55) cam.position.y = 55; keepAboveGround(); }
+  { const cx = cam.position.x, ex = Math.max(-ARENA_EX, Math.min(ARENA_EX, cx)), hd = Math.hypot(cx - ex, cam.position.z), R = 49; if (hd > R) { cam.position.x = ex + (cx - ex) * R / hd; cam.position.z *= R / hd; } if (cam.position.y > 66) cam.position.y = 66; keepAboveGround(); }
   const cd = cam.position.distanceTo(ctl.target); scene.fog.near = Math.max(60, cd + 10); scene.fog.far = Math.max(170, cd + 120);
 }
 // pyrotechnics: flame cannons on the arena wall and fireworks rockets that burst into colored sparks
@@ -2053,7 +2105,7 @@ function endRace() {
   document.getElementById('trophy').classList.remove('show'); document.querySelectorAll('.confetti').forEach(c => c.remove());
   if (mud) mud.clear();
   race.parked.forEach(t => scene.remove(t));
-  race.loose.forEach(L => scene.remove(L.m)); pyroClear(); if (snow) { scene.remove(snow.pts); document.getElementById('raceSnow').classList.remove('on'); }   // snow stops when the race ends
+  race.loose.forEach(L => scene.remove(L.m)); pyroClear(); if (medals) medals.forEach(m => scene.remove(m));
   Object.values(smokes).forEach(s => s.clear());   // race trucks' smoke/sparkles would otherwise hang in the air over the stands
   debris.forEach(d => scene.remove(d.m)); debris.length = 0;
   race.racers.forEach(r => { r.truck.visible = true; r.truck.userData.wheels.forEach(w => w.visible = true); r.treeHits = 0; { const xt = r.truck.userData.xmasTree; if (xt) { xt.visible = true; if (xt.userData.home) { xt.position.copy(xt.userData.home.p); xt.rotation.z = xt.userData.home.z; xt.userData.leanX = xt.userData.home.x; } } } });
@@ -2313,7 +2365,7 @@ function spinMinis() {
   requestAnimationFrame(tick);
 }
 function vroomPick() { if (actx) engineRev(80); }
-let raceLaps = 2;   // 2 laps unless the kid picks 5
+let raceLaps = 3;   // 3 laps unless the kid picks 5
 document.getElementById('rpLaps').onclick = e => { const b = e.target.closest('button'); if (!b) return; raceLaps = +b.dataset.l; [...b.parentNode.children].forEach(x => x.classList.toggle('on', x === b)); };
 rpGo.onclick = () => {
   if (rpSel.length < 2 || (dad.on ? !(dad.kid && rpSel.length === 2) : rpSel.length < rpN)) return;
@@ -2331,7 +2383,7 @@ document.getElementById('raceFollow').onclick = () => {   // watch the next truc
   const tag = document.getElementById('followTag'); tag.textContent = '👀 ' + ALL[race.mine].name; tag.classList.add('on');
   clearTimeout(tag._t); tag._t = setTimeout(() => tag.classList.remove('on'), 1600);
 };
-document.getElementById('raceCam').onclick = () => { if (!race) return; const order = ['chase', 'leader', 'wide']; race.camMode = order[(order.indexOf(race.camMode || 'chase') + 1) % 3]; race.snap = true; ctl.maxDistance = race.camMode === 'wide' ? 70 : 30; };   // behind your truck, follow the leader, or the whole track
+document.getElementById('raceCam').onclick = () => { if (!race) return; const order = ['chase', 'leader', 'wide']; race.camMode = order[(order.indexOf(race.camMode || 'chase') + 1) % 3]; race.snap = true; ctl.maxDistance = race.camMode === 'wide' ? 80 : 30; };   // behind your truck, follow the leader, or the whole track
 
 setBounceSound(() => thud());
 /* ---------- animate ---------- */
@@ -2379,7 +2431,7 @@ function loop() {
     }
   } else bgFrame = 0;
   bgStale = false;
-  arena.userData.update(t, cam);
+  arena.userData.update(t, cam); snowStep(dt);
   if (race) { raceStep(dt); if (mud) mud.update(dt); draw(); requestAnimationFrame(loop); return; }
   if (stunt) { (stunt.kind === 'crush' ? crushStep : stunt.kind === 'flip' ? flipStep : stuntStep)(dt); smoke.update(dt, current, 24); if (buddy && smoke2) smoke2.update(dt, buddy, 24); sides.update(dt, current.position, bannerEl.classList.contains('show')); draw(); requestAnimationFrame(loop); return; }
   if (current) {

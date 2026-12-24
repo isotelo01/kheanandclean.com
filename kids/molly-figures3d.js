@@ -37,14 +37,17 @@ function earring(x, y, z, s) {   // gold stud with a little pink heart hanging u
 }
 function crown(y, r, parent = root, z = 0) {
   const g = new THREE.Group(), gold = mat('#ffd23f', { metalness: .5, roughness: .3 });
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.05, r * .55, 32, 1, true), gold); band.material.side = THREE.DoubleSide; g.add(band);
+  // rainbow: each sixth of the band and its point has its own color, with a thin gold rim at the bottom
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(r * 1.05, r * .05, 8, 40), gold); rim.rotation.x = Math.PI / 2; rim.position.y = -r * .275; g.add(rim);
   for (let i = 0; i < 6; i++) {
-    const a = i / 6 * Math.PI * 2, c = new THREE.Mesh(new THREE.ConeGeometry(r * .22, r * .6, 12), gold);
+    const a = i / 6 * Math.PI * 2, col = mat(['#ffe14d', '#5fd068', '#4fb3ff', '#b77dff', '#ff5a6e', '#ff9d3b'][i], { metalness: .2, roughness: .3, side: THREE.DoubleSide });
+    [a / 2, a / 2 + Math.PI].forEach(b => g.add(new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.05, r * .55, 6, 1, true, b - Math.PI / 12, Math.PI / 6), col)));   // twice around, so the front shows every color
+    const c = new THREE.Mesh(new THREE.ConeGeometry(r * .22, r * .6, 12), col);
     c.position.set(Math.sin(a) * r, r * .55, Math.cos(a) * r); g.add(c);
     const tip = new THREE.Mesh(new THREE.SphereGeometry(r * .08, 12, 8), mat('#fff6c2')); tip.position.set(Math.sin(a) * r, r * .88, Math.cos(a) * r); g.add(tip);
   }
   const gem = new THREE.Mesh(new THREE.SphereGeometry(r * .16, 16, 12), mat('#ff4f9a', { roughness: .2 })); gem.position.set(0, 0, r * 1.04); g.add(gem);
-  [[-.55, '#6fc3ff'], [.55, '#b77dff']].forEach(([a, c]) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r * .1, 12, 8), mat(c, { roughness: .2 })); m.position.set(Math.sin(a) * r * 1.03, 0, Math.cos(a) * r * 1.03); g.add(m); });
+  [[-.55, '#ffffff'], [.55, '#ffffff']].forEach(([a, c]) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r * .1, 12, 8), mat(c, { roughness: .2 })); m.position.set(Math.sin(a) * r * 1.03, 0, Math.cos(a) * r * 1.03); g.add(m); });
   g.position.set(0, y, z); parent.add(g); return g;
 }
 function bow(pos, s, parent = root) {
@@ -62,6 +65,13 @@ function wand(pos, len, parent = root) {
 function pearls(y, r, n, size, parent = root, z = 0) {
   const m = mat('#fffaf0', { roughness: .2 });
   for (let i = 0; i < n; i++) { const a = -Math.PI * .55 + i / (n - 1) * Math.PI * 1.1; ball(size, null, [Math.sin(a) * r, y, z + Math.cos(a) * r], [1, 1, 1], parent, m); }
+}
+function heartNeck(y, r, n, size, parent = root, z = 0) {   // rainbow beads with a pink heart in front
+  const cs = ['#ff5a6e', '#ff9d3b', '#ffe14d', '#5fd068', '#4fb3ff', '#b77dff'].map(c => mat(c, { roughness: .25 }));
+  for (let i = 0; i < n; i++) { const a = -Math.PI * .55 + i / (n - 1) * Math.PI * 1.1; ball(size, null, [Math.sin(a) * r, y, z + Math.cos(a) * r], [1, 1, 1], parent, cs[i % 6]); }
+  const hs = new THREE.Shape(); hs.moveTo(0, -.5); hs.bezierCurveTo(-.15, -.35, -.6, -.1, -.6, .2); hs.bezierCurveTo(-.6, .5, -.25, .62, 0, .35); hs.bezierCurveTo(.25, .62, .6, .5, .6, .2); hs.bezierCurveTo(.6, -.1, .15, -.35, 0, -.5);
+  const g = new THREE.ExtrudeGeometry(hs, { depth: .25, bevelEnabled: true, bevelThickness: .08, bevelSize: .06, bevelSegments: 2 }); g.center();
+  const h = new THREE.Mesh(g, mat('#ff4f9a', { roughness: .2 })); h.scale.setScalar(size * 3.2); h.position.set(0, y - size * 1.6, z + r + size); parent.add(h);
 }
 function glitter(n, rad, y0, y1) {
   for (let i = 0; i < n; i++) {
@@ -163,6 +173,7 @@ function buildMolly() {
     fancyBow([0, 1.1, .74], .5);
   }
   if (o.necklace) pearls(1.38, .62, 11, .06);
+  if (o.heartneck) heartNeck(1.36, .8, 15, .075);
   if (o.earrings) [-1, 1].forEach(sd => earring(sd * 1.17, 1.9, .2, .22));
   if (o.crown) crown(2.95, .42);
   if (o.bow) fancyBow([-.66, 2.88, .42], .5, root, .3);
@@ -199,6 +210,7 @@ function buildPippi() {
     const ruf = new THREE.Mesh(new THREE.TorusGeometry(1.1, .07, 10, 48), mat(b)); ruf.rotation.x = Math.PI / 2; ruf.position.y = .29; root.add(ruf);
   }
   if (o.necklace) pearls(.86, .9, 9, .055);
+  if (o.heartneck) heartNeck(.81, .92, 12, .055);
   if (o.earrings) [-1, 1].forEach(sd => earring(sd * 1.02, 1.42, .2, .18));
   if (o.glasses) [-1, 1].forEach(sd => {
     const g = new THREE.Mesh(starGeo(.26, .12, .04), mat('#ff8fc8', { transparent: true, opacity: .8 })); g.position.set(sd * .34, 1.4, 1.02); root.add(g);
