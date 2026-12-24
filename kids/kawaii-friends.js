@@ -411,9 +411,9 @@
         '<path d="M100 140 v8 M86 150 Q93 158 100 148 Q107 158 114 150" stroke="#2b1d22" stroke-width="2.5" fill="none" stroke-linecap="round"/>' +
         '</svg>';
     } },
-    /* Dub: a little girl (a cartoon of her photos): dark hair pulled up in a ponytail with a pink bow and a white ribbon, big dark
+    /* Izzy: a little girl (a cartoon of her photos): dark hair pulled up in a ponytail with a pink bow and a white ribbon, big dark
        eyes, a little smile, a navy blue dress with white flowers and a fluffy white collar. Same family look as Zay Zay. */
-    dub: { name: "Dub", animal: "girl", art: function () {
+    izzy: { name: "Izzy", animal: "girl", art: function () {
       var SK = "#e6ae7c", SL = "#c98755", H = "#2b1d18", NV = "#26335c", NL = "#141d3b", FL = "";
       [[74, 214], [94, 224], [114, 212], [130, 228], [66, 236], [84, 243], [106, 242], [126, 246], [52, 247], [146, 247]].forEach(function (p, i) {
         FL += '<g transform="translate(' + p[0] + " " + p[1] + ") scale(" + (i % 2 ? 1 : 1.25) + ')">' + [0, 72, 144, 216, 288].map(function (a) { return '<circle cx="' + (Math.sin(a * Math.PI / 180) * 2.4).toFixed(1) + '" cy="' + (-Math.cos(a * Math.PI / 180) * 2.4).toFixed(1) + '" r="1.7" fill="' + (i % 3 ? "#fff" : "#a9c4ee") + '"/>'; }).join("") + '<circle r="1.2" fill="#ffd34d"/></g>'; });

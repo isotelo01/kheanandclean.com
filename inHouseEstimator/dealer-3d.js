@@ -114,7 +114,7 @@ export async function start3d(o) {
   }
   /* Molly's friends from the kids' games (Settings > "Molly's friends at the tables"): some of the seated players are drawn as one
      of them. Which players, and who they turn into, is random and changes every 20 minutes. Only the picture: the name card stays the player's. */
-  const CAST = ["molly", "pippi", "zayzay", "dub", "kitty", "puppy", "panda", "duck", "lamb", "alicorn", "lavender", "star", "sparkle", "shootingstar", "sparklestar", "puffy", "buttons", "rosie", "chompers"];
+  const CAST = ["molly", "pippi", "zayzay", "izzy", "kitty", "puppy", "panda", "duck", "lamb", "alicorn", "lavender", "star", "sparkle", "shootingstar", "sparklestar", "puffy", "buttons", "rosie", "chompers"];
   let kit = null, kitTry = false, cast = {}, back = {};
   const toonOn = () => !!(o.toons && o.toons() && kit), slot = () => Math.floor(Date.now() / 1200000);
   function loadKit() {   // the characters' 3D figures, fetched the first time they're wanted

@@ -459,7 +459,7 @@
   function magicDraw() {
     const w = unit('magic'), mine = S.me || 'molly';
     $('#magicSay').textContent = 'Tap something to do magic!';
-    $('#magicKids').innerHTML = person(mine === 'sparklestar' ? 'lavender' : 'sparklestar', 18, 80, w * 1.15, 'Teacher') + person(mine, 50, 80, w * 1.1, myTag()) + person(mine === 'buttons' ? 'dub' : 'buttons', 82, 80, w * .95);
+    $('#magicKids').innerHTML = person(mine === 'sparklestar' ? 'lavender' : 'sparklestar', 18, 80, w * 1.15, 'Teacher') + person(mine, 50, 80, w * 1.1, myTag()) + person(mine === 'buttons' ? 'izzy' : 'buttons', 82, 80, w * .95);
     $('#magicThings').innerHTML = SPELLS.map((s, i) => '<button class="mthing" data-i="' + i + '" data-n="0" style="left:' + (20 + i * 30) + '%;top:93%">' + s[0] + '</button>').join('');
   }
   $('#magicThings').addEventListener('click', ev => {
@@ -483,7 +483,7 @@
     // Pippi is in this class too (or Molly, if you're being Pippi): she flaps along right behind you
     const pk = S.me === 'pippi' ? 'molly' : 'pippi'; pal.className = 'flyer'; pal.style.width = w * (pk === 'pippi' ? .6 : .95) + 'px'; pal.style.zIndex = 35; pal.innerHTML = '<div class="wing a"></div><div class="wing b"></div>' + charArt(pk); let ax = 30, ay = 74;
     // and the girl with the pink bow, flying on your other side
-    const girl = S.me === 'dub' ? null : document.createElement('div'); let gx = 70, gy = 74; if (girl) { girl.className = 'flyer'; girl.style.width = w * .95 + 'px'; girl.style.zIndex = 34; girl.innerHTML = '<div class="wing a"></div><div class="wing b"></div>' + charArt('dub'); sky.appendChild(girl); }
+    const girl = S.me === 'izzy' ? null : document.createElement('div'); let gx = 70, gy = 74; if (girl) { girl.className = 'flyer'; girl.style.width = w * .95 + 'px'; girl.style.zIndex = 34; girl.innerHTML = '<div class="wing a"></div><div class="wing b"></div>' + charArt('izzy'); sky.appendChild(girl); }
     let last = performance.now();
     (function f() {
       if (mine !== FLY.run || !$('#flying').classList.contains('on')) return;
@@ -504,7 +504,7 @@
   ['pointerdown', 'pointermove'].forEach(t => $('#flyingScene').addEventListener(t, ev => { const r = $('#flyingScene').getBoundingClientRect(); FLY.tx = clamp(6, 94, (ev.clientX - r.left) / r.width * 100); FLY.ty = clamp(12, 92, (ev.clientY - r.top) / r.height * 100); }));
 
   /* ---------- phones: everybody has one. Molly's is purple with bunny ears and a bunny on the back; Pippi's is yellow and orange ---------- */
-  const PHONE = { molly: ['#9a4fe0', '#c79bff'], pippi: ['#ff9330', '#ffdc3a'], zayzay: ['#35c46a', '#f4561d'], dub: ['#2b3a69', '#ff9ec7'], kitty: ['#ff8fc8', '#ffd1ea'], puppy: ['#c98a55', '#ffe2b8'], panda: ['#3a3344', '#ffffff'], duck: ['#ffc21a', '#fff2a8'], lamb: ['#8fd3ff', '#ffffff'] };
+  const PHONE = { molly: ['#9a4fe0', '#c79bff'], pippi: ['#ff9330', '#ffdc3a'], zayzay: ['#35c46a', '#f4561d'], izzy: ['#2b3a69', '#ff9ec7'], kitty: ['#ff8fc8', '#ffd1ea'], puppy: ['#c98a55', '#ffe2b8'], panda: ['#3a3344', '#ffffff'], duck: ['#ffc21a', '#fff2a8'], lamb: ['#8fd3ff', '#ffffff'] };
   const BUNNY = '<path d="M78 128 Q66 76 82 74 Q96 76 94 126Z M122 128 Q134 76 118 74 Q104 76 106 126Z" fill="#fff"/><path d="M82 122 Q74 86 83 84 Q91 86 90 120Z M118 122 Q126 86 117 84 Q109 86 110 120Z" fill="#ffb3d9"/><circle cx="100" cy="160" r="42" fill="#fff"/><circle cx="85" cy="156" r="5.5" fill="#2b1d22"/><circle cx="115" cy="156" r="5.5" fill="#2b1d22"/><circle cx="87" cy="154" r="1.8" fill="#fff"/><circle cx="117" cy="154" r="1.8" fill="#fff"/><path d="M95 166 h10 l-5 6z" fill="#ff6fb1"/><path d="M100 172 q-6 8 -12 2 M100 172 q6 8 12 2" fill="none" stroke="#2b1d22" stroke-width="2.5" stroke-linecap="round"/><ellipse cx="73" cy="170" rx="7" ry="4.5" fill="#ffc2de"/><ellipse cx="127" cy="170" rx="7" ry="4.5" fill="#ffc2de"/>';
   const backPic = k => k === 'molly' ? BUNNY : '<svg x="45" y="70" width="110" height="150">' + charArt(k) + '</svg>';
   function phoneSvg(k, back, cls) {
@@ -529,7 +529,7 @@
     pp.classList.add('on'); contacts(); snd.pop();
   }
   function contacts() {
-    const list = ['molly', 'pippi', 'zayzay', 'dub', 'kitty', 'puppy', 'panda', 'duck', 'lamb', 'alicorn', 'star', 'sparkle', 'lavender', 'sparklestar', 'shootingstar', 'puffy', 'buttons', 'rosie', 'chompers'].filter(k => k !== mineK());
+    const list = ['molly', 'pippi', 'zayzay', 'izzy', 'kitty', 'puppy', 'panda', 'duck', 'lamb', 'alicorn', 'star', 'sparkle', 'lavender', 'sparklestar', 'shootingstar', 'puffy', 'buttons', 'rosie', 'chompers'].filter(k => k !== mineK());
     pp.querySelector('.scr').innerHTML = '<div style="margin:2px 0 8px">Who do you want to call?</div><div class="cts">' + list.map(k => '<button data-call="' + k + '">' + charArt(k) + charName(k) + '</button>').join('') + '</div>';
   }
   function dial(k) {

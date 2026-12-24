@@ -381,7 +381,7 @@ const featherWing = (c1, c2, dots) => w => {   // rows of long feathers
 const cloudWing = w => [[.2, 0, .24], [.45, .16, .26], [.74, .2, .24], [.92, .02, .2], [.68, -.12, .22], [.42, -.14, .2]].forEach(([x, y, r]) => ball(w, r, '#f4f6ff', [x, y, 0], [1, 1, .55]));
 
 const NEWER = {
-  dub() {   // a little girl (a cartoon of her photos): dark ponytail with a pink bow and white ribbon, navy dress with white flowers, fluffy white collar
+  izzy() {   // a little girl (a cartoon of her photos): dark ponytail with a pink bow and white ribbon, navy dress with white flowers, fluffy white collar
     const g = new THREE.Group(), SK = '#f6c79a', H = mat('#2b1d18', { roughness: .45 }), NV = '#2b3a69';
     const dress = new THREE.Mesh(new THREE.LatheGeometry([[.3, 1.42], [.42, 1.2], [.46, 1.0], [.6, .72], [.86, .42], [.84, .38], [0, .4]].map(p => new THREE.Vector2(...p)), 36), mat(NV, { side: THREE.DoubleSide, roughness: .85 })); dress.castShadow = true; g.add(dress);
     for (let i = 0; i < 46; i++) {   // little flowers printed all over it
