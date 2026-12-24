@@ -109,14 +109,16 @@ function playOut(c, p, t, mins, n = 1) {   // n = players at the table
   while (hands-- > 0 && bank >= 5) {
     if (Math.random() < .25) continue;   // sits one out: phone, drink, a shoe they don't like
     let bet = Math.max(5, Math.round(bank * .05 / 5) * 5); if (has(c, /shot-taker|plays up/i) && bank > p.simBuy * 1.3) bet = Math.round(bet * 1.5 / 5) * 5;   // presses when winning
-    bet = Math.min(bet, bank); last = bet;
+    bet = Math.min(bet, bank); last = bet; p.simAvg = p.simAvg ? p.simAvg * .92 + bet * .08 : bet;   // simAvg: what they've been betting lately
     const { fee, jp } = feeFor(t.game, bet); if (fee + jp) { if (bank - fee - jp < 5) break; bank -= fee + jp; p._fee = (p._fee || 0) + fee; p._jp = (p._jp || 0) + jp; }   // collection fee + jackpot drop: into the table's drop box
     bank += Math.round(bet * (-(edge + skill) + sd * gauss()));
     bank = Math.max(0, bank);
   }
-  if (last) p.simBet = last;   // the bet they're on now (shows as their wager)
+  if (last) p.simBet = last;   // the bet they're on now
   return bank - start;
 }
+/* What a dealer would type in for somebody's average wager: their recent bets, rounded the way a dealer does. */
+const wagerOf = a => { const k = a < 100 ? 5 : a < 300 ? 25 : 50; return Math.max(5, Math.round(a / k) * k); };
 /* Casino profile (Casino Simulator page, playerTracker simProfile): the simulation follows its hours and poker days.
    Hours: "24 hours", or like "11 AM to 3 AM". Poker days: like "Poker runs Friday through Sunday" (in Games). */
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -303,11 +305,10 @@ export function startSim(dbIn, onStatus) {
       const need = money.simBuy - (p.simKeep || 0);
       if (isHolder(c) && need > 0 && acctBal(c) >= need && Math.random() < .6) acctMove(c, "wd", need, { tb: +n });   // account holder: the buy-in comes out of their account
       else cash(c, "in", need, { tb: +n, sn: s });   // chips they kept when their last table closed aren't new cash
-      save(c, { ...p, ...money, simKeep: null, simPlayed: now, status: "seated", seat: s, table: +n, since: null, waitAt: null, breakAt: now, sessionMs: 0, chair: null, sim: true,
+      save(c, { ...p, ...money, simAvg: null, wager: null, simWg: null, simWgAt: null, simKeep: null, simPlayed: now, status: "seated", seat: s, table: +n, since: null, waitAt: null, breakAt: now, sessionMs: 0, chair: null, sim: true,
         simSit: now,   /* sits down right after logging in (next tick) */ simEnd: t.poker ? now + pokerStay() : Math.min(now + stayHours(c, T) * 60 * MIN, Math.max(now + 30 * MIN, jobCurfew(c, new Date(now)))), simNext: null, simSeatAt: now });   // work in the morning: they head home by their usual time
       log(c, "Logged in at seat " + s + ", walking to the seat", { tb: +n, sn: s });
       log(c, (t.poker ? "Bought in $" : "Brought $") + money.simBank + (t.poker ? "" : ", betting about $" + money.simBet + " a hand"), { tb: +n, sn: s });
-      if (!t.poker && T.bet[1]) { const b = Math.round(rnd(T.bet[0], T.bet[1]) / 5) * 5; log(c, "Wager $" + b + " (seat " + s + ")"); }
     }
     function leave(c, why) { const p = state[c]; if (!p || p.status !== "seated") return;
       const keep = /^(game broke|table closed|table taken)/.test(why || "");   // the table went away: they keep their chips, no cash changes hands
@@ -315,7 +316,7 @@ export function startSim(dbIn, onStatus) {
         if (p.simQuick && !keep && (p.simBank || 0) >= SAR_MIN) sarNote(c, p.simBank, "Bought in $" + p.simBuy.toLocaleString("en-US") + " at table " + (p.table || 1) + ", played about " + (p.simQuickMin || 10) + " minutes with very little action, then cashed out $" + Math.round(p.simBank).toLocaleString("en-US") + ".");
         const net = (p.simBank || 0) - p.simBuy - (p.simRebought || 0); log(c, "Cashed out $" + Math.max(0, p.simBank || 0) + " (" + (net >= 0 ? "up $" + net : "down $" + -net) + ")", { net, tb: p.table }); }
       if (!DEALERS[c]) heatSet(p.table || 1, p.seat, false);   // they get up and go: the seat's sensor goes cold
-      save(c, { status: "out", totalMs: liveMs(p), seat: null, since: null, waitAt: null, breakAt: null, chair: null, sim: null, simHand: null, simEnd: null, simSit: null, simQuick: null, simQuickMin: null, simLuck: null, simKeep: keep && p.simBuy ? Math.max(0, p.simBank || 0) : null });
+      save(c, { status: "out", totalMs: liveMs(p), seat: null, since: null, waitAt: null, wager: null, simAvg: null, simWg: null, simWgAt: null, breakAt: null, chair: null, sim: null, simHand: null, simEnd: null, simSit: null, simQuick: null, simQuickMin: null, simLuck: null, simKeep: keep && p.simBuy ? Math.max(0, p.simBank || 0) : null });
       log(c, "Logged out" + (why ? " (" + why + ")" : "")); }
 
     /* Dealers on shift right now (Dealer Schedule weeks: Monday's date -> dealer -> 0..6 (Mon..Sun) -> shift id). */
@@ -561,6 +562,10 @@ export function startSim(dbIn, onStatus) {
           log("guest", "Guest left table " + g.t + ", seat " + g.s + " after " + Math.round((now - g.start) / MIN) + " min", { tb: g.t, sn: g.s });
           if (g.simIn) { const r = Math.random(), a = Math.round(g.simIn * (r < .3 ? 0 : r < .65 ? rnd(.2, .9) : rnd(1.1, 2)) / 5) * 5;   // what they bought in for, they cash out at the cage: some bust, some lose a bit, about a third win
             if (a > 0) { setDoc(cashRef(), { tx: { [newId()]: { c: "guest_" + id, n: "Guest (table " + g.t + ", seat " + g.s + ")", k: "out", a, at: now, by: "cage", sim: true, tb: g.t, sn: g.s } } }, { merge: true }).catch(fail); log("guest", "Guest cashed out $" + a, { tb: g.t, sn: g.s }); } } }
+        /* Guests at the table games: the dealer enters their wager too, once, a minute or two after they sit. */
+        for (const [id, g] of openG) if (g.sim && !g.end && !g.wager && now < (g.simEnd || 0) && now - (g.start || now) >= (1.2 + (parseInt(id.slice(-4).replace(/\D/g, ""), 10) % 10) / 8) * MIN && T[g.t] && !T[g.t].poker && !T[g.t].tourney) { const dlr = dealerName(g.t); if (!dlr) continue;
+          const w = String(wagerOf(g.simIn ? g.simIn * .05 : [5, 10, 10, 15, 25, 25, 50][Math.floor(Math.random() * 7)])); guests[id] = { ...g, wager: w }; setDoc(R("guests"), { [id]: { wager: w } }, { merge: true }).catch(fail);
+          log("guest", "Wager $" + w + " (seat " + g.s + ")", { tb: g.t, sn: g.s, by: dlr }); }
         const live = openG.filter(([, g]) => !g.end && !(g.sim && now >= (g.simEnd || 0))).length;
         const seatedNow = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && !DEALERS[c] && !p.tourney).length;
         if (live < Math.round(seatedNow / 3) && Math.random() < .5) {   // guests ÷ (guests + players) ≈ 25%
@@ -616,7 +621,7 @@ export function startSim(dbIn, onStatus) {
       for (const [c] of simSeated) {
         const p = state[c]; if (!p || p.status !== "seated" || p.tourney) continue;   // (the tournament may have just moved them)
         if (p.simSit) {   // logged in, not sitting yet: they sit down, the sensor goes warm, the clock starts
-          if (now >= p.simSit) { heatSet(p.table, p.seat, true); save(c, { ...p, simSit: null, breakAt: null, since: clockStart(open, p.table), simNext: now + breakGap(c) * MIN }); log(c, "Heat sensor: sat down at seat " + p.seat + " (table " + p.table + "), clock started", { tb: p.table, sn: p.seat }); }
+          if (now >= p.simSit) { heatSet(p.table, p.seat, true); save(c, { ...p, simSit: null, breakAt: null, since: clockStart(open, p.table), simNext: now + breakGap(c) * MIN, simWgAt: now + rnd(1.2, 2.5) * MIN }); log(c, "Heat sensor: sat down at seat " + p.seat + " (table " + p.table + "), clock started", { tb: p.table, sn: p.seat }); }
           continue; }
         if (T[p.table] && T[p.table].poker && !handTurn[p.table]) continue;   // mid-hand: nobody moves
         if (p.breakAt) { if (now >= p.simBack) { const pk = !!(T[p.table] && T[p.table].poker), lim = pk ? 30 : 15;   // poker: away over 30 minutes and the seat gets picked up
@@ -636,7 +641,7 @@ export function startSim(dbIn, onStatus) {
             p._fee = 0; p._jp = 0; let bank = (p.simBank || 0) + playOut(c, p, tb, mins, players(p.table || 1).length);
             if (p._fee || p._jp) dropAdd(p.table || 1, p._fee, p._jp);
             if (!tb.poker && tpp.bal > 0) tppMove(-(bank - (p.simBank || 0)));   // the third-party bank wins what the player loses, pays what they win
-            let extra = { simPlayed: now, ...(tb.poker ? {} : { simBet: p.simBet, wager: p.simBet, _hc: p._hc || 0 }) };   // table games: their bet shows as their wager on Dealer Control
+            let extra = { simPlayed: now, ...(tb.poker ? {} : { simBet: p.simBet, _hc: p._hc || 0 }) };
             const up = bank - p.simBuy - (p.simRebought || 0);
             if (bank <= 0) {
               if (((p.simRebuys || 0) > 0 && Math.random() < .6 || pokerNew(c)) && dealerName(p.table || 1)) { extra = { ...extra, simBank: p.simBuy, simRebuys: Math.max(0, (p.simRebuys || 0) - 1), simRebought: (p.simRebought || 0) + p.simBuy };
@@ -647,6 +652,12 @@ export function startSim(dbIn, onStatus) {
             if (P.kind === "Professional" && up > p.simBet * 250 && Math.random() < .3 && !pokerNew(c)) { save(c, { ...p, simBank: bank }); leave(c, "booked a win"); continue; }
             if (!tb.poker && up >= p.simBuy && now - (p.simSeatAt || now) > 30 * MIN && Math.random() < .02) { save(c, { ...p, simBank: bank }); leave(c, "doubled up, took the win home"); continue; }
             if (up > p.simBuy * 2 && Math.random() < .08) log(c, "Running hot: up $" + up);
+            /* Table games: the dealer enters their average wager a minute or two after they sit (before Dealer Control has to ask), and
+               again every half hour or so if it's changed. Nobody dealing: nobody enters it. A wager somebody typed in on Dealer
+               Control is left alone (typed ones are saved as text). */
+            const typed = typeof p.wager === "string" && p.wager && p.wager !== p.simWg, dlr = tb.poker ? "" : dealerName(p.table || 1);
+            if (dlr && !typed && p.simAvg && now >= (p.simWgAt || 0)) { const w = String(wagerOf(p.simAvg)); extra = { ...extra, simWgAt: now + rnd(25, 45) * MIN };
+              if (w !== p.wager) { extra.wager = extra.simWg = w; log(c, "Wager $" + w + " (seat " + p.seat + ")", { tb: p.table, sn: p.seat, by: dlr }); } }
             save(c, { ...p, ...extra, simBank: bank }); Object.assign(p, extra, { simBank: bank });
           }
         }

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Settings</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Settings (Player Tracker, back end), for the casino that's open. So far: its colors.
+   Saved in playerTracker/floorSettings { look: { main, accent } } (merged, next to maxOpen), so it travels with the casino's setup
+   (Save to website / Get from website). pt-people.js does the recoloring on every page. The sample uses its own --m / --a. */
+.wrap{max-width:900px;padding-bottom:110px}
+.box{margin-bottom:16px}
+h2{font-size:20px;line-height:1.25;margin:0 0 12px}
+.pal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.p{display:flex;flex-direction:column;justify-content:flex-start;background:none;border:2px solid var(--line);border-radius:14px;padding:8px;color:#fff;font:600 16px system-ui,sans-serif;cursor:pointer;text-align:left}
+.p[aria-pressed=true]{border-color:#fff}
+.p i{display:flex;width:100%;height:46px;border-radius:9px;overflow:hidden;margin-bottom:7px}
+.p i u{flex:3;background:var(--m)}.p i s{flex:1;background:var(--a)}
+.own{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:end}
+.own label{font-size:16px}
+.own input{height:56px;padding:5px;margin-top:6px;cursor:pointer}
+.sm{background:var(--m);border-radius:14px;border:1px solid var(--line);padding:16px;color:#fff}
+.sm b{display:block;color:var(--a);font-size:22px;line-height:1.2;margin-bottom:10px}
+.sm .c{background:var(--d);border:1px solid var(--a);border-radius:12px;padding:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.sm .c span{flex:1;min-width:140px;font-size:17px}
+.sm em{font:700 16px system-ui,sans-serif;border-radius:999px;padding:9px 18px;background:var(--a);color:#000;border:1px solid var(--a)}
+.sm em+em{background:none;color:var(--a)}
+.note{margin:12px 0 0;font-size:16px;min-height:1.45em}
+.save{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:4px}
+#msg{font-size:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" data-p="player-tracker-hub.html" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a>
+  <div class="top"><h1>Settings</h1></div>
+  <div class="box"><h2>Colors</h2><div class="pal" id="pal"></div></div>
+  <div class="box"><h2>Or pick your own</h2>
+    <div class="own"><label>Background<input type="color" id="cm"></label><label>Buttons and highlights<input type="color" id="ca"></label></div>
+    <p class="note" id="note" role="status"></p></div>
+  <div class="box"><h2>How it looks</h2>
+    <div class="sm" id="sm" data-raw><b>Floor Control</b><div class="c"><span>BJ1, seat 3</span><em>Seat player</em><em>Wait list</em></div></div></div>
+  <div class="save"><button class="btn" id="save">Save colors</button><span id="msg" role="status"></span></div>
+</div>
+<script type="module">
+import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { casinoDoc, LOOK, STANDARD, keepLook, shade } from "./pt-people.js";
+import { db, setDoc, deleteField, $ } from "./tourney.js";
+const REF = casinoDoc(fsDoc)(db, "playerTracker", "floorSettings"), same = (x, y) => x.main === y.main && x.accent === y.accent;
+const PAL = [["Standard", STANDARD.main, STANDARD.accent], ["Green and gold", "#0f3b2c", "#e3b64a"], ["Navy and gold", "#172239", "#e3b64a"], ["Burgundy and gold", "#451420", "#e6bd5c"], ["Black and gold", "#1b1b1d", "#e0b84f"], ["Black and red", "#1c1b1c", "#ff7d72"],
+  ["Royal blue and silver", "#142c66", "#d3d9e3"], ["Purple and gold", "#33194f", "#edc255"], ["Teal and sand", "#0c3a42", "#ecc994"], ["Brown and copper", "#35221a", "#eea06a"], ["Charcoal and aqua", "#23282e", "#58d6cb"]].filter((p, i, L) => !i || !same({ main: p[1], accent: p[2] }, STANDARD));
+/* Readable no matter what's picked: white words on the background, black words on the buttons, highlights on the background. */
+const lum = h => { const [r, g, b] = [1, 3, 5].map(i => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+const con = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+const lighter = h => "#" + [1, 3, 5].map(i => { const v = parseInt(h.slice(i, i + 2), 16); return Math.min(255, Math.round(v + (255 - v) * .06) + 1).toString(16).padStart(2, "0"); }).join("");
+function readable(l) { let { main, accent } = l; for (let i = 0; i < 60 && con("#ffffff", main) < 9; i++) main = shade(main, .95); for (let i = 0; i < 90 && (con(accent, main) < 5 || con(accent, "#000000") < 6); i++) accent = lighter(accent); return { main, accent }; }
+let look = { ...LOOK };
+function draw(note = "") {
+  $("pal").innerHTML = PAL.map(([n, m, a], i) => `<button type="button" class="p" data-i="${i}" aria-pressed="${same(look, { main: m, accent: a })}"><i data-raw style="--m:${m};--a:${a}"><u></u><s></s></i>${n}</button>`).join("");
+  $("cm").value = look.main; $("ca").value = look.accent; $("note").textContent = note; $("msg").textContent = "";
+  for (const [k, v] of [["--m", look.main], ["--a", look.accent], ["--d", shade(look.main, .52)]]) $("sm").style.setProperty(k, v);
+  $("save").disabled = same(look, LOOK); $("save").style.opacity = same(look, LOOK) ? .5 : 1;
+}
+$("pal").onclick = e => { const b = e.target.closest("[data-i]"); if (b) { const p = PAL[b.dataset.i]; look = { main: p[1], accent: p[2] }; draw(); } };
+const own = () => { const w = { main: $("cm").value.toLowerCase(), accent: $("ca").value.toLowerCase() }; look = readable(w);
+  draw([look.main !== w.main && "The background was made darker", look.accent !== w.accent && "the highlight was made lighter"].filter(Boolean).join(" and ").replace(/^t/, "T").replace(/.$/, "$&, so the words stay easy to read.")); };
+$("cm").onchange = $("ca").onchange = own;
+$("save").onclick = async () => { $("save").disabled = true; $("msg").textContent = "Saving..."; const std = same(look, STANDARD);
+  try { await setDoc(REF, { look: std ? deleteField() : look }, { merge: true }); keepLook(std ? null : look); try { sessionStorage.setItem("ptLookSaved", "1"); } catch (e) {} location.reload(); }
+  catch (e) { $("save").disabled = false; $("msg").textContent = e && e.code === "permission-denied" ? "Sign in to the website first, then save." : "Couldn't save. Check the connection and try again."; } };
+draw(); try { if (sessionStorage.getItem("ptLookSaved")) { sessionStorage.removeItem("ptLookSaved"); $("msg").textContent = "Saved. Other screens change the next time they open a page."; } } catch (e) {}
+</script>
+<script src="pt-logo.js"></script>
+<script src="./pt-home.js"></script>
+<script type="module" src="./pt-gate.js"></script>   <!-- staff sign-in lock (off until switched on on the hub) -->
+</body>
+</html>

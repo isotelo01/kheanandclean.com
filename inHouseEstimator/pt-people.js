@@ -225,7 +225,7 @@ export function watchLabels(ref, onSnap, cb) { return onSnap(ref, s => { setLabe
 /* Links that go to a player's phone (QR codes, copied links) carry the casino. */
 export const withCasino = u => u + (u.includes("?") ? "&" : "?") + "casino=" + CASINO;
 /* Links between Player Tracker pages carry it too, so two tabs on two casinos don't mix up. */
-const PT_PAGES = /(player-tracker|players|dealer-profile|sim-players|test-logins|lucky-chip|dealers|dealer-table|floor|waitlist|measure|player-tracker-hardware|promotions|wait-history|waitlist-display|table-underside|table-underside-11|seat-module|table-profile|game-map|game-profiles|tournaments|tournament-hub|tournament-calendar|tournament-signups|tournament-clock|tournament-dealer|tournament-live|floor-display|dealer-schedule|dealer-history|cage|servers|kitchen|labor|last-year|floor-alerts|gm|staff-logins|demo-script|network|install)\.html/;
+const PT_PAGES = /(player-tracker|players|dealer-profile|sim-players|test-logins|lucky-chip|dealers|dealer-table|floor|waitlist|measure|player-tracker-hardware|promotions|wait-history|waitlist-display|table-underside|table-underside-11|seat-module|table-profile|game-map|game-profiles|tournaments|tournament-hub|tournament-calendar|tournament-signups|tournament-clock|tournament-dealer|tournament-live|floor-display|dealer-schedule|dealer-history|cage|servers|kitchen|labor|last-year|floor-alerts|gm|staff-logins|demo-script|network|install|pt-settings)\.html/;
 document.addEventListener("click", e => {
   const a = e.target.closest && e.target.closest("a[href]"); if (!a) return;
   const h = a.getAttribute("href");
@@ -481,26 +481,47 @@ export function mergeStaff(v, keep) {
 export function nextStaffId(role) { const [pre, from] = NUM_FROM[role]; let n = from; while (staffAdded[pre + n] || ADD_LIST[role][pre + n]) n++; return pre + n; }
 try { mergeStaff(JSON.parse(localStorage.getItem(ADD_KEY) || "{}")); } catch (e) {}
 
-/* ---- Park West Cordova colors: the same pages in Cordova's green (gold stays). Swaps the navy blues for greens in the
-   page's styles, and in anything drawn later (style, fill and stroke). Other casinos are untouched. ---- */
-if (CASINO === "parkwest" && typeof document !== "undefined" && !new URLSearchParams(location.search).has("bg")) {
-  const MAP = [["#172239", "#0f3b2c"], ["#0b1220", "#062019"], ["#0e1628", "#08261c"], ["#101a2e", "#0a2c20"], ["#0f172a", "#072a1d"],
+/* ---- Each casino's colors: the same pages in its own colors. Swaps the navy blues (and the gold) in the page's styles, and in
+   anything drawn later (style, fill and stroke). Picked on the Settings page (pt-settings.html) and saved in
+   playerTracker/floorSettings { look: { main, accent } }; pt-gate.js watches it and keeps a copy on the device, so a page opens in
+   the right colors. Nothing picked: Park West Cordova is green, everybody else is navy and gold.
+   Chairs and lines on the floor plan stay gold: there gold means seated, next to blue (break), red and purple (guest). ---- */
+const LOOK_KEY = "ptLook_" + CASINO, HEX = /^#[0-9a-f]{6}$/i, rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+export const STANDARD = CASINO === "parkwest" ? { main: "#0f3b2c", accent: "#e3b64a" } : { main: "#172239", accent: "#e3b64a" };
+const okLook = l => l && HEX.test(l.main) && HEX.test(l.accent) ? { main: l.main.toLowerCase(), accent: l.accent.toLowerCase() } : null;
+let savedLook = null; try { savedLook = okLook(JSON.parse(localStorage.getItem(LOOK_KEY) || "null")); } catch (e) {}
+export const LOOK = savedLook || STANDARD;   // the colors this page opened with
+export const shade = (h, k) => "#" + rgbOf(h).map(v => Math.round(v * k).toString(16).padStart(2, "0")).join("");
+let painted = false;
+export function keepLook(l) {   // new colors from the Settings page: a page that's still in the standard navy changes right away, others the next time they open
+  l = okLook(l); if (JSON.stringify(l) === JSON.stringify(savedLook)) return; savedLook = l;
+  try { l ? localStorage.setItem(LOOK_KEY, JSON.stringify(l)) : localStorage.removeItem(LOOK_KEY); } catch (e) {}
+  if (l && !painted) paint(lookMap(l), l); }
+function lookMap(l) {   // every navy becomes the same step of the new color, every gold the new highlight
+  const from = [["#172239", 1], ["#0b1220", .52], ["#0e1628", .66], ["#101a2e", .76], ["#0f172a", .69], ["#070b15", .33], ["#141828", .72]], gold = ["#e3b64a", "#e8b84a"], used = new Set([...from.map(f => f[0]), ...gold]), M = [];
+  const add = (a, b) => { while (used.has(b)) b = b.slice(0, 5) + (parseInt(b.slice(5), 16) ^ 1).toString(16).padStart(2, "0"); const [x, y] = [rgbOf(a), rgbOf(b)]; M.push([a, b], [`rgb(${x.join(", ")})`, `rgb(${y.join(", ")})`], [`rgba(${x.join(",")},`, `rgba(${y.join(",")},`], [`rgba(${x.join(", ")},`, `rgba(${y.join(", ")},`]); };
+  if (l.main !== "#172239") from.forEach(([a, k]) => add(a, shade(l.main, k))); if (l.accent !== "#e3b64a") gold.forEach(a => add(a, l.accent)); return M; }
+const CORDOVA = [["#172239", "#0f3b2c"], ["#0b1220", "#062019"], ["#0e1628", "#08261c"], ["#101a2e", "#0a2c20"], ["#0f172a", "#072a1d"],
     ["rgb(23, 34, 57)", "rgb(15, 59, 44)"], ["rgb(11, 18, 32)", "rgb(6, 32, 25)"], ["rgb(14, 22, 40)", "rgb(8, 38, 28)"], ["rgb(16, 26, 46)", "rgb(10, 44, 32)"], ["rgb(15, 23, 42)", "rgb(7, 42, 29)"], ["rgba(20,24,40,", "rgba(6,32,25,"], ["rgba(20, 24, 40,", "rgba(6, 32, 25,"]];
+function paint(MAP, look) {
+  if (painted || !MAP.length || typeof document === "undefined" || new URLSearchParams(location.search).has("bg")) return; painted = true;
+  const isGold = m => /^(#e3b64a|#e8b84a|rgba?\((227|232), ?18[24])/i.test(m);
   const RX = new RegExp(MAP.map(([a]) => a.replace(/[()]/g, "\\$&")).join("|"), "gi"), TO = Object.fromEntries(MAP.map(([a, b]) => [a.toLowerCase(), b]));
-  const swap = s => s.replace(RX, m => TO[m.toLowerCase()] || m);
+  const swap = (s, drawn) => s.replace(RX, m => drawn && isGold(m) ? m : TO[m.toLowerCase()] || m);   // drawn: a picture's fill or line
   const has = s => s && (RX.lastIndex = 0, RX.test(s));
   const sheets = () => { for (const sh of document.styleSheets) { let rules; try { rules = sh.cssRules; } catch (e) { continue; } if (!rules || sh.__pw) continue; sh.__pw = 1;
     const walk = rs => { for (const r of rs) { if (r.style && has(r.style.cssText)) r.style.cssText = swap(r.style.cssText); if (r.cssRules) walk(r.cssRules); } }; walk(rules); } };
-  const fix = el => { if (!el || el.nodeType !== 1) return;
+  const fix = el => { if (!el || el.nodeType !== 1 || el.hasAttribute("data-raw")) return;   // data-raw: a color sample, shown as it is
     const st = el.getAttribute("style"); if (has(st)) el.setAttribute("style", swap(st));
-    for (const a of ["fill", "stroke", "stop-color", "bgcolor"]) { const v = el.getAttribute(a); if (has(v)) el.setAttribute(a, swap(v)); } };
+    for (const a of ["fill", "stroke", "stop-color", "bgcolor"]) { const v = el.getAttribute(a); if (has(v)) { const w = swap(v, true); if (w !== v) el.setAttribute(a, w); } } };
   const deep = el => { if (!el || el.nodeType !== 1) return; fix(el); el.querySelectorAll("[style],[fill],[stroke],[stop-color]").forEach(fix); };
   const start = () => {
-    document.documentElement.style.setProperty("--navy", "#0f3b2c");
+    document.documentElement.style.setProperty("--navy", look.main); if (look.accent !== "#e3b64a") document.documentElement.style.setProperty("--gold", look.accent);
     sheets(); deep(document.body);
-    const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute("content", "#0f3b2c");
+    const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute("content", look.main);
     new MutationObserver(ms => { for (const m of ms) { if (m.type === "attributes") fix(m.target); else m.addedNodes.forEach(n => { if (n.nodeName === "STYLE" || n.nodeName === "LINK") setTimeout(sheets, 50); else deep(n); }); } })
       .observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["style", "fill", "stroke"] });
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 }
+if (savedLook) paint(lookMap(savedLook), savedLook); else if (CASINO === "parkwest") paint(CORDOVA, STANDARD);

@@ -3,7 +3,7 @@
    when it's run from the website folder). */
 export const PAGES = `cage casino-sim dealer-history dealer-profile dealer-schedule dealer-table dealers demo-script floor-alerts floor-display floor
 game-profiles games gm kitchen labor last-year lucky-chip measure network parts-3d player-analytics player-import player-tracker player-tracker-hardware player-tracker-hub players
-promotions security sensor-test servers shifts sim-players staff-logins table-profile table-underside table-underside-11 test-logins tournament-calendar
+promotions pt-settings security sensor-test servers shifts sim-players staff-logins table-profile table-underside table-underside-11 test-logins tournament-calendar
 tournament-clock tournament-dealer tournament-hub tournament-live tournament-report tournament-signups tournaments wait-history waitlist waitlist-display`.split(/\s+/);
 
 /* Files next to the inHouseEstimator folder that the pages also use. */

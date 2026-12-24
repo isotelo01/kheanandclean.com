@@ -6,7 +6,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { CASINO, casinoDoc, mergeStaff, withCasino } from "./pt-people.js";
+import { CASINO, casinoDoc, mergeStaff, withCasino, keepLook } from "./pt-people.js";
 import { signedIn, signOut, allStaff, canOpen, HOME, ROLE_NAME } from "./pt-pin.js";
 const inFrame = (() => { try { return window.top !== window; } catch (e) { return true; } })();
 /* Job limits: somebody signed in on this screen (Staff page) can only open their job's pages. Nobody signed in: open. */
@@ -45,6 +45,7 @@ if (!inFrame) {
       try { await sendPasswordResetEmail(auth, em); m.style.color = "#4ade80"; m.textContent = "Reset email sent."; } catch (x) { m.textContent = "Couldn't send it."; } };
   };
   onSnapshot(casinoDoc(doc)(getFirestore(app), "playerTracker", "staffAdded"), s => mergeStaff(s.exists() ? s.data() : {}, true), () => {});   // employees added on the Staff page
+  onSnapshot(casinoDoc(doc)(getFirestore(app), "playerTracker", "floorSettings"), s => keepLook(s.exists() ? s.data().look : null), () => {});   // this casino's colors (Settings page)
   onAuthStateChanged(auth, u => { user = u; known = true; draw(); });
   onSnapshot(doc(getFirestore(app), "playerTracker", "ptLogin"), s => { on = !!(s.exists() && (s.data().on || {})[CASINO]); draw(); }, () => {});
 }
