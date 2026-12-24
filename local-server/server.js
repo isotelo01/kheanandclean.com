@@ -86,6 +86,15 @@ function setUp(m) {
 }
 function takeDown(id) { const M = { ...mine() }; if (!M[id]) throw new Error("That casino isn't here."); for (const p of Object.keys(S.docs())) if (p.startsWith(PT + id + "_")) S.write(p, null); delete M[id]; S.write(REG, M); }
 
+/* ---- the Network page: how it's all hooked up. Saved only on this computer; the passwords only go to this computer's own screen. ---- */
+const NET = "local/network", NETF = ["router", "routerIp", "wifi", "wifiPass", "server", "serverIp", "adminPass", "notes"], SECRET = ["wifiPass", "adminPass"], online = new Map();   // online: one entry per open page
+function network(mineToo) {
+  const saved = { server: os.hostname(), ...S.read(NET) }, seen = new Map(); if (!mineToo) SECRET.forEach(k => delete saved[k]);
+  for (const d of online.values()) if (!seen.has(d.ip)) seen.set(d.ip, d);
+  return { saved, here: mineToo, address: address(), url: address() ? origin() : "", devices: [...seen.values()] };
+}
+const kindOf = ua => /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? (/Mobile/.test(ua) ? "Android phone" : "Android tablet") : /Macintosh/.test(ua) ? "iPad or Mac" : /Windows/.test(ua) ? "Windows computer" : /Linux/.test(ua) ? "Linux computer" : "Device";   // an iPad says it's a Mac
+
 /* ---- the web server ---- */
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", mjs: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", json: "application/json", webmanifest: "application/json", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
   svg: "image/svg+xml", ico: "image/x-icon", webp: "image/webp", gif: "image/gif", mp3: "audio/mpeg", pdf: "application/pdf", stl: "model/stl", woff2: "font/woff2", txt: "text/plain; charset=utf-8" };
@@ -95,7 +104,7 @@ function address() {   // this computer's address on the Wi-Fi or cable (not a v
   const bad = x => /docker|veth|virbr|vethernet|vmware|virtualbox|vbox|wsl|tailscale|zerotier|tun|tap/i.test(x.n) ? 2 : /^(192\.168|10\.)/.test(x.a) ? 0 : 1;
   return (A.sort((x, y) => bad(x) - bad(y))[0] || {}).a || ""; }
 const origin = () => { const a = address(); return "http://" + (a || "localhost") + ":" + PORT; };
-const here = req => /^(::1|::ffff:127\.|127\.)/.test(req.socket.remoteAddress || "");   // asked from this computer itself
+const here = req => { const a = (req.socket.remoteAddress || "").replace(/^::ffff:/, ""); return /^(::1$|127\.)/.test(a) || (a !== "" && a === address()); };   // asked from this computer itself (by localhost or by its own address)
 const sameSite = req => { const o = req.headers.origin; if (!o) return true; try { return new URL(o).host === req.headers.host; } catch (e) { return false; } };   // not some other website open in the same browser
 const PIECES = { "/": "pages/index.html", "/setup": "pages/setup.html" }, page1 = new Set(PAGES);
 function find(p) {   // web address -> file
@@ -118,11 +127,13 @@ const server = http.createServer(async (req, res) => {
     if (p === "/local.js") { const M = mine(); return send(res, 200, TYPES.js, "window.PT_LOCAL=" + JSON.stringify({ casinos: { ...BUILT, ...Object.fromEntries(Object.entries(M).map(([k, v]) => [k, v.name])) }, staff: Object.fromEntries(Object.entries(M).map(([k, v]) => [k, v.staff])) }).replace(/</g, "\\u003c") + ";window.PT_ORIGIN=" + JSON.stringify(origin()) + ";\n" + localJs); }
     if (p === "/api/info") { const M = mine(), busy = id => { const P = PT + (id === "edh" ? "" : id + "_"), x = Object.values(S.read(P + "poc") || {}); return { tables: Object.values(S.read(P + "tables") || {}).filter(t => t && t.open).length, players: x.filter(v => v && v.status === "seated" && v.seat).length }; };
       return json(res, { app: "Player Tracker", demo: DEMO, here: here(req), url: address() ? origin() : "", note: web, sim: Object.fromEntries(sims.map(s => [s.id, s.seen])), casinos: [...Object.entries(BUILT).map(([id, name]) => ({ id, name, test: true, ...busy(id) })), ...Object.entries(M).sort((a, b) => a[1].at - b[1].at).map(([id, v]) => ({ id, name: v.name, staff: here(req) ? v.staff : undefined, ...busy(id) }))] }); }
+    if (p === "/api/network" && req.method === "GET") return json(res, network(here(req)));
     if (p.startsWith("/api/") && req.method === "POST") {
       if (!sameSite(req) || !here(req)) return json(res, { error: "Do this on the computer that runs Player Tracker." }, 403);   // nobody on the Wi-Fi can set up, remove or reset a casino
       let b = ""; for await (const c of req) { b += c; if (b.length > 2e6) return json(res, { error: "Too big." }, 413); }
       try { const m = b ? JSON.parse(b) : {};
-        if (p === "/api/casino") return json(res, setUp(m)); if (p === "/api/remove") { takeDown(m.id); return json(res, {}); }
+        if (p === "/api/casino") return json(res, setUp(m)); if (p === "/api/network") { S.write(NET, Object.fromEntries(NETF.map(k => [k, SECRET.includes(k) ? String(m[k] || "").slice(0, 80) : txt(m[k], 300)]))); return json(res, {}); }
+        if (p === "/api/remove") { takeDown(m.id); return json(res, {}); }
         if (p === "/api/reset" && DEMO) { const s = seed(); if (!s) throw new Error("There's no starting copy to go back to."); putIn(s); return json(res, {}); }
         if (p === "/api/bring" && DEMO) { try { const n = await bringOver(); web = "Your casinos came over from the website."; return json(res, { n }); } catch (e) { throw new Error("Couldn't reach the website. Check the internet and try again."); } }
       } catch (e) { return json(res, { error: e.message }, 400); }
@@ -141,8 +152,8 @@ const lately = new Map();   // saves already done, so one that's sent again afte
 const okPath = p => typeof p === "string" && p.startsWith(PT) && p.length < 200;
 server.on("upgrade", (req, socket, head) => {
   if (!req.url.startsWith("/live") || !sameSite(req)) return socket.destroy();
-  const offs = new Map(), c = accept(req, socket, head, {
-    close: () => { offs.forEach(f => f()); offs.clear(); },
+  const ip = (req.socket.remoteAddress || "").replace(/^::ffff:/, ""), offs = new Map(), c = accept(req, socket, head, {
+    close: () => { online.delete(socket); offs.forEach(f => f()); offs.clear(); },
     message: s => { const m = JSON.parse(s), done = v => { const a = JSON.stringify({ id: m.id, ...v }); if (m.k !== "get" && m.k !== "list") { lately.set(m.id, a); if (lately.size > 5000) lately.delete(lately.keys().next().value); } c.send(a); };
       if (m.k === "sub") return m.p.filter(okPath).slice(0, 200).forEach(p => { if (offs.has(p)) return; const go = (d, raw) => c.send("D" + p + "\n" + raw); offs.set(p, S.listen(p, go)); go(0, JSON.stringify(S.read(p))); });
       if (m.k === "unsub") return m.p.forEach(p => { const f = offs.get(p); if (f) { f(); offs.delete(p); } });
@@ -152,6 +163,7 @@ server.on("upgrade", (req, socket, head) => {
       if (m.k === "set") { S.write(m.p, m.d, m.merge, m.dotted); return done({}); }
       if (m.k === "get") return done({ d: S.read(m.p), v: S.ver(m.p) });
       if (m.k === "list") return done({ d: S.list(m.p) }); } });
+  if (c && !here(req)) online.set(socket, { ip, kind: kindOf(req.headers["user-agent"] || "") });   // not the server's own screen
 });
 
 /* ---- the test casinos, all of them, right here (no browser needed) ---- */
