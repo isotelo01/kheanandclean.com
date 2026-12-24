@@ -204,7 +204,7 @@ export function faceSVG() {
 }
 
 // muddy tires: the more a truck drives, the more its (white) tires turn mud brown
-const MUD = new THREE.Color('#6b4a2b');
+const MUD = new THREE.Color('#3b2713');   // wet mud: darker than the dirt on the track, so the tires stand out
 export function muddy(obj, dist) {
   const ws = obj && obj.userData.wheels, w0 = ws && ws[0];
   if (!w0 || !w0.userData.mudMats) return;

@@ -128,16 +128,17 @@ export function createPhysicsRace(opts) {
     const wrongBy = ovalAt(h.s0 + r.s, 0).yaw - yaw; r.wrong = h.going && (Math.cos(wrongBy) < .45 || Math.cos(err) < .3);
     const steer = Math.max(-TUNE.STEER, Math.min(TUNE.STEER, err * 1.5 + (r.wob || 0)));
     // slow for the turns, so they don't fly into the wall (a boost still goes a bit faster than is safe)
-    const sm = ((h.s0 + r.s) % OV.P + OV.P) % OV.P, inTurn = (sm > OV.SL - 4 && sm < OV.SL + Math.PI * OV.R + 2) || sm > 2 * OV.SL + Math.PI * OV.R - 4;
-    let vDes = r.vDes; if (inTurn) vDes = Math.min(vDes, (r.boost > 0 ? 21 : r.nitro > 0 ? 18.5 : 16.5) * Math.sqrt(Math.max(.5, (OV.R + r.lat) / OV.R)));
+    const sm = ((h.s0 + r.s) % OV.P + OV.P) % OV.P, inTurn = (sm > OV.SL - (r.lateBrake ? 1 : 4) && sm < OV.SL + Math.PI * OV.R + 2) || sm > 2 * OV.SL + Math.PI * OV.R - 4;
+    let vDes = r.vDes; if (inTurn) vDes = Math.min(vDes, (r.boost > 0 ? 21 : r.nitro > 0 ? 18.5 : 16.5) * (r.lateBrake ? 1.06 : 1) * Math.sqrt(Math.max(.5, (OV.R + r.lat) / OV.R)));
     if (r.wrong) vDes = Math.min(vDes, 7);
     const pow = r.wrong ? 1 : r.boost > 0 ? 2.3 : r.nitro > 0 ? 1.8 : 1, e = vDes - fwd;
-    let force = e > 0 ? Math.min(1, e * .5) * TUNE.ENGINE * pow * (r.extra || 1) : 0, brake = e < -1 ? Math.min(1, -e * .25) * TUNE.BRAKE : 0, st = steer;
+    let force = e > 0 ? Math.min(1, e * .5) * TUNE.ENGINE * pow * (r.extra || 1) * (r.launch && fwd < 10 ? r.launch : 1) : 0, brake = e < -1 ? Math.min(1, -e * .25) * TUNE.BRAKE * (r.lateBrake ? 1.6 : 1) : 0, st = steer;
     // stuck (nose in the wall, wedged against another truck): back up with the wheels turned the other way, then go again
     const inCars = sm > 1 && sm < OV.SL;   // on the front straight's car pile: no backing up (it drives over them)
     if (h.going && !r.done && vDes > 3 && fwd < 1 && !t.revT && !inCars) { t.stillT = (t.stillT || 0) + dt; if (t.stillT > 1.2) { t.stillT = 0; t.revT = 1.1; } } else t.stillT = 0;
     if (t.revT) { t.revT = Math.max(0, t.revT - dt); force = -TUNE.ENGINE * .8; brake = 0; st = -steer || TUNE.STEER;
       if (t.revT === 0) { const side = r.lat > 0 ? -1 : 1; t.detour = { lat: side * (OV.W / 2 - 1.2), k: 2.4 }; } }   // done backing up: go around, the other way
+    r.braking = fwd > 3 ? Math.min(1, brake / TUNE.BRAKE) : 0;   // (the brakes glow when they work hard)
     for (let i = 0; i < 4; i++) {
       t.v.setWheelSteering(i, t.front[i] ? st : -st * .55);
       t.v.setWheelEngineForce(i, -force * (r.heavy ? 1.6 : 1));   // (minus: this axle setup drives forward with negative force)
@@ -244,6 +245,9 @@ export function createPhysicsRace(opts) {
       });
       props.forEach(pp => { const p = pp.body.translation(), q = pp.body.rotation(); pp.m.position.set(p.x, p.y, p.z); if (!pp.crushed || pp.kind === 'bus') pp.m.quaternion.set(q.x, q.y, q.z, q.w); });
     },
+    // a bite: knocks another truck sideways, on top of however it's already moving
+    bite(r, other, v) { const a = trucks.find(x => x.r === r), t = trucks.find(x => x.r === other); if (!a || !t || t.spawn || t.kin || t.roll) return; const p = a.body.translation(), q = t.body.translation(), l = t.body.linvel(), dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 1;
+      t.body.setLinvel({ x: l.x + dx / d * v, y: l.y + 1, z: l.z + dz / d * v }, true); },
     // knock a truck back (it ran into a character on the sidelines): sends it bouncing off the way it came
     shove(r, dx, dz, v) { const t = trucks.find(x => x.r === r); if (!t || t.spawn || t.kin) return; const lv = t.body.linvel(); t.body.setLinvel({ x: dx * v, y: Math.max(lv.y, 2.2), z: dz * v }, true); },
     // a wheel came off: the truck lurches onto that side (side: +1 / -1, its own left and right)
@@ -271,7 +275,7 @@ export function createPhysicsRace(opts) {
     const b = t.body, p = b.translation(), o = ovalProject(OV, p.x, p.z), sm = o.s, r = t.r;
     if (t.prevSm !== undefined && p.y > .3) [[OV.RAMP_S1, 12, 6.5], [OV.FR_S1, 12, 5.5]].forEach(([s1, vMin, vy]) => {
       if (t.prevSm < s1 && sm >= s1 && sm < s1 + 3 && (t.fwd || 0) > 5) {
-        t.sloppy = Math.random() < TUNE.SLOPPY;
+        t.sloppy = Math.random() < TUNE.SLOPPY * (r.steady ? .25 : r.lucky ? .45 : r.bouncy ? 1.3 : 1);
         const yaw = yawOf(b.rotation()), lv = b.linvel(), vf = Math.max(vMin, t.fwd) * (r.lift || 1) ** .5;
         b.setLinvel({ x: Math.cos(yaw) * vf, y: Math.max(lv.y, vy * (r.lift || 1)), z: -Math.sin(yaw) * vf }, true);
       }

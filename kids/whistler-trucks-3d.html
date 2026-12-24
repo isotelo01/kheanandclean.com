@@ -369,7 +369,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { dinoCorner } from "./dino.js?v=5";
 import { makeSidelines } from "./sidelines.js?v=4";
 import { zayZayFan } from "./zay-zay3d.js?v=1";
-import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=107";
+import { TRUCKS, std, mesh, buildTruck, muddy, schoolBus, car3d, TIRE_R, buildArena, Exhaust, bump, suspKick, suspUpdate, setBounceSound, dirtMaterial, dirtDetail, slopeTracks, BIG_TOW } from "./trucks3d.js?v=108";
 import { makeFlipper, BUILDS, COURSE, ground as flipGround } from "./flip-physics.js?v=13";
 import { bakeFrame } from "./bake.js?v=1";
 const ALL = [...TRUCKS, BIG_TOW];   // Big Tow is pickable here too (last one)
@@ -519,7 +519,7 @@ function drawStats() {
 // ⚙️ Real physics: races run on the Rapier physics engine (real suspension, real crashes). Tap to switch back to the old driving.
 if (/[?&]debug/.test(location.search)) window.__race = () => race;   // ?debug: lets a test look at the race
 let PHYS = null; const physOn = () => { try { return localStorage.getItem('wmt_physics') !== '0'; } catch (e) { return true; } };   // on unless switched off with the button
-import('./race-physics.js?v=26').then(m => m.loadPhysics().then(() => { PHYS = m; })).catch(() => {});   // loads in the background; until it's ready races use the old driving
+import('./race-physics.js?v=28').then(m => m.loadPhysics().then(() => { PHYS = m; })).catch(() => {});   // loads in the background; until it's ready races use the old driving
 const physBtn = document.getElementById('rpPhys'), drawPhys = () => { physBtn.textContent = physOn() ? '⚙️ Real physics: On' : '⚙️ Real physics: Off'; physBtn.style.background = physOn() ? '#bfe6ff' : ''; };
 physBtn.onclick = () => { try { localStorage.setItem('wmt_physics', physOn() ? '0' : '1'); } catch (e) {} drawPhys(); }; drawPhys();
 document.getElementById('rpStats').onclick = () => { document.getElementById('statsPanel').classList.add('on'); drawStats(); pullShared(); };
@@ -545,7 +545,7 @@ function show(i) {
   try { if (engine && engine.idle && i !== curIdx) { stopEngine(); idleWait = .5; } } catch (e) {}   // engine off; the new truck starts its own after a moment (try: the first show runs before the sound is set up)
   sides.place(null, [i, curIdx]);   // the truck being picked (and the one leaving) can't be one of the parked ones
   curIdx = i;
-  if (current) scene.remove(current);
+  if (current) { wheelFire(current, false); scene.remove(current); }
   current = trucks[i]; current.position.y = 3; current.userData.drop = 0;
   scene.add(current);
   document.getElementById('name').textContent = ALL[i].name;
@@ -1298,6 +1298,42 @@ function groundH(s, lat, peek = false) {               // how high the ground is
   }
   return 0;
 }
+// what each truck is good at. lift: flies higher off the ramps. steady: hardly ever blows a landing. heavy: extra weight, the others bounce off.
+// launch: quickest off the line and out of the turns. bouncy: light, blows more landings and shakes his tree more. bite: knocks trucks he hits around.
+// mad: gets passed, gets an angry boost. lateBrake: big brakes, so he brakes later into the turns and carries more speed. lucky: fewer crashes, takes less damage.
+// extra: pushes harder in a boost. quick: goes faster in a boost. pace: evens it all out, so every truck has about the same chance to win
+// (above 1 = its laps take a little longer). Worked out from test races; if you change a perk, the pace needs another look.
+const PERKS = {
+  flames: { quick: 1.1 }, skull: { heavy: true }, bolt: { extra: 1.1 }, dragon: { lift: 1.45, steady: true }, rainbow: { lift: 1.35, steady: true, quick: 1.06 },
+  fire: { heavy: true }, backhoe: { heavy: true }, van: { heavy: true, steady: true }, heli: { lift: 1.35, steady: true },
+  hotrod: { launch: 1.5, bouncy: true }, trex: { bite: 4.5 }, mad: { mad: true }, pinkrocket: { lateBrake: true }, lavender: { lucky: true }
+};
+const PACE = { dragon: 1.025, rainbow: 1.025, heli: 1.025, van: 1.027, skull: 1.005, fire: 1.005, backhoe: 1.005, flames: .978, bolt: .966, mad: .985, lavender: 1.008, pinkrocket: .985, trex: .985, hotrod: .968, tow: .985 };
+// the axles glow red hot by the wheels after hard braking (or when a wheel breaks off), then cool down. Four small pieces a truck, only drawn while hot.
+const HOT_GEO = new THREE.CylinderGeometry(.42, .42, .1, 18).rotateX(Math.PI / 2), HOT_AX = new THREE.CylinderGeometry(.13, .13, .55, 10).rotateX(Math.PI / 2);
+function axleGlow(r, dt) {
+  r.hot = Math.max(0, Math.min(1, (r.hot || 0) + ((r.braking || 0) * 2.2 - .4) * dt));
+  const T = r.truck; let g = T.userData.hotAxles;
+  if (!g) { if (r.hot < .06) return; const m = new THREE.MeshBasicMaterial({ color: '#ff5a1a', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    g = T.userData.hotAxles = new THREE.Group(); g.userData.m = m;
+    T.userData.wheels.forEach(w => { const s = Math.sign(w.position.z) || 1; [[HOT_GEO, .5], [HOT_AX, .72]].forEach(([geo, off]) => { const o = new THREE.Mesh(geo, m); o.position.set(w.position.x, w.position.y, w.position.z - s * off); g.add(o); }); }); T.add(g); }
+  g.visible = r.hot > .05; if (g.visible) { g.userData.m.opacity = Math.min(1, r.hot * 1.3); g.userData.m.color.setHSL(.01 + r.hot * .04, 1, .28 + r.hot * .24); }
+}
+// Tyda Mad: somebody passes her, she gets mad and goes right after them
+function madBoost(r, rs, dt) {
+  const ahead = rs.filter(o => o !== r && !o.vic && o.s > r.s + 1).length; r.madCool = Math.max(0, (r.madCool || 0) - dt);
+  if (r.aheadN !== undefined && ahead > r.aheadN && race.t > 2 && !r.madCool && !r.wrong && !r.flipped && !r.flip && r.nitro <= 0) { r.nitro = 1.5; r.madCool = 4; r.cool = Math.max(r.cool, 2); whoosh(); suspKick(r.truck, 4); }
+  r.aheadN = ahead;
+}
+// Flame Fang: fire coming off his wheels when he's moving
+function wheelFire(T, on) {
+  let f = T.userData.wheelFire;
+  if (!f) { if (!on) return; f = T.userData.wheelFire = T.userData.wheels.map(w => {
+    const g = new THREE.Group(), side = Math.sign(w.position.z) || 1;
+    [['#ff5a1a', .34, 1.15, .8], ['#ffb01f', .22, .8, .95], ['#fff27a', .11, .45, 1]].forEach(([c, r, h, o]) => { const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 8), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false })); m.position.y = h / 2; m.castShadow = false; g.add(m); });
+    g.position.set(w.position.x - TIRE_R * .72, w.position.y + TIRE_R * .35, w.position.z + side * .1); g.rotation.z = 1.05; T.add(g); return g; }); }
+  f.forEach((g, i) => { g.visible = on; if (on) { const k = .8 + Math.random() * .5; g.scale.set(.85 + Math.random() * .3, k, .85 + Math.random() * .3); g.rotation.z = .95 + Math.sin(performance.now() / 70 + i * 2) * .12; } });
+}
 function makeFlame() {                    // nitro flame out the back
   const g = new THREE.Group();
   const outer = new THREE.Mesh(new THREE.ConeGeometry(.35, 1.6, 12), new THREE.MeshBasicMaterial({ color: '#ff7a1a', transparent: true, opacity: .85 }));
@@ -1415,9 +1451,9 @@ const WHEEL = (front, side) => (front ? 2 : 0) + (side > 0 ? 0 : 1);   // wheels
 function hurt(r, i, amt) {
   if (!r || r.flip || r.done || !race) return;
   r.hp = r.hp || [100, 100, 100, 100];
-  r.hp[i] -= amt * (.8 + Math.random() * .4);
-  if (r.hp[i] <= 0) popWheel(r, i);
-  treeKnock(r, amt);
+  r.hp[i] -= amt * (.8 + Math.random() * .4) * (r.lucky ? .5 : 1);
+  if (r.hp[i] <= 0) { popWheel(r, i); r.hot = 1; }
+  treeKnock(r, amt * (r.bouncy ? 1.6 : 1));
 }
 // T-Bone's Christmas tree is wedged in the back: it takes a lot of hard hits before it can shake loose, then flies off the back and respawns
 function treeKnock(r, amt) {
@@ -1533,13 +1569,14 @@ function physRaceStep(R0, dt, going, LIM) {
     const plan = g0 + (R0.D - g0) * Math.min(1.2, ue / .96 + r.amp * Math.sin(2 * Math.PI * r.kk * Math.min(u, 1)) * Math.max(0, 1 - u));
     r.cool -= dt;
     if (going && !r.done && !r.wrong && !r.flipped && r.nitro <= 0 && r.cool <= 0 && clearAhead(r, rs) && (plan - r.s > 4 || Math.random() < dt * .05)) { r.nitro = 1.6; r.cool = 5; whoosh(); }   // (never while it's turned around or on its side)
+    if (r.mad && going && !r.done) madBoost(r, rs, dt);
     if (r.wrong && !(r.tapT > 0)) r.nitro = 0;
     // (real physics: a stuck truck backs up and swings around the other way by itself; no nitro blast, that made them jump)
     preJumpBoost(r, going);
     r.nitro = Math.max(0, r.nitro - dt); r.boost = Math.max(0, r.boost - dt); r.tapT = Math.max(0, (r.tapT || 0) - dt);
     let vDes = !going ? 0 : Math.min(vBase * 1.35, Math.max(vBase * .5, vBase + 1.2 * (plan - r.s)));
-    if (r.nitro > 0) vDes = vBase * 1.75;
-    if (r.boost > 0) vDes = vBase * 2.2;
+    if (r.nitro > 0) vDes = vBase * 1.75 * r.quick;
+    if (r.boost > 0) vDes = vBase * 2.2 * r.quick;
     if (r.done) vDes = Math.min(vDes, Math.sqrt(2 * 5 * Math.max(0, r.stopAt - r.s)));
     r.vDes = vDes;
     if (going && !r.done) { r.swerveT -= dt; if (r.swerveT <= 0) { r.swerveT = 2.5 + Math.random() * 4; r.swerve = 1.1; r.latT = Math.max(-LIM, Math.min(LIM, r.d + (Math.random() < .5 ? -1 : 1) * 2.6)); } }
@@ -1549,6 +1586,7 @@ function physRaceStep(R0, dt, going, LIM) {
   R0.phys.step(dt, {
     going, s0: R0.s0,
     onHit(r, other, f) {   // crashes into trucks, walls, cars and buses
+      if (going && other && r.bite && f > 400 && R0.t - (r.biteT || -9) > 1.2 && !r.done) { r.biteT = R0.t; R0.phys.bite(r, other, r.bite); suspKick(r.truck, 5, 1, .3); thud(); }   // T-Rex: chomp
       if (!going || f < 900 || R0.t - (r.hitT || -9) < .35) return; r.hitT = R0.t;
       thud(); hurt(r, Math.floor(Math.random() * 4), Math.min(22, f / 160));
       if (other && ALL[r.ti].deco === 'backhoe') suspKick(other.truck, 6, .1, 1);   // Stinger's loader scoops them up
@@ -1565,6 +1603,8 @@ function physRaceStep(R0, dt, going, LIM) {
     r.truck.userData.wheels.forEach(w => w.rotation.z -= (r.rolling ? 16 : r.v) * dt / TIRE_R); muddy(r.truck, r.v * dt);   // (rolling back over: the tires spin like mad)
     suspUpdate(r.truck, dt, r.air);
     r.smoke.update(dt, r.truck, r.nitro > 0 || r.rolling ? 40 : moving ? 24 : 7);
+    if (ALL[r.ti].deco === 'flames') wheelFire(r.truck, r.v > 5 && !r.flipped);
+    axleGlow(r, dt);
     r.flame.visible = (r.nitro > 0 || r.boost > 0) && !r.wrong; if (r.flame.visible) { const big = r.boost > 0 ? 1.8 : 1; if (r.flame.userData.zap) r.flame.userData.zap(big); else r.flame.scale.set(big * (1 + Math.random() * .5), big, big); }
     if (moving && !r.flipped && r.y < .3 && r.s - r.markAt > .7) { r.markAt = r.s; addMark(R0.s0 + r.s - 1.2, r.lat - 1.27); addMark(R0.s0 + r.s - 1.2, r.lat + 1.27); }
     if (!r.done && r.s >= R0.D) {
@@ -1580,7 +1620,7 @@ function startRace(list) {
   sides.place('off');   // the race has its own Dino, Zay Zay and parked trucks
   ovalSet = ovalSet || buildOvalSet(); scene.add(ovalSet); ring.visible = false; ground.visible = false;
   if (wh) { wh = null; stopEngine(); }
-  scene.remove(current);
+  scene.remove(current); wheelFire(current, false);
   const carSet = buildRaceCars(); scene.add(carSet);
   // Dino (from Zay Zay's shirt) on the far sideline past the turn, where the main camera sees him: never on the track, never near the buses;
   // he has his own two junk cars beside him and chomps one now and then
@@ -1594,14 +1634,15 @@ function startRace(list) {
   const racers = list.map((ti, k) => {
     const truck = trucks[ti]; scene.add(truck); truck.userData.drop = 1; truck.rotation.order = 'YZX';
     const zappy = ALL[ti].deco === 'bolt', flame = zappy ? makeZap() : makeFlame(); truck.add(flame);
-    return { ti, truck, flame, extra: zappy ? 1.1 : 1, lift: ALL[ti].deco === 'dragon' ? 1.45 : ALL[ti].deco === 'rainbow' ? 1.35 : 1, heavy: ALL[ti].deco === 'fire', d: (k - (n - 1) / 2) * gap, T: Tw * (1 + Math.random() * .12),   // random pace: the winner is random
+    return { ti, truck, flame, extra: 1, lift: 1, quick: 1, steady: false, heavy: false, ...PERKS[ALL[ti].deco],
+             d: (k - (n - 1) / 2) * gap, T: Tw * (1 + Math.random() * .12) * (PACE[ALL[ti].deco] || 1),   // random pace: the winner is random
              amp: (Math.random() - .5) * .08, kk: 1 + Math.floor(Math.random() * 3),
              s: 0, v: 0, lat: 0, latV: 0, latT: 0, swerve: 0, swerveT: 2 + Math.random() * 4, y: 0, vy: 0, air: false, pitch: 0, prevF: 0, wob: 0,
              flip: null, nitro: 0, boost: 0, boostLap: -1, cool: 2, markAt: 0, done: false, smoke: smokes[ti] || (smokes[ti] = new Exhaust(scene)) };
   });
   {                                         // starting grid: rows of 3 straight behind each other, with room between every truck (a truck is ~3 wide, ~4.7 long)
     const cols = 3, g2 = 5.2, ROW = 9, spot = racers.map((r, k) => k);   // spread out: 2 truck-widths of room side to side and a truck length and a half between rows, so they don't tangle off the line
-    if (IS_PHONE) for (let k = n - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [spot[k], spot[j]] = [spot[j], spot[k]]; }   // who starts where (pole position too) is drawn at random every race
+    for (let k = n - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [spot[k], spot[j]] = [spot[j], spot[k]]; }   // who starts where (pole position too) is drawn at random every race (on every device: the front row wins more, so a fixed order wasn't fair)
     racers.forEach((r, i) => { const k = spot[i], row = Math.floor(k / cols), col = k % cols, inRow = Math.min(cols, n - row * cols);
       r.d = (col - (inRow - 1) / 2) * g2; r.s = -GRID_BACK - row * ROW; });
   }
@@ -1684,8 +1725,8 @@ function raceStep(dt) {
     preJumpBoost(r, going);
     r.nitro = Math.max(0, r.nitro - dt); r.boost = Math.max(0, r.boost - dt); r.tapT = Math.max(0, (r.tapT || 0) - dt);
     let vDes = !going ? 0 : Math.min(vBase * 1.35, Math.max(vBase * .5, vBase + 1.2 * (plan - r.s)));
-    if (r.nitro > 0) vDes = vBase * 1.75 * r.extra;   // Thunder Bolt's lightning boost is 10% stronger
-    if (r.boost > 0) vDes = vBase * 2.2 * r.extra;            // the kid tapped this truck: big boost
+    if (r.nitro > 0) vDes = vBase * 1.75 * r.extra * r.quick;   // Thunder Bolt's lightning boost is 10% stronger
+    if (r.boost > 0) vDes = vBase * 2.2 * r.extra * r.quick;            // the kid tapped this truck: big boost
     if (!(r.tapT > 0)) rs.forEach(o => { const gap = o.s - r.s; if (o !== r && !o.vic && gap > 0 && gap < 7.5 && Math.abs(o.lat - r.lat) < 2.6) vDes = Math.min(vDes, o.v + (gap - 5) * 1.5); });   // don't plow into the truck ahead (a kid's tap still can)
     if (r.flip) vDes = 0;
     if (r.done) vDes = Math.min(vDes, Math.sqrt(2 * 5 * Math.max(0, r.stopAt - r.s)));   // ease to a stop at its spot
@@ -1710,7 +1751,7 @@ function raceStep(dt) {
     r.phf = hf; r.phr = hr;
     if (r.air) {
       r.vy -= G_RACE * dt; r.y += r.vy * dt; r.pitch = Math.atan2(r.vy, Math.max(4, r.v)) * .8 * (r.lift > 1 && r.vy < 0 ? .55 : 1);   // winged trucks level out for the landing
-      if (r.y <= g && r.vy < 0) { r.air = false; suspKick(r.truck, Math.min(6, -r.vy * .35)); r.y = g; thud(); hurt(r, Math.floor(Math.random() * 4), 4 + Math.random() * 5); if (Math.random() < (r.lift > 1 ? .05 : .12)) crashOrSave(r); }   // a bad landing (the winged trucks' drivers know they fly higher and set up for it): half the time it rolls, half the time the driver saves it
+      if (r.y <= g && r.vy < 0) { r.air = false; suspKick(r.truck, Math.min(6, -r.vy * .35)); r.y = g; thud(); hurt(r, Math.floor(Math.random() * 4), 4 + Math.random() * 5); if (Math.random() < (r.steady ? .05 : .12)) crashOrSave(r); }   // a bad landing (the winged trucks' drivers know they fly higher and set up for it): half the time it rolls, half the time the driver saves it
     } else if (!r.flip) { r.y += (g - r.y) * Math.min(1, dt * 18); r.pitch += (Math.atan2(hf - hr, 2.4) - r.pitch) * Math.min(1, dt * 14); }
     // crash: barrel roll, land back on the wheels, then nitro to catch up
     let roll = 0, hop = 0, dip = 0;
@@ -2017,7 +2058,7 @@ function endRace() {
   debris.forEach(d => scene.remove(d.m)); debris.length = 0;
   race.racers.forEach(r => { r.truck.visible = true; r.truck.userData.wheels.forEach(w => w.visible = true); r.treeHits = 0; { const xt = r.truck.userData.xmasTree; if (xt) { xt.visible = true; if (xt.userData.home) { xt.position.copy(xt.userData.home.p); xt.rotation.z = xt.userData.home.z; xt.userData.leanX = xt.userData.home.x; } } } });
   if (race.phys) { race.phys.dispose(); race.phys = null; race.cars.forEach(c => { c.scale.set(1, 1, 1); }); }
-  race.racers.forEach(r => { r.truck.remove(r.flame); r.truck.rotation.order = 'XYZ'; scene.remove(r.truck); });
+  race.racers.forEach(r => { wheelFire(r.truck, false); if (r.truck.userData.hotAxles) r.truck.userData.hotAxles.visible = false; r.truck.remove(r.flame); r.truck.rotation.order = 'XYZ'; scene.remove(r.truck); });
   ctl.maxDistance = 30; scene.remove(race.carSet); scene.remove(marks); scene.fog.near = 60; scene.fog.far = 170; cam.fov = 40; cam.updateProjectionMatrix();
   scene.remove(ovalSet); ring.visible = true; ground.visible = true;
   scene.add(current); current.position.set(0, 0, 0); current.rotation.set(0, 0, 0); current.userData.drop = 0;
@@ -2367,6 +2408,7 @@ function loop() {
     }
     suspUpdate(current, dt, u.drop < .3);
     smoke.update(dt, current, driving || wh ? 16 : 7);
+    if (ALL[curIdx].deco === 'flames') wheelFire(current, (driving || !!wh) && u.drop > .9);
   }
   sides.update(dt, current && current.position, !!wh, rp.classList.contains('on'));   // the sidelines watch the truck (and cheer a wheelie); they step out while the race picker is open
   ctl.update(); keepAboveGround();
