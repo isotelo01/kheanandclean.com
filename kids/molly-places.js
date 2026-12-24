@@ -94,7 +94,7 @@
   .flyer .wing { position: absolute; top: 40%; width: 60%; height: 42%; background: linear-gradient(#fff, #ffd1ea); border: 2px solid #ff8fc8; z-index: -1; animation: flap .5s ease-in-out infinite; }
   .flyer .wing.a { right: 68%; border-radius: 90% 10% 60% 40%; transform-origin: 100% 60%; } .flyer .wing.b { left: 68%; border-radius: 10% 90% 40% 60%; transform-origin: 0 60%; }
   .flyer .birdy { display: none; } .flyer .birdy + svg { transform-origin: 50% 70%; animation: birdy .26s ease-in-out infinite alternate; } @keyframes birdy { to { transform: scaleX(1.13) scaleY(.92) translateY(-3%); } }
-  .jetfire { transform-origin: 54px 134px; animation: jetfire .14s infinite alternate; } @keyframes jetfire { to { transform: scaleX(.72) scaleY(.88); } } .flyer svg { overflow: visible; }
+  .jetfire { transform-origin: 34px 125px; animation: jetfire .14s infinite alternate; } @keyframes jetfire { to { transform: scaleX(.72) scaleY(.88); } } .flyer svg { overflow: visible; }
   @keyframes flap { 50% { transform: scaleY(.45) rotate(4deg); } }
   @media (min-width: 620px) { .sign { grid-template-columns: repeat(4, 1fr); } }
   `;
@@ -473,14 +473,21 @@
   });
 
   /* ---------- Flying Class: she grows wings and follows your finger; catch the stars ---------- */
-  // Izzy doesn't need wings: she flies the Super Mega Jet
-  const JET = () => '<svg viewBox="0 0 300 200"><g class="jetfire"><path d="M52 122 L-14 104 L10 120 L-34 132 L10 142 L-10 160 L52 146Z" fill="#ff7a1a"/><path d="M54 124 L12 120 L26 132 L4 134 L26 140 L14 150 L54 144Z" fill="#ffe14d"/></g>' +
-    '<path d="M62 116 L30 58 L62 58 L104 108Z" fill="#b77dff" stroke="#2b1d42" stroke-width="4" stroke-linejoin="round"/><path d="M44 64 L58 64 L84 100" fill="none" stroke="#ffd34d" stroke-width="5"/>' +      // tail fin
-    charArt('izzy').replace('<svg', '<svg x="98" y="-6" width="112" height="139"') +
-    '<path d="M50 122 Q56 104 100 106 L214 106 Q262 110 292 138 Q262 162 200 162 L88 162 Q52 160 50 122Z" fill="#ff6fb1" stroke="#2b1d42" stroke-width="4" stroke-linejoin="round"/><path d="M52 132 H284 Q288 136 291 138 Q286 143 280 146 H56Z" fill="#fff"/><path d="M53 136 H288 V142 H55Z" fill="#e0358a"/>' +
-    '<path d="M196 108 Q222 108 236 118 L206 118Z" fill="#bfeaff" stroke="#2b1d42" stroke-width="3"/><text x="162" y="127" text-anchor="middle" font-size="15" font-weight="900" fill="#fff" font-family="system-ui, sans-serif">SUPER MEGA</text>' +
-    '<path d="M108 150 L176 150 L128 194 L78 194Z" fill="#ff9ec7" stroke="#2b1d42" stroke-width="4" stroke-linejoin="round"/><path d="M122 160 l4 9 10 1 -7 7 2 10 -9 -5 -9 5 2 -10 -7 -7 10 -1z" fill="#ffe14d"/>' +      // wing with a star
-    '<rect x="42" y="116" width="20" height="36" rx="7" fill="#5a5f70" stroke="#2b1d42" stroke-width="4"/><circle cx="262" cy="131" r="4" fill="#fff"/></svg>';
+  // Izzy doesn't need wings: she flies the Super Mega Jet, a pink jet shaped like an F-22 Raptor (pointed nose, slanted intake,
+  // two leaning tail fins, clipped diamond wings, flat nozzles and a gold see-through canopy)
+  const JET = () => { const L = ' stroke="#2b1d42" stroke-width="3.5" stroke-linejoin="round"'; return '<svg viewBox="0 0 370 205"><g class="jetfire"><path d="M34 112 L-34 116 L-8 122 L-52 127 L-8 131 L-32 139 L34 136Z" fill="#ff7a1a"/><path d="M34 116 L-8 120 L4 125 L-24 127 L4 130 L-8 134 L34 133Z" fill="#ffe14d"/><path d="M34 121 L10 126 L34 130Z" fill="#8fe6ff"/></g>' +
+    '<path d="M98 104 L84 46 L112 46 L160 104Z" fill="#c9417f"' + L + '/>' +                                                          // far tail fin
+    '<path d="M204 118 L252 82 L262 82 L282 116Z" fill="#c9417f"' + L + '/>' +                                                         // far wing, peeking over the back
+    charArt('izzy').replace('<svg', '<svg x="203" y="-12" width="116" height="144"') +
+    '<path d="M364 131 Q346 117 304 109 L176 104 L92 102 L42 108 L36 122 L42 138 L118 146 L226 152 L250 146 L300 142 Q340 138 364 131Z" fill="#ff6fb1"' + L + '/>' +   // body
+    '<path d="M364 131 Q300 126 250 127 L150 124 L38 122 L42 138 L118 146 L226 152 L250 146 L300 142 Q340 138 364 131Z" fill="#e4508f"/>' +                          // the lower half, folded in like a stealth jet
+    '<path d="M228 152 L246 128 L262 128 L250 147Z" fill="#3a2350"' + L + '/><path d="M172 126 L240 128 L224 151 L150 147Z" fill="#f562a4"/>' +                     // slanted air intake
+    '<path d="M364 131 Q355 124 346 121 L343 135Z" fill="#fff" opacity=".85"/><path d="M128 104 l8 10 l10 -9 M160 105 l8 9 l9 -9" stroke="#b03670" stroke-width="2" fill="none"/>' +
+    '<path d="M205 107 C205 34 226 -16 260 -16 C300 -16 322 46 338 118Z" fill="#ffd76a" opacity=".13"/><path d="M205 107 C205 34 226 -16 260 -16 C300 -16 322 46 338 118" fill="none" stroke="#e0a52a" stroke-width="3.5"/><path d="M292 12 Q311 44 319 84" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" opacity=".75"/>' +   // gold canopy
+    '<path d="M60 108 L34 34 L68 34 L134 108Z" fill="#ff8fc4"' + L + '/><path d="M44 46 L68 46 L78 58 L48 58Z" fill="#fff"/><path d="M52 70 l3.5 7.5 8 1 -6 5.6 1.7 8 -7.2 -4 -7.2 4 1.7 -8 -6 -5.6 8 -1z" fill="#ffe14d" transform="translate(24 2)"/>' +   // near tail fin
+    '<path d="M36 105 L50 104 L50 141 L36 138 L42 131 L34 126 L42 121 L34 113Z" fill="#6b7082"' + L + '/>' +                           // flat nozzles
+    '<path d="M84 136 L66 178 L36 178 L46 140Z" fill="#ff8fc4"' + L + '/><path d="M222 136 L150 200 L112 200 L98 176 L104 138Z" fill="#ff9ecb"' + L + '/><path d="M206 142 L148 192 L118 192" fill="none" stroke="#fff" stroke-width="4"/>' +   // tail wing and the clipped diamond wing
+    '<text x="150" y="120" text-anchor="middle" font-size="13.5" font-weight="900" fill="#fff" font-family="system-ui, sans-serif">SUPER MEGA</text></svg>'; };
   // birds and winged unicorns already have wings of their own, so nobody straps a second pair on them (they flap along instead)
   const OWN_WINGS = ['pippi', 'duck', 'alicorn', 'lavender', 'star', 'sparkle', 'shootingstar', 'sparklestar', 'tinyfrost', 'pumpkin', 'gobbles', 'heartie', 'cakey'];
   const wingsFor = id => OWN_WINGS.includes(id) ? '<i class="birdy"></i>' : '<div class="wing a"></div><div class="wing b"></div>';
@@ -492,11 +499,11 @@
     const teacher = S.me === 'alicorn' ? 'shootingstar' : 'alicorn', mk = (cls, t) => { const e = document.createElement('div'); e.className = 'sky1 ' + cls; e.textContent = t; sky.appendChild(e); return { e, x: Math.random() * 100, y: 14 + Math.random() * 74 }; };
     sky.innerHTML = '';
     const clouds = Array.from({ length: 5 }, () => mk('cl', '☁️')), stars = Array.from({ length: 4 }, () => mk('', '⭐')), lead = document.createElement('div'), pal = document.createElement('div'), my = document.createElement('div');
-    lead.className = my.className = 'flyer'; lead.style.width = w * .9 + 'px'; my.style.width = w + 'px'; lead.style.zIndex = 30; lead.innerHTML = charArt(teacher); my.innerHTML = S.me === 'izzy' ? JET() : wingsFor(S.me || 'molly') + charArt(S.me || 'molly'); if (S.me === 'izzy') my.style.width = w * 2.3 + 'px'; sky.append(lead, pal, my);
+    lead.className = my.className = 'flyer'; lead.style.width = w * .9 + 'px'; my.style.width = w + 'px'; lead.style.zIndex = 30; lead.innerHTML = charArt(teacher); my.innerHTML = S.me === 'izzy' ? JET() : wingsFor(S.me || 'molly') + charArt(S.me || 'molly'); if (S.me === 'izzy') my.style.width = w * 2.8 + 'px'; sky.append(lead, pal, my);
     // Pippi is in this class too (or Molly, if you're being Pippi): she flaps along right behind you
     const pk = S.me === 'pippi' ? 'molly' : 'pippi'; pal.className = 'flyer'; pal.style.width = w * (pk === 'pippi' ? .6 : .95) + 'px'; pal.style.zIndex = 35; pal.innerHTML = wingsFor(pk) + charArt(pk); let ax = 30, ay = 74;
     // and Izzy, in her Super Mega Jet, on your other side
-    const girl = S.me === 'izzy' ? null : document.createElement('div'); let gx = 70, gy = 74; if (girl) { girl.className = 'flyer'; girl.style.width = w * 2.1 + 'px'; girl.style.zIndex = 34; girl.innerHTML = JET(); sky.appendChild(girl); }
+    const girl = S.me === 'izzy' ? null : document.createElement('div'); let gx = 70, gy = 74; if (girl) { girl.className = 'flyer'; girl.style.width = w * 2.7 + 'px'; girl.style.zIndex = 34; girl.innerHTML = JET(); sky.appendChild(girl); }
     let last = performance.now();
     (function f() {
       if (mine !== FLY.run || !$('#flying').classList.contains('on')) return;
@@ -504,7 +511,7 @@
       const dx = (FLY.tx - FLY.x) * e; FLY.x += dx; FLY.y += (FLY.ty - FLY.y) * e;
       my.style.left = FLY.x + '%'; my.style.top = FLY.y + Math.sin(now / 350) * .8 + '%'; my.style.transform = 'translate(-50%,-50%) rotate(' + clamp(-28, 28, dx * 14) + 'deg)';
       ax += (FLY.x + (FLY.x > 28 ? -16 : 16) - ax) * (1 - Math.pow(.15, dt)); ay += (Math.min(90, FLY.y + 13) - ay) * (1 - Math.pow(.15, dt)); pal.style.left = ax + '%'; pal.style.top = ay + Math.sin(now / 240) * 1.2 + '%';
-      if (girl) { gx += (FLY.x + (FLY.x > 28 ? (FLY.x < 70 ? 24 : -36) : 36) - gx) * (1 - Math.pow(.25, dt)); gy += (Math.min(88, FLY.y + 9) - gy) * (1 - Math.pow(.25, dt)); girl.style.left = gx + '%'; girl.style.top = gy + Math.sin(now / 300 + 2) * 1.1 + '%'; }
+      if (girl) { gx += (FLY.x + (FLY.x > 28 ? (FLY.x < 66 ? 28 : -40) : 40) - gx) * (1 - Math.pow(.25, dt)); gy += (Math.min(88, FLY.y + 9) - gy) * (1 - Math.pow(.25, dt)); girl.style.left = gx + '%'; girl.style.top = gy + Math.sin(now / 300 + 2) * 1.1 + '%'; }
       lead.style.left = 50 + Math.sin(now / 1900) * 36 + '%'; lead.style.top = 28 + Math.sin(now / 1100) * 9 + '%';
       clouds.forEach((c, i) => { c.x -= dt * (5 + i * 2); if (c.x < -15) { c.x = 115; c.y = 12 + Math.random() * 76; } c.e.style.left = c.x + '%'; c.e.style.top = c.y + '%'; });
       stars.forEach((s, i) => { s.x -= dt * (9 + i * 2.5); if (s.x < -6) { s.x = 106; s.y = 16 + Math.random() * 70; } s.e.style.left = s.x + '%'; s.e.style.top = s.y + '%';
