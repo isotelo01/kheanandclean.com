@@ -44,6 +44,6 @@ function exe(D, id, title, demo) {
 
 const list = []; for (const demo of [true, false]) { const D = path.join(DIST, "Player Tracker " + (demo ? "Demo" : "Blank")), id = demo ? "player-tracker-demo" : "player-tracker", title = demo ? "Player Tracker Demo" : "Player Tracker"; list.push(deb(D, id, title, demo), exe(D, id, title, demo)); }
 for (const { all, name } of list) fs.writeFileSync(path.join(DIST, name), all);
-fs.writeFileSync(path.join(OUT, "files.json"), JSON.stringify({ version, made: now.toISOString().slice(0, 10), files: list.map(({ all, ...x }) => x) }, null, 1) + "\n");
+fs.writeFileSync(path.join(OUT, "files.json"), JSON.stringify({ version, ver: JSON.parse(fs.readFileSync(path.join(DIST, "Player Tracker Demo/app/version.json"), "utf8")).made, made: now.toISOString().slice(0, 10), files: list.map(({ all, ...x }) => x) }, null, 1) + "\n");
 for (const f of fs.readdirSync(OUT)) if (!keep.has(f)) fs.unlinkSync(path.join(OUT, f));   // pieces of older versions
 for (const x of list) console.log(x.name + ": " + (x.size / 1e6).toFixed(1) + " MB, in " + x.parts.length + " pieces");
