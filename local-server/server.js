@@ -10,7 +10,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { register } from "node:module";
 import { openStore, moveUp } from "./store.mjs";
@@ -20,6 +20,7 @@ import { transform, PAGES, TOP } from "./transform.mjs";
 const HERE = path.dirname(fileURLToPath(import.meta.url)), has = k => process.argv.includes("--" + k), arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
 const SITE = path.join(HERE, "site"), PACKED = fs.existsSync(SITE), WEB = path.join(HERE, "..");   // packed: the pages are in site/. Otherwise they're the website's own files.
 const readJ = (f, d) => { try { return JSON.parse(fs.readFileSync(path.join(HERE, f), "utf8")); } catch (e) { return d; } };
+const VER = readJ("version.json", {}).made || "";   // when this copy was made
 const DEMO = !has("blank") && readJ("version.json", { demo: true }).demo, DATA = path.resolve(arg("data", path.join(HERE, PACKED ? "../data" : "data")));
 process.on("uncaughtException", e => console.error("Something went wrong, still running:", e)); process.on("unhandledRejection", e => console.error("Something went wrong, still running:", e));
 
@@ -45,8 +46,8 @@ function fillWeeks() { for (const id in BUILT) { const p = PT + (id === "edh" ? 
   if (Object.keys(add).length) S.write(p, { weeks: add }, true); } }
 const SEED = path.join(DATA, "my-casinos.json"), seed = () => { for (const f of [SEED, path.join(HERE, "seed.json")]) { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) {} } return null; };
 let web = "";   // what happened with the website copy (shown on the title page)
-async function bringOver() {   // each casino's setup as it is on the website now: floor plan, tables, walls, game settings, promos. Who's playing here stays.
-  const { pullSetup } = await import("./cloud-sync.js"), docs = await pullSetup(Object.keys(BUILT).map(id => id === "edh" ? "" : id + "_")); if (Object.keys(docs).length < 5) throw new Error("nothing came back");
+async function bringOver(only) {   // (only: one casino) each casino's setup as it is on the website now: floor plan, tables, walls, game settings, promos. Who's playing here stays.
+  const { pullSetup } = await import("./cloud-sync.js"), docs = await pullSetup((BUILT[only] ? [only] : Object.keys(BUILT)).map(id => id === "edh" ? "" : id + "_")); if (!Object.keys(docs).length) throw new Error("nothing is saved there for it");
   const base = seed() || { savedAt: Date.now(), docs: {} }, copy = { ...base, docs: { ...base.docs, ...docs } };   // "Start the demo over" goes back to this one
   fs.writeFileSync(SEED + ".new", JSON.stringify(copy)); fs.renameSync(SEED + ".new", SEED); for (const p in docs) S.write(p, docs[p]); return Object.keys(docs).length;
 }
@@ -119,14 +120,19 @@ function find(p) {   // web address -> file
 }
 const send = (res, code, type, body, more) => { res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff", ...more }); res.end(body); };
 const json = (res, v, code = 200) => send(res, code, "application/json", JSON.stringify(v));
+const SITE_URL = process.env.PT_SITE || "https://kheanandclean.com/inHouseEstimator/";   // the website the test casinos are saved to and copied from
 const localJs = fs.readFileSync(path.join(HERE, "local.js"), "utf8");
 const server = http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url, "http://x"); let p; try { p = decodeURIComponent(u.pathname); } catch (e) { return send(res, 400, TYPES.txt, "Bad address"); }
     if (p.includes("\0")) return send(res, 400, TYPES.txt, "Bad address");
-    if (p === "/local.js") { const M = mine(); return send(res, 200, TYPES.js, "window.PT_LOCAL=" + JSON.stringify({ casinos: { ...BUILT, ...Object.fromEntries(Object.entries(M).map(([k, v]) => [k, v.name])) }, staff: Object.fromEntries(Object.entries(M).map(([k, v]) => [k, v.staff])) }).replace(/</g, "\\u003c") + ";window.PT_ORIGIN=" + JSON.stringify(origin()) + ";\n" + localJs); }
+    if (p === "/local.js") { const M = mine(); return send(res, 200, TYPES.js, "window.PT_LOCAL=" + JSON.stringify({ casinos: { ...BUILT, ...Object.fromEntries(Object.entries(M).map(([k, v]) => [k, v.name])) }, staff: Object.fromEntries(Object.entries(M).map(([k, v]) => [k, v.staff])) }).replace(/</g, "\\u003c") + (DEMO ? ";window.PT_SITE=" + JSON.stringify(SITE_URL) : "") + ";window.PT_ORIGIN=" + JSON.stringify(origin()) + ";\n" + localJs); }
     if (p === "/api/info") { const M = mine(), busy = id => { const P = PT + (id === "edh" ? "" : id + "_"), x = Object.values(S.read(P + "poc") || {}); return { tables: Object.values(S.read(P + "tables") || {}).filter(t => t && t.open).length, players: x.filter(v => v && v.status === "seated" && v.seat).length }; };
-      return json(res, { app: "Player Tracker", demo: DEMO, here: here(req), url: address() ? origin() : "", note: web, sim: Object.fromEntries(sims.map(s => [s.id, s.seen])), casinos: [...Object.entries(BUILT).map(([id, name]) => ({ id, name, test: true, ...busy(id) })), ...Object.entries(M).sort((a, b) => a[1].at - b[1].at).map(([id, v]) => ({ id, name: v.name, staff: here(req) ? v.staff : undefined, ...busy(id) }))] }); }
+      return json(res, { app: "Player Tracker", ver: VER, demo: DEMO, here: here(req), url: address() ? origin() : "", note: web, sim: Object.fromEntries(sims.map(s => [s.id, s.seen])), casinos: [...Object.entries(BUILT).map(([id, name]) => ({ id, name, test: true, ...busy(id) })), ...Object.entries(M).sort((a, b) => a[1].at - b[1].at).map(([id, v]) => ({ id, name: v.name, staff: here(req) ? v.staff : undefined, ...busy(id) }))] }); }
+    if (p === "/api/setup" && req.method === "GET" && DEMO) {   // one casino's setup, for the hub's save button (save-setup.html on the website)
+      const id = u.searchParams.get("casino"); if (!here(req) || !BUILT[id]) return json(res, { error: "Do this on the computer that runs Player Tracker." }, 403);
+      const { SETUP } = await import("./cloud-sync.js"), P = PT + (id === "edh" ? "" : id + "_"), out = {}; for (const f of Object.keys(S.docs())) if (f.startsWith(P)) { const n = f.slice(P.length); if (SETUP.includes(n) || /^(walls|building)_[\w-]+$/.test(n)) out[n] = S.read(f); }
+      return json(res, { casino: id, docs: out }); }
     if (p === "/api/network" && req.method === "GET") return json(res, network(here(req)));
     if (p.startsWith("/api/") && req.method === "POST") {
       if (!sameSite(req) || !here(req)) return json(res, { error: "Do this on the computer that runs Player Tracker." }, 403);   // nobody on the Wi-Fi can set up, remove or reset a casino
@@ -135,7 +141,7 @@ const server = http.createServer(async (req, res) => {
         if (p === "/api/casino") return json(res, setUp(m)); if (p === "/api/network") { S.write(NET, Object.fromEntries(NETF.map(k => [k, SECRET.includes(k) ? String(m[k] || "").slice(0, 80) : txt(m[k], 300)]))); return json(res, {}); }
         if (p === "/api/remove") { takeDown(m.id); return json(res, {}); }
         if (p === "/api/reset" && DEMO) { const s = seed(); if (!s) throw new Error("There's no starting copy to go back to."); putIn(s); return json(res, {}); }
-        if (p === "/api/bring" && DEMO) { try { const n = await bringOver(); web = "Your casinos came over from the website."; return json(res, { n }); } catch (e) { throw new Error("Couldn't reach the website. Check the internet and try again."); } }
+        if (p === "/api/bring" && DEMO) { try { const n = await bringOver(m.casino); web = "Your casinos came over from the website."; return json(res, { n }); } catch (e) { const why = (e.cause && (e.cause.code || e.cause.message)) || e.message; console.error("Couldn't copy from the website:", e); throw new Error("Couldn't copy from the website (" + why + "). Check the internet and try again."); } }
       } catch (e) { return json(res, { error: e.message }, 400); }
       return json(res, { error: "Not here." }, 404);
     }
@@ -187,6 +193,9 @@ function browse(url) { const [c, a] = process.platform === "win32" ? ["cmd", ["/
 let tries = 0;
 server.on("error", async e => { if (e.code !== "EADDRINUSE") { console.error("Couldn't start:", e.message); process.exit(2); }
   const other = await fetch("http://localhost:" + PORT + "/api/info", { signal: AbortSignal.timeout(1500) }).then(r => r.json()).catch(() => null);
+  if (other && other.app === "Player Tracker" && !has("port") && (other.ver || "") < VER && process.platform === "linux" && tries < 3) {   // an older copy is still running: turn it off and take its place
+    console.log("Turning off the older copy that's still running."); tries++; try { for (const p of execFileSync("pgrep", ["-f", "app/server.js"]).toString().split("\n")) if (+p && +p !== process.pid) try { process.kill(+p, "SIGTERM"); } catch (x) {} } catch (x) {}
+    return void setTimeout(() => server.listen(PORT, "0.0.0.0"), 2500); }
   if (other && other.app === "Player Tracker" && !has("port")) { console.log("Player Tracker is already running."); if (has("open")) browse("http://localhost:" + PORT + "/"); setTimeout(() => process.exit(3), 800); return; }   // started twice: just show it
   if (++tries > 20) { console.error("No free spot to run on."); process.exit(2); } PORT++; server.listen(PORT, "0.0.0.0"); });
 server.on("listening", () => {

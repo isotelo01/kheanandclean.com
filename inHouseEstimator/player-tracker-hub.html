@@ -20,6 +20,7 @@ body{margin:0;background:#000;color:#fff;font:16px/1.5 "Archivo",system-ui,sans-
 h1{font:700 28px/1.2 "Archivo",system-ui,sans-serif;margin:0;color:var(--gold)}
 .back{margin-left:auto;color:var(--gold);text-decoration:none;font-weight:600}
 /* Every section is a card; the cards sit in a grid so the whole hub fits on one screen (it shrinks to fit if needed). */
+[hidden]{display:none!important}
 .cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:stretch;grid-auto-flow:row dense}
 .card{background:rgba(255,255,255,.035);border:1px solid rgba(227,182,74,.22);border-radius:16px;padding:12px 12px 14px}
 .card.wide{grid-column:span 2}
@@ -110,6 +111,12 @@ h1{font:700 28px/1.2 "Archivo",system-ui,sans-serif;margin:0;color:var(--gold)}
     <a class="it" data-p="player-tracker.html"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></svg><div><div class="t">Testing</div><div class="s">Back end: test tables and chairs</div></div><span class="go">&rsaquo;</span></a>
     <a class="it" data-p="test-logins.html"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><div><div class="t">Test logins</div><div class="s">Test players' usernames and passwords</div></div><span class="go">&rsaquo;</span></a>
   </div></section>
+  <!-- Website: only on the computer version, on that computer itself. Save sends this casino's setup up to the website, Get brings it down. -->
+  <section class="card" id="siteCard" hidden><div class="grp">Website</div>
+  <div class="list">
+    <a class="it" id="siteSave" href="#"><svg viewBox="0 0 24 24"><path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 3v5h8V3M7 21v-7h10v7"/></svg><div><div class="t">Save to website</div></div></a>
+    <a class="it" id="siteGet" href="#"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg><div><div class="t">Get from website</div></div></a>
+  </div><div id="siteMsg" role="status" style="font-size:15px;margin-top:8px"></div></section>
   <!-- Sign-in: staff sign-in lock for each casino's Player Tracker pages (ready, off while testing) -->
   <section class="card"><div class="grp">Sign-in</div>
   <div id="loginSw" style="display:grid;gap:8px"></div>
@@ -147,6 +154,15 @@ document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p +
   if (who) document.querySelectorAll("section.card").forEach(c => { const L = [...c.querySelectorAll("a.it")]; if (L.length && L.every(a => a.style.display === "none")) c.style.display = "none"; }); }
 /* Waitlist Display opens in its own window (for a TV). */
 document.querySelectorAll("[data-win]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); window.open(a.href, a.dataset.p.replace(".html", ""), "popup,width=1600,height=900"); }));
+/* Website card (computer version): Save opens the website's own page (save-setup.html) and hands it this casino's setup; it saves with the login there. */
+if (window.PT_SITE && ["edh", "capitol", "parkwest"].includes(CASINO)) { const C = document.getElementById("siteCard"), msg = t => { document.getElementById("siteMsg").textContent = t; fitHub(); }, site = new URL(window.PT_SITE).origin;
+  fetch("/api/info").then(r => r.json()).then(i => { C.hidden = !i.here; fitHub(); }).catch(() => {});
+  let win = null, setup = null; const give = () => { if (win && setup) win.postMessage({ pt: "setup", ...setup }, site); };
+  addEventListener("message", e => { if (e.origin === site && e.data && e.data.pt === "ready") give(); });
+  document.getElementById("siteSave").onclick = async e => { e.preventDefault(); setup = null; msg(""); win = window.open(window.PT_SITE + "save-setup.html", "ptSave", "popup,width=620,height=720"); if (!win) return msg("The browser blocked the window. Allow pop-ups for this page, then try again.");
+    const r = await fetch("/api/setup?casino=" + CASINO).then(r => r.json()).catch(() => ({ error: "Player Tracker isn't running." })); if (r.error) { win.close(); return msg(r.error); } setup = r; };
+  document.getElementById("siteGet").onclick = async e => { e.preventDefault(); if (!confirm("Copy " + CASINOS[CASINO] + "'s floor plan, tables, game settings and promotions from the website? Changes to those on this computer that aren't saved to the website are lost.")) return; msg("Getting it...");
+    const r = await fetch("/api/bring", { method: "POST", body: JSON.stringify({ casino: CASINO }) }).then(r => r.json()).catch(() => ({ error: "Player Tracker isn't running." })); msg(r.error || "Done. This computer matches the website."); }; }
 /* Fit the whole hub on one screen (computer or tablet): shrink it if it runs past the bottom. Phones scroll. */
 function fitHub() { const w = document.querySelector(".wrap"); w.style.zoom = "";
   if (innerWidth < 760) return; const h = w.scrollHeight + 20, z = Math.min(1, innerHeight / h); if (z < 1) w.style.zoom = z.toFixed(3); }

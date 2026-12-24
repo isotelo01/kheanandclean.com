@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Save to the website</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Opened by the save button on the computer version's hub (player-tracker-hub.html). That page hands over one casino's setup
+   (floor plan, tables, walls, podiums, game settings, promotions); this one shows what's different and saves it with the staff
+   login that's already on this website. So the computer never keeps a password. What was on the website before is kept in
+   playerTracker/<casino>_setupBackup { at, docs }, which is what Put it back uses. */
+.wrap{max-width:560px}
+.box{margin-top:14px}
+h1{font-size:26px;line-height:1.2;margin:8px 0 0}
+p{margin:0 0 12px}
+ul{margin:0 0 16px;padding-left:22px}li{margin-bottom:4px}
+.btn{width:100%;height:52px;font-size:17px;margin-top:10px}
+.btn:disabled{opacity:.6}
+input{margin-bottom:10px}
+.err{color:var(--bad);min-height:1.5em;margin:12px 0 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="h">Save to the website</h1>
+  <div class="box"><div id="b">Getting it from Player Tracker...</div><p class="err" id="e" role="alert"></p></div>
+</div>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
+import { getFirestore, doc, getDoc, writeBatch } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+const app = initializeApp({ apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg", authDomain: "khean-estimator-78f3e.firebaseapp.com", projectId: "khean-estimator-78f3e",
+  storageBucket: "khean-estimator-78f3e.firebasestorage.app", messagingSenderId: "581692353222", appId: "1:581692353222:web:21f62f057ac5506bbb45c7" });
+const auth = getAuth(app), db = getFirestore(app), $ = id => document.getElementById(id), CASINOS = { edh: "EDH Casino", capitol: "Capitol Casino", parkwest: "Park West Cordova Casino" };
+const PART = { floorplan: "Where the tables sit", tablelist: "Tables", rooms: "Rooms", walls: "Walls", building: "Building outline", podiums: "Podiums", floorSettings: "Floor settings", floorLayouts: "Floor Control layouts",
+  gameProfiles: "Game settings", pokergames: "Game list", structTemplates: "Tournament structures", promos: "Promotions" };
+const part = n => PART[n] || PART[n.replace(/^(walls|building)_[\w-]{1,30}$/, "$1")];   // the only documents this page will touch
+const HOME = /^http:\/\/(localhost|127\.0\.0\.1|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2})(:\d+)?$/;   // a computer on the same network
+const same = v => JSON.stringify(v, (k, x) => x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(a => [a, x[a]])) : x);
+let got = null, user, change = {}, was = {};
+const ref = n => doc(db, "playerTracker", (got.casino === "edh" ? "" : got.casino + "_") + n), err = t => { $("e").textContent = t; };
+const why = e => e && e.code === "permission-denied" ? "This login isn't allowed to save. Use the owner's login." : "Couldn't reach the website's data. Check the internet and try again.";
+addEventListener("message", e => { const m = e.data; if (got || !HOME.test(e.origin) || !m || m.pt !== "setup" || !CASINOS[m.casino] || !m.docs || typeof m.docs !== "object") return;
+  got = { casino: m.casino, docs: Object.fromEntries(Object.entries(m.docs).filter(([n, d]) => part(n) && d && typeof d === "object" && !Array.isArray(d))) }; $("h").textContent = "Save " + CASINOS[got.casino] + " to the website"; next(); });
+if (opener) { const ask = () => { if (!got) opener.postMessage({ pt: "ready" }, "*"); }; ask(); const t = setInterval(() => got ? clearInterval(t) : ask(), 700); setTimeout(() => { if (!got) $("b").textContent = "Nothing came over. Close this window and press the save button on the hub again."; }, 15000); }
+else $("b").textContent = "Open this with the save button on the Player Tracker hub, on the computer that runs it.";
+onAuthStateChanged(auth, u => { user = u; next(); });
+async function next() {
+  if (!got || user === undefined) return; err("");
+  if (!user) { $("b").innerHTML = `<p>Sign in with your website login.</p><form id="f"><input name="e" type="email" aria-label="Email" placeholder="Email" autocomplete="username"><input name="p" type="password" aria-label="Password" placeholder="Password" autocomplete="current-password"><button class="btn">Sign in</button></form>`;
+    $("f").onsubmit = ev => { ev.preventDefault(); err(""); signInWithEmailAndPassword(auth, $("f").e.value.trim(), $("f").p.value).catch(() => err("That email and password didn't work.")); }; return; }
+  $("b").textContent = "Comparing with the website...";
+  try { change = {}; was = {};
+    await Promise.all(Object.entries(got.docs).map(async ([n, d]) => { const s = await getDoc(ref(n)), old = s.exists() ? s.data() : null;
+      if (n === "promos" && old) d = Object.fromEntries(Object.entries(d).map(([k, v]) => { const o = old[k]; if (!v || !o || typeof o !== "object") return [k, v]; v = { ...v }; for (const x of ["lastWeek", "lastWinners"]) { delete v[x]; if (o[x] !== undefined) v[x] = o[x]; } return [k, v]; }));   // the website's own weekly winners stay
+      if (!old || same(old) !== same(d)) { change[n] = d; was[n] = old; } }));
+  } catch (e) { $("b").innerHTML = `<button class="btn" id="r">Try again</button>`; $("r").onclick = next; return err(why(e)); }
+  const L = [...new Set(Object.keys(change).map(part))];
+  if (!L.length) { $("b").innerHTML = `<p>The website already matches this computer. Nothing to save.</p><button class="btn" id="c">Close</button>`; $("c").onclick = () => close(); return; }
+  $("b").innerHTML = `<p>These are different here. Saving replaces them on the website:</p><ul>${L.map(x => `<li>${x}</li>`).join("")}</ul><button class="btn" id="s">Save</button><button class="btn ghost" id="c">Cancel</button>`;
+  $("c").onclick = () => close(); $("s").onclick = save;
+}
+async function save() {
+  $("s").disabled = true; $("s").textContent = "Saving..."; err("");
+  try { const b = writeBatch(db); b.set(ref("setupBackup"), { at: Date.now(), docs: was }); for (const n in change) b.set(ref(n), change[n]); await b.commit(); }
+  catch (e) { $("s").disabled = false; $("s").textContent = "Save"; return err(why(e)); }
+  $("b").innerHTML = `<p>Saved. The website has it now.</p><button class="btn" id="c">Close</button><button class="btn ghost" id="u">Put it back how it was</button>`;
+  $("c").onclick = () => close(); $("u").onclick = async () => { $("u").disabled = true;
+    try { const b = writeBatch(db); for (const n in was) was[n] ? b.set(ref(n), was[n]) : b.delete(ref(n)); await b.commit(); $("b").innerHTML = "<p>The website is back how it was. This computer still has your changes.</p>"; } catch (e) { $("u").disabled = false; err(why(e)); } };
+}
+</script>
+</body>
+</html>
