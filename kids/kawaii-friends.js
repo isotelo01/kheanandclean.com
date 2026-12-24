@@ -411,6 +411,37 @@
         '<path d="M100 140 v8 M86 150 Q93 158 100 148 Q107 158 114 150" stroke="#2b1d22" stroke-width="2.5" fill="none" stroke-linecap="round"/>' +
         '</svg>';
     } },
+    /* Dub: a little girl (a cartoon of her photos): dark hair pulled up in a ponytail with a pink bow and a white ribbon, big dark
+       eyes, a little smile, a navy blue dress with white flowers and a fluffy white collar. Same family look as Zay Zay. */
+    dub: { name: "Dub", animal: "girl", art: function () {
+      var SK = "#e6ae7c", SL = "#c98755", H = "#2b1d18", NV = "#26335c", NL = "#141d3b", FL = "";
+      [[74, 214], [94, 224], [114, 212], [130, 228], [66, 236], [84, 243], [106, 242], [126, 246], [52, 247], [146, 247]].forEach(function (p, i) {
+        FL += '<g transform="translate(' + p[0] + " " + p[1] + ") scale(" + (i % 2 ? 1 : 1.25) + ')">' + [0, 72, 144, 216, 288].map(function (a) { return '<circle cx="' + (Math.sin(a * Math.PI / 180) * 2.4).toFixed(1) + '" cy="' + (-Math.cos(a * Math.PI / 180) * 2.4).toFixed(1) + '" r="1.7" fill="' + (i % 3 ? "#fff" : "#a9c4ee") + '"/>'; }).join("") + '<circle r="1.2" fill="#ffd34d"/></g>'; });
+      var eye = function (cx, sd) {
+        return '<ellipse cx="' + cx + '" cy="126" rx="14" ry="13" fill="#fff"/><circle cx="' + cx + '" cy="127" r="10" fill="#3b2419"/><circle cx="' + cx + '" cy="127" r="5.5" fill="#140b07"/><circle cx="' + (cx + 3.5) + '" cy="122.5" r="3.4" fill="#fff"/><circle cx="' + (cx - 3.5) + '" cy="131" r="1.6" fill="#fff"/>' +
+          '<path d="M' + (cx - 15) + ' 125 Q' + cx + ' 106 ' + (cx + 15) + ' 125" fill="none" stroke="#2a170d" stroke-width="3.2" stroke-linecap="round"/><path d="M' + (cx + sd * 13) + ' 119 l' + sd * 7 + ' -5 M' + (cx + sd * 9) + ' 114 l' + sd * 5 + ' -7" stroke="#2a170d" stroke-width="2.6" stroke-linecap="round"/>' +
+          '<path d="M' + (cx - 13) + ' 101 Q' + cx + ' 92 ' + (cx + 13) + ' 100" fill="none" stroke="' + H + '" stroke-width="3" stroke-linecap="round" opacity=".85"/>'; };
+      return '<svg viewBox="-6 0 218 270" xmlns="http://www.w3.org/2000/svg">' +
+        // the ponytail, up high and swinging to the side
+        '<path d="M134 48 C176 20 206 60 194 112 C190 136 182 150 172 158 C178 132 170 104 150 84Z" fill="' + H + '" stroke="#150d0a" stroke-width="2.5" stroke-linejoin="round"/><path d="M152 52 C180 60 188 96 180 138" stroke="#5b433a" stroke-width="2.5" fill="none" opacity=".7"/>' +
+        // legs, white tights, navy shoes
+        '<rect x="80" y="240" width="14" height="16" rx="5" fill="#fff" stroke="#d9d4de" stroke-width="2"/><rect x="106" y="240" width="14" height="16" rx="5" fill="#fff" stroke="#d9d4de" stroke-width="2"/><ellipse cx="84" cy="260" rx="14" ry="7.5" fill="' + NV + '" stroke="' + NL + '" stroke-width="2"/><ellipse cx="116" cy="260" rx="14" ry="7.5" fill="' + NV + '" stroke="' + NL + '" stroke-width="2"/>' +
+        // puffy sleeves and little hands
+        '<circle cx="50" cy="230" r="8" fill="' + SK + '" stroke="' + SL + '" stroke-width="2"/><circle cx="150" cy="230" r="8" fill="' + SK + '" stroke="' + SL + '" stroke-width="2"/><ellipse cx="59" cy="211" rx="13" ry="20" fill="' + NV + '" stroke="' + NL + '" stroke-width="2.5" transform="rotate(26 59 211)"/><ellipse cx="141" cy="211" rx="13" ry="20" fill="' + NV + '" stroke="' + NL + '" stroke-width="2.5" transform="rotate(-26 141 211)"/>' +
+        // the dress and its flowers
+        '<path d="M68 194 Q100 184 132 194 L136 218 L158 248 Q100 264 42 248 L64 218Z" fill="' + NV + '" stroke="' + NL + '" stroke-width="2.5" stroke-linejoin="round"/>' + FL +
+        // fluffy white collar
+        [[62, 195], [71, 201], [81, 205], [91, 208], [100, 209], [109, 208], [119, 205], [129, 201], [138, 195]].map(function (p) { return '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="8" fill="#fffaf0" stroke="#e3d8c4" stroke-width="1.6"/>'; }).join("") + '<path d="M62 195 Q100 212 138 195" stroke="#fffaf0" stroke-width="10" fill="none" stroke-linecap="round"/>' +
+        // hair cap behind the ears, ears, face
+        '<path d="M34 128 C26 60 62 34 102 34 C144 34 174 62 166 128Z" fill="' + H + '" stroke="#150d0a" stroke-width="2.5"/><circle cx="33" cy="130" r="11" fill="' + SK + '" stroke="' + SL + '" stroke-width="2.5"/><circle cx="167" cy="130" r="11" fill="' + SK + '" stroke="' + SL + '" stroke-width="2.5"/>' +
+        '<path d="M36 122 C36 84 66 68 100 68 C134 68 164 84 164 122 C164 164 136 188 100 188 C64 188 36 164 36 122Z" fill="' + SK + '" stroke="' + SL + '" stroke-width="2.5"/>' +
+        // hair combed back off the forehead
+        '<path d="M36 118 C38 72 66 52 104 46 C140 52 162 76 164 118 C156 92 134 74 100 74 C66 74 44 92 36 118Z" fill="' + H + '"/><g stroke="#5b433a" stroke-width="2" fill="none" opacity=".7"><path d="M52 88 Q80 58 128 50"/><path d="M76 74 Q104 58 132 54"/><path d="M148 88 Q142 66 134 54"/></g>' +
+        eye(72, -1) + eye(128, 1) + '<ellipse cx="52" cy="150" rx="11" ry="6.5" fill="#ff8f8f" opacity=".45"/><ellipse cx="148" cy="150" rx="11" ry="6.5" fill="#ff8f8f" opacity=".45"/>' +
+        '<path d="M95 146 Q100 150 105 146" stroke="' + SL + '" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M84 158 Q100 174 116 158 Q100 163 84 158Z" fill="#fff" stroke="#a8503f" stroke-width="2.8" stroke-linejoin="round"/>' +
+        // white ribbon and pink bow
+        '<path d="M140 50 l16 30 l5 -8 l8 5 l-14 -30Z" fill="#fff" stroke="#ddd3df" stroke-width="1.8"/><g transform="translate(136 44) rotate(18)"><path d="M0 0 C-10 -18 -28 -16 -26 0 C-28 16 -10 18 0 0 C10 -18 28 -16 26 0 C28 16 10 18 0 0Z" fill="#ff9ec7" stroke="#e0608f" stroke-width="2.5" stroke-linejoin="round"/><circle r="6.5" fill="#ff6fa8" stroke="#e0608f" stroke-width="2"/></g></svg>';
+    } },
     zayzay: { name: "Zay Zay", animal: "boy", art: function () {
       var SKIN = "#e2a36d", SKL = "#c98755", HAIR = "#2c1c12", BLUE = "#2a3fc7", BLL = "#1c2a8f", GREEN = "#b6d1a5", GRL = "#8fb07c";
       var eye = function (cx) {

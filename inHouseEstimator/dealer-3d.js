@@ -114,12 +114,12 @@ export async function start3d(o) {
   }
   /* Molly's friends from the kids' games (Settings > "Molly's friends at the tables"): some of the seated players are drawn as one
      of them. Which players, and who they turn into, is random and changes every 20 minutes. Only the picture: the name card stays the player's. */
-  const CAST = ["molly", "pippi", "zayzay", "kitty", "puppy", "panda", "duck", "lamb", "alicorn", "lavender", "star", "sparkle", "shootingstar", "sparklestar", "puffy", "buttons", "rosie", "chompers"];
+  const CAST = ["molly", "pippi", "zayzay", "dub", "kitty", "puppy", "panda", "duck", "lamb", "alicorn", "lavender", "star", "sparkle", "shootingstar", "sparklestar", "puffy", "buttons", "rosie", "chompers"];
   let kit = null, kitTry = false, cast = {}, back = {};
   const toonOn = () => !!(o.toons && o.toons() && kit), slot = () => Math.floor(Date.now() / 1200000);
   function loadKit() {   // the characters' 3D figures, fetched the first time they're wanted
     if (kit || kitTry || !o.toons || !o.toons()) return; kitTry = true;
-    Promise.all([import("../kids/molly-figures3d.js?v=2"), import("../kids/kawaii-figures3d.js?v=13")]).then(([a, b]) => { kit = { a, b }; key = roomKey = ""; roomAt = 0; if (!o.gone()) update(); }).catch(() => { kitTry = false; });
+    Promise.all([import("../kids/molly-figures3d.js?v=2"), import("../kids/kawaii-figures3d.js?v=14")]).then(([a, b]) => { kit = { a, b }; key = roomKey = ""; roomAt = 0; if (!o.gone()) update(); }).catch(() => { kitTry = false; });
   }
   function castFor(ids, max, no = []) {   // player id -> character, nobody twice
     const out = {}; if (!toonOn() || !ids.length || max < 1) return out; const t = slot(), who = [...new Set(ids)].sort((x, y) => hash(x + "/" + t) - hash(y + "/" + t)).slice(0, max), all = CAST.filter(c => !no.includes(c)).sort((x, y) => hash(x + "*" + t) - hash(y + "*" + t));

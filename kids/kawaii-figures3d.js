@@ -381,6 +381,35 @@ const featherWing = (c1, c2, dots) => w => {   // rows of long feathers
 const cloudWing = w => [[.2, 0, .24], [.45, .16, .26], [.74, .2, .24], [.92, .02, .2], [.68, -.12, .22], [.42, -.14, .2]].forEach(([x, y, r]) => ball(w, r, '#f4f6ff', [x, y, 0], [1, 1, .55]));
 
 const NEWER = {
+  dub() {   // a little girl (a cartoon of her photos): dark ponytail with a pink bow and white ribbon, navy dress with white flowers, fluffy white collar
+    const g = new THREE.Group(), SK = '#f6c79a', H = mat('#2b1d18', { roughness: .45 }), NV = '#2b3a69';
+    const dress = new THREE.Mesh(new THREE.LatheGeometry([[.3, 1.42], [.42, 1.2], [.46, 1.0], [.6, .72], [.86, .42], [.84, .38], [0, .4]].map(p => new THREE.Vector2(...p)), 36), mat(NV, { side: THREE.DoubleSide, roughness: .85 })); dress.castShadow = true; g.add(dress);
+    for (let i = 0; i < 46; i++) {   // little flowers printed all over it
+      const a = i * 2.39996, y = .47 + Math.pow(i / 46, 1.35) * .72, r = y > 1 ? .46 : y > .72 ? .46 + (1 - y) * .5 : .6 + (.72 - y) * .87, f = new THREE.Group(); f.position.set(Math.sin(a) * r, y, Math.cos(a) * r); f.rotation.y = a; g.add(f);
+      for (let k = 0; k < 5; k++) { const b = k / 5 * Math.PI * 2; ball(f, .026, i % 3 ? '#ffffff' : '#a9c4ee', [Math.cos(b) * .036, Math.sin(b) * .036, 0], [1, 1, .5]); } ball(f, .02, '#ffd34d', [0, 0, .008]);
+    }
+    for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; ball(g, .135, '#fffaf0', [Math.sin(a) * .44, 1.4 + Math.cos(a) * -.05 + (i % 2) * .025, Math.cos(a) * .44]); }   // fluffy collar
+    [-1, 1].forEach(sd => {
+      ball(g, .2, NV, [sd * .56, 1.14, .08], [.8, 1.35, .85], [0, 0, sd * .55]); ball(g, .11, SK, [sd * .72, .88, .14]);   // puffy sleeves, hands
+      stick(g, .1, .34, '#fdfbff', [sd * .2, .28, .04]); ball(g, .16, NV, [sd * .2, .1, .13], [1, .6, 1.4]);              // white tights, navy shoes
+      ball(g, .19, SK, [sd * 1.06, 2.2, -.02], [.5, 1, .8]);                                                              // ears
+      ball(g, .17, '#ffffff', [sd * .38, 2.28, .905], [1.15, 1.05, .42], [0, sd * .36, 0]); ball(g, .125, '#2f1c14', [sd * .385, 2.27, .955], [1, 1.08, .42], [0, sd * .36, 0]); ball(g, .04, '#ffffff', [sd * .385 + .04, 2.33, 1.01]);   // big dark eyes
+      const lid = new THREE.Mesh(new THREE.TorusGeometry(.18, .02, 8, 20, Math.PI * .84), mat('#2a170d')); lid.position.set(sd * .38, 2.27, .945); lid.rotation.set(0, sd * .36, Math.PI * .08); g.add(lid);
+      [0, 1].forEach(k => stick(g, .014, .12, '#2a170d', [sd * (.565 + k * -.05), 2.4 + k * .06, .9], [0, 0, -sd * (.95 - k * .35)]));   // lashes
+      const br = new THREE.Mesh(new THREE.TorusGeometry(.2, .028, 8, 16, Math.PI * .6), H); br.position.set(sd * .38, 2.42, .9); br.rotation.set(-.15, sd * .36, Math.PI * .2); g.add(br);
+      ball(g, .15, '#f29a86', [sd * .6, 2.02, .8], [1, .6, .25], [0, sd * .6, 0]);
+    });
+    ball(g, 1, SK, [0, 2.25, 0], [1.04, .98, .96]);
+    ball(g, .07, '#d99a68', [0, 2.12, .97], [1.1, .8, .7]);
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(.17, .024, 8, 20, Math.PI * .8), mat('#a8503f')); lip.position.set(0, 2.02, .945); lip.rotation.z = Math.PI * 1.1; g.add(lip);
+    // hair combed straight back, then up into a ponytail that swings behind her
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(1.06, 40, 28, 0, Math.PI * 2, 0, Math.PI * .56), H); cap.scale.set(1.04, 1, 1); cap.position.set(0, 2.26, -.05); cap.rotation.x = -.62; cap.castShadow = true; g.add(cap);
+    ball(g, .3, H, [.18, 3.26, -.42]); const tail = [[.42, 3.42, -.5, .3], [.78, 3.4, -.6, .33], [1.1, 3.18, -.68, .33], [1.3, 2.84, -.7, .3], [1.38, 2.48, -.66, .26], [1.36, 2.14, -.58, .2], [1.28, 1.88, -.5, .13]]; tail.forEach(([x, y, z, r]) => ball(g, r, H, [x, y, z], [1, 1.2, .9]));
+    const bow = new THREE.Group(); bow.position.set(.2, 3.42, -.3); bow.rotation.set(-.3, .1, -.15); g.add(bow);
+    [-1, 1].forEach(sd => ball(bow, .24, '#ff9ec7', [sd * .25, .02, 0], [1.15, .8, .5], [0, 0, sd * .35])); ball(bow, .11, '#ff6fa8', [0, 0, .07]);
+    [-1, 1].forEach(sd => { const r = new THREE.Mesh(new THREE.BoxGeometry(.12, .62, .03), mat('#ffffff')); r.position.set(sd * .2 + .06, -.3, -.12); r.rotation.set(-.35, 0, sd * .35); g.add(r); bow.add(r); });
+    return g;
+  },
   star() {   // Star, by Tevy: white, green hair on one side and blue on the other, cloud wings, big lash eyes, star wand
     const f = friend({ fur: '#ffffff', hrx: 86, hry: 66 }), g = f.g; fluffyHair(f, '#5fd068', '#3fc1c9', '#5fd068'); wings(f, cloudWing); cheeks(f, '#ffb3d0');
     eyePair(f, .27, (h, sd) => {
