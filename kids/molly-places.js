@@ -478,7 +478,7 @@
     '<path d="M62 116 L30 58 L62 58 L104 108Z" fill="#b77dff" stroke="#2b1d42" stroke-width="4" stroke-linejoin="round"/><path d="M44 64 L58 64 L84 100" fill="none" stroke="#ffd34d" stroke-width="5"/>' +      // tail fin
     charArt('izzy').replace('<svg', '<svg x="152" y="-6" width="112" height="139"') +
     '<path d="M50 122 Q56 104 100 106 L238 106 Q276 112 296 138 Q266 162 200 162 L88 162 Q52 160 50 122Z" fill="#ff6fb1" stroke="#2b1d42" stroke-width="4" stroke-linejoin="round"/><path d="M52 132 H288 Q292 136 295 138 Q286 143 280 146 H56Z" fill="#fff"/><path d="M53 136 H292 V142 H55Z" fill="#e0358a"/>' +
-    '<path d="M240 107 Q250 90 256 76 Q270 92 272 118Z" fill="#bfeaff" fill-opacity=".75" stroke="#2b1d42" stroke-width="3.5" stroke-linejoin="round"/><text x="120" y="127" text-anchor="middle" font-size="15" font-weight="900" fill="#fff" font-family="system-ui, sans-serif">SUPER MEGA</text>' +
+    '<path d="M238 106 L247 90 Q250 87 254 89 Q270 100 279 121Z" fill="#c9efff" stroke="#2b1d42" stroke-width="3.5" stroke-linejoin="round"/><text x="120" y="127" text-anchor="middle" font-size="15" font-weight="900" fill="#fff" font-family="system-ui, sans-serif">SUPER MEGA</text>' +
     '<path d="M108 150 L176 150 L128 194 L78 194Z" fill="#ff9ec7" stroke="#2b1d42" stroke-width="4" stroke-linejoin="round"/><path d="M122 160 l4 9 10 1 -7 7 2 10 -9 -5 -9 5 2 -10 -7 -7 10 -1z" fill="#ffe14d"/>' +      // wing with a star
     '<rect x="42" y="116" width="20" height="36" rx="7" fill="#5a5f70" stroke="#2b1d42" stroke-width="4"/></svg>';
   // birds and winged unicorns already have wings of their own, so nobody straps a second pair on them (they flap along instead)
