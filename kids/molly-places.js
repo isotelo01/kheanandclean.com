@@ -400,7 +400,7 @@
   const EASEL = svg('0 0 200 240', '<path d="M100 6 L40 236 M100 6 L160 236 M100 20 V200" stroke="#b07a45" stroke-width="9" stroke-linecap="round"/><rect x="22" y="10" width="156" height="150" rx="5" fill="#d9a066"/><rect x="16" y="158" width="168" height="13" rx="4" fill="#9a6440"/><g>' + ['#ff5a6e', '#ff9d3b', '#ffe14d', '#5fd068', '#4fb3ff', '#b77dff'].map((c, i) => '<rect x="' + (30 + i * 24) + '" y="150" width="17" height="10" rx="3" fill="' + c + '"/>').join('') + '</g>');
   function artDraw() {
     const w = unit('art'), mine = S.me || 'molly', d = drawings()[0];
-    $('#artKids').innerHTML = person(mine === 'rosie' ? 'panda' : 'rosie', 12, 80, w) + person(mine, 30, 97, w * 1.05, myTag()) + (mine === 'zayzay' ? '' : person('zayzay', 74, 97, w)) + (mine === 'dub' ? person('pippi', 90, 84, w * .7) : person('dub', 91, 82, w * .9));
+    $('#artKids').innerHTML = person(mine === 'rosie' ? 'panda' : 'rosie', 12, 80, w) + person(mine, 30, 97, w * 1.05, myTag()) + (mine === 'zayzay' ? '' : person('zayzay', 74, 97, w)) + person(mine === 'kitty' ? 'puppy' : 'kitty', 90, 84, w * .85);
     $('#easel').innerHTML = EASEL + '<span class="pp">' + (d ? '<img src="' + d + '" alt="My drawing">' : '📄<br>Tap to draw!') + '</span><span class="xlabel" style="top:72%">📄 Paper</span>';
   }
   const pop = document.createElement('div'); pop.id = 'drawPop';
@@ -482,6 +482,8 @@
     lead.className = my.className = 'flyer'; lead.style.width = w * .9 + 'px'; my.style.width = w + 'px'; lead.style.zIndex = 30; lead.innerHTML = charArt(teacher); my.innerHTML = '<div class="wing a"></div><div class="wing b"></div>' + charArt(S.me || 'molly'); sky.append(lead, pal, my);
     // Pippi is in this class too (or Molly, if you're being Pippi): she flaps along right behind you
     const pk = S.me === 'pippi' ? 'molly' : 'pippi'; pal.className = 'flyer'; pal.style.width = w * (pk === 'pippi' ? .6 : .95) + 'px'; pal.style.zIndex = 35; pal.innerHTML = '<div class="wing a"></div><div class="wing b"></div>' + charArt(pk); let ax = 30, ay = 74;
+    // and the girl with the pink bow, flying on your other side
+    const girl = S.me === 'dub' ? null : document.createElement('div'); let gx = 70, gy = 74; if (girl) { girl.className = 'flyer'; girl.style.width = w * .95 + 'px'; girl.style.zIndex = 34; girl.innerHTML = '<div class="wing a"></div><div class="wing b"></div>' + charArt('dub'); sky.appendChild(girl); }
     let last = performance.now();
     (function f() {
       if (mine !== FLY.run || !$('#flying').classList.contains('on')) return;
@@ -489,6 +491,7 @@
       const dx = (FLY.tx - FLY.x) * e; FLY.x += dx; FLY.y += (FLY.ty - FLY.y) * e;
       my.style.left = FLY.x + '%'; my.style.top = FLY.y + Math.sin(now / 350) * .8 + '%'; my.style.transform = 'translate(-50%,-50%) rotate(' + clamp(-28, 28, dx * 14) + 'deg)';
       ax += (FLY.x + (FLY.x > 28 ? -16 : 16) - ax) * (1 - Math.pow(.15, dt)); ay += (Math.min(90, FLY.y + 13) - ay) * (1 - Math.pow(.15, dt)); pal.style.left = ax + '%'; pal.style.top = ay + Math.sin(now / 240) * 1.2 + '%';
+      if (girl) { gx += (FLY.x + (FLY.x > 28 ? (FLY.x < 76 ? 17 : -31) : 31) - gx) * (1 - Math.pow(.25, dt)); gy += (Math.min(88, FLY.y + 9) - gy) * (1 - Math.pow(.25, dt)); girl.style.left = gx + '%'; girl.style.top = gy + Math.sin(now / 300 + 2) * 1.1 + '%'; }
       lead.style.left = 50 + Math.sin(now / 1900) * 36 + '%'; lead.style.top = 28 + Math.sin(now / 1100) * 9 + '%';
       clouds.forEach((c, i) => { c.x -= dt * (5 + i * 2); if (c.x < -15) { c.x = 115; c.y = 12 + Math.random() * 76; } c.e.style.left = c.x + '%'; c.e.style.top = c.y + '%'; });
       stars.forEach((s, i) => { s.x -= dt * (9 + i * 2.5); if (s.x < -6) { s.x = 106; s.y = 16 + Math.random() * 70; } s.e.style.left = s.x + '%'; s.e.style.top = s.y + '%';
