@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Install on a computer</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Install (Player Tracker, back end): puts Player Tracker on a computer that will run it for the tablets. Downloads the pieces in
+   install/ (files.json lists them), puts them together, checks them, and saves one installer. Made by local-server/installers.mjs. */
+.wrap{max-width:760px;padding-bottom:70px}
+.box{margin-bottom:16px}
+h2{font-size:20px;line-height:1.25;margin:0 0 12px}
+p{margin:0 0 10px}
+fieldset{border:0;margin:0 0 18px;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+legend{font-weight:700;margin-bottom:8px;padding:0}
+.o{display:block;position:relative;cursor:pointer}
+.o input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.o span{display:block;height:100%;background:var(--field);border:2px solid var(--line);border-radius:14px;padding:14px 16px}
+.o b{display:block;font-size:18px}
+.o small{display:block;font-size:15px;color:rgba(255,255,255,.72)}
+.o input:checked+span{border-color:var(--gold)}
+.o input:focus-visible+span{outline:3px solid #fff;outline-offset:2px}
+#go{width:100%;height:56px;font-size:18px}
+#go:disabled{opacity:.6;cursor:default}
+#msg{margin:12px 0 0;min-height:1.5em}
+#msg.bad{color:var(--bad)}
+ol{margin:0;padding-left:22px}li{margin-bottom:8px}
+@media (max-width:480px){fieldset{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" data-p="player-tracker-hub.html" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a>
+  <div class="top"><h1>Install on a computer</h1></div>
+  <form class="box" id="f">
+    <p>Open this page on the computer that will run Player Tracker. Only that one computer needs it. Tablets just open its address.</p>
+    <fieldset><legend>Computer</legend>
+      <label class="o"><input type="radio" name="os" value="linux"><span><b>Linux Mint</b></span></label>
+      <label class="o"><input type="radio" name="os" value="windows"><span><b>Windows</b><small>10 or 11</small></span></label></fieldset>
+    <fieldset><legend>Version</legend>
+      <label class="o"><input type="radio" name="v" value="demo" checked><span><b>Demo</b><small>Your three casinos, already running</small></span></label>
+      <label class="o"><input type="radio" name="v" value="blank"><span><b>Blank</b><small>No casino, set up a new one</small></span></label></fieldset>
+    <button class="btn" id="go" disabled>Download</button>
+    <p id="msg" role="status"></p>
+  </form>
+  <div class="box" data-os="linux" hidden><h2>After it downloads</h2><ol>
+    <li>Open your Downloads folder and double-click <b data-name></b>.</li>
+    <li>Click <b>Install</b> and type the computer's password.</li>
+    <li>Open the Menu, type <b>Player Tracker</b>, and click it. That also puts an icon on the desktop.</li>
+    <li>Leave the black window open. Closing it turns Player Tracker off.</li></ol></div>
+  <div class="box" data-os="windows" hidden><h2>After it downloads</h2><ol>
+    <li>Double-click <b data-name></b> in your Downloads.</li>
+    <li>If Windows says it protected your PC, click <b>More info</b>, then <b>Run anyway</b>. It says that for any program that isn't signed.</li>
+    <li>Click through the installer. It puts an icon on the desktop.</li>
+    <li>When Windows asks about the network, pick <b>Private networks</b> and <b>Allow</b>, so tablets can connect.</li>
+    <li>Leave the black window open. Closing it turns Player Tracker off.</li></ol></div>
+  <div class="box"><h2>Updating</h2><p style="margin:0">Close Player Tracker, download it here again, and install over the old one. Everything entered on that computer stays.</p></div>
+</div>
+<script type="module">
+import "./pt-people.js";   // links that keep the casino
+const $ = id => document.getElementById(id), f = $("f"), A = document.querySelectorAll.bind(document); let L = null, busy = false;
+const ua = navigator.userAgent; f.os.value = /Linux/.test(ua) && !/Android/.test(ua) ? "linux" : "windows";
+const pick = () => L && L.files.find(x => x.os === f.os.value && x.demo === (f.v.value === "demo")), mb = n => Math.round(n / 1e6) + " MB";
+const say = (t, bad) => { $("msg").textContent = t; $("msg").className = bad ? "bad" : ""; };
+function draw() { const x = pick(); A("[data-os]").forEach(b => b.hidden = b.dataset.os !== f.os.value); if (!x) return; A("[data-name]").forEach(b => b.textContent = x.name); $("go").textContent = "Download (" + mb(x.size) + ")"; $("go").disabled = busy; }
+f.onchange = () => { say(""); draw(); };
+f.onsubmit = async e => { e.preventDefault(); const x = pick(); if (!x || busy) return; busy = true; f.querySelectorAll("input").forEach(i => i.disabled = true); draw();
+  try { let got = 0; const bits = [];
+    for (const p of x.parts) { const r = await fetch("./install/" + p.f); if (!r.ok) throw 0; const rd = r.body.getReader(); let n = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; bits.push(value); n += value.length; got += value.length; say("Downloading... " + Math.floor(got / x.size * 100) + "%"); } if (n !== p.n) throw 0; }
+    say("Checking it..."); const all = new Blob(bits, { type: "application/octet-stream" }), h = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await all.arrayBuffer()))].map(b => b.toString(16).padStart(2, "0")).join(""); if (h !== x.sha256) throw 0;
+    const a = document.createElement("a"); a.href = URL.createObjectURL(all); a.download = x.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); say("Saved in Downloads as " + x.name + ".");
+  } catch (err) { say("The download didn't finish. Check the internet and try again.", true); }
+  busy = false; f.querySelectorAll("input").forEach(i => i.disabled = false); draw(); };
+draw(); fetch("./install/files.json", { cache: "no-cache" }).then(r => r.json()).then(j => { L = j; draw(); }).catch(() => say("Couldn't load the list of downloads. Refresh the page.", true));
+</script>
+<script src="pt-logo.js"></script>
+<script src="./pt-home.js"></script>
+<script type="module" src="./pt-gate.js"></script>   <!-- staff sign-in lock (off until switched on on the hub) -->
+</body>
+</html>

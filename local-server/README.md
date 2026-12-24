@@ -16,6 +16,13 @@ The website (Player Tracker on the cloud) keeps working on its own. This doesn't
 
 The page changes for the computer version are in `transform.mjs`. The downloads aren't kept in this folder (they're about 75 MB each).
 
+## Make the installers (the Install page on the website)
+
+After that, `node installers.mjs --dist <folder>` turns both into installers for Linux Mint and Windows and puts them in
+`inHouseEstimator/install/`. Run both again after changing Player Tracker, or the Install page keeps giving out the old one.
+It needs `makensis` (the `nsis` package) and Node 22 from npm: `node-linux-x64` and `node-win-x64`. Keep the same Node version
+so the big pieces don't change.
+
 ## Run it from here
 
     node server.js --open        demo

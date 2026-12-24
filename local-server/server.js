@@ -45,10 +45,10 @@ function fillWeeks() { for (const id in BUILT) { const p = PT + (id === "edh" ? 
   if (Object.keys(add).length) S.write(p, { weeks: add }, true); } }
 const SEED = path.join(DATA, "my-casinos.json"), seed = () => { for (const f of [SEED, path.join(HERE, "seed.json")]) { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) {} } return null; };
 let web = "";   // what happened with the website copy (shown on the title page)
-async function bringOver() {   // the three casinos as they are on the website now: floor plans, tables, schedules, promos
-  const { pullAll } = await import("./cloud-sync.js"), docs = await pullAll(); if (Object.keys(docs).length < 5) throw new Error("nothing came back");
-  for (const p of Object.keys(docs)) if (/_?simlock$|\/ptLogin$/.test(p)) delete docs[p];
-  const copy = { savedAt: Date.now(), docs }; fs.writeFileSync(SEED + ".new", JSON.stringify(copy)); fs.renameSync(SEED + ".new", SEED); putIn(copy); return Object.keys(docs).length;
+async function bringOver() {   // each casino's setup as it is on the website now: floor plan, tables, walls, game settings, promos. Who's playing here stays.
+  const { pullSetup } = await import("./cloud-sync.js"), docs = await pullSetup(Object.keys(BUILT).map(id => id === "edh" ? "" : id + "_")); if (Object.keys(docs).length < 5) throw new Error("nothing came back");
+  const base = seed() || { savedAt: Date.now(), docs: {} }, copy = { ...base, docs: { ...base.docs, ...docs } };   // "Start the demo over" goes back to this one
+  fs.writeFileSync(SEED + ".new", JSON.stringify(copy)); fs.renameSync(SEED + ".new", SEED); for (const p in docs) S.write(p, docs[p]); return Object.keys(docs).length;
 }
 if (DEMO && !has("cloud")) {
   const s = seed();

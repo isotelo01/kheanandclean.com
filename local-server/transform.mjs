@@ -34,6 +34,7 @@ export function transform(name, s) {
   if (name === "player-tracker-hub.html") s = s
     .replace(/<a class="back" href="\.\/personal\.html">[^<]*Personal<\/a>/, '<a class="back" href="/">&lsaquo; Casinos</a>')
     .replace(/^.*data-p="game-map\.html".*\n/m, "")   // needs map pictures from the internet
+    .replace(/^.*data-p="install\.html".*\n/m, "")   // it's already installed
     .replace('<section class="card"><div class="grp">Sign-in</div>', '<section class="card" hidden><div class="grp">Sign-in</div>');   // the online sign-in isn't here
   return s;
 }

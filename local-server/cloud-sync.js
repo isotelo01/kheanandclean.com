@@ -20,13 +20,16 @@ const fromFS = f => "nullValue" in f ? null : "booleanValue" in f ? f.booleanVal
   : "mapValue" in f ? Object.fromEntries(Object.entries(f.mapValue.fields || {}).map(([k, x]) => [k, fromFS(x)])) : null;
 const enc = p => p.split("/").map(encodeURIComponent).join("/");
 
-/* Every Player Tracker document on the website right now, once: { "playerTracker/poc": {...} }. Used to bring the casinos over. */
-export async function pullAll(ms = 25000) {
-  const out = {}; let token = "";
-  do { const r = await fetch(`${process.env.PT_CLOUD || BASE}/playerTracker?pageSize=300&key=${KEY}${token ? "&pageToken=" + token : ""}`, { signal: AbortSignal.timeout(ms) });
-    if (!r.ok) throw new Error("the website said " + r.status);
-    const j = await r.json(); for (const d of j.documents || []) out["playerTracker/" + decodeURIComponent(d.name.split("/documents/playerTracker/")[1])] = fromFS({ mapValue: { fields: d.fields || {} } });
-    token = j.nextPageToken || ""; } while (token);
+/* Each casino's setup as it is on the website right now: { "playerTracker/floorplan": {...} }. Used by "Get my casinos from the
+   website". Only the setup (floor plan, tables, walls, game settings, promotions): the database lets anyone open those one by one,
+   and nothing else. A document the website doesn't have is left out. Only reads: nothing here ever changes the website. */
+const SETUP = ["floorplan", "tablelist", "rooms", "walls", "building", "podiums", "floorSettings", "floorLayouts", "gameProfiles", "pokergames", "structTemplates", "promos"];
+export async function pullSetup(prefixes, ms = 25000) {
+  const out = {}, get = async id => { const r = await fetch(`${process.env.PT_CLOUD || BASE}/playerTracker/${encodeURIComponent(id)}?key=${KEY}`, { signal: AbortSignal.timeout(ms) });
+    if (r.status === 404) return null; if (!r.ok) throw new Error("the website said " + r.status);
+    return out["playerTracker/" + id] = fromFS({ mapValue: { fields: (await r.json()).fields || {} } }); };
+  await Promise.all(prefixes.map(async P => { await Promise.all(SETUP.map(k => get(P + k)));
+    for (const room of Object.keys(out["playerTracker/" + P + "rooms"] || {})) await Promise.all([get(P + "walls_" + room), get(P + "building_" + room)]); }));
   return out;
 }
 
