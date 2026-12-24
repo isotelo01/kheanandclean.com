@@ -105,6 +105,13 @@ export async function start3d(o) {
   const card = (x, z, yaw, y = .012) => { const m = std("#fff", { map: cardBack(), roughness: .5 }), q = mesh(cardG, [white, white, m, white, white, white], x, y, z); q.rotation.y = yaw; return q; };
   const stack = (x, z, n, c) => { for (let i = 0; i < n; i++) mesh(chipG, chipM[(c + (i % 5 === 4 ? 1 : 0)) % 5], x + ((i * 7) % 3 - 1) * .0025, .012 + i * .021, z); };
 
+  /* Clear plastic chip racks, the kind players carry: five rows of twenty chips standing on edge. One color to a rack. */
+  const rowT = {}, rowM = c => rowT[c] || (rowT[c] = (() => { const [v, g] = canvas(128, 256); g.fillStyle = c; g.fillRect(0, 0, 128, 256); for (let i = 0; i < 20; i++) { const y = i * 12.8; g.fillStyle = "#fff"; for (let k = 0; k < 6; k++) g.fillRect((k * 21.3 + (i * 37) % 17) % 128, y + 1, 7, 10.5); g.fillStyle = "rgba(0,0,0,.55)"; g.fillRect(0, y, 128, 1.6); } return std("#fff", { map: cvTex(v), roughness: .42 }); })());
+  function rack(par, y, c, rows = [20, 20, 20, 20, 20]) {
+    const clear = std("#e4f4fb", { transparent: true, opacity: .3, roughness: .08, metalness: .1, depthWrite: false }), lip = std("#ffffff", { transparent: true, opacity: .62, roughness: .1, depthWrite: false }), W = .62, L = .34, q = (w, h, l, x, Y, z, m = clear) => { const b = mesh(new THREE.BoxGeometry(w, h, l), m, x, y + Y, z, par); b.castShadow = false; b.renderOrder = 3; };
+    rows.forEach((n, i) => { if (!n) return; const l = .3 * n / 20, x = (i - 2) * .118, m = mesh(new THREE.CylinderGeometry(.054, .054, l, 22), [rowM(c), chipM[CHIP.indexOf(c)] || rowM(c), chipM[CHIP.indexOf(c)] || rowM(c)], x, y + .066, -.15 + l / 2, par); m.rotation.x = Math.PI / 2; if (n < 20) { m.material = [std("#fff", { map: rowM(c).map.clone(), roughness: .42 }), m.material[1], m.material[2]]; m.material[0].map.repeat.y = n / 20; m.material[0].map.needsUpdate = true; } });
+    q(W, .012, L, 0, .008, 0); for (const s of [-1, 1]) { q(W, .085, .012, 0, .045, s * L / 2); q(W, .008, .016, 0, .09, s * L / 2, lip); q(.012, .085, L, s * W / 2, .045, 0); q(.016, .008, L, s * W / 2, .09, 0, lip); } for (let i = -1.5; i < 2; i++) q(.007, .04, L, i * .118, .026, 0);
+  }
   function person(par, s) {
     const h = hash(s.who || s.name || s.n), g = new THREE.Group(); par.add(g);
     const shirt = std(s.st === "guest" ? "#7e3fbf" : s.st === "tpp" ? "#0f9488" : SHIRT[h % SHIRT.length], { roughness: .85 }), skin = std(SKIN[(h >>> 3) % 5], { roughness: .6 }), hair = std(HAIR[(h >>> 6) % 5], { roughness: .9 });
@@ -147,7 +154,7 @@ export async function start3d(o) {
     g.textAlign = "left"; g.fillStyle = "#fff"; g.font = "700 46px system-ui"; g.fillText(s.name, 124, s.sub ? 68 : 91, 244); if (s.sub) { g.fillStyle = s.st === "break" ? col : "#e8dcc0"; g.font = "600 36px system-ui"; g.fillText(s.sub, 124, 118, 244); }
     const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: cvTex(c), depthTest: false, fog: false, toneMapped: false })); m.scale.set(.66, .258, 1); m.renderOrder = 10; return m;
   }
-  function wipe(g) { g.traverse(x => { if (x.geometry && x.geometry !== cardG && x.geometry !== chipG && !x.isSprite) x.geometry.dispose(); [].concat(x.material || []).forEach(m => { if (m.map && ![backT, beamT, poolT].includes(m.map)) m.map.dispose(); if (![leather, goldM, dark, white, ...chipM].includes(m)) m.dispose(); }); }); g.clear(); }
+  function wipe(g) { g.traverse(x => { if (x.geometry && x.geometry !== cardG && x.geometry !== chipG && !x.isSprite) x.geometry.dispose(); [].concat(x.material || []).forEach(m => { if (m.map && ![backT, beamT, poolT, ...Object.values(rowT).map(q => q.map)].includes(m.map)) m.map.dispose(); if (![leather, goldM, dark, white, ...chipM, ...Object.values(rowT)].includes(m)) m.dispose(); }); }); g.clear(); }
 
   /* The base. Poker tables stand on two posts; the table games have the horseshoe base, same proportions as Table 4
      (table-underside-11.html): a curved wall under the half-moon, open on the dealer's side, with a foot step. */
@@ -184,7 +191,8 @@ export async function start3d(o) {
         if (oval) { const [a, b] = rrPt(evenAng(f, 96, 50, 50), 96, 50, 50); x = -a * .0245; z = -b * .0265 - .04; cx = Math.max(-1.2, Math.min(1.2, x)); } else { x = -Math.cos(Math.PI * f) * 2.12; z = .8 - Math.sin(Math.PI * f) * 2.12; }
         const q = new THREE.Group(), cz = oval ? -.04 : .8, h = hash(w || i); q.position.set(x, -.28, z); q.rotation.y = Math.atan2((oval ? cx : 0) - x, cz - z); g.add(q);
         mesh(new THREE.CylinderGeometry(.24, .22, .09, 14), cush, 0, -.32, 0, q); mesh(new THREE.CylinderGeometry(.035, .035, .7, 8), goldM, 0, -.7, 0, q); mesh(new THREE.CylinderGeometry(.2, .22, .03, 14), dark, 0, FLOOR_Y + .3, 0, q);
-        if (w) { person(q, { who: w, st: "in" }); const n = 2 + h % 6; mesh(new THREE.CylinderGeometry(.06, .06, n * .021, 10), std(CHIP[h % 5]), cx + (x - cx) * .66, n * .0105, cz + (z - cz) * .66, g); } });
+        if (w && w.startsWith("tpp")) { person(q, { who: w, st: "tpp" }); const r = new THREE.Group(); r.position.set(cx + (x - cx) * .66, 0, cz + (z - cz) * .66); r.rotation.y = q.rotation.y; g.add(r); [["#1f9d55", .05], ["#d62828", .16]].forEach(([c, y]) => mesh(new THREE.BoxGeometry(.58, .1, .32), std(c), 0, y, 0, r)); }
+        else if (w) { person(q, { who: w, st: "in" }); const n = 2 + h % 6; mesh(new THREE.CylinderGeometry(.06, .06, n * .021, 10), std(CHIP[h % 5]), cx + (x - cx) * .66, n * .0105, cz + (z - cz) * .66, g); } });
       if (t.dealer) { const q = new THREE.Group(); const sit = sits(t); q.position.set(0, sit ? -.28 : 0, oval ? 1.3 : 1.15); q.rotation.y = Math.PI; g.add(q); person(q, { who: t.dealer, st: "in" });
         if (!sit) mesh(new THREE.CylinderGeometry(.17, .15, 1.1, 12), dark, 0, -.8, 0, q); else { mesh(new THREE.CylinderGeometry(.24, .22, .09, 14), cush, 0, -.32, 0, q); mesh(new THREE.CylinderGeometry(.035, .035, .7, 8), dark, 0, -.7, 0, q); mesh(new THREE.CylinderGeometry(.2, .22, .03, 14), dark, 0, FLOOR_Y + .3, 0, q); } }
       const [c, x] = canvas(384, 120); x.fillStyle = "rgba(10,8,12,.8)"; x.beginPath(); x.roundRect ? x.roundRect(2, 2, 380, 116, 26) : x.rect(2, 2, 380, 116); x.fill(); x.textAlign = "center"; x.fillStyle = "#f0d58a"; x.font = "800 50px system-ui"; x.fillText(t.label, 192, 54, 360);
@@ -228,10 +236,9 @@ export async function start3d(o) {
       const pad = new THREE.Mesh(new THREE.CircleGeometry(.24, 16), new THREE.MeshBasicMaterial({ visible: false })); pad.rotation.x = -Math.PI / 2; pad.position.set(s.x, .02, s.z); pad.userData.seat = s.n; live.add(pad); picks.push(pad);
       if (s.st === "open") return;
       if (s.st !== "break") person(g, s);
-      if (s.st === "tpp") {   // the third-party player's box of chips, on the felt in front of them
-        const q = new THREE.Group(); q.position.set(s.x - out.x * .02, 0, s.z - out.z * .02); q.rotation.y = yaw; live.add(q); const wood = std("#5a3418", { roughness: .5 });
-        mesh(new THREE.BoxGeometry(.66, .03, .34), wood, 0, .018, 0, q); [[0, .165, .66, .02], [0, -.165, .66, .02], [-.32, 0, .02, .34], [.32, 0, .02, .34]].forEach(([a, b, w, l]) => mesh(new THREE.BoxGeometry(w, .11, l), wood, a, .055, b, q));
-        for (let i = 0; i < 5; i++) for (let j = 0; j < 2; j++) for (let k = 0; k < 7; k++) mesh(chipG, chipM[(i + (k === 6 ? 1 : 0)) % 5], (i - 2) * .122, .045 + k * .021, (j - .5) * .14, q);
+      if (s.st === "tpp") {   // the third-party player's racks of chips, stacked on the felt in front of them
+        const q = new THREE.Group(); q.position.set(s.x - out.x * .02, 0, s.z - out.z * .02); q.rotation.y = yaw; live.add(q);
+        rack(q, 0, "#1f9d55"); rack(q, .118, "#d62828", [20, 20, 20, 13, 0]);   // green on the bottom, red on top with some gone
       }
       const at = (o1, s1) => [s.x + out.x * o1 + side.x * s1, s.z + out.z * o1 + side.z * s1];
       if (s.st !== "tpp") { const n = 2 + h % 3; for (let i = 0; i < n; i++) stack(...at(.05 + (i % 2) * .03, .19 + i * .125), 3 + (h >>> (i * 3)) % 9, (h >>> i) % 5); }

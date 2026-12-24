@@ -231,7 +231,7 @@ const GETS = ["list", "jobs", "back", "trashed", "projects"];
 const server = http.createServer(async (req, res) => { try {
   const u = new URL(req.url, "http://x"), p = u.pathname, q = u.searchParams, get = req.method === "GET" || req.method === "HEAD";
   if (get && (p === "/" || p === "/index.html")) return send(req, res, 200, TYPES.html, fs.readFileSync(path.join(__dirname, "index.html")), { "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; frame-ancestors 'none'; form-action 'self'" });
-  if (get && /^\/(plus|look|photo|video)\.(js|css)$|^\/icon\.(svg|png)$|^\/plus\.webmanifest$/.test(p)) return send(req, res, 200, TYPES[ext(p)], fs.readFileSync(path.join(__dirname, p.slice(1))));
+  if (get && /^\/(plus|look|photo|video)\.(js|css)$|^\/(icon|logo)\.png$|^\/plus\.webmanifest$/.test(p)) return send(req, res, 200, TYPES[ext(p)], fs.readFileSync(path.join(__dirname, p.slice(1))));
   if (p === "/api/hello") return json(req, res, { app: "Sotelo Plus", ready: !!Object.keys(cfg.people).length, in: !!whoIs(req), here: here(req) });
   if (!get && req.headers["x-plus"] !== "1") { req.resume(); return json(req, res, { error: "Open Sotelo Plus itself." }, 403); }   // only its own pages can change things
   if (p === "/api/enter" && !get) return await enter(req, res, await body(req));

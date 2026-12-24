@@ -364,7 +364,7 @@ function draw() {
   TB.seats.forEach((i, k) => {
     const [x, y] = seatXY(k), c = whoIn(i), gu = !c && guestIn(i);
     const wants = !c && Object.keys(requests).some(q => requests[q].t === T && requests[q].s === i);
-    if (TB.corpSeat && +TB.corpSeat === +i && !c && !gu) {   // the third-party player's (corporation) seat: shown taken (lit number, TPP under it), no one else sits there
+    if (tppAt(T, i) && !c && !gu) {   // the third-party player's (corporation) seat while the table's open: shown taken (lit number, TPP under it), no one else sits there
       s += `<g data-seat="${i}"><text x="${x}" y="${y + 5}" fill="#5eead4" stroke="rgba(0,0,0,.45)" stroke-width=".6" paint-order="stroke" filter="url(#numSh)" font-size="16" font-weight="800" text-anchor="middle">${i}</text>`
         + `<text x="${x}" y="${y + 18}" fill="#5eead4" font-size="11" font-weight="700" text-anchor="middle">TPP</text>${chipBox(x, y + 22)}</g>`;
       return; }
@@ -421,7 +421,7 @@ function data3d() {   // what the 3D picture shows: table points (200,136 = midd
     stakes: TB.stakes && !TB.tourney ? TB.stakes.split("/").map(x => "$" + x).join("/") : "",
     seats: TB.seats.map((i, k) => {
       const c = whoIn(i), gu = !c && guestIn(i), [x, z] = U(seatXY(k)), [rx, rz] = U(nfcXY(k)), s = { n: i, x, z, rx, rz, st: "open" }, wg = w => w && TB.shape !== "oval" ? "$" + w + " · " : "";
-      if (TB.corpSeat && +TB.corpSeat === +i && !c && !gu) return { ...s, st: "tpp", name: "TPP", sub: "" };
+      if (tppAt(T, i) && !c && !gu) return { ...s, st: "tpp", who: "tpp" + T, name: "TPP", sub: "" };
       if (gu) return { ...s, st: "guest", who: gu, name: guests[gu].n || "Guest", sub: wg(guests[gu].wager) + fmtHrs(Date.now() - guests[gu].start), warm: !!(heat[T + "_" + i] || {}).warm };
       if (!c) return s;
       const q = get(c), br = !TB.tourney && q.breakAt, col = br ? seatColor(q) : "";
@@ -445,7 +445,7 @@ function room3d(layRoom) {
   for (const t of Object.values(tours || {})) { if (!t) continue; const P = t.repeat && t.repeat.type && t.repeat.type !== "once" ? (((t.runs || {})[d]) || {}).players || {} : t.date === d ? t.players || {} : {};
     for (const [c, p] of Object.entries(P)) { const m = p && !p.out && /^Table (\d+), seat (\d+)$/.exec(p.seat || ""); if (m && TABLES[m[1]] && TABLES[m[1]].tourney) { put(m[1], m[2], c); tour[m[1]] = 1; } } }
   const tbs = {}; for (const [n, t] of Object.entries(TABLES)) tbs[n] = { shape: t.shape, seats: t.seats, label: t.label, game: t.tourney ? "Tournament" : (t.stakes ? t.stakes + " " : "") + (t.variant || t.game), room: plan3.room(n) };
-  return layRoom({ T, tables: tbs, ...plan3, open: n => !tables || !!(tables[n] && tables[n].open) || !!tour[n], who: (n, s) => at[n + "_" + s] || "", dealer: n => deal[n] || "" });
+  return layRoom({ T, tables: tbs, ...plan3, open: n => !tables || !!(tables[n] && tables[n].open) || !!tour[n], who: (n, s) => at[n + "_" + s] || (tppAt(n, s) ? "tpp" + n : ""), dealer: n => deal[n] || "" });
 }
 $("btn3d").onclick = async () => {
   const b = $("btn3d"), box = $("view3d"), show = on => { box.hidden = !on; $("tbl").style.visibility = on ? "hidden" : ""; b.classList.toggle("on", on); b.classList.remove("wait"); b.textContent = on ? "2D" : "3D"; b.setAttribute("aria-pressed", on); };
@@ -608,9 +608,11 @@ function tableBody(d) {
     + RAIL_BLACK.map(([w, col]) => `<path d="${rp}" fill="none" stroke="${col}" stroke-width="${w}"/>`).join("")
     + `<path d="${rp}" fill="none" stroke="url(#leatherImg)" stroke-width="16" opacity=".45" style="mix-blend-mode:overlay"/>`;   // leather grain
 }
-/* The third-party player's box of chips: a rack with every color in it. */
-const chipBox = (x, y) => `<rect x="${x - 23}" y="${y}" width="46" height="17" rx="2.5" fill="#3b2414" stroke="#d4a843" stroke-width=".8"/><rect x="${x - 21}" y="${y + 2}" width="42" height="13" rx="1.5" fill="#0c0a0a"/>`
-  + ["#f4f4f4", "#d62828", "#1f9d55", "#1b1b1b", "#7b3fbf", "#f08c00"].map((c, i) => `<rect x="${x - 20 + i * 6.8}" y="${y + 2.6}" width="6" height="11.8" rx="1" fill="${c}" stroke="rgba(255,255,255,.25)" stroke-width=".3"/>` + [1, 2, 3, 4, 5].map(k => `<line x1="${x - 20 + i * 6.8}" x2="${x - 14 + i * 6.8}" y1="${y + 2.6 + k * 2}" y2="${y + 2.6 + k * 2}" stroke="rgba(0,0,0,.45)" stroke-width=".4"/>`).join("")).join("");
+/* The third-party player: the same one stays in their seat the whole time a table's open, and leaves when it closes. */
+const tppAt = (n, i) => { const t = TABLES[n]; return !!(t && t.corpSeat && +t.corpSeat === +i && !t.tourney && tables && tables[n] && tables[n].open); };
+/* Their chips: clear plastic racks seen from above, five rows of chips on edge, one color to a rack. */
+const chipBox = (x, y) => [["#d62828", -26], ["#1f9d55", 1]].map(([c, o]) => `<rect x="${x + o}" y="${y}" width="25" height="18" rx="1.8" fill="rgba(228,244,251,.28)" stroke="rgba(255,255,255,.85)" stroke-width=".9"/>`
+  + [0, 1, 2, 3, 4].map(i => { const X = x + o + 1.6 + i * 4.44; return `<rect x="${X}" y="${y + 1.6}" width="4" height="14.8" rx=".7" fill="${c}"/><rect x="${X + 1.4}" y="${y + 1.6}" width="1.1" height="14.8" fill="rgba(255,255,255,.8)"/>` + [1, 2, 3, 4, 5, 6, 7, 8].map(k => `<line x1="${X}" x2="${X + 4}" y1="${y + 1.6 + k * 1.64}" y2="${y + 1.6 + k * 1.64}" stroke="rgba(0,0,0,.55)" stroke-width=".35"/>`).join(""); }).join("")).join("");
 /* Dealer name box, logo and game name, drawn upright on the turned table (dealer box at the bottom). */
 function tableDeco(d) {
   if (TB.shape === "oval") {

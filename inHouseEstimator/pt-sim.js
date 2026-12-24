@@ -32,7 +32,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026122302;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026122303;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -541,6 +541,11 @@ export function startSim(dbIn, onStatus) {
         log(c, "Seated by hand: stays at least 2 hours, sitting (simulation)", { tb: p.table, sn: p.seat });
       }
       { const mx = cashSettings(cashSet).trayMax; for (const [who, d] of Object.entries(dealerCash(trayTx, trayAl))) if (d.amt > mx) trayPickup(who); }   // nobody's tray over the total; odd amounts left from before the $500 steps get cleared
+      /* The third-party player keeps their seat the whole time a table's open. Anybody else in it (seated before it was theirs)
+         moves to an open seat at that table, or heads out if it's full. */
+      for (const [n, x] of Object.entries(tablelist)) { const cs = x && +x.corpSeat, t = T[n]; if (!cs || !t || t.tourney || !isOpen(n)) continue; const fs = freeSeats(n, t);
+        for (const [c, p] of Object.entries(state)) if (p && p.sim && p.status === "seated" && !DEALERS[c] && +(p.table || 1) === +n && +p.seat === cs) { heatSet(n, cs, false); const s = fs.shift(); if (s) save(c, { ...p, seat: s }); else leave(c); }
+        for (const [id, g] of Object.entries(guests)) if (g && !g.end && +g.t === +n && +g.s === cs) { heatSet(n, cs, false); const s = fs.shift(), v = s ? { s, chair: n * 100 + s } : { end: now }; guests[id] = { ...g, ...v }; setDoc(R("guests"), { [id]: v }, { merge: true }).catch(fail); } }
       /* Seat sensors match who's really in the seat: warm for anyone sitting there (player or guest, logged in by hand or not),
          cold when they're on break or the seat's empty. Only real changes are written. */
       { const want = {};
