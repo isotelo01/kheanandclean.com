@@ -229,7 +229,8 @@ export function startSim(dbIn, onStatus) {
     /* Heat sensors (simulated): same doc and keys the real seat sensors write ("<table>_<seat>": { warm, at }),
        so plugging in real sensors just takes over. Logged in = seat held, clock stopped; the clock starts when the
        sensor sees them sit down (warm). Get up = cold (break), sit back down = warm. */
-    const heatSet = (n, s, warm) => { if (!s) return; put1(fsDoc(D, "playerTracker", "heat"), { [n + "_" + s]: { warm, at: Date.now(), sim: true } }); };
+    const realHeat = k => { const h = heatDoc[k]; return !!(h && h.sim === false && Date.now() - h.at < 11 * MIN); };   // a real sensor is reporting on that seat: the simulation leaves it alone
+    const heatSet = (n, s, warm) => { if (!s || realHeat(n + "_" + s)) return; put1(fsDoc(D, "playerTracker", "heat"), { [n + "_" + s]: { warm, at: Date.now(), sim: true } }); };
     /* Poker players settle in: at least 45 minutes, most 1 to 3 hours, some up to 8 (and they don't hop tables). */
     const pokerStay = () => { const r = Math.random(); return (r < .2 ? rnd(60, 75) : r < .8 ? rnd(60, 180) : rnd(180, 480)) * MIN; };
     const pokerNew = c => { const p = state[c]; if (!p) return false; const tb = TABLES()[p.table || 1]; return !!(tb && tb.poker) && Date.now() - (p.simSeatAt || p.simPlayed || 0) < 60 * MIN; };   // poker: nobody leaves on their own in their first hour
@@ -546,8 +547,8 @@ export function startSim(dbIn, onStatus) {
         for (const [c, p] of Object.entries(state)) if (p && p.status === "seated" && p.seat && !p.breakAt && !p.simSit && !DEALERS[c] && !p.tourney) want[(p.table || 1) + "_" + p.seat] = true;
         for (const g of Object.values(guests)) if (g && !g.end) want[g.t + "_" + g.s] = true;
         const upd = {};
-        for (const k of Object.keys(want)) if (!(heatDoc[k] && heatDoc[k].warm)) upd[k] = { warm: true, at: now, sim: true };
-        for (const [k, v] of Object.entries(heatDoc)) if (v && v.warm && !want[k] && v.sim !== false) upd[k] = { warm: false, at: now, sim: true };
+        for (const k of Object.keys(want)) if (!(heatDoc[k] && heatDoc[k].warm) && !realHeat(k)) upd[k] = { warm: true, at: now, sim: true };
+        for (const [k, v] of Object.entries(heatDoc)) if (v && v.warm && !want[k] && !realHeat(k)) upd[k] = { warm: false, at: now, sim: true };
         if (Object.keys(upd).length) { Object.assign(heatDoc, upd); setDoc(fsDoc(D, "playerTracker", "heat"), upd, { merge: true }).catch(fail); } }
       const simSeated = Object.entries(state).filter(([c, p]) => p && p.sim && p.status === "seated" && !DEALERS[c] && !p.tourney);
       tourneyTick(now, T);   // the day-shift tournament (below): takes over tables while it runs

@@ -7,6 +7,7 @@
    Options:  --port 8080   --open (open the browser)   --data <folder>   --blank   --no-sim
              --cloud (website folder only: stay in step with the online copy, see cloud-sync.js) */
 import http from "node:http";
+import https from "node:https";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -90,9 +91,9 @@ function takeDown(id) { const M = { ...mine() }; if (!M[id]) throw new Error("Th
 /* ---- the Network page: how it's all hooked up. Saved only on this computer; the passwords only go to this computer's own screen. ---- */
 const NET = "local/network", NETF = ["router", "routerIp", "wifi", "wifiPass", "server", "serverIp", "adminPass", "notes"], SECRET = ["wifiPass", "adminPass"], online = new Map();   // online: one entry per open page
 function network(mineToo) {
-  const saved = { server: os.hostname(), ...S.read(NET) }, seen = new Map(); if (!mineToo) SECRET.forEach(k => delete saved[k]);
+  const secure = secureUrl(), saved = { server: os.hostname(), ...S.read(NET) }, seen = new Map(); if (!mineToo) SECRET.forEach(k => delete saved[k]);
   for (const d of online.values()) if (!seen.has(d.ip)) seen.set(d.ip, d);
-  return { saved, here: mineToo, address: address(), url: address() ? origin() : "", devices: [...seen.values()] };
+  return { saved, secure, here: mineToo, address: address(), url: address() ? origin() : "", devices: [...seen.values()] };
 }
 const kindOf = ua => /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? (/Mobile/.test(ua) ? "Android phone" : "Android tablet") : /Macintosh/.test(ua) ? "iPad or Mac" : /Windows/.test(ua) ? "Windows computer" : /Linux/.test(ua) ? "Linux computer" : "Device";   // an iPad says it's a Mac
 
@@ -107,7 +108,7 @@ function address() {   // this computer's address on the Wi-Fi or cable (not a v
 const origin = () => { const a = address(); return "http://" + (a || "localhost") + ":" + PORT; };
 const here = req => { const a = (req.socket.remoteAddress || "").replace(/^::ffff:/, ""); return /^(::1$|127\.)/.test(a) || (a !== "" && a === address()); };   // asked from this computer itself (by localhost or by its own address)
 const sameSite = req => { const o = req.headers.origin; if (!o) return true; try { return new URL(o).host === req.headers.host; } catch (e) { return false; } };   // not some other website open in the same browser
-const PIECES = { "/": "pages/index.html", "/setup": "pages/setup.html" }, page1 = new Set(PAGES);
+const PIECES = { "/": "pages/index.html", "/setup": "pages/setup.html", "/camera": "pages/camera.html" }, page1 = new Set(PAGES);
 function find(p) {   // web address -> file
   if (PIECES[p]) return path.join(HERE, PIECES[p]);
   if (TOP.includes(p.slice(1))) return path.join(PACKED ? SITE : WEB, p.slice(1));
@@ -122,17 +123,28 @@ const send = (res, code, type, body, more) => { res.writeHead(code, { "Content-T
 const json = (res, v, code = 200) => send(res, code, "application/json", JSON.stringify(v));
 const SITE_URL = process.env.PT_SITE || "https://kheanandclean.com/inHouseEstimator/";   // the website the test casinos are saved to and copied from
 const localJs = fs.readFileSync(path.join(HERE, "local.js"), "utf8");
-const server = http.createServer(async (req, res) => {
+/* The secure address, for tablets' cameras (https.mjs): the same pages, next to the regular one. */
+const isPrivate = a => /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a || "");
+let CA = null, starting = false, SPORT = +arg("https-port", 8443), secureOn = false, certFor = ""; const secureUrl = () => { const a = address(); return CA && secureOn && isPrivate(a) ? "https://" + a + ":" + SPORT : ""; };
+const answer = async (req, res) => {
   try {
     const u = new URL(req.url, "http://x"); let p; try { p = decodeURIComponent(u.pathname); } catch (e) { return send(res, 400, TYPES.txt, "Bad address"); }
     if (p.includes("\0")) return send(res, 400, TYPES.txt, "Bad address");
     if (p === "/local.js") { const M = mine(); return send(res, 200, TYPES.js, "window.PT_LOCAL=" + JSON.stringify({ casinos: { ...BUILT, ...Object.fromEntries(Object.entries(M).map(([k, v]) => [k, v.name])) }, staff: Object.fromEntries(Object.entries(M).map(([k, v]) => [k, v.staff])) }).replace(/</g, "\\u003c") + (DEMO ? ";window.PT_SITE=" + JSON.stringify(SITE_URL) : "") + ";window.PT_ORIGIN=" + JSON.stringify(origin()) + ";\n" + localJs); }
     if (p === "/api/info") { const M = mine(), busy = id => { const P = PT + (id === "edh" ? "" : id + "_"), x = Object.values(S.read(P + "poc") || {}); return { tables: Object.values(S.read(P + "tables") || {}).filter(t => t && t.open).length, players: x.filter(v => v && v.status === "seated" && v.seat).length }; };
-      return json(res, { app: "Player Tracker", ver: VER, demo: DEMO, here: here(req), url: address() ? origin() : "", note: web, sim: Object.fromEntries(sims.map(s => [s.id, s.seen])), casinos: [...Object.entries(BUILT).map(([id, name]) => ({ id, name, test: true, ...busy(id) })), ...Object.entries(M).sort((a, b) => a[1].at - b[1].at).map(([id, v]) => ({ id, name: v.name, staff: here(req) ? v.staff : undefined, ...busy(id) }))] }); }
+      return json(res, { app: "Player Tracker", ver: VER, secure: secureUrl(), authority: CA ? CA.title : "", secureWhy: secureUrl() ? "" : !address() ? "The computer that runs Player Tracker isn't on a network. Connect it to the router first." : !isPrivate(address()) ? "This only works on a private network, like your own router." : "The secure address didn't start. Restart Player Tracker on the computer.", demo: DEMO, here: here(req), url: address() ? origin() : "", note: web, sim: Object.fromEntries(sims.map(s => [s.id, s.seen])), casinos: [...Object.entries(BUILT).map(([id, name]) => ({ id, name, test: true, ...busy(id) })), ...Object.entries(M).sort((a, b) => a[1].at - b[1].at).map(([id, v]) => ({ id, name: v.name, staff: here(req) ? v.staff : undefined, ...busy(id) }))] }); }
+    if (p === "/api/ping") return send(res, 200, "application/json", '{"ok":true}', { "Access-Control-Allow-Origin": "*" });   // the camera page's check
+    if (p === "/player-tracker.mobileconfig" && CA) return send(res, 200, "application/x-apple-aspen-config", CA.profile());
+    if (p === "/player-tracker.crt" && CA) return send(res, 200, "application/x-x509-ca-cert", CA.der, { "Content-Disposition": 'attachment; filename="player-tracker.crt"' });
     if (p === "/api/setup" && req.method === "GET" && DEMO) {   // one casino's setup, for the hub's save button (save-setup.html on the website)
       const id = u.searchParams.get("casino"); if (!here(req) || !BUILT[id]) return json(res, { error: "Do this on the computer that runs Player Tracker." }, 403);
       const { SETUP } = await import("./cloud-sync.js"), P = PT + (id === "edh" ? "" : id + "_"), out = {}; for (const f of Object.keys(S.docs())) if (f.startsWith(P)) { const n = f.slice(P.length); if (SETUP.includes(n) || /^(walls|building)_[\w-]+$/.test(n)) out[n] = S.read(f); }
       return json(res, { casino: id, docs: out }); }
+    if (p === "/api/seat" && req.method === "POST") {   // a seat's heat sensor (firmware/seat_module_2): who's sitting, and its readings. Table numbers are EDH's, like before.
+      if (req.headers.origin) return json(res, { error: "Not here." }, 403); let b = ""; for await (const c of req) { b += c; if (b.length > 1000) return json(res, { error: "Too big." }, 413); }
+      let m; try { m = JSON.parse(b); } catch (e) { return json(res, { error: "?" }, 400); } const n = (v, a, z) => Math.max(a, Math.min(z, +v || 0)), k = String(m.seat || ""); if (!/^\d{1,3}_\d{1,2}$/.test(k)) return json(res, { error: "?" }, 400);
+      const at = Date.now(), warm = m.warm === true, was = (S.read(PT + "heat") || {})[k] || {}; if (was.warm !== warm || was.sim !== false || at - (was.at || 0) > 240000) S.write(PT + "heat", { [k]: { warm, at, sim: false } }, true);
+      S.write(PT + "sensors", { [k]: { obj: n(m.obj, -70, 400), amb: n(m.amb, -70, 400), warm, sensor: m.sensor === true, delta: n(m.delta, 0, 20), rssi: Math.round(n(m.rssi, -120, 0)), ip: /^[\d.]{7,15}$/.test(m.ip) ? m.ip : "", up: Math.round(n(m.up, 0, 1e9)), at } }, true); return json(res, { ok: 1 }); }
     if (p === "/api/network" && req.method === "GET") return json(res, network(here(req)));
     if (p.startsWith("/api/") && req.method === "POST") {
       if (!sameSite(req) || !here(req)) return json(res, { error: "Do this on the computer that runs Player Tracker." }, 403);   // nobody on the Wi-Fi can set up, remove or reset a casino
@@ -151,12 +163,12 @@ const server = http.createServer(async (req, res) => {
       if (!PACKED && !/^\/(lib|fb|images)\//.test(p) && p.length > 1 && p !== "/setup" && (ext === "html" || ext === "js")) buf = transform(path.basename(f), buf.toString("utf8"));
       send(res, 200, TYPES[ext] || "application/octet-stream", buf, /^\/(images|lib)\//.test(p) ? { "Cache-Control": "max-age=86400" } : {}); });
   } catch (e) { console.error(e); try { send(res, 500, TYPES.txt, "Something went wrong"); } catch (x) {} }
-});
+}, server = http.createServer(answer);
 
 /* ---- the live connection: one per page ---- */
 const lately = new Map();   // saves already done, so one that's sent again after a dropped connection isn't done twice
 const okPath = p => typeof p === "string" && p.startsWith(PT) && p.length < 200;
-server.on("upgrade", (req, socket, head) => {
+const live = (req, socket, head) => {
   if (!req.url.startsWith("/live") || !sameSite(req)) return socket.destroy();
   const ip = (req.socket.remoteAddress || "").replace(/^::ffff:/, ""), offs = new Map(), c = accept(req, socket, head, {
     close: () => { online.delete(socket); offs.forEach(f => f()); offs.clear(); },
@@ -170,7 +182,8 @@ server.on("upgrade", (req, socket, head) => {
       if (m.k === "get") return done({ d: S.read(m.p), v: S.ver(m.p) });
       if (m.k === "list") return done({ d: S.list(m.p) }); } });
   if (c && !here(req)) online.set(socket, { ip, kind: kindOf(req.headers["user-agent"] || "") });   // not the server's own screen
-});
+};
+server.on("upgrade", live);
 
 /* ---- the test casinos, all of them, right here (no browser needed) ---- */
 const sims = [];
@@ -198,7 +211,13 @@ server.on("error", async e => { if (e.code !== "EADDRINUSE") { console.error("Co
     return void setTimeout(() => server.listen(PORT, "0.0.0.0"), 2500); }
   if (other && other.app === "Player Tracker" && !has("port")) { console.log("Player Tracker is already running."); if (has("open")) browse("http://localhost:" + PORT + "/"); setTimeout(() => process.exit(3), 800); return; }   // started twice: just show it
   if (++tries > 20) { console.error("No free spot to run on."); process.exit(2); } PORT++; server.listen(PORT, "0.0.0.0"); });
-server.on("listening", () => {
+/* Starts after the regular address, and never stops it: if this part fails, everything but the cameras still works. */
+async function startSecure() { if (starting) return; starting = true; try { const { authority } = await import("./https.mjs"); CA = authority(path.join(DATA, "https"), VER); certFor = address(); const s = https.createServer(CA.serverCert(certFor), answer); s.on("upgrade", live); let t = 0;
+    s.on("error", e => { if (e.code === "EADDRINUSE" && ++t < 20) { SPORT++; return s.listen(SPORT, "0.0.0.0"); } console.error("The secure address didn't start:", e.message); }); s.on("tlsClientError", () => {});
+    s.on("listening", () => { secureOn = true; if (secureUrl()) console.log("  With the camera:        " + secureUrl() + "\n  (set up each tablet once: " + origin() + "/camera)\n"); }); s.listen(SPORT, "0.0.0.0");
+    setInterval(() => { const a = address(); if (a && a !== certFor) { certFor = a; try { s.setSecureContext(CA.serverCert(a)); } catch (e) { console.error(e); } } }, 20000);   // a new address needs its own certificate
+  } catch (e) { CA = null; console.error("The secure address didn't start:", e); } }
+server.on("listening", () => { setTimeout(startSecure, 1500);
   console.log("\n  Player Tracker is running" + (DEMO ? " (demo)." : ".") + "\n\n  On this computer:      http://localhost:" + PORT + (address() ? "\n  On tablets and phones:  " + origin() : "\n  Not on a network yet, so only this computer can open it.") + "\n\n  Leave this window open. Closing it turns Player Tracker off.\n  Everything is saved in " + DATA + "\n");
   if (has("open")) browse("http://localhost:" + PORT + "/"); });
 server.listen(PORT, "0.0.0.0");

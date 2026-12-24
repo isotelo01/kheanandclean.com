@@ -524,4 +524,13 @@ function paint(MAP, look) {
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 }
+/* ---- Each casino's logo, put in on the Settings page: a small picture saved with the colors, floorSettings { logo: { src, w, h } }.
+   It replaces the built-in one everywhere. LOGO is null when there isn't one. Pages that are open hear about a new one with "ptlogo". ---- */
+const LOGO_KEY = "ptLogo_" + CASINO, okLogo = l => l && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(l.src) && l.src.length < 4e5 && l.w > 0 && l.h > 0 ? { src: l.src, w: +l.w, h: +l.h } : null;
+export let LOGO = null; try { LOGO = okLogo(JSON.parse(localStorage.getItem(LOGO_KEY) || "null")); } catch (e) {}
+export function keepLogo(l) { l = okLogo(l); if ((l && l.src) === (LOGO && LOGO.src)) return; LOGO = l;
+  try { l ? localStorage.setItem(LOGO_KEY, JSON.stringify(l)) : localStorage.removeItem(LOGO_KEY); } catch (e) {}
+  dispatchEvent(new Event("ptlogo")); }
+export const logoOnFelt = (x, y, w, h) => `<image href="${LOGO.src}" x="${x - w / 2}" y="${y}" width="${w}" height="${h}" opacity=".9"/>`;   // fits inside the box, whatever its shape
+
 if (savedLook) paint(lookMap(savedLook), savedLook); else if (CASINO === "parkwest") paint(CORDOVA, STANDARD);

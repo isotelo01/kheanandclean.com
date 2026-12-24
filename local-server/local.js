@@ -24,4 +24,8 @@
       for (j = 0; j < 8; j++) H[j] = (H[j] + a[j]) | 0; }
     var o = new DataView(new ArrayBuffer(32)); H.forEach(function (h, k) { o.setInt32(k * 4, h); }); return o.buffer;
   } } });
+  /* The camera only works on the secure address. On the regular one, asking for it offers to set that up. */
+  if (!window.isSecureContext && !navigator.mediaDevices) { var asked = false; Object.defineProperty(navigator, "mediaDevices", { value: { enumerateDevices: function () { return Promise.resolve([]); }, getUserMedia: function () {
+    if (!asked) { asked = true; if (confirm("This tablet needs a one-time setup before Player Tracker can use its camera. Do it now?")) location.href = "/camera"; }
+    return Promise.reject(new Error("The camera needs the secure address.")); } } }); }
 })();

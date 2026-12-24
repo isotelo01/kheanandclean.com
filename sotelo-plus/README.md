@@ -1,0 +1,11 @@
+# Sotelo Plus
+
+The family's own movies, photos, videos, games and files, on the server PC (Linux Mint). Not part of Player Tracker.
+
+- `app/plus-server.js` the server (port 8090). Who can see what is in `can()`. Files live in `~/SoteloPlus`.
+- `app/plus.js` the screens, uploads and player. `photo.js` and `video.js` the editors. `look.js` colors, words and wallpapers (shared).
+- `build.mjs` packs `files/sotelo-plus.deb`. Run it again after changing anything here or in `kids/`:
+  `node sotelo-plus/build.mjs --work <empty folder>`
+- The website page is `inHouseEstimator/sotelo-plus.html`.
+
+People sign in with their kids' games login and the owner lets each one in once. Installed, it's a background service (`sotelo-plus`).

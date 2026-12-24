@@ -25,7 +25,7 @@ const cp = (a, b) => { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.cp
 for (const demo of [true, false]) {
   const name = "Player Tracker " + (demo ? "Demo" : "Blank"), D = path.join(OUT, name), A = path.join(D, "app"); fs.rmSync(D, { recursive: true, force: true }); fs.mkdirSync(A, { recursive: true });
   for (const [f, b] of files) { const t = path.join(A, "site", f); fs.mkdirSync(path.dirname(t), { recursive: true }); fs.writeFileSync(t, b); }
-  for (const f of ["server.js", "store.mjs", "ws.mjs", "local.js", "fb", "pages", ...(demo ? ["sim-loader.js", "sim-fb", "cloud-sync.js", "seed.json"] : [])]) cp(path.join(HERE, f), path.join(A, f));
+  for (const f of ["server.js", "store.mjs", "ws.mjs", "https.mjs", "vendor", "local.js", "fb", "pages", ...(demo ? ["sim-loader.js", "sim-fb", "cloud-sync.js", "seed.json"] : [])]) cp(path.join(HERE, f), path.join(A, f));
   fs.writeFileSync(path.join(A, "transform.mjs"), `/* The pages in site/ are ready as they are. */\nexport const PAGES = ${JSON.stringify(PAGES)}, TOP = ${JSON.stringify(TOP)}, transform = (name, s) => s;\n`);
   cp(path.join(HERE, "lib"), path.join(A, "site/lib")); cp(path.join(SRC, "img/dino-chip.svg"), path.join(A, "icon.svg"));
   fs.writeFileSync(path.join(A, "package.json"), '{ "name": "player-tracker", "private": true, "type": "module" }\n'); fs.writeFileSync(path.join(A, "version.json"), JSON.stringify({ demo, made: MADE }));

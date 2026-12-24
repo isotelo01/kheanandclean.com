@@ -19,15 +19,59 @@ function head(name, size, mode, dir) { if (Buffer.byteLength(name) > 99) throw n
   let s = 0; for (const b of h) s += b; h.write(s.toString(8).padStart(6, "0") + "\0 ", 148); return h; }
 const pad = n => Buffer.alloc((512 - n % 512) % 512), file = (name, b, mode = 0o644) => [head(name, b.length, mode), b, pad(b.length)], dir = name => head(name + "/", 0, 0o755, true), gz = b => zlib.gzipSync(b, { level: 9 });
 let engine = null;
+/* Installed on Linux, it's a background service: no window, starts with the computer (even at the login screen) and comes back if it
+   stops. It runs as the person who installed it, with the same data as before. The computer is kept from going to sleep. */
+const postinst = (id, title) => `#!/bin/sh
+set -e
+[ "$1" = configure ] || exit 0
+command -v systemctl >/dev/null 2>&1 || exit 0
+U="$SUDO_USER"; [ -z "$U" ] && [ -n "$PKEXEC_UID" ] && U="$(id -nu "$PKEXEC_UID" 2>/dev/null || true)"
+if [ -z "$U" ] || [ "$U" = root ]; then U="$(id -nu 1000 2>/dev/null || true)"; fi
+[ -n "$U" ] || exit 0
+H="$(getent passwd "$U" | cut -d: -f6)"
+cat > /etc/systemd/system/${id}.service <<END
+[Unit]
+Description=${title}
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=$U
+Environment="HOME=$H"
+WorkingDirectory=/opt/${id}
+ExecStart=/opt/${id}/runtime/linux/node --max-old-space-size=700 app/server.js --data "$H/.local/share/${id}"
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+END
+mkdir -p /var/lib/stay-awake; : > /var/lib/stay-awake/${id}
+systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target >/dev/null 2>&1 || true
+systemctl daemon-reload || true
+systemctl enable ${id}.service >/dev/null 2>&1 || true
+systemctl restart ${id}.service || true
+exit 0
+`, prerm = id => `#!/bin/sh
+command -v systemctl >/dev/null 2>&1 || exit 0
+systemctl stop ${id}.service >/dev/null 2>&1 || true
+[ "$1" = remove ] || exit 0
+systemctl disable ${id}.service >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/${id}.service /var/lib/stay-awake/${id}
+rmdir /var/lib/stay-awake 2>/dev/null && systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target >/dev/null 2>&1
+systemctl daemon-reload || true
+exit 0
+`;
 function deb(D, id, title, demo) {
   const at = "./opt/" + id, a = [], b = []; for (const d of ["./opt", at, at + "/runtime", at + "/runtime/linux"]) a.push(dir(d));
   const node = fs.readFileSync(path.join(D, "runtime/linux/node")); a.push(head(at + "/runtime/linux/node", node.length, 0o755)); b.push(pad(node.length));
   const walk = (from, to) => { b.push(dir(to)); for (const e of fs.readdirSync(from, { withFileTypes: true }).sort((x, y) => x.name < y.name ? -1 : 1)) e.isDirectory() ? walk(path.join(from, e.name), to + "/" + e.name) : b.push(...file(to + "/" + e.name, fs.readFileSync(path.join(from, e.name)))); };
   walk(path.join(D, "app"), at + "/app"); b.push(...file(at + "/start-linux.sh", fs.readFileSync(path.join(D, "start-linux.sh")), 0o755));
   for (const d of ["./usr", "./usr/share", "./usr/share/applications"]) b.push(dir(d));
-  b.push(...file("./usr/share/applications/" + id + ".desktop", Buffer.from(`[Desktop Entry]\nType=Application\nName=${title}\nComment=Runs Player Tracker on this computer\nPath=/opt/${id}\nExec=bash /opt/${id}/start-linux.sh\nIcon=/opt/${id}/app/icon.svg\nTerminal=true\nCategories=Office;\n`))); b.push(Buffer.alloc(1024));
+  b.push(...file("./usr/share/applications/" + id + ".desktop", Buffer.from(`[Desktop Entry]\nType=Application\nName=${title}\nComment=Runs Player Tracker on this computer\nPath=/opt/${id}\nExec=bash /opt/${id}/start-linux.sh\nIcon=/opt/${id}/app/icon.svg\nTerminal=false\nCategories=Office;\n`))); b.push(Buffer.alloc(1024));
   const kb = Math.ceil((node.length + b.reduce((n, x) => n + x.length, 0)) / 1024);
-  const control = gz(Buffer.concat([...file("./control", Buffer.from(`Package: ${id}\nVersion: ${version}\nArchitecture: amd64\nMaintainer: Player Tracker <none@localhost>\nInstalled-Size: ${kb}\nDepends: libc6 (>= 2.28), libstdc++6\nSection: misc\nPriority: optional\nDescription: ${title}\n Runs Player Tracker on this computer for the tablets on the same Wi-Fi.\n`)), Buffer.alloc(1024)]));
+  const control = gz(Buffer.concat([...file("./control", Buffer.from(`Package: ${id}\nVersion: ${version}\nArchitecture: amd64\nMaintainer: Player Tracker <none@localhost>\nInstalled-Size: ${kb}\nDepends: libc6 (>= 2.28), libstdc++6\nSection: misc\nPriority: optional\nDescription: ${title}\n Runs Player Tracker on this computer for the tablets on the same Wi-Fi.\n`)), ...file("./postinst", Buffer.from(postinst(id, title)), 0o755), ...file("./prerm", Buffer.from(prerm(id)), 0o755), Buffer.alloc(1024)]));
   const ar = (name, size) => Buffer.from(name.padEnd(16) + String(Math.floor(now / 1000)).padEnd(12) + "0".padEnd(6) + "0".padEnd(6) + "100644".padEnd(8) + String(size).padEnd(10) + "`\n"), odd = n => Buffer.alloc(n % 2, "\n");
   engine ||= gz(node); const A = gz(Buffer.concat(a)), B = gz(Buffer.concat(b)), n = A.length + engine.length + B.length;
   return entry(id + ".deb", "linux", demo, [Buffer.concat([Buffer.from("!<arch>\n"), ar("debian-binary", 4), Buffer.from("2.0\n"), ar("control.tar.gz", control.length), control, odd(control.length), ar("data.tar.gz", n), A]), engine, Buffer.concat([B, odd(n)])]);

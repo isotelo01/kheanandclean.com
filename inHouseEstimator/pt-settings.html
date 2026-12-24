@@ -9,7 +9,8 @@
 <title>Settings</title>
 <link rel="stylesheet" href="./tourney.css">
 <style>
-/* Settings (Player Tracker, back end), for the casino that's open. So far: its colors.
+/* Settings (Player Tracker, back end), for the casino that's open. So far: its logo and its colors.
+   The logo is shrunk here to a small picture and saved in the same place, { logo: { src, w, h } }; pages use LOGO from pt-people.js.
    Saved in playerTracker/floorSettings { look: { main, accent } } (merged, next to maxOpen), so it travels with the casino's setup
    (Save to website / Get from website). pt-people.js does the recoloring on every page. The sample uses its own --m / --a. */
 .wrap{max-width:900px;padding-bottom:110px}
@@ -29,6 +30,10 @@ h2{font-size:20px;line-height:1.25;margin:0 0 12px}
 .sm .c span{flex:1;min-width:140px;font-size:17px}
 .sm em{font:700 16px system-ui,sans-serif;border-radius:999px;padding:9px 18px;background:var(--a);color:#000;border:1px solid var(--a)}
 .sm em+em{background:none;color:var(--a)}
+.lg{display:flex;align-items:center;justify-content:center;height:170px;border-radius:14px;border:1px solid var(--line);background:var(--d);padding:14px;margin-bottom:14px;text-align:center;font-size:17px}
+.lg img{max-width:100%;max-height:100%}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.ck{display:flex;gap:10px;align-items:center;font-size:17px;margin:14px 0 0;min-height:44px}.ck input{appearance:auto;-webkit-appearance:auto;accent-color:#e3b64b;width:24px;height:24px;min-height:0;padding:0;margin:0;flex:none}[hidden]{display:none!important}
 .note{margin:12px 0 0;font-size:16px;min-height:1.45em}
 .save{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:4px}
 #msg{font-size:16px}
@@ -38,6 +43,12 @@ h2{font-size:20px;line-height:1.25;margin:0 0 12px}
 <div class="wrap">
   <a class="back" data-p="player-tracker-hub.html" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a>
   <div class="top"><h1>Settings</h1></div>
+  <div class="box"><h2>Casino logo</h2>
+    <div class="lg" id="lg" data-raw></div>
+    <div class="row"><button type="button" class="btn" id="pick">Choose a picture</button><button type="button" class="btn" id="lsave" hidden>Save logo</button><button type="button" class="btn ghost" id="ldel" hidden>Remove</button></div>
+    <label class="ck" id="wl" hidden><input type="checkbox" id="wh" checked>Take out the plain background</label>
+    <input type="file" id="file" accept="image/*" hidden>
+    <p class="note" id="lmsg" role="status">It shows on the sign-in page, the tables, the wall screen and the players' pages.</p></div>
   <div class="box"><h2>Colors</h2><div class="pal" id="pal"></div></div>
   <div class="box"><h2>Or pick your own</h2>
     <div class="own"><label>Background<input type="color" id="cm"></label><label>Buttons and highlights<input type="color" id="ca"></label></div>
@@ -48,7 +59,7 @@ h2{font-size:20px;line-height:1.25;margin:0 0 12px}
 </div>
 <script type="module">
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { casinoDoc, LOOK, STANDARD, keepLook, shade } from "./pt-people.js";
+import { casinoDoc, CASINO, CASINO_NAME, FRESH, LOGO, keepLogo, LOOK, STANDARD, keepLook, shade } from "./pt-people.js";
 import { db, setDoc, deleteField, $ } from "./tourney.js";
 const REF = casinoDoc(fsDoc)(db, "playerTracker", "floorSettings"), same = (x, y) => x.main === y.main && x.accent === y.accent;
 const PAL = [["Standard", STANDARD.main, STANDARD.accent], ["Green and gold", "#0f3b2c", "#e3b64a"], ["Navy and gold", "#172239", "#e3b64a"], ["Burgundy and gold", "#451420", "#e6bd5c"], ["Black and gold", "#1b1b1d", "#e0b84f"], ["Black and red", "#1c1b1c", "#ff7d72"],
@@ -62,7 +73,7 @@ let look = { ...LOOK };
 function draw(note = "") {
   $("pal").innerHTML = PAL.map(([n, m, a], i) => `<button type="button" class="p" data-i="${i}" aria-pressed="${same(look, { main: m, accent: a })}"><i data-raw style="--m:${m};--a:${a}"><u></u><s></s></i>${n}</button>`).join("");
   $("cm").value = look.main; $("ca").value = look.accent; $("note").textContent = note; $("msg").textContent = "";
-  for (const [k, v] of [["--m", look.main], ["--a", look.accent], ["--d", shade(look.main, .52)]]) $("sm").style.setProperty(k, v);
+  for (const [k, v] of [["--m", look.main], ["--a", look.accent], ["--d", shade(look.main, .52)]]) $("sm").style.setProperty(k, v), $("lg").style.setProperty(k, v);
   $("save").disabled = same(look, LOOK); $("save").style.opacity = same(look, LOOK) ? .5 : 1;
 }
 $("pal").onclick = e => { const b = e.target.closest("[data-i]"); if (b) { const p = PAL[b.dataset.i]; look = { main: p[1], accent: p[2] }; draw(); } };
@@ -72,6 +83,33 @@ $("cm").onchange = $("ca").onchange = own;
 $("save").onclick = async () => { $("save").disabled = true; $("msg").textContent = "Saving..."; const std = same(look, STANDARD);
   try { await setDoc(REF, { look: std ? deleteField() : look }, { merge: true }); keepLook(std ? null : look); try { sessionStorage.setItem("ptLookSaved", "1"); } catch (e) {} location.reload(); }
   catch (e) { $("save").disabled = false; $("msg").textContent = e && e.code === "permission-denied" ? "Sign in to the website first, then save." : "Couldn't save. Check the connection and try again."; } };
+/* The logo: any picture, with the plain background and the empty edges taken off, small enough to load fast on every screen. */
+let pic = null, made = null, plain = false;
+const built = FRESH ? "" : { edh: "../images/edh-casino-logo.png", parkwest: "../images/parkwest-cordova-logo.png" }[CASINO] || "", cv = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
+function showLogo() { const s = made ? made.src : LOGO ? LOGO.src : built; $("lg").textContent = s ? "" : CASINO_NAME; if (s) $("lg").append(Object.assign(new Image(), { src: s, alt: "Casino logo" })); $("lsave").hidden = !made; $("ldel").hidden = !made && !LOGO; $("ldel").textContent = made ? "Cancel" : "Remove"; $("wl").hidden = !made || !plain; }
+function cook(img, cut) {
+  const iw = img.naturalWidth || 600, ih = img.naturalHeight || 600, k = Math.min(1, 1000 / Math.max(iw, ih)), w = Math.max(1, Math.round(iw * k)), h = Math.max(1, Math.round(ih * k)), c = cv(w, h), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(img, 0, 0, w, h);
+  const D = g.getImageData(0, 0, w, h), d = D.data, at = (x, y) => (y * w + x) * 4, C = [at(0, 0), at(w - 1, 0), at(0, h - 1), at(w - 1, h - 1)], b = C[0], far = i => Math.max(Math.abs(d[i] - d[b]), Math.abs(d[i + 1] - d[b + 1]), Math.abs(d[i + 2] - d[b + 2]));
+  plain = C.every(i => d[i + 3] > 250 && far(i) < 12);   // the same solid color in all four corners
+  if (plain && cut) { const br = d[b], bg = d[b + 1], bb = d[b + 2], off = i => Math.max(Math.abs(d[i] - br), Math.abs(d[i + 1] - bg), Math.abs(d[i + 2] - bb)), seen = new Uint8Array(w * h), q = [];   // from the edges in, so the same color inside the logo stays
+    const go = p => { if (!seen[p]) { seen[p] = 1; q.push(p); } }; for (let x = 0; x < w; x++) go(x), go((h - 1) * w + x); for (let y = 0; y < h; y++) go(y * w), go(y * w + w - 1);
+    while (q.length) { const p = q.pop(), i = p * 4, f = off(i); if (f > 60) continue; d[i + 3] = f < 24 ? 0 : Math.round((f - 24) / 36 * 255); if (f >= 24) continue; const x = p % w; if (x) go(p - 1); if (x < w - 1) go(p + 1); if (p >= w) go(p - w); if (p < w * (h - 1)) go(p + w); }
+    g.putImageData(D, 0, 0); }
+  let x0 = w, y0 = h, x1 = -1, y1 = -1; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[at(x, y) + 3] > 12) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return null; const sw = x1 - x0 + 1, sh = y1 - y0 + 1;
+  for (let m = 520; m > 100; m *= .8) { const z = Math.min(1, m / Math.max(sw, sh)), o = cv(Math.max(1, Math.round(sw * z)), Math.max(1, Math.round(sh * z))), q = o.getContext("2d"); q.imageSmoothingQuality = "high"; q.drawImage(c, x0, y0, sw, sh, 0, 0, o.width, o.height); const src = o.toDataURL("image/png"); if (src.length < 2e5) return { src, w: o.width, h: o.height }; }
+  return null;
+}
+const lsay = t => $("lmsg").textContent = t, redo = () => { made = cook(pic, $("wh").checked); if (!made && $("wh").checked) { $("wh").checked = false; made = cook(pic, false); } showLogo(); lsay(made ? "Like it? Press Save logo." : "That picture is empty. Try another one."); };
+$("pick").onclick = () => $("file").click(); $("wh").onchange = redo;
+$("file").onchange = async () => { const f = $("file").files[0]; $("file").value = ""; if (!f) return; const u = URL.createObjectURL(f), i = new Image(); i.src = u;
+  try { await i.decode(); pic = i; $("wh").checked = true; redo(); } catch (e) { lsay("That file didn't open as a picture. Try a PNG or JPG."); } finally { URL.revokeObjectURL(u); } };
+const putLogo = async (l, done) => { $("lsave").disabled = $("ldel").disabled = true; lsay("Saving...");
+  try { await setDoc(REF, { logo: l || deleteField() }, { merge: true }); keepLogo(l); made = null; lsay(done); } catch (e) { lsay(e && e.code === "permission-denied" ? "Sign in to the website first, then save." : "Couldn't save. Check the connection and try again."); }
+  $("lsave").disabled = $("ldel").disabled = false; showLogo(); };
+$("lsave").onclick = () => putLogo(made, "Saved. Other screens change the next time they open a page.");
+$("ldel").onclick = () => { if (made) { made = null; showLogo(); lsay(""); } else putLogo(null, built ? "Removed. The standard logo is back." : "Removed."); };
+addEventListener("ptlogo", showLogo); showLogo();
 draw(); try { if (sessionStorage.getItem("ptLookSaved")) { sessionStorage.removeItem("ptLookSaved"); $("msg").textContent = "Saved. Other screens change the next time they open a page."; } } catch (e) {}
 </script>
 <script src="pt-logo.js"></script>

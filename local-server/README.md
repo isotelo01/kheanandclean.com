@@ -40,5 +40,5 @@ Other options: `--port 8080`, `--data <folder>`, `--no-sim` (no test room), `--c
 
 ## Not in this version
 
-Camera scanning on tablets (browsers only allow the camera on https), photo uploads, texting, email and AI.
+Photo uploads, texting, email and AI. The camera works after a one-time setup on each tablet (`https.mjs`, `/camera`).
 There are no log-ins: anyone on the Wi-Fi with the address can open it. Don't put real players' information in it yet.

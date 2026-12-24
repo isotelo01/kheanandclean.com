@@ -52,18 +52,19 @@ ol{margin:0;padding-left:22px}li{margin-bottom:8px}
   <div class="box" data-os="linux" hidden><h2>After it downloads</h2><ol>
     <li>Open your Downloads folder and double-click <b data-name></b>.</li>
     <li>Click <b>Install</b> and type the computer's password.</li>
-    <li>Open the Menu, type <b>Player Tracker</b>, and click it. That also puts an icon on the desktop.</li>
-    <li>Leave the black window open. Closing it turns Player Tracker off.</li></ol></div>
+    <li>That's it. It runs hidden in the background, with no window to leave open, and starts by itself when the computer turns on.</li>
+    <li>To look at it, open the Menu, type <b>Player Tracker</b>, and click it. The computer is also set to never go to sleep, so tablets can always reach it.</li></ol></div>
   <div class="box" data-os="windows" hidden><h2>After it downloads</h2><ol>
     <li>Double-click <b data-name></b> in your Downloads.</li>
     <li>If Windows says it protected your PC, click <b>More info</b>, then <b>Run anyway</b>. It says that for any program that isn't signed.</li>
     <li>Click through the installer. It puts an icon on the desktop.</li>
     <li>When Windows asks about the network, pick <b>Private networks</b> and <b>Allow</b>, so tablets can connect.</li>
     <li>Leave the black window open. Closing it turns Player Tracker off.</li></ol></div>
-  <div class="box"><h2>Updating</h2><p style="margin:0">Close Player Tracker, download it here again, and install over the old one. Everything entered on that computer stays.</p></div>
+  <div class="box"><h2>Updating</h2><p style="margin:0">Download it here again and install over the old one. On Windows, close Player Tracker first. Everything entered on that computer stays.</p></div>
 </div>
 <script type="module">
 import "./pt-people.js";   // links that keep the casino
+import { getInstaller, installers } from "./pt-install.js";
 const $ = id => document.getElementById(id), f = $("f"), A = document.querySelectorAll.bind(document); let L = null, busy = false;
 const ua = navigator.userAgent; f.os.value = /Linux/.test(ua) && !/Android/.test(ua) ? "linux" : "windows";
 const pick = () => L && L.files.find(x => x.os === f.os.value && x.demo === (f.v.value === "demo")), mb = n => Math.round(n / 1e6) + " MB";
@@ -71,13 +72,9 @@ const say = (t, bad) => { $("msg").textContent = t; $("msg").className = bad ? "
 function draw() { const x = pick(); A("[data-os]").forEach(b => b.hidden = b.dataset.os !== f.os.value); if (!x) return; A("[data-name]").forEach(b => b.textContent = x.name); $("go").textContent = "Download (" + mb(x.size) + ")"; $("go").disabled = busy; }
 f.onchange = () => { say(""); draw(); };
 f.onsubmit = async e => { e.preventDefault(); const x = pick(); if (!x || busy) return; busy = true; f.querySelectorAll("input").forEach(i => i.disabled = true); draw();
-  try { let got = 0; const bits = [];
-    for (const p of x.parts) { const r = await fetch("./install/" + p.f); if (!r.ok) throw 0; const rd = r.body.getReader(); let n = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; bits.push(value); n += value.length; got += value.length; say("Downloading... " + Math.floor(got / x.size * 100) + "%"); } if (n !== p.n) throw 0; }
-    say("Checking it..."); const all = new Blob(bits, { type: "application/octet-stream" }), h = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await all.arrayBuffer()))].map(b => b.toString(16).padStart(2, "0")).join(""); if (h !== x.sha256) throw 0;
-    const a = document.createElement("a"); a.href = URL.createObjectURL(all); a.download = x.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); say("Saved in Downloads as " + x.name + ".");
-  } catch (err) { say("The download didn't finish. Check the internet and try again.", true); }
+  await getInstaller(x, say);
   busy = false; f.querySelectorAll("input").forEach(i => i.disabled = false); draw(); };
-draw(); fetch("./install/files.json", { cache: "no-cache" }).then(r => r.json()).then(j => { L = j; $("ver").textContent = j.ver ? "Version " + j.ver : ""; draw(); })   // the same version the title page shows once it's installed
+draw(); installers().then(j => { L = j; $("ver").textContent = j.ver ? "Version " + j.ver : ""; draw(); })   // the same version the title page shows once it's installed
   .catch(() => say("Couldn't load the list of downloads. Refresh the page.", true));
 </script>
 <script src="pt-logo.js"></script>

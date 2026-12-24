@@ -172,15 +172,15 @@ html.phone #plan,html.phone #plan *,html.phone body{touch-action:auto!important}
       <p class="hint">Tap a table's felt to open or close it; tap its number for its details. To move tables, tap Edit table position on floor.
         <button class="btn ghost sm" id="bldLink" style="margin-left:6px">Add walls</button>
         <button class="btn ghost sm" id="moveMode" style="margin-left:4px">Edit table position on floor</button>
-        <button class="btn sm" id="addTbl" style="margin-left:4px">+ Add a table</button>
-        <button class="btn ghost sm" data-addpod="floor" style="margin-left:4px">+ Floor podium</button><button class="btn ghost sm" data-addpod="runner" style="margin-left:4px">+ Chip runner podium</button>
+        <button class="btn sm" id="addTbl" style="margin-left:4px">+ Add a table or podium</button>
+        
         <a class="btn sm" id="addPg" href="./games.html" style="margin-left:4px">Waitlist games</a></p>
       <div class="add" id="addTblBox" hidden style="background:#0b1220;border:1px solid var(--gold);border-radius:12px;padding:10px">
-        <input id="tGame" list="tblGames" placeholder="Game, e.g. Blackjack" autocomplete="off" style="flex:1;min-width:160px">
-        <datalist id="tblGames"><option>Blackjack</option><option>Baccarat</option><option>Poker</option><option>Three Card Poker</option><option>Ultimate Texas Hold'em</option><option>Pai Gow</option></datalist>
+        <input id="tGame" list="tblGames" placeholder="Blackjack, Poker, Floor podium..." autocomplete="off" style="flex:1;min-width:160px">
+        <datalist id="tblGames"><option>Blackjack</option><option>Baccarat</option><option>Poker</option><option>Three Card Poker</option><option>Ultimate Texas Hold'em</option><option>Pai Gow</option><option>Floor podium</option><option>Chip runner podium</option></datalist>
         <select id="tSeats" aria-label="Seats"><option>5</option><option>6</option><option selected>7</option><option>8</option><option>9</option><option>10</option></select>
         <select id="tShape" aria-label="Shape"><option value="half">Half-moon</option><option value="oval">Oval</option></select>
-        <button class="btn" id="tCreate">Add table</button>
+        <button class="btn" id="tCreate">Add</button>
         <button class="btn ghost" id="tCancel" title="Close" aria-label="Close" style="min-width:44px">&times;</button>
       </div>
       <!-- Poker games: star your favorites; tap Start list to open a wait list for that game; write in your own. -->
@@ -405,10 +405,10 @@ let guests = {};   // playerTracker/guests: people sitting without logging in (p
 const guestsAt = n => Object.values(guests).filter(g => g && !g.end && +g.t === +n);
 let planH = "", planCk = "";   // the plan as last drawn: the same picture isn't drawn again
 let planDrag = null;   // a table being dragged around the floor plan
-/* Podiums (+ Floor podium, + Chip runner podium): a square felt with a chair, who's on (from the Dealer Schedule) and the
-   alert count. They're the notification centers: tap one to open Floor Alerts. Moved with Edit table position on floor
-   (drag; the ⟳ and ✕ on them turn and remove). playerTracker/podiums { id: { kind: "floor"|"runner", x, y, rot, room } } */
-let pods = {}, podDrag = null, sched = {}, floorAlertN = 0, runnerAlertN = 0, floorAl = [], runnerAl = [];   // podium alert counts and the newest few
+/* Podiums (+ Add a table or podium): a square felt with a chair, who's on (from the Dealer Schedule) and the
+   alert count. They're the notification centers: tap one to open Floor Alerts. Everything else works like a table:
+   tap outside the felt for its menu, drag it and size it in Edit table position on floor, and it lines up with the tables. playerTracker/podiums { id: { kind: "floor"|"runner", x, y, rot, room } } */
+let pods = {}, sched = {}, floorAlertN = 0, runnerAlertN = 0, floorAl = [], runnerAl = [];   // podium alert counts and the newest few
 const PODREF = doc(db, "playerTracker", "podiums");
 function onShift(role, P) {   // who's on that role's shift right now, from the Dealer Schedule
   const now = new Date(), out = [];
@@ -460,21 +460,21 @@ function putCarpet() { const s = document.getElementById("carpetSlot"); if (s &&
 function podSvg(id, p) {
   const fl = p.kind !== "runner", who = onShift(fl ? "floor" : "runner", fl ? FLOOR : RUNNERS), n = fl ? floorAlertN : runnerAlertN;
   const felt = fl ? "#0f6b3a" : "#1d4e9e", nm = who.length ? who.map(w => String(w).split(/\s+/)[0]).join(", ") : "Nobody on";
-  const sc = p.scale || 1, cb = (a, ch, col, cx) => `<g data-podact="${a}" style="cursor:pointer"><circle cx="${cx}" cy="0" r="12" fill="#000" stroke="${col}" stroke-width="2"/><text x="${cx}" y="5" fill="${col}" font-size="14" font-weight="800" text-anchor="middle">${ch}</text></g>`;
-  return `<g class="ppod${moveMode ? " mv" : ""}" data-pod="${esc(id)}" transform="translate(${p.x} ${p.y})" style="cursor:${moveMode ? "move" : "pointer"}">`
+  const sc = p.scale || 1;
+  return `<g class="ppod${moveMode ? " mv" : ""}${selP === id ? " sel" : ""}" data-pod="${esc(id)}" transform="translate(${p.x} ${p.y})" style="cursor:${moveMode ? "move" : "pointer"}">${selP === id ? `<rect x="${60 - 66 * sc}" y="${60 - 66 * sc}" width="${132 * sc}" height="${166 * sc}" fill="none" stroke="#E3B64A" stroke-width="2" stroke-dasharray="6 5"/>` : ""}`
     + `<g transform="translate(60 60) rotate(${p.rot || 0}) scale(${sc}) translate(-60 -60)">`
     /* Felt like the tables: fine fuzzy grain and a soft light in the middle, a black rail with a highlight, and a thin gold line inside. */
     + `<defs><filter id="ptx_${esc(id)}" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="1.3" numOctaves="2" seed="11"/>`
     + `<feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .9 -.32"/><feComposite in2="SourceGraphic" operator="in"/></filter>`
     + `<radialGradient id="psh_${esc(id)}" cx="50%" cy="40%" r="65%"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>`
     + `<linearGradient id="prl_${esc(id)}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3a3a"/><stop offset=".5" stop-color="#0a0a0a"/><stop offset="1" stop-color="#000"/></linearGradient></defs>`
-    + `<rect x="8" y="10" width="104" height="104" rx="12" fill="rgba(0,0,0,.45)"/>`
+    + `<g data-felt="1"><rect x="8" y="10" width="104" height="104" rx="12" fill="rgba(0,0,0,.45)"/>`
     + `<rect x="10" y="8" width="100" height="100" rx="12" fill="url(#prl_${esc(id)})" stroke="rgba(255,255,255,.18)" stroke-width="1"/>`
     + `<rect x="16" y="14" width="88" height="88" rx="8" fill="${felt}"/>`
     + `<rect x="16" y="14" width="88" height="88" rx="8" fill="#fff" filter="url(#ptx_${esc(id)})" pointer-events="none"/>`
     + `<rect x="16" y="14" width="88" height="88" rx="8" fill="url(#psh_${esc(id)})" pointer-events="none"/>`
     + `<rect x="21" y="19" width="78" height="78" rx="6" fill="none" stroke="#d4af37" stroke-width="1.3" opacity=".7"/>`
-    + `<g transform="translate(60 124) rotate(180)"><rect x="-8" y="-6" width="16" height="12" rx="3" fill="${who.length ? "#E3B64A" : "#0b1220"}" stroke="rgba(255,255,255,.55)" stroke-width="1.2"/><rect x="-9" y="6" width="18" height="4" rx="2" fill="${who.length ? "#E3B64A" : "#0b1220"}" stroke="rgba(255,255,255,.55)" stroke-width="1"/></g>`   // same chair as the tables: gold when someone's on
+    + `</g><g transform="translate(60 124) rotate(180)"><rect x="-8" y="-6" width="16" height="12" rx="3" fill="${who.length ? "#E3B64A" : "#0b1220"}" stroke="rgba(255,255,255,.55)" stroke-width="1.2"/><rect x="-9" y="6" width="18" height="4" rx="2" fill="${who.length ? "#E3B64A" : "#0b1220"}" stroke="rgba(255,255,255,.55)" stroke-width="1"/></g>`   // same chair as the tables: gold when someone's on
     + `<text x="60" y="152" fill="#e5e7eb" stroke="#000" stroke-width="3" paint-order="stroke" font-size="14" font-weight="700" text-anchor="middle">${esc(nm.length > 18 ? nm.slice(0, 17) + "…" : nm)}</text>`
     /* The whole felt is the alert board (the notification center): the count, then the newest three. Who's on sits behind the chair, like a dealer's name. */
     + (n ? `<rect x="22" y="19" width="76" height="20" rx="10" fill="#ef4444"/><text x="60" y="33.5" fill="#fff" font-size="12.5" font-weight="800" text-anchor="middle">${n} ${n === 1 ? "ALERT" : "ALERTS"}</text>`
@@ -483,13 +483,10 @@ function podSvg(id, p) {
       : `<text x="60" y="56" fill="rgba(255,255,255,.6)" font-size="14" font-weight="700" text-anchor="middle">No alerts</text>`
         + `<text x="60" y="76" fill="rgba(255,255,255,.4)" font-size="10" font-weight="700" text-anchor="middle" letter-spacing=".5">${fl ? "FLOOR" : "CHIP RUNNER"}</text>`)
     + `</g>`
-    /* Edit table position on floor: the same controls as a table (turn 5 degrees each way, smaller, bigger, reset) and remove, in a row above it. */
-    + (moveMode ? `<g transform="translate(0 ${Math.round(60 - 64 * sc - 20)})">${cb("rl", "&#10226;", "#E3B64A", 0)}${cb("rr", "&#10227;", "#E3B64A", 28)}${cb("sm", "&minus;", "#E3B64A", 56)}${cb("lg", "+", "#E3B64A", 84)}${cb("reset", "&#8634;", "#9ca3af", 112)}${cb("del", "&#10005;", "#ef4444", 140)}</g>`
-        + `<text x="60" y="${Math.round(60 + 98 * sc + 16)}" fill="rgba(255,255,255,.6)" font-size="11" text-anchor="middle">${Math.round(((p.rot || 0) % 360 + 360) % 360)}&deg; &middot; ${Math.round(sc * 100)}%</text>` : "")
     + `</g>`;
 }
 let moveMode = false;  // tables only move (drag, rotate, size) after "Edit table position on floor"
-let building = null, selT = 0;   // building outline (from measure.html?building=1); selected table
+let building = null, selP = "", selT = 0;   // building outline (from measure.html?building=1); selected table
 const nameOf = c => (profiles[c] && profiles[c].name) || (roster[c] && roster[c].name) || ROSTER[c] || DEALERS[c] || c;
 const isPlayer = c => !!(ROSTER[c] || roster[c]);
 
@@ -561,17 +558,17 @@ function draw() {
   walls.forEach(w => { vbW = Math.max(vbW, w.x1 + 20, w.x2 + 20); vbH = Math.max(vbH, w.y1 + 20, w.y2 + 20); });
   for (const n of Object.keys(TABLES).filter(k => inRoom(TABLES[k]))) { const q = plan[n] || PLAN_DEFAULT[n]; vbW = Math.max(vbW, q.x + 230); vbH = Math.max(vbH, q.y + 210); }
   Object.values(pods).forEach(p => { if (p && p.kind && (p.room || "main") === ROOM) { vbW = Math.max(vbW, p.x + 150); vbH = Math.max(vbH, p.y + 160); } });
-  if (!planDrag && !podDrag) $("plan").setAttribute("viewBox", PLAN_ROT ? `0 0 ${Math.round(vbH)} ${Math.round(vbW)}` : `0 0 ${Math.round(vbW)} ${Math.round(vbH)}`);
+  if (!planDrag) $("plan").setAttribute("viewBox", PLAN_ROT ? `0 0 ${Math.round(vbH)} ${Math.round(vbW)}` : `0 0 ${Math.round(vbW)} ${Math.round(vbH)}`);
   /* Walls drawn: the plan crops to them (and the tables), dropping the empty space around. Not while drawing walls. */
-  if (!planDrag && !podDrag && !wallMode && walls.length && !EMBED) {
+  if (!planDrag && !wallMode && walls.length && !EMBED) {
     const xs = walls.flatMap(w => [w.x1, w.x2]), ys = walls.flatMap(w => [w.y1, w.y2]);
     for (const n of Object.keys(TABLES).filter(k => inRoom(TABLES[k]))) { const q = plan[n] || PLAN_DEFAULT[n]; if (!q) continue; xs.push(q.x, q.x + 200); ys.push(q.y, q.y + 182); }
     Object.values(pods).forEach(p => { if (p && p.kind && (p.room || "main") === ROOM) { xs.push(p.x - 10, p.x + 130); ys.push(p.y - 10, p.y + 140); } });   // podiums stay in view
     const x0 = Math.min(...xs) - 3, y0 = Math.min(...ys) - 3, w0 = Math.max(...xs) + 3 - x0, h0 = Math.max(...ys) + 3 - y0;   // cropped right to the walls (3 = half a wall line)
     $("plan").setAttribute("viewBox", `${Math.round(x0)} ${Math.round(y0)} ${Math.round(w0)} ${Math.round(h0)}`);
   }
-  if (planDrag || podDrag || wallMode || moveMode || planCk !== carpetKey) { planH = ""; planCk = carpetKey; }   // something was dragged: draw it fresh next time
-  const planNew = planDrag || podDrag ? "" : (PLAN_ROT ? `<g transform="translate(${Math.round(vbH)} 0) rotate(90)">` : "<g>") + carpetSlot() + bld + walls.map((w, i) => `<line pointer-events="none" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="${wallMode && wallSel === i ? "#ef4444" : "#E3B64A"}" stroke-width="${wallMode ? 8 : 5}" stroke-linecap="round" opacity="${wallMode && wallSel === i ? 1 : .8}"/>`
+  if (planDrag || wallMode || moveMode || planCk !== carpetKey) { planH = ""; planCk = carpetKey; }   // something was dragged: draw it fresh next time
+  const planNew = planDrag ? "" : (PLAN_ROT ? `<g transform="translate(${Math.round(vbH)} 0) rotate(90)">` : "<g>") + carpetSlot() + bld + walls.map((w, i) => `<line pointer-events="none" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="${wallMode && wallSel === i ? "#ef4444" : "#E3B64A"}" stroke-width="${wallMode ? 8 : 5}" stroke-linecap="round" opacity="${wallMode && wallSel === i ? 1 : .8}"/>`
       + (wallMode ? `<line data-wall="${i}" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke="transparent" stroke-width="28" stroke-linecap="round" style="cursor:pointer"/>` : "")
       + (wallMode && wallSel === i ? [[w.x1, w.y1, 0], [w.x2, w.y2, 1]].map(([x, y, k]) => `<circle data-wend="${i}|${k}" cx="${x}" cy="${y}" r="13" fill="#fff" stroke="#ef4444" stroke-width="4" style="cursor:grab"/>`).join("") : "")).join("")   // the grabbed wall's ends: drag one to shorten or lengthen it   // a wide invisible grab area over each wall
     + `<line id="wallPrev" x1="0" y1="0" x2="0" y2="0" stroke="#facc15" stroke-width="6" stroke-dasharray="10 6" stroke-linecap="round" pointer-events="none" visibility="hidden"/>`
@@ -613,7 +610,17 @@ function draw() {
 
   /* Table pop-up (tap a table): open/closed, dealer, seated players (tap for their profile), rotate/size,
      Dealer Control, and Edit (number, game, delete). The live part redraws; the edit form is built once per table. */
-  if (selT && TABLES[selT]) {
+  if (selP && pods[selP] && !(selT && TABLES[selT])) {   // a podium: the same menu as a table
+    const p = pods[selP], h = `<div class="tph"><h3>${p.kind === "runner" ? "Chip runner podium" : "Floor podium"}</h3><button class="x" data-pa="x" aria-label="Close" title="Close">&times;</button></div>
+      <div class="sec btns"><button class="btn" data-pa="open">Open its alerts &rsaquo;</button><button class="btn ghost" data-pa="edit">&#9998; Edit podium</button></div>
+      ${moveMode ? "" : "<!--"}<div class="sec"><div class="lbl">On the floor plan &middot; ${Math.round(((p.rot || 0) % 360 + 360) % 360)}&deg; &middot; ${Math.round((p.scale || 1) * 100)}%</div>
+        <div class="btns"><button class="btn ghost" data-pa="rl">&#10226; Rotate</button><button class="btn ghost" data-pa="rr">Rotate &#10227;</button><button class="btn ghost" data-pa="turn">&#8645; Turn around</button>
+        <button class="btn ghost" data-pa="sm">&minus; Smaller</button><button class="btn ghost" data-pa="lg">+ Bigger</button><button class="btn ghost" data-pa="reset">Reset</button></div></div>${moveMode ? "" : "-->"}`, el = $("tpLive");
+    $("tbar").hidden = false; if (el._h !== h) { el._h = h; el.innerHTML = h; }
+    if (panelFor !== selP) { panelFor = selP; $("tpEdit").innerHTML = `<div class="sec" id="tpForm" hidden><div class="lbl">Kind</div><select id="pKind"><option value="floor">Floor podium</option><option value="runner"${p.kind === "runner" ? " selected" : ""}>Chip runner podium</option></select>
+        <div class="lbl">Room</div><select id="pRoom">${[["main", "Main floor"], ...Object.entries(rooms).filter(([, r]) => r && r.name).map(([id, r]) => [id, r.name])].map(([id, nm]) => `<option value="${esc(id)}"${(p.room || "main") === id ? " selected" : ""}>${esc(nm)}</option>`).join("")}</select>
+        <div class="btns" style="display:flex"><button class="btn ghost" data-pa="del" style="color:var(--bad);border-color:var(--bad)">Delete podium</button><button class="btn" data-pa="save" style="margin-left:auto">Save</button></div></div>`; }
+  } else if (selT && TABLES[selT]) {
     const n = selT, tb = TABLES[n], q = plan[n] || PLAN_DEFAULT[n], open = !!(tables[n] && tables[n].open);
     const on = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && (p.table || 1) === n);
     const dealer = on.find(([c]) => DEALERS[c]), players = on.filter(([c]) => isPlayer(c)).sort((a, b) => a[1].seat - b[1].seat);
@@ -957,15 +964,17 @@ $("moveMode").onclick = () => {
 /* + Add a table: game, seats, shape. Gets the next number and lands in the next open spot on the plan. */
 const ovalGame = g => /poker|hold.?em|omaha|stud/i.test(g) && !/three card|ultimate|pai gow/i.test(g);
 $("addTbl").onclick = () => { $("addTblBox").hidden = !$("addTblBox").hidden; if (!$("addTblBox").hidden) $("tGame").focus(); };
-$("tGame").oninput = () => { const o = ovalGame($("tGame").value); $("tShape").value = o ? "oval" : "half"; if (o && $("tSeats").value === "7") $("tSeats").value = "9"; };
+const isPod = g => /podium/i.test(g);
+$("tGame").oninput = () => { $("tSeats").hidden = $("tShape").hidden = isPod($("tGame").value); const o = ovalGame($("tGame").value); $("tShape").value = o ? "oval" : "half"; if (o && $("tSeats").value === "7") $("tSeats").value = "9"; };
 $("tCancel").onclick = () => { $("tGame").value = ""; $("addTblBox").hidden = true; };   // X: close without adding
 $("tCreate").onclick = () => {
   const game = $("tGame").value.trim(); if (!game) { $("tGame").focus(); return; }
+  if (isPod(game)) { addPod(/runner|chip/i.test(game) ? "runner" : "floor"); $("tGame").value = ""; $("tSeats").hidden = $("tShape").hidden = false; $("addTblBox").hidden = true; return; }
   const n = Math.max(0, ...Object.keys(TABLES).map(Number)) + 1, count = +$("tSeats").value;
   const t = { game: game.slice(0, 40), seats: seatNums(game, count), shape: $("tShape").value, deleted: false, ...(ROOM !== "main" ? { room: ROOM } : {}) };   // added to this room
   list[n] = t; buildTables();
   setDoc(LISTREF, { [n]: t }, { merge: true }).catch(fail);
-  $("tGame").value = ""; $("addTblBox").hidden = true; selT = n; draw();
+  $("tGame").value = ""; $("addTblBox").hidden = true; selP = ""; selT = n; draw();
 };
 
 /* Floor plan: drag a table to move it (saved for everyone); a tap without dragging opens/closes it. */
@@ -1080,35 +1089,31 @@ addEventListener("pointerup", e => { const d = seatDrag; if (!d) return; seatDra
   setDoc(doc(db, "playerTracker", "log"), { events: arrayUnion(...log) }, { merge: true }).catch(fail);
   draw();
 });
-/* Podiums: add (top buttons), tap to open Floor Alerts, and in Edit table position: drag, ⟳ turn, ✕ remove. */
-document.addEventListener("click", e => {
-  const a = e.target.closest("[data-addpod]"); if (!a) return;
-  const vb = $("plan").viewBox.baseVal, id = "pod" + Date.now().toString(36), p = { kind: a.dataset.addpod, x: Math.round(vb.x + vb.width / 2 - 60), y: Math.round(vb.y + vb.height / 2 - 60), rot: 0, room: ROOM === "main" ? "" : ROOM };
+/* Podiums: added from the same box as the tables; tap the felt to open Floor Alerts, anywhere else on it for its menu. */
+function addPod(kind) {
+  const vb = $("plan").viewBox.baseVal, id = "pod" + Date.now().toString(36), p = { kind, x: Math.round(vb.x + vb.width / 2 - 60), y: Math.round(vb.y + vb.height / 2 - 60), rot: 0, room: ROOM === "main" ? "" : ROOM };
   pods[id] = p; setDoc(PODREF, { [id]: p }, { merge: true }).catch(fail);
-  if (!moveMode) $("moveMode").click(); else draw();   // straight into moving it where it goes
-});
+  selT = 0; selP = id; if (!moveMode) $("moveMode").click(); else draw();   // straight into moving it where it goes
+}
 $("plan").addEventListener("pointerdown", e => {
   const g = e.target.closest(".ppod"); if (!g) return;
   e.preventDefault(); e.stopImmediatePropagation();
   const id = g.dataset.pod, p = pods[id]; if (!p) return;
-  const act = moveMode && e.target.closest("[data-podact]");
-  if (act) { const a = act.dataset.podact;
-    if (a === "del") { if (confirm("Remove this podium?")) { delete pods[id]; setDoc(PODREF, { [id]: deleteField() }, { merge: true }).catch(fail); draw(); } return; }
-    if (a === "rl") p.rot = ((p.rot || 0) - 5) % 360; if (a === "rr") p.rot = ((p.rot || 0) + 5) % 360;
-    if (a === "sm") p.scale = Math.max(.4, Math.round(((p.scale || 1) - .1) * 10) / 10); if (a === "lg") p.scale = Math.min(1.6, Math.round(((p.scale || 1) + .1) * 10) / 10);
-    if (a === "reset") { p.rot = 0; p.scale = 1; }
-    setDoc(PODREF, { [id]: { rot: p.rot || 0, scale: p.scale || 1 } }, { merge: true }).catch(fail); draw(); return; }
   const ack = !moveMode && e.target.closest("[data-ack]");   // tap a ★ big buy-in line: the floor knows, "Okay" clears it
   if (ack) { if (confirm("Okay, the floor knows about this big buy-in?")) setDoc(doc(db, "playerTracker", ALERTS_DOC), { ["ack_" + ack.dataset.ack]: Date.now() }, { merge: true }).catch(fail); return; }
-  if (!moveMode) { const u = withCasino("./floor-alerts.html" + (p.kind === "runner" ? "?runner" : "")); if (window.self !== window.top) window.open(u, "_blank"); else location.href = u; return; }
-  $("plan").setPointerCapture(e.pointerId); const q = planPt(e); podDrag = { id, g, dx: q.x - p.x, dy: q.y - p.y };
+  $("plan").setPointerCapture(e.pointerId); const q = planPt(e);   // dragged, lined up and let go just like a table
+  planDrag = { pod: id, g, dx: q.x - p.x, dy: q.y - p.y, x0: e.clientX, y0: e.clientY, moved: false, pos: { x: p.x, y: p.y }, felt: !!e.target.closest("[data-felt]") };
 }, true);
-$("plan").addEventListener("pointermove", e => { const d = podDrag; if (!d) return; e.stopImmediatePropagation();
-  const q = planPt(e), p = pods[d.id]; p.x = Math.round(q.x - d.dx); p.y = Math.round(q.y - d.dy);
-  d.g.setAttribute("transform", `translate(${p.x} ${p.y})`); }, true);
-const podUp = e => { const d = podDrag; if (!d) return; e.stopImmediatePropagation(); podDrag = null; const p = pods[d.id];
-  setDoc(PODREF, { [d.id]: { x: p.x, y: p.y } }, { merge: true }).catch(fail); draw(); };
-$("plan").addEventListener("pointerup", podUp, true); $("plan").addEventListener("pointercancel", podUp, true);
+const podAlerts = p => { const u = withCasino("./floor-alerts.html" + (p.kind === "runner" ? "?runner" : "")); if (window.self !== window.top) window.open(u, "_blank"); else location.href = u; };
+document.addEventListener("click", e => {   // the podium's menu
+  const b = e.target.closest("[data-pa]"), id = selP, p = pods[id]; if (!b || !p) return; const a = b.dataset.pa, was = { rot: p.rot || 0, scale: p.scale || 1 };
+  if (a === "open") return podAlerts(p); if (a === "edit") { $("tpForm").hidden = !$("tpForm").hidden; return; } if (a === "x") { selP = ""; draw(); return; }
+  if (a === "del") { if (!confirm("Delete this podium?")) return; delete pods[id]; selP = ""; setDoc(PODREF, { [id]: deleteField() }, { merge: true }).catch(fail); draw(); return; }
+  if (a === "save") { p.kind = $("pKind").value; p.room = $("pRoom").value === "main" ? "" : $("pRoom").value; selP = ""; setDoc(PODREF, { [id]: { kind: p.kind, room: p.room } }, { merge: true }).catch(fail); draw(); return; }
+  if (a === "rl") p.rot = (was.rot - 5) % 360; if (a === "rr") p.rot = (was.rot + 5) % 360; if (a === "turn") p.rot = (was.rot + 180) % 360;
+  if (a === "sm") p.scale = Math.max(.5, Math.round((was.scale - .1) * 10) / 10); if (a === "lg") p.scale = Math.min(1.5, Math.round((was.scale + .1) * 10) / 10); if (a === "reset") { p.rot = 0; p.scale = 1; }
+  setDoc(PODREF, { [id]: { rot: p.rot || 0, scale: p.scale || 1 } }, { merge: true }).catch(fail); draw();
+});
 $("plan").addEventListener("pointerdown", e => {
   const g = e.target.closest(".ptbl"); if (!g || e.target.closest("a")) return;
   e.preventDefault(); $("plan").setPointerCapture(e.pointerId);
@@ -1121,22 +1126,22 @@ $("plan").addEventListener("pointermove", e => {
   d.moved = true; d.g.classList.add("dragging");
   const p = planPt(e);
   const vb = $("plan").viewBox.baseVal;
-  d.pos = { ...d.pos, x: Math.round(Math.min(Math.max(p.x - d.dx, -20), vb.width - 180)), y: Math.round(Math.min(Math.max(p.y - d.dy, -10), vb.height - 160)) };
+  d.pos = { ...d.pos, x: Math.round(Math.min(Math.max(p.x - d.dx, -20), vb.width - (d.pod ? 100 : 180))), y: Math.round(Math.min(Math.max(p.y - d.dy, -10), vb.height - (d.pod ? 100 : 160))) };
   /* Guidelines, not a lock: it only pulls in when you're within a few feet; keep dragging past and it lets go.
      Line up: the table's centre snaps to other tables' centres (same row / same column), to the middle between two
      tables, and to the same spacing as two tables already in that row or column. Gold guide lines show what it lined up with. */
-  const SN = 6, C = Object.keys(TABLES).filter(k => +k !== d.n).map(k => { const o = plan[k] || PLAN_DEFAULT[k]; return { x: o.x + 100, y: o.y + 91 }; });
+  const SN = 6, HX = d.pod ? 60 : 100, HY = d.pod ? 60 : 91, C = Object.keys(TABLES).filter(k => +k !== d.n).map(k => { const o = plan[k] || PLAN_DEFAULT[k]; return { x: o.x + 100, y: o.y + 91 }; }).concat(Object.keys(pods).filter(k => k !== d.pod && pods[k] && pods[k].kind && (pods[k].room || "main") === (ROOM || "main")).map(k => ({ x: pods[k].x + 60, y: pods[k].y + 60 })));
   const snap1 = (v, cands) => { let best = null; for (const c of cands) if (Math.abs(c - v) <= SN && (best === null || Math.abs(c - v) < Math.abs(best - v))) best = c; return best; };
   const spaced = vals => { const out = []; for (const a of vals) for (const b of vals) if (b > a) out.push(b + (b - a), a - (b - a), (a + b) / 2); return out; };
-  let cx = d.pos.x + 100, cy = d.pos.y + 91;
+  let cx = d.pos.x + HX, cy = d.pos.y + HY;
   const gy = snap1(cy, C.map(c => c.y)); if (gy !== null) cy = gy;
   const gx0 = snap1(cx, C.map(c => c.x)), gxS = gx0 === null && gy !== null ? snap1(cx, spaced(C.filter(c => Math.abs(c.y - cy) < 1).map(c => c.x))) : null, gx = gx0 ?? gxS; if (gx !== null) cx = gx;
   let gyS = null; if (gy === null && gx0 !== null) { gyS = snap1(cy, spaced(C.filter(c => Math.abs(c.x - cx) < 1).map(c => c.y))); if (gyS !== null) cy = gyS; }
-  d.pos = { ...d.pos, x: Math.round(cx - 100), y: Math.round(cy - 91) };
+  d.pos = { ...d.pos, x: Math.round(cx - HX), y: Math.round(cy - HY) };
   let gl = $("plan").querySelector("#snapGuides"); if (!gl) { gl = document.createElementNS("http://www.w3.org/2000/svg", "g"); gl.id = "snapGuides"; gl.setAttribute("pointer-events", "none"); $("plan").appendChild(gl); }
   gl.innerHTML = (gx !== null ? `<line x1="${cx}" y1="0" x2="${cx}" y2="${vb.height}" stroke="#E3B64A" stroke-width="1.5" stroke-dasharray="6 5" opacity=".8"/>` : "")
     + (gy !== null || gyS !== null ? `<line x1="0" y1="${cy}" x2="${vb.width}" y2="${cy}" stroke="#E3B64A" stroke-width="1.5" stroke-dasharray="6 5" opacity=".8"/>` : "");
-  d.g.setAttribute("transform", tblXf(d.pos));
+  d.g.setAttribute("transform", d.pod ? `translate(${d.pos.x} ${d.pos.y})` : tblXf(d.pos));
 });
 /* Table menu links (Dealer Control, Table profile): the menu redraws when the room changes, which could swallow a click
    between press and let go. So they go on press-and-release of the same link. */
@@ -1174,12 +1179,15 @@ $("plan").addEventListener("mouseleave", () => { hoverTip.hidden = true; });
 const endPlanDrag = e => {
   const d = planDrag; if (!d) return; planDrag = null;
   { const gl = $("plan").querySelector("#snapGuides"); if (gl) gl.remove(); }   // guide lines go away when you let go
+  if (d.pod) { const p = pods[d.pod]; if (!p) return draw();
+    if (d.moved) { p.x = d.pos.x; p.y = d.pos.y; setDoc(PODREF, { [d.pod]: { x: p.x, y: p.y } }, { merge: true }).catch(fail); }
+    else if (e.type === "pointerup" && d.felt && !moveMode) return podAlerts(p); else if (e.type === "pointerup") { selT = 0; selP = selP === d.pod ? "" : d.pod; } draw(); return; }
   if (d.moved) { plan[d.n] = d.pos; setDoc(PLANREF, { [d.n]: d.pos }, { merge: true }).catch(fail); }
   else if (e.type === "pointerup" && !moveMode && FLASH.some(k => callsAt(d.n, k).length)) {   // flashing: one tap clears that table's calls
     const upd = {}; FLASH.forEach(k => callsAt(d.n, k).forEach(id => { upd[id] = deleteField(); }));
     setDoc(CALLREF, upd, { merge: true }).catch(fail); FLASH.forEach(k => callsAt(d.n, k).forEach(id => delete calls[id])); draw(); return; }
   else if (e.type === "pointerup" && d.felt && !moveMode) { toggleOpen(d.n); return; }   // tap the felt: open/close the table
-  else if (e.type === "pointerup") selT = selT === d.n ? 0 : d.n;   // tap the number (or anywhere else on it): its menu; tap again to let go
+  else if (e.type === "pointerup") { selP = ""; selT = selT === d.n ? 0 : d.n; }   // tap the number (or anywhere else on it): its menu; tap again to let go
   draw();
 };
 $("plan").addEventListener("pointerup", endPlanDrag);
