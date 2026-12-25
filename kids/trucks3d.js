@@ -32,7 +32,11 @@ export const TRUCKS = [
   // Khean & Clean: Israel's white work van (Chevy Express style cargo van) lifted onto monster truck wheels, lettered just like the real one
   { name: 'Khean & Clean', body: '#f3f3f1', accent: '#1f2a44', rim: '#c9cdd1', deco: 'van', real: 'van', btn: '#2b3a5c' },
   // T-Bone (a Model T hot rod, so T-Bone): a candy red hot rod on monster truck legs: open trussed frame, engine out front with a tall chrome blower, little chopped coupe cab
-  { name: 'T-Bone', body: '#2a1038', accent: '#161616', rim: '#1b1b1b', tireInk: '#1f8f3c', deco: 'hotrod', real: 'hotrod' }
+  { name: 'T-Bone', body: '#2a1038', accent: '#161616', rim: '#1b1b1b', tireInk: '#1f8f3c', deco: 'hotrod', real: 'hotrod' },
+  // Man Man: a round fantail goldfish with googly eyes, flapping side fins, a swimming tail, and snorkels that blow bubbles
+  { name: 'Man Man', body: '#ff7a1a', accent: '#ffd27a', rim: '#ff9a2e', deco: 'goldfish', real: 'goldfish', btn: 'linear-gradient(90deg, #f0560e, #ffa62b)' },
+  // Wise Man: a deep purple pickup with gold stars, gold glasses and a long blue goatee; books and a lantern in the bed
+  { name: 'Wise Man', body: '#5f3fd0', accent: '#f2c14e', rim: '#f2c14e', deco: 'wise', face: 'none', wsEyes: true, btn: 'linear-gradient(90deg, #5f3fd0, #2f7dff)' }
 ];
 // Big Tow: a good-guy tow truck monster truck (boom, hook, light bar). Not pickable yet; he watches races from the infield
 export const BIG_TOW = { name: 'Big Tow', body: '#f28c28', accent: '#111111', rim: '#c0c0c0', deco: 'tow' };
@@ -103,6 +107,11 @@ export function decoSVG(t) {
   else if (t.deco === 'trex') d = `
     <path d="M30 98 L30 76 C38 70 42 84 50 74 C56 66 60 82 68 72 C74 62 80 80 88 70 C94 62 100 78 108 70 C114 62 120 80 128 70 C134 62 140 78 148 70 C154 62 160 80 168 72 C174 64 180 78 190 72 L190 98 Z" fill="${t.accent}" stroke="#7a1000" stroke-width="2"/>
     <text x="110" y="92" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="14" fill="#e8401c" stroke="#fff" stroke-width="2.5" paint-order="stroke" letter-spacing="1">T-REX</text>`;
+  else if (t.deco === 'wise') {   // gold stars and a moon, with his name
+    const star = (x, y, r) => { let p = ''; for (let k = 0; k < 10; k++) { const q = k % 2 ? r * .42 : r, a = -Math.PI / 2 + k * Math.PI / 5; p += (k ? 'L' : 'M') + (x + Math.cos(a) * q).toFixed(1) + ' ' + (y + Math.sin(a) * q).toFixed(1); } return `<path d="${p}Z" fill="#f2c14e"/>`; };
+    d = `<path d="M52 62 a12 12 0 1 0 10 19 a10 10 0 0 1 -10 -19 Z" fill="#f2c14e"/>` + star(78, 64, 5) + star(100, 60, 3) + star(126, 63, 5.5) + star(150, 60, 3) + star(172, 66, 6) + star(182, 88, 3.5) + star(38, 90, 3.5) +
+      `<text x="118" y="88" text-anchor="middle" font-family="Georgia, serif" font-weight="900" font-size="17" fill="#ffe9b0" stroke="#1b0f3a" stroke-width="3" paint-order="stroke" letter-spacing="1.5">WISE MAN</text><rect x="30" y="94" width="160" height="3" fill="#f2c14e"/>`;
+  }
   else if (t.deco === 'backhoe') d = `<rect x="34" y="66" width="156" height="7" fill="#1a1a1a"/><text x="110" y="92" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="14" fill="#1a1a1a" stroke="#f2a900" stroke-width="2" paint-order="stroke" letter-spacing="1">STINGER</text>`;
   else if (t.deco === 'hotrod') {   // two white racing stripes, a checker band and the name
     let ch = ''; for (let i = 0; i < 39; i++) for (let r = 0; r < 2; r++) ch += `<rect x="${34 + i * 4}" y="${90 + r * 4}" width="4" height="4" fill="${(i + r) % 2 ? '#fff' : '#111'}"/>`;
@@ -143,9 +152,9 @@ export function mouthSVG() {
   </svg>`;   // big happy grin
 }
 // Stinger's eyes in the windshield: big cartoon eyes on dark glass, heavy yellow lids for a tough, happy look
-let _wsEyes = null;
+const _wsEyes = {};   // one for each paint color
 function wsEyesTex(body) {
-  if (_wsEyes) return _wsEyes;
+  if (_wsEyes[body]) return _wsEyes[body];
   // googly eyes: two big round white eyes on the dark windshield; the black pupils are separate pieces that wobble (see googlyPhysics)
   const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256; const c = cv.getContext('2d');
   c.fillStyle = '#11161c'; c.fillRect(0, 0, 1024, 256);
@@ -153,7 +162,7 @@ function wsEyesTex(body) {
   [340, 684].forEach(cx => { c.fillStyle = '#ffffff'; c.strokeStyle = '#222'; c.lineWidth = 8; c.beginPath(); c.arc(cx, 128, 112, 0, Math.PI * 2); c.fill(); c.stroke();
     c.save(); c.beginPath(); c.arc(cx, 128, 116, 0, Math.PI * 2); c.clip();   // happy cheeks pushing up under each eye: smiling eyes
     c.fillStyle = body; c.strokeStyle = '#222'; c.lineWidth = 8; c.beginPath(); c.moveTo(cx - 130, 260); c.lineTo(cx - 130, 214); c.quadraticCurveTo(cx, 150, cx + 130, 214); c.lineTo(cx + 130, 260); c.closePath(); c.fill(); c.stroke(); c.restore(); });
-  _wsEyes = new THREE.CanvasTexture(cv); _wsEyes.colorSpace = THREE.SRGBColorSpace; return _wsEyes;
+  const tx = _wsEyes[body] = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; return tx;
 }
 export function happyFaceSVG() {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 104" width="800" height="416">
@@ -971,6 +980,7 @@ const TAILGATE_STYLE = {
   fire:    { font: '700 120px Copperplate, Georgia, serif', fill: ['#f6d365', '#e0a020'], stroke: '#7a0000' },
   backhoe: { font: '900 130px "Arial Black", sans-serif', fill: ['#1a1a1a', '#1a1a1a'], stroke: '#f2a900', plate: '#f2a900' },
   tow:     { font: '700 130px "American Typewriter", "Courier New", monospace', fill: ['#111', '#111'], stroke: '#f2c94c', plate: '#f2c94c' },
+  wise:    { font: '900 130px Georgia, serif', fill: ['#ffe9b0', '#f2c14e'], stroke: '#1b0f3a' },
   heli:    { font: '900 130px "Arial Black", Impact, sans-serif', fill: ['#cfd6de', '#8a939e'], stroke: '#000' },
   trex:    { font: '900 150px "Arial Black", Impact, sans-serif', fill: ['#ffd60a', '#ff8c1a'], stroke: '#7a1000' },
   hotrod:  { font: 'italic 900 140px Futura, "Arial Black", sans-serif', fill: ['#ffffff', '#d9d9d9'], stroke: '#111' }
@@ -1187,6 +1197,147 @@ function hotrodBody(truck, t) {
   return stacks;
 }
 
+/* ---------- Goldfish: a fancy fantail goldfish on monster truck legs ---------- */
+let _fishSkin = null, _finTex = null, _bubTex = null;
+function fishSkinTex() {   // rows of shiny scales: deep orange down his back, gold on his sides, cream on his belly. Across = around him, up/down = nose to tail
+  if (_fishSkin) return _fishSkin;
+  const S = 1024, cv = document.createElement('canvas'); cv.width = cv.height = S; const c = cv.getContext('2d');
+  const at = u => { const d = Math.abs(((u - .75 + 1.5) % 1) - .5) * 2;   // 0 = middle of his back, 1 = middle of his belly
+    const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * Math.max(0, Math.min(1, k))); return d < .5 ? mix([240, 84, 14], [255, 146, 28], d / .5) : mix([255, 146, 28], [255, 236, 196], (d - .5) / .38); };
+  const rgb = (a, k = 1) => 'rgb(' + a.map(v => Math.min(255, Math.round(v * k))).join(',') + ')';
+  for (let x = 0; x < S; x += 4) { c.fillStyle = rgb(at(x / S)); c.fillRect(x, 0, 4, S); }
+  const N = 26, w = S / N, h = 30;   // each scale's round edge points at his tail (the bottom of the picture is his tail end)
+  for (let row = 26, r = 0; row * h > 250; row--, r++) for (let i = -1; i <= N; i++) { const x = (i + (row % 2 ? .5 : 0)) * w + w / 2, y = S - (S / h - row) * h, u = ((x / S) + 1) % 1, col = at(u);
+    const g = c.createLinearGradient(0, y - h, 0, y + h * .9); g.addColorStop(0, rgb(col, .9)); g.addColorStop(1, rgb(col, 1.12)); c.fillStyle = g; c.beginPath(); c.ellipse(x, y, w * .54, h * .95, 0, 0, 7); c.fill(); c.lineWidth = 2.5; c.strokeStyle = rgb(col, .72); c.stroke(); }
+  _fishSkin = new THREE.CanvasTexture(cv); _fishSkin.colorSpace = THREE.SRGBColorSpace; _fishSkin.wrapS = THREE.RepeatWrapping; _fishSkin.anisotropy = 4; return _fishSkin;
+}
+function finTex() {   // thin soft rays running out to a pale, see-through edge
+  if (_finTex) return _finTex;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256; const c = cv.getContext('2d'), g = c.createLinearGradient(0, 256, 0, 0);
+  g.addColorStop(0, 'rgba(246,96,18,1)'); g.addColorStop(.55, 'rgba(255,150,40,.97)'); g.addColorStop(1, 'rgba(255,226,170,.8)'); c.fillStyle = g; c.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 15; i++) { c.fillStyle = i % 2 ? 'rgba(214,66,6,.55)' : 'rgba(255,232,180,.4)'; c.fillRect(6 + i * 17, 0, 4, 256); }
+  _finTex = new THREE.CanvasTexture(cv); _finTex.colorSpace = THREE.SRGBColorSpace; return _finTex;
+}
+function bubbleTex() {
+  if (_bubTex) return _bubTex;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d');
+  c.fillStyle = 'rgba(255,255,255,.22)'; c.beginPath(); c.arc(32, 32, 28, 0, 7); c.fill(); c.lineWidth = 4; c.strokeStyle = 'rgba(255,255,255,.95)'; c.stroke();
+  c.fillStyle = '#fff'; c.beginPath(); c.ellipse(22, 21, 8, 5, -.7, 0, 7); c.fill();
+  _bubTex = new THREE.CanvasTexture(cv); _bubTex.colorSpace = THREE.SRGBColorSpace; return _bubTex;
+}
+function goldfishBody(truck, t) {
+  const CY = BODY_Y + 1.27, V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const skin = std('#ffffff', { map: fishSkinTex(), roughness: .28, metalness: .25 }), orange = std(t.body, { roughness: .35, metalness: .15 });
+  const finM = new THREE.MeshStandardMaterial({ map: finTex(), roughness: .5, side: THREE.DoubleSide, transparent: true });
+  const chrome = std('#e6e6e6', { metalness: .95, roughness: .12 }), dark = std('#5a1408', { roughness: .8 }), black = std('#0b0b0b', { roughness: .25 });
+  // his body: a round fat fish, spun around the middle line and then squeezed a little from the sides
+  const prof = new THREE.CatmullRomCurve3([[.06, 1.9], [.34, 1.84], [.64, 1.58], [.88, 1.08], [.96, .5], [.9, -.1], [.7, -.7], [.42, -1.22], [.25, -1.6], [.05, -1.72]].map(([r, x]) => V(r, x, 0)));
+  const geo = new THREE.LatheGeometry(prof.getPoints(40).map(p => new THREE.Vector2(Math.max(.001, p.x), p.y)), 40); geo.rotateZ(-Math.PI / 2); geo.scale(1, 1, .9);
+  const pos = geo.attributes.position; if (pos.getX(0) > 0) { geo.index.array.reverse(); geo.index.needsUpdate = true; } geo.computeVertexNormals();
+  const body = mesh(geo, skin); body.position.y = CY; truck.add(body);
+  // a sheet of fin: f(u across, s from the root out to the edge) gives each spot
+  const sheet = (f, nu = 16, ns = 7) => { const g = new THREE.PlaneGeometry(1, 1, nu, ns), p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) { const v = f(uv.getX(i), uv.getY(i)); p.setXYZ(i, v.x, v.y, v.z); } g.computeVertexNormals(); const m = mesh(g, finM); m.frustumCulled = false; return m; };
+  // floppy fins: each one is a soft sheet that ripples, and its loose edge flops the other way when he bounces, lands or turns. way: which way it bends
+  const floppy = []; const flop = (m, way, amt, ph) => { floppy.push({ p: m.geometry.attributes.position, base: m.geometry.attributes.position.array.slice(), uv: m.geometry.attributes.uv, way, amt, ph }); return m; };
+  // the tall sail on his back, scalloped along the top
+  const back = x => { let y = .5; for (const p of prof.getPoints(60)) if (Math.abs(p.y - x) < .06) y = p.x; return y; };
+  truck.add(flop(sheet((u, s) => { const x = .85 - u * 1.75, h = (.78 - .42 * u) * Math.pow(Math.sin(Math.min(1, u * 5 + .12) * Math.PI / 2), .8) + .05 * Math.abs(Math.sin(u * Math.PI * 5)); return V(x - s * .38, CY + back(x) - .06 + s * h, Math.sin(u * 14) * .04 * s); }, 30, 6), [0, 0, 1], .22, 0));
+  // side fins: they spread, bounce and flap in the air like wings
+  truck.userData.wings = [];
+  [1, -1].forEach(sd => { const g = new THREE.Group(); g.position.set(.42, CY - .3, sd * .8); g.rotation.x = sd * .55; truck.add(g);
+    g.add(flop(sheet((u, s) => { const a = 1.25 + u * 1.5, L = 1.05 * (.7 + .3 * Math.sin(u * Math.PI)) + .05 * Math.abs(Math.sin(u * Math.PI * 4)); return V(Math.cos(a) * L * s * .95 - .12, Math.sin(a) * L * s, sd * Math.sin(u * 9) * .06 * s); }), [0, -.35, sd], .34, sd));
+    truck.userData.wings.push({ g, sd, a: .55, v: 0 }); });
+  // two little fins underneath
+  [1, -1].forEach(sd => truck.add(sheet((u, s) => { const a = 3.75 + u * .8; return V(-.75 + Math.cos(a) * .6 * s, CY - .55 + Math.sin(a) * .55 * s, sd * (.25 + .3 * s)); }, 10, 4)));
+  // his big flowing fantail: two tops and two bottoms, fanned apart, on a springy swinging root
+  const tail = new THREE.Group(); tail.position.set(-1.5, CY, 0); truck.add(tail); const lobes = [];
+  [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([up, sd]) => { const g = new THREE.Group();
+    g.add(flop(sheet((u, s) => { const a = up > 0 ? 1.95 + u * 1.15 : 4.2 - u * 1.0, L = (up > 0 ? 1.75 : 1.4) * (.62 + .38 * Math.sin(Math.min(1, u * 1.25 + .15) * Math.PI * .8)) + .06 * Math.abs(Math.sin(u * Math.PI * 4)); return V(Math.cos(a) * L * s, Math.sin(a) * L * s * .9, sd * (.06 + .42 * s * s) + Math.sin(u * 8 + s * 3) * .07 * s); }, 16, 8), [0, 0, 1], .34, 2 + up * .5));
+    tail.add(g); lobes.push([g, up, sd]); });
+  // he swims: the tail sweeps all the time, faster when he's moving, lags behind in turns and floats up in the air
+  const H = { ay: 0, az: 0, vy: 0, vz: 0, f: 0, fv: 0, k: 0, kv: 0, last: null, lv: V(0, 0, 0), t: 0, ph: 0 }, wp = V(0, 0, 0), vel = V(0, 0, 0), acc = V(0, 0, 0), q = new THREE.Quaternion();
+  const lips = new THREE.Group(), pupils = [], lids = [], ER = .36, PR = .2;
+  body.onBeforeRender = () => {
+    const now = performance.now() / 1000, dt = H.t ? Math.min(.05, Math.max(.001, now - H.t)) : .016; if (now === H.t) return; H.t = now; tail.getWorldPosition(wp);
+    if (H.last) { vel.copy(wp).sub(H.last).divideScalar(dt); acc.copy(vel).sub(H.lv).divideScalar(dt); H.lv.copy(vel); } else { H.last = V(0, 0, 0); acc.set(0, 0, 0); }
+    H.last.copy(wp); truck.getWorldQuaternion(q); acc.applyQuaternion(q.invert()).clampLength(0, 80);
+    H.vy += (-acc.z * .5 - 34 * H.ay - 4 * H.vy) * dt; H.vz += (acc.y * .3 - acc.x * .12 - 40 * H.az - 5 * H.vz) * dt;
+    H.ay = Math.max(-.6, Math.min(.6, H.ay + H.vy * dt)); H.az = Math.max(-.35, Math.min(.35, H.az + H.vz * dt));
+    H.ph += dt * (2.6 + Math.min(9, H.lv.length() * .5)); tail.rotation.y = H.ay + Math.sin(H.ph) * .2; tail.rotation.z = H.az;
+    H.fv += (acc.y * .9 - 70 * H.f - 3.4 * H.fv) * dt; H.f = Math.max(-1.6, Math.min(1.6, H.f + H.fv * dt)); H.kv += (-acc.z * .9 - 60 * H.k - 3.4 * H.kv) * dt; H.k = Math.max(-1.6, Math.min(1.6, H.k + H.kv * dt));   // loose springs: they overshoot and flop a few times
+    floppy.forEach(o => { const { p, base, uv, way, amt } = o, side = way[1] !== 0, push = side ? H.f : H.k; for (let i = 0; i < p.count; i++) { const e = uv.getY(i), b = e * e * amt * (Math.sin(H.ph * 1.3 + o.ph - e * 2.6 + uv.getX(i) * 1.8) * .8 + push * 1.5), j = i * 3; p.array[j] = base[j]; p.array[j + 1] = base[j + 1] + way[1] * b; p.array[j + 2] = base[j + 2] + way[2] * b; } p.needsUpdate = true; });
+    lids.forEach(l => { l.visible = l.scale.y > .02; });
+    lobes.forEach(([g, up, sd], i) => { g.rotation.y = Math.sin(H.ph - .9 - i * .25) * .14; g.rotation.x = up * sd * Math.sin(H.ph * .7) * .05; });
+    const o = .5 + .5 * Math.sin(now * 2.7); lips.scale.set(1, .72 + o * .4, .8 + o * .28);   // blub, blub
+  };
+  // puckered lips that open and close
+  lips.position.set(1.9, CY - .04, 0); truck.add(lips);
+  const lip = mesh(new THREE.TorusGeometry(.19, .085, 14, 28), std('#ff9a5c', { roughness: .4 })); lip.rotation.y = Math.PI / 2; lips.add(lip);
+  const gulp = mesh(new THREE.CircleGeometry(.17, 24), dark, false); gulp.rotation.y = Math.PI / 2; gulp.position.x = .03; lips.add(gulp);
+  // huge loose googly eyes, one on each side, turned a little forward; they roll, look around, blink and wink
+  [1, -1].forEach(sd => { const e = new THREE.Group(); e.position.set(1.22, CY + .3, sd * .62); e.lookAt(e.position.clone().add(V(.62, .12, sd))); truck.add(e);
+    const ring = mesh(new THREE.SphereGeometry(ER + .06, 24, 16), orange); ring.scale.z = .42; e.add(ring);
+    const white = mesh(new THREE.SphereGeometry(ER, 28, 18), std('#ffffff', { roughness: .15 })); white.scale.z = .5; white.position.z = .05; e.add(white);
+    const flat = new THREE.Group(); flat.position.z = .19; e.add(flat); const g = new THREE.Group(); flat.add(g);
+    const p = mesh(new THREE.SphereGeometry(PR, 22, 14), black, false); p.scale.z = .28; g.add(p); const hl = new THREE.Mesh(new THREE.CircleGeometry(PR * .32, 14), new THREE.MeshBasicMaterial({ color: '#fff' })); hl.position.set(-PR * .35, PR * .38, PR * .28); g.add(hl);
+    pupils.push({ g, cx: 0 }); const lg = new THREE.Group(); lg.position.set(0, ER, .05); const lm = mesh(new THREE.SphereGeometry(ER + .015, 24, 16), orange, false); lm.scale.z = .78; lm.position.y = -ER; lg.add(lm); lg.scale.y = .001; lg.visible = false; e.add(lg); lids.push(lg);
+    const blush = mesh(new THREE.CircleGeometry(.13, 20), new THREE.MeshStandardMaterial({ color: '#ff6f8a', transparent: true, opacity: .55, roughness: .6 }), false); blush.position.set(1.545, CY - .22, sd * .655); blush.lookAt(blush.position.clone().add(V(.95, -.25, sd))); truck.add(blush);
+    const gill = mesh(new THREE.TorusGeometry(.5, .028, 8, 26, 1.9), std('#d9480a', { roughness: .5 })); gill.position.set(.92, CY - .02, sd * .79); gill.rotation.set(0, sd * .1, Math.PI - .95); truck.add(gill); });
+  truck.userData.googly = { pupils, lids, room: .1, x: 0, y: -.3, vx: 0, vy: 0, sp: 0, t: 0, tx: 0, ty: 0, nextLook: 1, nextBlink: 2, blink: null };
+  // truck parts: a chrome bumper with headlights, a name plate down each side, and two snorkels that blow bubbles
+  const bar = mesh(new THREE.CapsuleGeometry(.075, 1.25, 6, 12), chrome); bar.rotation.x = Math.PI / 2; bar.position.set(1.62, BODY_Y + .3, 0); truck.add(bar);
+  [1, -1].forEach(sd => { const arm = mesh(new THREE.BoxGeometry(.7, .07, .07), chrome); arm.position.set(1.28, BODY_Y + .28, sd * .42); truck.add(arm);
+    const can = mesh(new THREE.CylinderGeometry(.14, .11, .14, 18), chrome); can.rotation.z = -Math.PI / 2; can.position.set(1.68, BODY_Y + .47, sd * .5); truck.add(can);
+    const lens = mesh(new THREE.CircleGeometry(.115, 18), LIT, false); lens.rotation.y = Math.PI / 2; lens.position.set(1.756, BODY_Y + .47, sd * .5); truck.add(lens); lampGlow(truck, 1.8, BODY_Y + .47, sd * .5, .6);
+    const plate = mesh(new THREE.BoxGeometry(1.5, .3, .05), std('#c2410c', { roughness: .4 })); plate.position.set(-.02, BODY_Y + .42, sd * .8); truck.add(plate);
+    const nm = new THREE.Mesh(new THREE.PlaneGeometry(1.44, .25), new THREE.MeshStandardMaterial({ map: textTex('MAN MAN', 512, 90, '#c2410c', '#ffe9b0'), roughness: .4 })); nm.position.set(-.02, BODY_Y + .42, sd * .828); if (sd < 0) nm.rotation.y = Math.PI; truck.add(nm); });
+  const white = std('#ffffff', { roughness: .4 }), stacks = [];
+  [1, -1].forEach(sd => { const x = -.78, z = sd * .66, y0 = CY + .05; for (let i = 0; i < 7; i++) { const s = mesh(new THREE.CylinderGeometry(.085, .085, .17, 14), i % 2 ? white : orange); s.position.set(x, y0 + i * .17, z); truck.add(s); }
+    const bend = mesh(new THREE.TorusGeometry(.13, .085, 10, 14, Math.PI / 2), white); bend.position.set(x - .13, y0 + 1.1, z); truck.add(bend);
+    const tip = new THREE.Object3D(); tip.position.set(x - .2, y0 + 1.28, z); truck.add(tip); stacks.push(tip); });
+  return stacks;
+}
+/* ---------- Wise Man: an old sage of a pickup. Gold glasses, bushy blue eyebrows and mustache, and a long blue goatee that swings ---------- */
+function wiseManParts(truck, t) {
+  const V = (x, y, z) => new THREE.Vector3(x, y, z), blue = std('#2f7dff', { roughness: .55 }), blueHi = std('#6fb0ff', { roughness: .55 }), blueLo = std('#1c56c9', { roughness: .6 }), blues = [blue, blueHi, blueLo];
+  const gold = std(t.accent, { metalness: .8, roughness: .25 }), wood = std('#6b4423', { roughness: .8 }), skin = std('#5a45a8', { roughness: .4, metalness: .2 });
+  // a lock of hair: a soft tube, thick at the root and tapering to a point
+  const lock = (pts, r0, mat, seg = 14, fat = .35) => { const c = new THREE.CatmullRomCurve3(pts.map(p => V(...p))), rs = 8, g = new THREE.TubeGeometry(c, seg, 1, rs, false), p = g.attributes.position, v = V(0, 0, 0);
+    for (let i = 0; i <= seg; i++) { const u = i / seg, q = c.getPointAt(u), r = Math.max(.006, r0 * (1 - Math.pow(u, 1.7)) * (1 + fat * Math.sin(u * Math.PI))); for (let j = 0; j <= rs; j++) { const n = i * (rs + 1) + j; v.fromBufferAttribute(p, n).sub(q).multiplyScalar(r).add(q); p.setXYZ(n, v.x, v.y, v.z); } }
+    g.computeVertexNormals(); return mesh(g, mat); };
+  const fx = P(222, 0).x + .06;
+  const nose = mesh(new THREE.SphereGeometry(.19, 22, 16), skin); nose.scale.set(1, .85, 1.1); nose.position.set(fx + .1, BODY_Y + .56, 0); truck.add(nose);
+  // mustache: two swoops out from under his nose, curled up at the ends
+  [1, -1].forEach(sd => [[.1, .11, 0], [.02, .09, 1], [-.05, .075, 2]].forEach(([dy, r, k]) => truck.add(lock([[fx + .12, BODY_Y + .4 + dy * .4, sd * .02], [fx + .15, BODY_Y + .36 + dy, sd * .22], [fx + .1, BODY_Y + .28 + dy, sd * .46], [fx + .04, BODY_Y + .36 + dy, sd * .68], [fx + .03, BODY_Y + .5 + dy, sd * .74]], r, blues[k]))));
+  const smile = mesh(new THREE.TorusGeometry(.2, .03, 8, 20, Math.PI), std('#1b0f3a', { roughness: .7 })); smile.rotation.set(0, Math.PI / 2, 0); smile.rotation.z = Math.PI; smile.position.set(fx + .02, BODY_Y + .27, 0); truck.add(smile);
+  // eyebrows: big tufts over the windshield that sweep up at the ends
+  const by = BODY_Y + P(0, 24).y, bx = P(191, 0).x;
+  [1, -1].forEach(sd => [[0, .085, 0], [.06, .07, 1], [-.05, .065, 2]].forEach(([dy, r, k]) => truck.add(lock([[bx + .08, by + dy + .08, sd * .09], [bx + .12, by + dy + .15, sd * .3], [bx + .13, by + dy + .08, sd * .56], [bx + .12, by + dy * 2 - .1, sd * .82]], r, blues[k]))));
+  // the goatee: long blue locks from his chin, coming together in a point. It hangs loose: swings with the gas and the brakes, sways in turns, flies up on jumps
+  const G = new THREE.Group(); G.position.set(fx + .06, BODY_Y + .1, 0); truck.add(G); const locks = [];
+  [[0, 1.42, .15, 0], [.12, 1.3, .13, 1], [-.12, 1.3, .13, 1], [.24, 1.12, .11, 2], [-.24, 1.12, .11, 2], [.33, .9, .09, 0], [-.33, .9, .09, 0], [.06, 1.36, .1, 2], [-.07, 1.38, .1, 0]].forEach(([z, L, r, k], i) => {
+    const o = lock([[i > 6 ? .09 : 0, .06, z], [.2, -L * .3, z * .95], [.4 + (i % 2) * .05, -L * .62, z * .66], [.78, -L * .96, z * .2]], r, blues[k], 16, .5), p = o.geometry.attributes.position; o.frustumCulled = false; G.add(o); locks.push({ p, base: p.array.slice(), L }); });
+  const ring = mesh(new THREE.TorusGeometry(.12, .035, 10, 20), gold), ringY = -1.06; ring.rotation.set(Math.PI / 2, .7, 0); G.add(ring);   // a gold ring near the tip
+  const H = { x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, last: null, lv: V(0, 0, 0), t: 0 }, wp = V(0, 0, 0), vel = V(0, 0, 0), acc = V(0, 0, 0), q = new THREE.Quaternion();
+  nose.onBeforeRender = () => {
+    const now = performance.now() / 1000; if (now === H.t) return; const dt = H.t ? Math.min(.05, Math.max(.001, now - H.t)) : .016; H.t = now; nose.getWorldPosition(wp);
+    if (H.last) { vel.copy(wp).sub(H.last).divideScalar(dt); acc.copy(vel).sub(H.lv).divideScalar(dt); H.lv.copy(vel); } else { H.last = V(0, 0, 0); acc.set(0, 0, 0); }
+    H.last.copy(wp); truck.getWorldQuaternion(q); acc.applyQuaternion(q.invert()).clampLength(0, 60);
+    H.vx += (-acc.x * .8 - 38 * H.x - 3 * H.vx) * dt; H.vz += (-acc.z * .8 - 38 * H.z - 3 * H.vz) * dt; H.vy += (-acc.y * .5 - 46 * H.y - 3.4 * H.vy) * dt;
+    H.x = Math.max(-.12, Math.min(1.1, H.x + H.vx * dt)); H.z = Math.max(-.8, Math.min(.8, H.z + H.vz * dt)); H.y = Math.max(-.1, Math.min(.8, H.y + H.vy * dt));   // it can't swing back into the axle
+    const bend = (y, k) => { const e = Math.min(1.1, Math.max(0, -y / 1.4)), b = Math.pow(e, 1.6); k[0] = b * (H.x + Math.abs(H.y) * .45 + .04 * Math.sin(now * 2.1 - e * 2)); k[1] = b * Math.abs(H.y) * 1.1 + b * b * (Math.abs(H.x) + Math.abs(H.z)) * .3; k[2] = b * (H.z + .05 * Math.sin(now * 1.7 - e * 2.4)); }, k = [0, 0, 0];
+    locks.forEach(o => { const a = o.p.array, s = o.base; for (let j = 0; j < a.length; j += 3) { bend(s[j + 1], k); a[j] = s[j] + k[0]; a[j + 1] = s[j + 1] + k[1]; a[j + 2] = s[j + 2] + k[2]; } o.p.needsUpdate = true; });
+    bend(ringY, k); ring.position.set(.52 + k[0], ringY + k[1], k[2]);
+  };
+  // his things in the bed: a pile of old books, and a glowing lantern that swings from a crooked staff
+  const bed = BODY_Y + P(0, 52).y + .05; [['#8c2f39', .62, .13], ['#2f6f4f', .56, .11], ['#b07d2b', .5, .13], ['#2c4a8a', .42, .1]].reduce((y, [c, w, h], i) => { const b = new THREE.Group(); const cover = mesh(new THREE.BoxGeometry(w, h, w * 1.3), std(c, { roughness: .7 })), pages = mesh(new THREE.BoxGeometry(w * .96, h * .66, w * 1.33), std('#f3e7c4', { roughness: .9 })); b.add(cover, pages); b.position.set(-.72, y + h / 2, 0); b.rotation.y = [.1, -.22, .3, -.1][i]; truck.add(b); return y + h; }, bed);
+  const sx = -1.35, top = bed + 1.65, staffC = new THREE.CatmullRomCurve3([V(sx, bed - .1, 0), V(sx + .04, bed + .8, 0), V(sx - .02, top - .2, 0), V(sx + .05, top + .08, 0), V(sx + .28, top + .12, 0), V(sx + .4, top - .06, 0)]);
+  truck.add(mesh(new THREE.TubeGeometry(staffC, 40, .05, 8), wood));
+  const hang = new THREE.Group(); hang.position.set(sx + .4, top - .06, 0); truck.add(hang);
+  const cord = mesh(new THREE.CylinderGeometry(.012, .012, .2, 6), gold); cord.position.y = -.1; hang.add(cord);
+  const cap = mesh(new THREE.ConeGeometry(.16, .14, 6), gold), base = mesh(new THREE.CylinderGeometry(.13, .15, .05, 6), gold), glow = mesh(new THREE.CylinderGeometry(.1, .12, .24, 6), std('#ffe9a8', { emissive: '#ffb52e', emissiveIntensity: 1.8 }), false); cap.position.y = -.26; glow.position.y = -.44; base.position.y = -.58; hang.add(cap, glow, base); lampGlow(hang, 0, -.44, 0, .9, '#ffcf70', false);
+  truck.userData.hook = { g: hang, a: 0, v: 0, b: 0, bv: 0, sp: 0 };
+}
 export function buildTruck(t) {
   const truck = new THREE.Group(), wheels = [];
   const bodyMat = std(t.body, { metalness: .35, roughness: .35 });
@@ -1198,6 +1349,7 @@ export function buildTruck(t) {
   else if (t.real === 'heli') stacks = heliBody(truck, t);
   else if (t.real === 'van') stacks = vanBody(truck, t);
   else if (t.real === 'hotrod') stacks = hotrodBody(truck, t);
+  else if (t.real === 'goldfish') stacks = goldfishBody(truck, t);
   if (t.real) {
     // the realistic bodies sit up high: lift posts, X-braces and frame rails tie them down to the chassis so they don't float
     const top = t.real === 'firetruck' ? 2.12 : BODY_Y + .32, base = BODY_Y - .1, h = top - base;
@@ -1280,6 +1432,10 @@ export function buildTruck(t) {
         const d = mesh(new THREE.CircleGeometry(pr, 24), pupMat, false); g.add(d);
         const hl = new THREE.Mesh(new THREE.CircleGeometry(pr * .28, 12), shine); hl.position.set(-pr * .35, pr * .35, .002); g.add(hl);
         g.position.set(cx, 0, .008); eyes.add(g); return { g, cx }; });
+      if (t.deco === 'wise') {   // round gold glasses
+        const gm = std(t.accent, { metalness: .85, roughness: .2 }); pupils.forEach(p => { const o = mesh(new THREE.TorusGeometry(er * 1.12, .03, 10, 36), gm); o.position.set(p.cx, 0, .06); eyes.add(o); });
+        const br = mesh(new THREE.CylinderGeometry(.022, .022, Math.max(.05, pupils[1].cx - pupils[0].cx - er * 2.2), 8), gm); br.rotation.z = Math.PI / 2; br.position.set(0, er * .15, .06); eyes.add(br);
+      }
       // eyelids (his yellow paint) that close from the top for blinks and winks
       const lidMat = std(t.body, { roughness: .5 }), lids = pupils.map(p => { const lg = new THREE.Group(); lg.position.set(p.cx, er, .014); const lm = new THREE.Mesh(new THREE.CircleGeometry(er + .004, 32), lidMat); lm.position.y = -er; lg.add(lm); lg.scale.y = .001; eyes.add(lg); return lg; });
       truck.userData.googly = { pupils, lids, room: er - pr - .004, x: 0, y: -.3, vx: 0, vy: 0, sp: 0, t: 0, tx: 0, ty: 0, nextLook: 1, nextBlink: 2, blink: null };   // pupils start resting low, like real googly eyes
@@ -1294,7 +1450,7 @@ export function buildTruck(t) {
     // double-sided so the far side shows a mirror image with the paint still facing forward
     const m = new THREE.Mesh(decoGeo, new THREE.MeshStandardMaterial({ map: decoTex, transparent: true, roughness: .4, side: THREE.DoubleSide }));
     m.position.set((dTL.x + dBR.x) / 2, BODY_Y + (dTL.y + dBR.y) / 2, side * (W / 2 + .056));
-    if ((t.deco === 'rainbow' || t.deco === 'lavender' || t.deco === 'tow' || t.deco === 'backhoe' || t.deco === 'pinkrocket' || t.deco === 'trex' || t.deco === 'hotrod') && side < 0) m.rotation.y = Math.PI;   // names read the right way on both sides
+    if ((t.deco === 'rainbow' || t.deco === 'lavender' || t.deco === 'tow' || t.deco === 'backhoe' || t.deco === 'pinkrocket' || t.deco === 'trex' || t.deco === 'hotrod' || t.deco === 'wise') && side < 0) m.rotation.y = Math.PI;   // names read the right way on both sides
     truck.add(m);
   });
 
@@ -1595,6 +1751,7 @@ export function buildTruck(t) {
   });
 
   if (t.deco === 'trex') trexRider(truck);
+  if (t.deco === 'wise') wiseManParts(truck, t);
 
   // suspension: the body (everything but the axles, wheels and drivetrain under them) rides on the springs
   const body = new THREE.Group(), special = new Set([...coils, ...shocks, ...shafts.map(f => f.m)]);
@@ -1631,6 +1788,7 @@ export function buildTruck(t) {
       const m = fire.userData.small || 1, sc = on ? (.6 + Math.sin(ph / .45 * Math.PI) * .9) * (.85 + Math.random() * .3) * m : .001; fire.scale.set(on ? (.8 + Math.random() * .3) * m : .001, sc, on ? (.8 + Math.random() * .3) * m : .001); };
   });
   if (t.deco === 'rainbow' || t.deco === 'lavender') truck.userData.sparkle = true;
+  if (t.deco === 'goldfish') { truck.userData.sparkle = true; truck.userData.sparkColors = Object.assign(['#ffffff', '#d8f3ff', '#b5e6ff'], { bubble: true }); truck.userData.trail = '#4fb8ff'; }   // bubbles instead of smoke, and wet tracks
   if (t.deco === 'lavender') { truck.userData.sparkColors = ['#c9a8f0', '#a66bff', '#ff8fc8', '#e6d6ff', '#ffffff']; truck.userData.trail = '#a66bff'; }   // purple sparkles and a purple trail behind her   // Rainbow's exhaust is rainbow sparkles, not smoke
   return truck;
 }
@@ -2248,6 +2406,7 @@ export class Exhaust {
       p.s.visible = true; p.s.position.copy(pos);
       p.vel.set((Math.random() - .5) * 1.2 - .3, 1 + Math.random() * 1.2, (Math.random() - .5) * 1.2);
       p.age = 0; p.life = .9 + Math.random() * .7; p.size = .22 + Math.random() * .14; p.alpha = 1; p.ph = Math.random() * 6.3;
+      p.s.material.map = cols && cols.bubble ? bubbleTex() : sparkleTex();
       const pal = cols || SPARK_COLORS; p.s.material.color.set(pal[Math.floor(Math.random() * pal.length)]);
       this.live.push(p);
     }
