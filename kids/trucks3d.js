@@ -35,7 +35,7 @@ export const TRUCKS = [
   { name: 'T-Bone', body: '#2a1038', accent: '#161616', rim: '#1b1b1b', tireInk: '#1f8f3c', deco: 'hotrod', real: 'hotrod' },
   // Man Man: a round fantail goldfish with googly eyes, flapping side fins, a swimming tail, and snorkels that blow bubbles
   { name: 'Man Man', body: '#ff7a1a', accent: '#ffd27a', rim: '#ff9a2e', deco: 'goldfish', real: 'goldfish', btn: 'linear-gradient(90deg, #f0560e, #ffa62b)' },
-  // Wise Man: a deep purple pickup with gold stars, gold glasses and a long blue goatee; books and a lantern in the bed
+  // Wise Man: a rhythm and blues pickup: tilted fedora, gold-rimmed shades, a neat blue goatee, a vintage mic and thumping speakers; music notes for exhaust
   { name: 'Wise Man', body: '#5f3fd0', accent: '#f2c14e', rim: '#f2c14e', deco: 'wise', face: 'none', wsEyes: true, btn: 'linear-gradient(90deg, #5f3fd0, #2f7dff)' }
 ];
 // Big Tow: a good-guy tow truck monster truck (boom, hook, light bar). Not pickable yet; he watches races from the infield
@@ -107,10 +107,11 @@ export function decoSVG(t) {
   else if (t.deco === 'trex') d = `
     <path d="M30 98 L30 76 C38 70 42 84 50 74 C56 66 60 82 68 72 C74 62 80 80 88 70 C94 62 100 78 108 70 C114 62 120 80 128 70 C134 62 140 78 148 70 C154 62 160 80 168 72 C174 64 180 78 190 72 L190 98 Z" fill="${t.accent}" stroke="#7a1000" stroke-width="2"/>
     <text x="110" y="92" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="14" fill="#e8401c" stroke="#fff" stroke-width="2.5" paint-order="stroke" letter-spacing="1">T-REX</text>`;
-  else if (t.deco === 'wise') {   // gold stars and a moon, with his name
-    const star = (x, y, r) => { let p = ''; for (let k = 0; k < 10; k++) { const q = k % 2 ? r * .42 : r, a = -Math.PI / 2 + k * Math.PI / 5; p += (k ? 'L' : 'M') + (x + Math.cos(a) * q).toFixed(1) + ' ' + (y + Math.sin(a) * q).toFixed(1); } return `<path d="${p}Z" fill="#f2c14e"/>`; };
-    d = `<path d="M52 62 a12 12 0 1 0 10 19 a10 10 0 0 1 -10 -19 Z" fill="#f2c14e"/>` + star(78, 64, 5) + star(100, 60, 3) + star(126, 63, 5.5) + star(150, 60, 3) + star(172, 66, 6) + star(182, 88, 3.5) + star(38, 90, 3.5) +
-      `<text x="118" y="88" text-anchor="middle" font-family="Georgia, serif" font-weight="900" font-size="17" fill="#ffe9b0" stroke="#1b0f3a" stroke-width="3" paint-order="stroke" letter-spacing="1.5">WISE MAN</text><rect x="30" y="94" width="160" height="3" fill="#f2c14e"/>`;
+  else if (t.deco === 'wise') {   // a vinyl record, music notes and piano keys, with his name
+    let k = ''; for (let i = 0; i < 27; i++) { k += `<rect x="${31 + i * 5.9}" y="90" width="5.5" height="9" fill="#fff8e6"/>`; if (![2, 6].includes(i % 7)) k += `<rect x="${35.2 + i * 5.9}" y="90" width="3" height="5" fill="#15131d"/>`; }
+    const note = (x, y, z) => `<g transform="translate(${x} ${y}) scale(${z})" fill="#f2c14e"><ellipse cx="0" cy="12" rx="4.4" ry="3.2" transform="rotate(-20 0 12)"/><path d="M3 12 V-3 q6 2 6 8 q-2 -4 -4.200 -4 V12 Z"/></g>`;
+    d = `<circle cx="176" cy="70" r="13" fill="#15131d"/><circle cx="176" cy="70" r="10.500" fill="none" stroke="#4b4660" stroke-width=".8"/><circle cx="176" cy="70" r="8" fill="none" stroke="#4b4660" stroke-width=".8"/><circle cx="176" cy="70" r="5" fill="#2f7dff"/><circle cx="176" cy="70" r="1.200" fill="#fff"/>` + note(38, 62, .95) + note(153, 60, .8) +
+      `<text x="98" y="80" text-anchor="middle" font-family="Georgia, serif" font-style="italic" font-weight="900" font-size="21" fill="#ffe9b0" stroke="#15131d" stroke-width="3" paint-order="stroke">Wise Man</text>` + k;
   }
   else if (t.deco === 'backhoe') d = `<rect x="34" y="66" width="156" height="7" fill="#1a1a1a"/><text x="110" y="92" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="14" fill="#1a1a1a" stroke="#f2a900" stroke-width="2" paint-order="stroke" letter-spacing="1">STINGER</text>`;
   else if (t.deco === 'hotrod') {   // two white racing stripes, a checker band and the name
@@ -980,7 +981,7 @@ const TAILGATE_STYLE = {
   fire:    { font: '700 120px Copperplate, Georgia, serif', fill: ['#f6d365', '#e0a020'], stroke: '#7a0000' },
   backhoe: { font: '900 130px "Arial Black", sans-serif', fill: ['#1a1a1a', '#1a1a1a'], stroke: '#f2a900', plate: '#f2a900' },
   tow:     { font: '700 130px "American Typewriter", "Courier New", monospace', fill: ['#111', '#111'], stroke: '#f2c94c', plate: '#f2c94c' },
-  wise:    { font: '900 130px Georgia, serif', fill: ['#ffe9b0', '#f2c14e'], stroke: '#1b0f3a' },
+  wise:    { font: 'italic 900 130px Georgia, serif', fill: ['#ffe9b0', '#f2c14e'], stroke: '#15131d' },
   heli:    { font: '900 130px "Arial Black", Impact, sans-serif', fill: ['#cfd6de', '#8a939e'], stroke: '#000' },
   trex:    { font: '900 150px "Arial Black", Impact, sans-serif', fill: ['#ffd60a', '#ff8c1a'], stroke: '#7a1000' },
   hotrod:  { font: 'italic 900 140px Futura, "Arial Black", sans-serif', fill: ['#ffffff', '#d9d9d9'], stroke: '#111' }
@@ -1297,46 +1298,64 @@ function goldfishBody(truck, t) {
     const tip = new THREE.Object3D(); tip.position.set(x - .2, y0 + 1.28, z); truck.add(tip); stacks.push(tip); });
   return stacks;
 }
-/* ---------- Wise Man: an old sage of a pickup. Gold glasses, bushy blue eyebrows and mustache, and a long blue goatee that swings ---------- */
+/* ---------- Wise Man: rhythm and blues. Tilted fedora, gold-rimmed shades, a neat blue goatee, a vintage mic on the hood and speakers thumping in the bed ---------- */
+let _noteTex = null;
+function noteTex() {   // music notes for his exhaust
+  if (_noteTex) return _noteTex;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d'); c.fillStyle = c.strokeStyle = '#fff'; c.lineWidth = 5; c.lineCap = 'round';
+  [[17, 49], [44, 43]].forEach(([x, y]) => { c.beginPath(); c.ellipse(x, y, 9, 6.5, -.35, 0, 7); c.fill(); }); c.beginPath(); c.moveTo(24, 47); c.lineTo(24, 15); c.moveTo(51, 41); c.lineTo(51, 9); c.stroke();
+  c.beginPath(); c.moveTo(22, 12); c.lineTo(53, 5); c.lineTo(53, 16); c.lineTo(22, 23); c.fill(); _noteTex = new THREE.CanvasTexture(cv); _noteTex.colorSpace = THREE.SRGBColorSpace; return _noteTex;
+}
 function wiseManParts(truck, t) {
-  const V = (x, y, z) => new THREE.Vector3(x, y, z), blue = std('#2f7dff', { roughness: .55 }), blueHi = std('#6fb0ff', { roughness: .55 }), blueLo = std('#1c56c9', { roughness: .6 }), blues = [blue, blueHi, blueLo];
-  const gold = std(t.accent, { metalness: .8, roughness: .25 }), wood = std('#6b4423', { roughness: .8 }), skin = std('#5a45a8', { roughness: .4, metalness: .2 });
-  // a lock of hair: a soft tube, thick at the root and tapering to a point
-  const lock = (pts, r0, mat, seg = 14, fat = .35) => { const c = new THREE.CatmullRomCurve3(pts.map(p => V(...p))), rs = 8, g = new THREE.TubeGeometry(c, seg, 1, rs, false), p = g.attributes.position, v = V(0, 0, 0);
+  const V = (x, y, z) => new THREE.Vector3(x, y, z), blue = std('#2f7dff', { roughness: .5 }), blueHi = std('#5b9dff', { roughness: .5 }), blueLo = std('#1c56c9', { roughness: .55 }), blues = [blue, blueHi, blueLo];
+  const gold = std(t.accent, { metalness: .85, roughness: .22 }), black = std('#15131d', { roughness: .75 }), chrome = std('#e6e6e6', { metalness: .95, roughness: .12 }), skin = std('#7a5be0', { roughness: .4, metalness: .2 });
+  // hair: a soft tube, thick at the root and tapering to a point
+  const lock = (pts, r0, mat, seg = 12, fat = .35) => { const c = new THREE.CatmullRomCurve3(pts.map(p => V(...p))), rs = 8, g = new THREE.TubeGeometry(c, seg, 1, rs, false), p = g.attributes.position, v = V(0, 0, 0);
     for (let i = 0; i <= seg; i++) { const u = i / seg, q = c.getPointAt(u), r = Math.max(.006, r0 * (1 - Math.pow(u, 1.7)) * (1 + fat * Math.sin(u * Math.PI))); for (let j = 0; j <= rs; j++) { const n = i * (rs + 1) + j; v.fromBufferAttribute(p, n).sub(q).multiplyScalar(r).add(q); p.setXYZ(n, v.x, v.y, v.z); } }
     g.computeVertexNormals(); return mesh(g, mat); };
   const fx = P(222, 0).x + .06;
-  const nose = mesh(new THREE.SphereGeometry(.19, 22, 16), skin); nose.scale.set(1, .85, 1.1); nose.position.set(fx + .1, BODY_Y + .56, 0); truck.add(nose);
-  // mustache: two swoops out from under his nose, curled up at the ends
-  [1, -1].forEach(sd => [[.1, .11, 0], [.02, .09, 1], [-.05, .075, 2]].forEach(([dy, r, k]) => truck.add(lock([[fx + .12, BODY_Y + .4 + dy * .4, sd * .02], [fx + .15, BODY_Y + .36 + dy, sd * .22], [fx + .1, BODY_Y + .28 + dy, sd * .46], [fx + .04, BODY_Y + .36 + dy, sd * .68], [fx + .03, BODY_Y + .5 + dy, sd * .74]], r, blues[k]))));
-  const smile = mesh(new THREE.TorusGeometry(.2, .03, 8, 20, Math.PI), std('#1b0f3a', { roughness: .7 })); smile.rotation.set(0, Math.PI / 2, 0); smile.rotation.z = Math.PI; smile.position.set(fx + .02, BODY_Y + .27, 0); truck.add(smile);
-  // eyebrows: big tufts over the windshield that sweep up at the ends
-  const by = BODY_Y + P(0, 24).y, bx = P(191, 0).x;
-  [1, -1].forEach(sd => [[0, .085, 0], [.06, .07, 1], [-.05, .065, 2]].forEach(([dy, r, k]) => truck.add(lock([[bx + .08, by + dy + .08, sd * .09], [bx + .12, by + dy + .15, sd * .3], [bx + .13, by + dy + .08, sd * .56], [bx + .12, by + dy * 2 - .1, sd * .82]], r, blues[k]))));
-  // the goatee: long blue locks from his chin, coming together in a point. It hangs loose: swings with the gas and the brakes, sways in turns, flies up on jumps
-  const G = new THREE.Group(); G.position.set(fx + .06, BODY_Y + .1, 0); truck.add(G); const locks = [];
-  [[0, 1.42, .15, 0], [.12, 1.3, .13, 1], [-.12, 1.3, .13, 1], [.24, 1.12, .11, 2], [-.24, 1.12, .11, 2], [.33, .9, .09, 0], [-.33, .9, .09, 0], [.06, 1.36, .1, 2], [-.07, 1.38, .1, 0]].forEach(([z, L, r, k], i) => {
-    const o = lock([[i > 6 ? .09 : 0, .06, z], [.2, -L * .3, z * .95], [.4 + (i % 2) * .05, -L * .62, z * .66], [.78, -L * .96, z * .2]], r, blues[k], 16, .5), p = o.geometry.attributes.position; o.frustumCulled = false; G.add(o); locks.push({ p, base: p.array.slice(), L }); });
-  const ring = mesh(new THREE.TorusGeometry(.12, .035, 10, 20), gold), ringY = -1.06; ring.rotation.set(Math.PI / 2, .7, 0); G.add(ring);   // a gold ring near the tip
-  const H = { x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, last: null, lv: V(0, 0, 0), t: 0 }, wp = V(0, 0, 0), vel = V(0, 0, 0), acc = V(0, 0, 0), q = new THREE.Quaternion();
+  const nose = mesh(new THREE.SphereGeometry(.15, 22, 16), skin); nose.scale.set(.9, .85, 1.15); nose.position.set(fx + .06, BODY_Y + .6, 0); truck.add(nose);
+  // a cool half smile with bright teeth, and a trim blue mustache that runs down around it into his goatee
+  const sm = new THREE.Shape(); sm.moveTo(-.3, .03); sm.quadraticCurveTo(0, -.09, .34, .1); sm.quadraticCurveTo(.1, -.2, -.3, .03); const smile = mesh(new THREE.ShapeGeometry(sm, 16), std('#fffdf2', { roughness: .3, side: THREE.DoubleSide }), false); smile.rotation.y = Math.PI / 2; smile.position.set(fx + .012, BODY_Y + .31, 0); truck.add(smile);
+  [1, -1].forEach(sd => { truck.add(lock([[fx + .04, BODY_Y + .47, sd * .015], [fx + .055, BODY_Y + .475, sd * .16], [fx + .045, BODY_Y + .44, sd * .32], [fx + .03, BODY_Y + .34, sd * .42]], .034, blue));
+    truck.add(lock([[fx + .03, BODY_Y + .12, sd * .2], [fx + .035, BODY_Y + .16, sd * .36], [fx + .035, BODY_Y + .27, sd * .43], [fx + .03, BODY_Y + .36, sd * .42]], .036, blue)); });
+  const patch = mesh(new THREE.SphereGeometry(.055, 12, 10), blueHi); patch.scale.set(.6, 1.1, .9); patch.position.set(fx + .02, BODY_Y + .17, 0); truck.add(patch);
+  // the goatee: short, full and neat, brushed to a point. It still bounces: rocks with the gas and the brakes, sways in turns, kicks up on jumps
+  const G = new THREE.Group(); G.position.set(fx + .03, BODY_Y + .08, 0); truck.add(G); const locks = [];
+  [[0, .56, .14, 0], [.09, .53, .12, 0], [-.09, .53, .12, 0], [.17, .45, .1, 0], [-.17, .45, .1, 0], [.235, .34, .08, 2], [-.235, .34, .08, 2], [.045, .55, .1, 1], [-.045, .55, .1, 1]].forEach(([z, L, w, k], i) => {
+    const o = lock([[i > 6 ? .07 : 0, .07, z], [.1, -L * .3, z * 1.02], [.17 + (i > 6 ? .045 : 0), -L * .65, z * .72], [.27, -L, z * .1]], w, blues[k], 14, .5), p = o.geometry.attributes.position; o.frustumCulled = false; G.add(o); locks.push({ p, base: p.array.slice() }); });
+  const H = { x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, last: null, lv: V(0, 0, 0), t: 0 }, wp = V(0, 0, 0), vel = V(0, 0, 0), acc = V(0, 0, 0), q = new THREE.Quaternion(), cones = [], neon = std('#4aa3ff', { emissive: '#2f7dff', emissiveIntensity: 1.2 });
   nose.onBeforeRender = () => {
     const now = performance.now() / 1000; if (now === H.t) return; const dt = H.t ? Math.min(.05, Math.max(.001, now - H.t)) : .016; H.t = now; nose.getWorldPosition(wp);
     if (H.last) { vel.copy(wp).sub(H.last).divideScalar(dt); acc.copy(vel).sub(H.lv).divideScalar(dt); H.lv.copy(vel); } else { H.last = V(0, 0, 0); acc.set(0, 0, 0); }
     H.last.copy(wp); truck.getWorldQuaternion(q); acc.applyQuaternion(q.invert()).clampLength(0, 60);
-    H.vx += (-acc.x * .8 - 38 * H.x - 3 * H.vx) * dt; H.vz += (-acc.z * .8 - 38 * H.z - 3 * H.vz) * dt; H.vy += (-acc.y * .5 - 46 * H.y - 3.4 * H.vy) * dt;
-    H.x = Math.max(-.12, Math.min(1.1, H.x + H.vx * dt)); H.z = Math.max(-.8, Math.min(.8, H.z + H.vz * dt)); H.y = Math.max(-.1, Math.min(.8, H.y + H.vy * dt));   // it can't swing back into the axle
-    const bend = (y, k) => { const e = Math.min(1.1, Math.max(0, -y / 1.4)), b = Math.pow(e, 1.6); k[0] = b * (H.x + Math.abs(H.y) * .45 + .04 * Math.sin(now * 2.1 - e * 2)); k[1] = b * Math.abs(H.y) * 1.1 + b * b * (Math.abs(H.x) + Math.abs(H.z)) * .3; k[2] = b * (H.z + .05 * Math.sin(now * 1.7 - e * 2.4)); }, k = [0, 0, 0];
-    locks.forEach(o => { const a = o.p.array, s = o.base; for (let j = 0; j < a.length; j += 3) { bend(s[j + 1], k); a[j] = s[j] + k[0]; a[j + 1] = s[j + 1] + k[1]; a[j + 2] = s[j + 2] + k[2]; } o.p.needsUpdate = true; });
-    bend(ringY, k); ring.position.set(.52 + k[0], ringY + k[1], k[2]);
+    H.vx += (-acc.x * .8 - 60 * H.x - 4 * H.vx) * dt; H.vz += (-acc.z * .8 - 60 * H.z - 4 * H.vz) * dt; H.vy += (-acc.y * .5 - 70 * H.y - 4.5 * H.vy) * dt;
+    H.x = Math.max(-.12, Math.min(.5, H.x + H.vx * dt)); H.z = Math.max(-.4, Math.min(.4, H.z + H.vz * dt)); H.y = Math.max(-.1, Math.min(.45, H.y + H.vy * dt));
+    locks.forEach(o => { const a = o.p.array, b0 = o.base; for (let j = 0; j < a.length; j += 3) { const b = Math.pow(Math.min(1, Math.max(0, -b0[j + 1] / .56)), 1.5); a[j] = b0[j] + b * (H.x + Math.abs(H.y) * .4); a[j + 1] = b0[j + 1] + b * Math.abs(H.y) * .9; a[j + 2] = b0[j + 2] + b * H.z; } o.p.needsUpdate = true; });
+    // the groove, 92 beats a minute: kick on every beat with a lighter one tucked in before the third. Speakers pump, the neon glows, his hat nods along
+    const bt = (now * 92 / 60) % 4, hit = b => { const d = (bt - b + 4) % 4; return Math.exp(-d * 6); }, k = Math.min(1, hit(0) + hit(1) * .7 + hit(1.75) * .55 + hit(2) + hit(3) * .7);
+    cones.forEach(([c, x0, sd]) => { c.position.z = x0 + sd * k * .055; const g = 1 + k * .07; c.scale.set(g, g, 1); }); neon.emissiveIntensity = .5 + k * 1.9; hat.rotation.z = .1 - k * .035;
   };
-  // his things in the bed: a pile of old books, and a glowing lantern that swings from a crooked staff
-  const bed = BODY_Y + P(0, 52).y + .05; [['#8c2f39', .62, .13], ['#2f6f4f', .56, .11], ['#b07d2b', .5, .13], ['#2c4a8a', .42, .1]].reduce((y, [c, w, h], i) => { const b = new THREE.Group(); const cover = mesh(new THREE.BoxGeometry(w, h, w * 1.3), std(c, { roughness: .7 })), pages = mesh(new THREE.BoxGeometry(w * .96, h * .66, w * 1.33), std('#f3e7c4', { roughness: .9 })); b.add(cover, pages); b.position.set(-.72, y + h / 2, 0); b.rotation.y = [.1, -.22, .3, -.1][i]; truck.add(b); return y + h; }, bed);
-  const sx = -1.35, top = bed + 1.65, staffC = new THREE.CatmullRomCurve3([V(sx, bed - .1, 0), V(sx + .04, bed + .8, 0), V(sx - .02, top - .2, 0), V(sx + .05, top + .08, 0), V(sx + .28, top + .12, 0), V(sx + .4, top - .06, 0)]);
-  truck.add(mesh(new THREE.TubeGeometry(staffC, 40, .05, 8), wood));
-  const hang = new THREE.Group(); hang.position.set(sx + .4, top - .06, 0); truck.add(hang);
-  const cord = mesh(new THREE.CylinderGeometry(.012, .012, .2, 6), gold); cord.position.y = -.1; hang.add(cord);
-  const cap = mesh(new THREE.ConeGeometry(.16, .14, 6), gold), base = mesh(new THREE.CylinderGeometry(.13, .15, .05, 6), gold), glow = mesh(new THREE.CylinderGeometry(.1, .12, .24, 6), std('#ffe9a8', { emissive: '#ffb52e', emissiveIntensity: 1.8 }), false); cap.position.y = -.26; glow.position.y = -.44; base.position.y = -.58; hang.add(cap, glow, base); lampGlow(hang, 0, -.44, 0, .9, '#ffcf70', false);
-  truck.userData.hook = { g: hang, a: 0, v: 0, b: 0, bv: 0, sp: 0 };
+  // his fedora: tipped over one eye, pinched at the front, with a blue band
+  const hat = new THREE.Group(); hat.position.set(P(154, 0).x, BODY_Y + P(0, 22).y + .07, 0); hat.rotation.set(.13, 0, .1); truck.add(hat);
+  const felt = std('#231a3d', { roughness: .85 }), brim = mesh(new THREE.CylinderGeometry(1, 1, .05, 44, 1), felt), bp = brim.geometry.attributes.position;
+  for (let i = 0; i < bp.count; i++) { const x = bp.getX(i), z = bp.getZ(i), d = Math.hypot(x, z); bp.setXYZ(i, x * .86, bp.getY(i) + d * d * (z * z * .16 - (x > 0 ? x * x * .13 : -x * x * .1)), z * .92); } brim.geometry.computeVertexNormals(); hat.add(brim);
+  const crown = mesh(new THREE.CylinderGeometry(.46, .58, .62, 40, 8), felt), cp = crown.geometry.attributes.position;
+  for (let i = 0; i < cp.count; i++) { const x = cp.getX(i), y = cp.getY(i), z = cp.getZ(i), u = (y + .31) / .62, front = Math.max(0, x / .5), pinch = 1 - .32 * u * u * front; let yy = y; if (y > .3) yy -= .15 * Math.max(0, 1 - Math.abs(z) / .2) * Math.max(0, 1 - (x * x) / .22) - .0 + front * .05; cp.setXYZ(i, x * 1.08, yy, z * pinch * .95); } crown.geometry.computeVertexNormals(); crown.position.y = .33; hat.add(crown);
+  const band = mesh(new THREE.CylinderGeometry(.578, .592, .13, 40, 1, true), std('#2f7dff', { roughness: .5, side: THREE.DoubleSide })); band.scale.set(1.08, 1, .955); band.position.y = .1; hat.add(band);
+  const fe = mesh(new THREE.SphereGeometry(.12, 14, 10), gold); fe.scale.set(1.7, .55, .2); fe.rotation.z = .9; fe.position.set(-.06, .24, .57); hat.add(fe);
+  // an old-time chrome mic on the hood, tipped back toward him
+  const mic = new THREE.Group(); mic.position.set(P(212, 0).x, BODY_Y + P(0, 56).y + .02, .7); mic.scale.setScalar(.85); mic.rotation.z = .16; truck.add(mic);
+  const post = mesh(new THREE.CylinderGeometry(.022, .022, .34, 10), chrome); post.position.y = .17; mic.add(post); const foot = mesh(new THREE.CylinderGeometry(.09, .11, .04, 20), chrome); foot.position.y = .02; mic.add(foot);
+  const cap = mesh(new THREE.CapsuleGeometry(.115, .15, 8, 20), chrome); cap.position.y = .5; mic.add(cap); for (let i = 0; i < 4; i++) { const a = (i + .5) / 4 * Math.PI * 2, rib = mesh(new THREE.BoxGeometry(.03, .25, .02), black, false); rib.position.set(Math.cos(a) * .112, .5, Math.sin(a) * .112); rib.rotation.y = -a + Math.PI / 2; mic.add(rib); }
+  const mb = mesh(new THREE.TorusGeometry(.12, .018, 8, 26), gold); mb.rotation.x = Math.PI / 2; mb.position.y = .5; mic.add(mb);
+  // two speaker stacks in the bed, one facing out each side
+  const bed = BODY_Y + P(0, 52).y + .05;
+  [1, -1].forEach(sd => { const box = mesh(new THREE.BoxGeometry(.98, 1.02, .66), black); box.position.set(-1.02, bed + .51, sd * .4); truck.add(box); const zf = sd * .735;
+    [[-1.02, bed + .36, .29], [-1.24, bed + .83, .13], [-.8, bed + .83, .13]].forEach(([x, y, rr]) => { const ring = mesh(new THREE.TorusGeometry(rr, .028, 10, 30), rr > .2 ? neon : gold, false); ring.position.set(x, y, zf); truck.add(ring);
+      const c = new THREE.Group(); c.position.set(x, y, zf); truck.add(c); const cone = mesh(new THREE.CylinderGeometry(rr * .96, rr * .34, rr * .32, 28, 1, true), std('#34324a', { roughness: .8, side: THREE.DoubleSide }), false); cone.rotation.x = sd * Math.PI / 2; cone.position.z = -sd * rr * .05; c.add(cone);
+      const dome = mesh(new THREE.SphereGeometry(rr * .36, 18, 12), gold, false); dome.scale.z = .5; dome.position.z = -sd * rr * .12; c.add(dome); cones.push([c, zf, sd]); });
+    [[-1.51], [-.53]].forEach(([x]) => { const e = mesh(new THREE.BoxGeometry(.03, 1.03, .68), gold); e.position.set(x, bed + .51, sd * .4); truck.add(e); }); });
 }
 export function buildTruck(t) {
   const truck = new THREE.Group(), wheels = [];
@@ -1432,9 +1451,12 @@ export function buildTruck(t) {
         const d = mesh(new THREE.CircleGeometry(pr, 24), pupMat, false); g.add(d);
         const hl = new THREE.Mesh(new THREE.CircleGeometry(pr * .28, 12), shine); hl.position.set(-pr * .35, pr * .35, .002); g.add(hl);
         g.position.set(cx, 0, .008); eyes.add(g); return { g, cx }; });
-      if (t.deco === 'wise') {   // round gold glasses
-        const gm = std(t.accent, { metalness: .85, roughness: .2 }); pupils.forEach(p => { const o = mesh(new THREE.TorusGeometry(er * 1.12, .03, 10, 36), gm); o.position.set(p.cx, 0, .06); eyes.add(o); });
-        const br = mesh(new THREE.CylinderGeometry(.022, .022, Math.max(.05, pupils[1].cx - pupils[0].cx - er * 2.2), 8), gm); br.rotation.z = Math.PI / 2; br.position.set(0, er * .15, .06); eyes.add(br);
+      if (t.deco === 'wise') {   // shades: gold rims with dark blue lenses, slipped down a little so his eyes show over the top
+        const gm = std(t.accent, { metalness: .85, roughness: .2 }), lm = new THREE.MeshStandardMaterial({ color: '#0d1a4a', transparent: true, opacity: .84, roughness: .06, metalness: .5 });
+        const rim = [[-1.3, .42], [-1.2, -.5], [-.5, -1.06], [.5, -1.06], [1.2, -.5], [1.3, .42]].map(([x, y]) => new THREE.Vector2(x * er, y * er)), ls = new THREE.Shape(new THREE.SplineCurve(rim).getPoints(24));
+        const top = [new THREE.Vector3(-1.3 * er, .42 * er, 0), new THREE.Vector3(1.3 * er, .42 * er, 0)], edge = new THREE.CurvePath(); edge.add(new THREE.CatmullRomCurve3(rim.map(p => new THREE.Vector3(p.x, p.y, 0)))); edge.add(new THREE.LineCurve3(top[1], top[0]));
+        pupils.forEach(p => { const g = new THREE.Group(); g.position.set(p.cx, -er * .02, .075); g.add(new THREE.Mesh(new THREE.ShapeGeometry(ls), lm), mesh(new THREE.TubeGeometry(edge, 60, .026, 8), gm)); eyes.add(g); });
+        const L0 = pupils[0].cx, L1 = pupils[1].cx, bar = (a, b) => { const m = mesh(new THREE.CylinderGeometry(.024, .024, b - a, 8), gm); m.rotation.z = Math.PI / 2; m.position.set((a + b) / 2, er * .36, .075); eyes.add(m); }; bar(L0 + er * 1.28, L1 - er * 1.28); bar(-pw / 2, L0 - er * 1.28); bar(L1 + er * 1.28, pw / 2);
       }
       // eyelids (his yellow paint) that close from the top for blinks and winks
       const lidMat = std(t.body, { roughness: .5 }), lids = pupils.map(p => { const lg = new THREE.Group(); lg.position.set(p.cx, er, .014); const lm = new THREE.Mesh(new THREE.CircleGeometry(er + .004, 32), lidMat); lm.position.y = -er; lg.add(lm); lg.scale.y = .001; eyes.add(lg); return lg; });
@@ -1533,7 +1555,7 @@ export function buildTruck(t) {
       const k = (i + 1) / 7, puff = mesh(new THREE.SphereGeometry(.24 - k * .07, 18, 12), std(MANE[(i + 8) % 3], { roughness: .7 }));
       puff.position.set(P(119 - k * 12, 0).x, BODY_Y + P(0, -2 + k * 44).y, (i % 2 ? .3 : -.3) * (1 + k * .25)); truck.add(puff);   // just outside the back window
     }
-  } else {
+  } else if (t.deco !== 'wise') {   // (Wise Man wears a hat instead)
     if (t.deco === 'dragon') for (let x = 116; x <= 160; x += 14) {   // spikes down the roof, light bar up front
       const sp = mesh(new THREE.ConeGeometry(.13, .38, 4), accentMat);
       sp.position.set(P(x, 0).x, roofY + .19, 0); truck.add(sp);
@@ -1788,6 +1810,7 @@ export function buildTruck(t) {
       const m = fire.userData.small || 1, sc = on ? (.6 + Math.sin(ph / .45 * Math.PI) * .9) * (.85 + Math.random() * .3) * m : .001; fire.scale.set(on ? (.8 + Math.random() * .3) * m : .001, sc, on ? (.8 + Math.random() * .3) * m : .001); };
   });
   if (t.deco === 'rainbow' || t.deco === 'lavender') truck.userData.sparkle = true;
+  if (t.deco === 'wise') { truck.userData.sparkle = true; truck.userData.sparkColors = Object.assign(['#4aa3ff', '#f2c14e', '#c9b3ff'], { note: true }); }   // music notes instead of smoke
   if (t.deco === 'goldfish') { truck.userData.sparkle = true; truck.userData.sparkColors = Object.assign(['#ffffff', '#d8f3ff', '#b5e6ff'], { bubble: true }); truck.userData.trail = '#4fb8ff'; }   // bubbles instead of smoke, and wet tracks
   if (t.deco === 'lavender') { truck.userData.sparkColors = ['#c9a8f0', '#a66bff', '#ff8fc8', '#e6d6ff', '#ffffff']; truck.userData.trail = '#a66bff'; }   // purple sparkles and a purple trail behind her   // Rainbow's exhaust is rainbow sparkles, not smoke
   return truck;
@@ -2406,7 +2429,7 @@ export class Exhaust {
       p.s.visible = true; p.s.position.copy(pos);
       p.vel.set((Math.random() - .5) * 1.2 - .3, 1 + Math.random() * 1.2, (Math.random() - .5) * 1.2);
       p.age = 0; p.life = .9 + Math.random() * .7; p.size = .22 + Math.random() * .14; p.alpha = 1; p.ph = Math.random() * 6.3;
-      p.s.material.map = cols && cols.bubble ? bubbleTex() : sparkleTex();
+      p.s.material.map = cols && cols.bubble ? bubbleTex() : cols && cols.note ? noteTex() : sparkleTex();
       const pal = cols || SPARK_COLORS; p.s.material.color.set(pal[Math.floor(Math.random() * pal.length)]);
       this.live.push(p);
     }
