@@ -74,6 +74,13 @@ const making = {}; function picture(id, it, big) {
     try { if (!(await fsp.stat(tmp)).size) throw 0; await fsp.rename(tmp, out); return out; } catch (e) { return null; } }).then(r => { delete making[out]; return r; }));
 }
 
+/* ---- songs a phone can't play (WMA, OGG, Opus, odd ones): a copy it can, made the first time somebody taps it. The original stays the same. ---- */
+const songOk = (p, o) => !/^(wma|ogg|opus)$/.test(ext(p)) && (!o.a || /^(mp3|aac|alac|flac|pcm_)/.test(o.a));
+function song(id, it) { const out = path.join(READY, id + ".m4a"); if (fs.existsSync(out)) return Promise.resolve(out);
+  return making[out] || (making[out] = turn(async () => { const tmp = path.join(READY, id + ".part.m4a"); if (await free() < 1e9) return null;
+    const r = await run("ffmpeg", ["-y", "-v", "error", "-i", it.p, "-map", "0:a:0", "-vn", "-ac", "2", "-ar", "44100", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", tmp], 9e5);
+    try { if (r === null || !(await fsp.stat(tmp)).size) throw 0; await fsp.rename(tmp, out); return out; } catch (e) { fs.unlink(tmp, () => {}); return null; } }).then(r => { delete making[out]; return r; }, () => { delete making[out]; return null; })); }
+
 /* ---- long jobs, one at a time: converting videos a browser can't play (the original stays as it is), and finishing videos from the editor ---- */
 const jobs = {}, line = []; let working = false, child = null, now = null;
 const ff = (j, len, args, cwd) => new Promise(r => { child = spawn("nice", ["-n", "15", "ffmpeg", "-y", "-v", "error", "-progress", "pipe:1"].concat(args), { stdio: ["ignore", "pipe", "pipe"], cwd }); let err = ""; child.stderr.on("data", b => { err = (err + b).slice(-3000); });
@@ -196,7 +203,7 @@ const API = {
   async ready(req, res, b, me) { const id = String(b.id), it = items.get(id); if (!it || !can(me, it)) return json(req, res, { error: "It isn't here anymore." }, 404); if (b.stop) stopJob(id); else if (!isReady(id) && !(jobs[id] && /^(on|wait)$/.test(jobs[id].st))) queue(id, { by: me.id, n: title(it.p), go: convert(id) }); json(req, res, { jobs: jobList(me) }); },
   async stop(req, res, b, me) { const j = jobs[String(b.id)]; if (j && j.by === me.id) stopJob(String(b.id)); json(req, res, { jobs: jobList(me) }); },
   async share(req, res, b, me) { let n = 0; for (const [, it] of pick(me, b)) { const o = meta[it.p]; if (!o) continue; if (b.what === "kids") { if (me.role === "kid" || it.k !== "movie") continue; if (b.on) o.kids = 1; else delete o.kids; } else { if (ownerOf(it.p) !== me.id && !(me.role === "owner" && !ownerOf(it.p))) continue; if (b.on) o.pub = 1; else delete o.pub; } n++; } saveMeta(); json(req, res, { n }); },
-  async trash(req, res, b, me) { let n = 0; const T = readJ("trash.json", {}); for (const [id, it] of pick(me, b, true)) { const tid = crypto.randomBytes(8).toString("hex"), o = meta[it.p] || {}; await fsp.rename(it.p, path.join(TRASH, tid)); T[tid] = { p: it.p, at: Date.now(), s: o.s, k: it.k, by: me.id, o }; writeJ("trash.json", T); delete meta[it.p]; items.delete(id); fs.unlink(path.join(READY, id + ".mp4"), () => {}); n++; } saveMeta(); json(req, res, { n }); },
+  async trash(req, res, b, me) { let n = 0; const T = readJ("trash.json", {}); for (const [id, it] of pick(me, b, true)) { const tid = crypto.randomBytes(8).toString("hex"), o = meta[it.p] || {}; await fsp.rename(it.p, path.join(TRASH, tid)); T[tid] = { p: it.p, at: Date.now(), s: o.s, k: it.k, by: me.id, o }; writeJ("trash.json", T); delete meta[it.p]; items.delete(id); fs.unlink(path.join(READY, id + ".mp4"), () => {}); fs.unlink(path.join(READY, id + ".m4a"), () => {}); n++; } saveMeta(); json(req, res, { n }); },
   async trashed(req, res, b, me) { const T = readJ("trash.json", {}); json(req, res, { items: Object.keys(T).filter(id => T[id].by === me.id).map(id => ({ id, n: path.basename(T[id].p), at: T[id].at, s: T[id].s, k: T[id].k })).sort((a, c) => c.at - a.at) }); },
   async restore(req, res, b, me) { const T = readJ("trash.json", {}); let n = 0; for (const id of b.ids || []) { const x = Object.prototype.hasOwnProperty.call(T, id) && T[id]; if (!x || x.by !== me.id || !/^[0-9a-f]{16}$/.test(id)) continue; const p = place(path.dirname(x.p), path.basename(x.p)); await fsp.rename(path.join(TRASH, id), p); meta[p] = x.o || {}; delete T[id]; writeJ("trash.json", T); await add(p); n++; } look(); json(req, res, { n }); },
   async empty(req, res, b, me) { const T = readJ("trash.json", {}); for (const id in T) if (T[id].by === me.id) { if (/^[0-9a-f]{16}$/.test(id)) await fsp.unlink(path.join(TRASH, id)).catch(() => {}); delete T[id]; } writeJ("trash.json", T); json(req, res, { ok: 1 }); },
@@ -245,7 +252,9 @@ const server = http.createServer(async (req, res) => { try {
     if (m[1] === "t" || m[1] === "b") { const f = await picture(m[2], it, m[1] === "b"); return f ? file(req, res, f, "image/jpeg") : send(req, res, 404, "text/plain", "No picture"); }
     if (m[1] === "d") return file(req, res, it.p, "application/octet-stream", path.basename(it.p));
     if (m[1] === "s") { const f = it.p.slice(0, -path.extname(it.p).length); for (const x of [".vtt", ".srt", ".en.srt", ".eng.srt"]) if (fs.existsSync(f + x)) { let t = fs.readFileSync(f + x, "utf8").replace(/^\ufeff/, ""); if (!/^WEBVTT/.test(t)) t = "WEBVTT\n\n" + t.replace(/\r/g, "").replace(/(\d\d:\d\d:\d\d),(\d{3})/g, "$1.$2"); return send(req, res, 200, TYPES.vtt, t); } return send(req, res, 404, "text/plain", "None"); }
-    const r = path.join(READY, m[2] + ".mp4"); if (fs.existsSync(r)) return file(req, res, r, "video/mp4"); const t = TYPES[ext(it.p)] || "application/octet-stream"; return SAFE.test(t) ? file(req, res, it.p, t) : file(req, res, it.p, "application/octet-stream", path.basename(it.p)); }
+    const r = path.join(READY, m[2] + ".mp4"); if (fs.existsSync(r)) return file(req, res, r, "video/mp4");
+    if (it.k === "music") { await learn(it.p); if (q.get("safe") || !songOk(it.p, meta[it.p] || {})) { const c = await song(m[2], it); return c ? file(req, res, c, "audio/mp4") : send(req, res, 415, "text/plain", "This song didn't convert"); } }
+    const t = TYPES[ext(it.p)] || "application/octet-stream"; return SAFE.test(t) ? file(req, res, it.p, t) : file(req, res, it.p, "application/octet-stream", path.basename(it.p)); }
   send(req, res, 404, "text/plain", "Not here");
 } catch (e) { console.error(e); try { if (!res.headersSent) json(req, res, { error: "Something went wrong." }, 500); else res.destroy(); } catch (x) {} } });
 server.requestTimeout = 0; server.timeout = 0;   // a long home video can take a while

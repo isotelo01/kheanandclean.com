@@ -94,7 +94,11 @@ function player(i) {
     const cc = $("[data-cc]", el); $("track", el).onload = () => { cc.hidden = false; }; v.textTracks[0].mode = "hidden"; cc.onclick = () => { const t = v.textTracks[0]; t.mode = t.mode === "showing" ? "hidden" : "showing"; cc.style.color = t.mode === "showing" ? "var(--hi)" : ""; }; v.onerror = () => { if (el.isConnected && v.getAttribute("src")) { shut(); toast("This one didn't play here."); ready(c); } }; v.play().catch(() => {}); wake(); }
   el.addEventListener("pointermove", wake); el.addEventListener("pointerdown", e => { if (e.target !== v) wake(); }); put();
 }
-function tune(i) { let t = $(".tune"); if (!t) { t = document.createElement("div"); t.className = "tune"; $("#over").append(t); } const L = of("music"); t.innerHTML = `<b>${esc(i.n)}</b><audio controls autoplay src="/f/${i.id}"></audio><button class="x" aria-label="Close">${ico("x")}</button>`; $("button", t).onclick = () => t.remove(); $("audio", t).onended = () => { const n = L[L.findIndex(x => x.id === i.id) + 1]; if (n) tune(n); }; }
+/* Songs: one player that stays, started right in the tap. An iPhone won't start a new one by itself, so the next song uses the same one. */
+function tune(i) { let t = $(".tune"); if (!t) { t = document.createElement("div"); t.className = "tune"; t.innerHTML = `<b></b><audio controls preload="auto"></audio><button class="x" aria-label="Close">${ico("x")}</button>`; $("#over").append(t); document.body.classList.add("tuned"); }
+  const a = $("audio", t), L = of("music"); let safe = false, slow; const go = () => { clearTimeout(slow); slow = setTimeout(() => { if (t.isConnected && a.readyState < 2 && !a.error) toast("Getting this song ready."); }, 1200); a.src = "/f/" + i.id + (safe ? "?safe=1" : ""); a.play().catch(() => {}); };
+  $("b", t).textContent = i.n; $("button", t).onclick = () => { clearTimeout(slow); a.onerror = a.onended = null; a.pause(); t.remove(); document.body.classList.remove("tuned"); }; a.onended = () => { const n = L[L.findIndex(x => x.id === i.id) + 1]; if (n) tune(n); };
+  a.onerror = () => { clearTimeout(slow); if (!safe) { safe = true; go(); } else toast("This song didn't play. The file may be damaged or locked."); }; go(); }
 
 /* ---- looking at photos ---- */
 function viewer(i) {

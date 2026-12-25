@@ -460,7 +460,17 @@
       var pr = keepOn.play(); if (pr && pr.catch) pr.catch(function () { keepOn = null; });
     } catch (e) { keepOn = null; }
   }
-  ["touchend", "click"].forEach(function (ev) { document.addEventListener(ev, unmuteIOS, { passive: true }); });
+  // iPhone can also leave the sound system saying it's "running" while it's really frozen (after a call, Siri or switching apps): nothing is
+  // heard and nothing wakes it. On a tap, see if its clock is moving; if not, turn it off and on again.
+  var checking = false;
+  function unfreeze() {
+    var c = ctx; if (!c || checking) return; checking = true; var t = c.currentTime;
+    setTimeout(function () {
+      checking = false; if (document.hidden || c.state !== "running" || c.currentTime !== t) return;
+      try { c.suspend().then(function () { return c.resume(); }).catch(function () {}); } catch (e) {}
+    }, 400);
+  }
+  ["touchend", "click"].forEach(function (ev) { document.addEventListener(ev, function () { unmuteIOS(); unfreeze(); }, { passive: true }); });
   document.addEventListener("visibilitychange", function () { if (!document.hidden && keepOn) { try { keepOn.play(); } catch (e) {} audioCtx(); } });
   function unlockPlayer() {
     if (unlocked || current) return;

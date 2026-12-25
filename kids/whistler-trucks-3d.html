@@ -358,7 +358,7 @@ if (IS_PHONE) document.body.classList.add('phone');</script>
 window.KID_VOICE_CONFIG = { activeKey: 'trucksActive', profilesKey: 'trucksProfiles', share: false, lines: [] };
 try { localStorage.setItem('trucksProfiles', JSON.stringify([{ id: 'whistler', name: 'Whistler' }])); localStorage.setItem('trucksActive', 'whistler'); } catch (e) {}
 </script>
-<script src="voice.js?v=12"></script>
+<script src="voice.js?v=13"></script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","rapier":"https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/rapier.es.js"}}</script>
 <script type="module">
 import * as THREE from "three";
@@ -676,7 +676,9 @@ function buildStuntSet() {
 
 // sound: engine rumble while driving, thud on landing
 let actx = null, engine = null;
-const ENGINE_VOL = .25;   // one knob for every engine sound in the game (1 = the old loudness)
+// a phone's little speaker drops nearly all of the deep engine sound (at .25 the idle was silent there), so phones get more of it and a brighter idle
+const PHONE = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
+const ENGINE_VOL = PHONE ? .55 : .25;   // one knob for every engine sound in the game (1 = the old loudness)
 // one sound system for the whole game: the same one the kid voices use (iPhone only lets a page wake one up on a tap)
 const sharedCtx = () => { try { return window.KidVoice && KidVoice.audioCtx ? KidVoice.audioCtx() : null; } catch (e) { return null; } };
 function startEngine() {
@@ -742,8 +744,8 @@ function engineRev(f) {
   e.lastF = f; e.lastT = now;
   const speed = Math.max(0, Math.min(1, (f - 45) / 55));
   const vol = (e.idle ? .025 : .07) + speed * (e.idle ? .04 : .3) + Math.min(e.idle ? .06 : .2, e.accel * (e.idle ? .004 : .012));   // idle: quiet
-  e.lp.frequency.setTargetAtTime(e.idle ? 600 : 700 + speed * 700, t, .1);   // idle: muffled, no buzz; opens up with the revs
-  e.g.gain.setTargetAtTime(Math.max(.0002, ENGINE_VOL * vol * (e.shiftT && t - e.shiftT < .18 ? .55 : 1)), t, .05);   // (dips for a blink at each shift)
+  e.lp.frequency.setTargetAtTime(e.idle ? (PHONE ? 1100 : 600) : 700 + speed * 700, t, .1);   // idle: muffled, no buzz; opens up with the revs
+  e.g.gain.setTargetAtTime(Math.max(.0002, ENGINE_VOL * vol * (PHONE && e.idle ? 1.6 : 1) * (e.shiftT && t - e.shiftT < .18 ? .55 : 1)), t, .05);   // (dips for a blink at each shift)
 }
 function stopEngine() { if (!engine) return; const t = actx.currentTime; engine.g.gain.setTargetAtTime(.0001, t, .2); engine.oscs.forEach(o => o.stop(t + 1)); engine = null; }
 // iPhone: sound effects need the audio started by a tap, and it goes to sleep after a lock or app switch
