@@ -248,6 +248,11 @@ export function createPhysicsRace(opts) {
     // a bite: knocks another truck sideways, on top of however it's already moving
     bite(r, other, v) { const a = trucks.find(x => x.r === r), t = trucks.find(x => x.r === other); if (!a || !t || t.spawn || t.kin || t.roll) return; const p = a.body.translation(), q = t.body.translation(), l = t.body.linvel(), dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 1;
       t.body.setLinvel({ x: l.x + dx / d * v, y: l.y + 1, z: l.z + dz / d * v }, true); },
+    // a sneeze: hops up and lurches to one side, on top of however it's already moving
+    hop(r, up, side) {
+      const t = trucks.find(x => x.r === r); if (!t || t.spawn || t.kin || t.roll) return;
+      const l = t.body.linvel(), yaw = yawOf(t.body.rotation()); t.body.setLinvel({ x: l.x * .75 + Math.sin(yaw) * side, y: Math.max(l.y, up), z: l.z * .75 + Math.cos(yaw) * side }, true);
+    },
     // knock a truck back (it ran into a character on the sidelines): sends it bouncing off the way it came
     shove(r, dx, dz, v) { const t = trucks.find(x => x.r === r); if (!t || t.spawn || t.kin) return; const lv = t.body.linvel(); t.body.setLinvel({ x: dx * v, y: Math.max(lv.y, 2.2), z: dz * v }, true); },
     // a wheel came off: the truck lurches onto that side (side: +1 / -1, its own left and right)

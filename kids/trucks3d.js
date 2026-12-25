@@ -1306,6 +1306,19 @@ function noteTex() {   // music notes for his exhaust
   [[17, 49], [44, 43]].forEach(([x, y]) => { c.beginPath(); c.ellipse(x, y, 9, 6.5, -.35, 0, 7); c.fill(); }); c.beginPath(); c.moveTo(24, 47); c.lineTo(24, 15); c.moveTo(51, 41); c.lineTo(51, 9); c.stroke();
   c.beginPath(); c.moveTo(22, 12); c.lineTo(53, 5); c.lineTo(53, 16); c.lineTo(22, 23); c.fill(); _noteTex = new THREE.CanvasTexture(cv); _noteTex.colorSpace = THREE.SRGBColorSpace; return _noteTex;
 }
+// a big soft white feather, standing up along y, curling back at the tip
+let _plumeMat = null, _plumeGeo = null;
+export function plume() {
+  if (!_plumeMat) {
+    const cv = document.createElement('canvas'); cv.width = 128; cv.height = 512; const c = cv.getContext('2d'); c.lineCap = 'round';
+    for (let i = 0; i < 150; i++) { const u = i / 149, y = 496 - u * 470, w = 58 * Math.pow(Math.sin(Math.min(1, u * 1.06 + .05) * Math.PI), .55); [1, -1].forEach(sd => { c.strokeStyle = ['#ffffff', '#f3f7ff', '#dfe8f7'][i % 3]; c.lineWidth = 4.6; c.beginPath(); c.moveTo(64, y); c.quadraticCurveTo(64 + sd * w * .6, y - 10, 64 + sd * w * (.88 + .12 * Math.sin(i * 7.3)), y - 34 * (.6 + .4 * u)); c.stroke(); }); }
+    c.strokeStyle = '#c9d3e6'; c.lineWidth = 4; c.beginPath(); c.moveTo(64, 510); c.lineTo(64, 40); c.stroke();
+    const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; _plumeMat = new THREE.MeshStandardMaterial({ map: tx, alphaTest: .35, side: THREE.DoubleSide, roughness: .9, emissive: '#ffffff', emissiveMap: tx, emissiveIntensity: .35 });
+    _plumeGeo = new THREE.PlaneGeometry(1, 1, 6, 16); const p = _plumeGeo.attributes.position, uv = _plumeGeo.attributes.uv;
+    for (let i = 0; i < p.count; i++) { const u = uv.getX(i) - .5, v = uv.getY(i), a = v * v * .95; p.setXYZ(i, -Math.sin(a) * v * .62 + u * .42 * Math.cos(a), v * 1.25 - v * v * .16 + u * .42 * Math.sin(a), Math.abs(u) * .16 + v * v * .05); } _plumeGeo.computeVertexNormals();
+  }
+  const g = new THREE.Group(); g.add(mesh(_plumeGeo, _plumeMat)); return g;
+}
 function wiseManParts(truck, t) {
   const V = (x, y, z) => new THREE.Vector3(x, y, z), blue = std('#2f7dff', { roughness: .5 }), blueHi = std('#5b9dff', { roughness: .5 }), blueLo = std('#1c56c9', { roughness: .55 }), blues = [blue, blueHi, blueLo];
   const gold = std(t.accent, { metalness: .85, roughness: .22 }), black = std('#15131d', { roughness: .75 }), chrome = std('#e6e6e6', { metalness: .95, roughness: .12 }), skin = std('#7a5be0', { roughness: .4, metalness: .2 });
@@ -1334,7 +1347,7 @@ function wiseManParts(truck, t) {
     locks.forEach(o => { const a = o.p.array, b0 = o.base; for (let j = 0; j < a.length; j += 3) { const b = Math.pow(Math.min(1, Math.max(0, -b0[j + 1] / .56)), 1.5); a[j] = b0[j] + b * (H.x + Math.abs(H.y) * .4); a[j + 1] = b0[j + 1] + b * Math.abs(H.y) * .9; a[j + 2] = b0[j + 2] + b * H.z; } o.p.needsUpdate = true; });
     // the groove, 92 beats a minute: kick on every beat with a lighter one tucked in before the third. Speakers pump, the neon glows, his hat nods along
     const bt = (now * 92 / 60) % 4, hit = b => { const d = (bt - b + 4) % 4; return Math.exp(-d * 6); }, k = Math.min(1, hit(0) + hit(1) * .7 + hit(1.75) * .55 + hit(2) + hit(3) * .7);
-    cones.forEach(([c, x0, sd]) => { c.position.z = x0 + sd * k * .055; const g = 1 + k * .07; c.scale.set(g, g, 1); }); neon.emissiveIntensity = .5 + k * 1.9; hat.rotation.z = .1 - k * .035;
+    cones.forEach(([c, x0, sd]) => { c.position.z = x0 + sd * k * .055; const g = 1 + k * .07; c.scale.set(g, g, 1); }); neon.emissiveIntensity = .5 + k * 1.9; hat.rotation.z = .1 - k * .035; feather.rotation.x = -.12 + H.z * .5 + Math.sin(now * 2.3) * .05; feather.rotation.z = .3 + H.x * .5 + Math.abs(H.y) * .5 + Math.sin(now * 1.7) * .04;
   };
   // his fedora: tipped over one eye, pinched at the front, with a blue band
   const hat = new THREE.Group(); hat.position.set(P(154, 0).x, BODY_Y + P(0, 22).y + .07, 0); hat.rotation.set(.13, 0, .1); truck.add(hat);
@@ -1343,7 +1356,8 @@ function wiseManParts(truck, t) {
   const crown = mesh(new THREE.CylinderGeometry(.46, .58, .62, 40, 8), felt), cp = crown.geometry.attributes.position;
   for (let i = 0; i < cp.count; i++) { const x = cp.getX(i), y = cp.getY(i), z = cp.getZ(i), u = (y + .31) / .62, front = Math.max(0, x / .5), pinch = 1 - .32 * u * u * front; let yy = y; if (y > .3) yy -= .15 * Math.max(0, 1 - Math.abs(z) / .2) * Math.max(0, 1 - (x * x) / .22) - .0 + front * .05; cp.setXYZ(i, x * 1.08, yy, z * pinch * .95); } crown.geometry.computeVertexNormals(); crown.position.y = .33; hat.add(crown);
   const band = mesh(new THREE.CylinderGeometry(.578, .592, .13, 40, 1, true), std('#2f7dff', { roughness: .5, side: THREE.DoubleSide })); band.scale.set(1.08, 1, .955); band.position.y = .1; hat.add(band);
-  const fe = mesh(new THREE.SphereGeometry(.12, 14, 10), gold); fe.scale.set(1.7, .55, .2); fe.rotation.z = .9; fe.position.set(-.06, .24, .57); hat.add(fe);
+  const clip = mesh(new THREE.SphereGeometry(.07, 14, 10), gold); clip.scale.set(1, 1, .5); clip.position.set(-.1, .12, .585); hat.add(clip);
+  const feather = plume(); feather.position.set(-.1, .08, .6); feather.rotation.z = .3; hat.add(feather); truck.userData.feather = feather;   // stuck in the band, but it can shake loose in a race (featherKnock in the game)
   // an old-time chrome mic on the hood, tipped back toward him
   const mic = new THREE.Group(); mic.position.set(P(212, 0).x, BODY_Y + P(0, 56).y + .02, .7); mic.scale.setScalar(.85); mic.rotation.z = .16; truck.add(mic);
   const post = mesh(new THREE.CylinderGeometry(.022, .022, .34, 10), chrome); post.position.y = .17; mic.add(post); const foot = mesh(new THREE.CylinderGeometry(.09, .11, .04, 20), chrome); foot.position.y = .02; mic.add(foot);
