@@ -11,7 +11,7 @@ const all = fs.readdirSync(path.join(WEB, "kids")).filter(f => /\.(js|html)$/.te
 npm("three", three, ["build/three.module.js", ...addons, "examples/jsm/utils/BufferGeometryUtils.js"]); if (rap) npm("@dimforge/rapier3d-compat", rap[1], ["rapier.es.js"]);
 const d = new Date(), z = n => String(n).padStart(2, "0"), version = `${d.getUTCFullYear()}.${d.getUTCMonth() + 1}.${d.getUTCDate()}.${z(d.getUTCHours())}${z(d.getUTCMinutes())}`, put = (p, t, x) => { const f = path.join(R, p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); fs.chmodSync(f, x ? 0o755 : 0o644); };
 put("usr/share/applications/sotelo-plus.desktop", "[Desktop Entry]\nType=Application\nName=Sotelo Plus\nComment=Movies, photos, videos, games and files for the family\nExec=xdg-open http://localhost:8090/\nIcon=/opt/sotelo-plus/app/icon.png\nTerminal=false\nCategories=AudioVideo;\n");
-put("DEBIAN/control", `Package: ${ID}\nVersion: ${version}\nArchitecture: all\nMaintainer: Sotelo Plus <none@localhost>\nDepends: nodejs (>= 12), ffmpeg, coreutils\nRecommends: libheif-examples\nSection: video\nPriority: optional\nDescription: Sotelo Plus\n Movies, photos, videos, games and files for the family, on this computer.\n`);
+put("DEBIAN/control", `Package: ${ID}\nVersion: ${version}\nArchitecture: all\nMaintainer: Sotelo Plus <none@localhost>\nDepends: nodejs (>= 12), ffmpeg, coreutils, openssl\nRecommends: libheif-examples\nSection: video\nPriority: optional\nDescription: Sotelo Plus\n Movies, photos, videos, games and files for the family, on this computer.\n`);
 put("DEBIAN/postinst", `#!/bin/sh
 set -e
 [ "$1" = configure ] || exit 0
