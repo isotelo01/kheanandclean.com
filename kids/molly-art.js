@@ -259,9 +259,9 @@
      A picture's x (0-100) runs along that wall from left to right; y 62 is at the wall and y 100 is the middle of the room;
      y under 62 means it hangs on the wall. */
   const ROOMS3D = {
-    foyer: { f: 0, x: [-6, 6], z: [-4, 19] }, living: { f: 0, x: [6, 20], z: [-19, 19] }, kitchen: { f: 0, x: [-20, -6], z: [-19, 0] },
-    dining: { f: 0, x: [-20, -6], z: [0, 19] }, master: { f: 1, x: [6, 20], z: [-19, 6] }, bath: { f: 1, x: [6, 20], z: [6, 19] },
-    kids: { f: 1, x: [-20, -6], z: [0, 19] }, play: { f: 1, x: [-20, -6], z: [-19, 0] }
+    foyer: { f: 0, x: [-10, 10], z: [-4, 25] }, living: { f: 0, x: [10, 24], z: [-19, 19] }, kitchen: { f: 0, x: [-24, -10], z: [-19, 0] },
+    dining: { f: 0, x: [-24, -10], z: [0, 19] }, master: { f: 1, x: [10, 24], z: [-19, 6] }, bath: { f: 1, x: [10, 24], z: [6, 19] },
+    kids: { f: 1, x: [-24, -10], z: [0, 19] }, play: { f: 1, x: [-24, -10], z: [-19, 0] }
   };
   const K2T = { bed: 'bed', kidbed: 'kidbed', sofa: 'sofa', c13: 'sofa', c14: 'dchair', armchair: 'chair', table: 'table', longtable: 'longtable', tv: 'tv',
     fireplace: 'fireplace', bookshelf: 'bookshelf', c19: 'piano', stove: 'stove', fridge: 'fridge', counter: 'counter', island: 'island', tub: 'tub', toilet: 'toilet',
