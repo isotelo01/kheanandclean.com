@@ -555,10 +555,10 @@ function avalancheBody(truck, t) {
 
 /* ---------- Khean & Clean: the work van (1996-2002 Chevy Express / GMC Savana cargo van shape) on monster truck running gear ----------
    Laid out in inches like the Avalanche (same scale, same axle spots): front of the van toward +x. */
-const KC_INK = '#1f2328';
+const KC_INK = '#0b0d10';
 function vanSideSVG(frontRight) {
   // door seams, handles and the lettering from the real van, on the body side (h 16-81)
-  const u = i => frontRight ? 218 - i : i, v = h => 81 - h, x0 = Math.min(u(124), u(212)), cx = u(168);
+  const u = i => frontRight ? 218 - i : i, v = h => 81 - h, x0 = Math.min(u(123), u(213)), cx = u(168);
   const seam = (i, h0, h1) => `<path d="M${u(i)} ${v(h1)} V${v(h0)}" stroke="rgba(0,0,0,.4)" stroke-width=".45"/>`;
   const handle = (i, h) => `<rect x="${u(i) - 3}" y="${v(h)}" width="6" height="1.5" rx=".7" fill="#2a2a2a"/>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 218 65" width="2180" height="650">
@@ -566,12 +566,11 @@ function vanSideSVG(frontRight) {
       + [[76, 95], [99, 118]].map(([a, b]) => `<rect x="${Math.min(u(a), u(b))}" y="${v(76)}" width="${b - a}" height="18" rx="1.6" fill="url(#gl)" stroke="#2a2a2a" stroke-width="1"/>`).join('') : ''}
     ${seam(73, 24, 79)}${seam(97, 22, 79)}${seam(121, 22, 79)}${handle(66, 52)}${handle(93, 52)}${handle(101, 52)}
     <path d="M${u(2)} ${v(30)} H${u(216)}" stroke="rgba(0,0,0,.12)" stroke-width=".5"/>
-    <rect x="${x0}" y="${v(77)}" width="88" height="34" rx="3" fill="#ffffff" stroke="rgba(0,0,0,.18)" stroke-width=".4"/>
-    <text x="${cx - 4}" y="${v(69.2)}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="9.4" fill="${KC_INK}">Khean &amp; Clean</text>
-    <text x="${cx + 30.5}" y="${v(69.2)}" text-anchor="start" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="3.6" fill="${KC_INK}">LLC</text>
-    <text x="${cx}" y="${v(63.2)}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="4.6" letter-spacing=".1" fill="${KC_INK}">PROFESSIONAL STEAM CLEANING</text>
-    <text x="${cx}" y="${v(53.6)}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="9.6" fill="${KC_INK}">916-767-2520</text>
-    <text x="${cx}" y="${v(46.6)}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="4.7" fill="${KC_INK}">CARPET • TILE • PET TREATMENT</text>
+    <rect x="${x0}" y="${v(78.4)}" width="90" height="37" rx="3" fill="#ffffff" stroke="rgba(0,0,0,.3)" stroke-width=".5"/>
+    <text x="${cx}" y="${v(67.6)}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="12.6" textLength="84" lengthAdjust="spacingAndGlyphs" fill="${KC_INK}" stroke="${KC_INK}" stroke-width=".35">Khean &amp; Clean</text>
+    <text x="${cx}" y="${v(61.8)}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="4.6" textLength="82" lengthAdjust="spacingAndGlyphs" fill="${KC_INK}">PROFESSIONAL STEAM CLEANING LLC</text>
+    <text x="${cx}" y="${v(49.8)}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="13.8" textLength="84" lengthAdjust="spacingAndGlyphs" fill="${KC_INK}" stroke="${KC_INK}" stroke-width=".35">916-767-2520</text>
+    <text x="${cx}" y="${v(43.6)}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="4.7" textLength="82" lengthAdjust="spacingAndGlyphs" fill="${KC_INK}">CARPET • TILE • PET TREATMENT</text>
   </svg>`;
 }
 function vanFrontSVG(t) {
@@ -605,10 +604,10 @@ function vanBackSVG(t) {
     <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c9d8de"/><stop offset=".55" stop-color="#8fa4ad"/><stop offset="1" stop-color="#a9bcc4"/></linearGradient></defs>
     <rect x="8" y="8" width="66" height="40" rx="3" fill="url(#bg)" stroke="#2a2a2a" stroke-width="1.4"/><rect x="86" y="8" width="66" height="40" rx="3" fill="url(#bg)" stroke="#2a2a2a" stroke-width="1.4"/>
     <path d="M80 2 V104" stroke="rgba(0,0,0,.45)" stroke-width=".8"/>
-    <rect x="70" y="58" width="6" height="2" rx="1" fill="#2a2a2a"/><rect x="84" y="58" width="6" height="2" rx="1" fill="#2a2a2a"/>
-    <text x="80" y="30" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="14" fill="${KC_INK}">Khean &amp; Clean</text>
-    <text x="80" y="42" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="7" fill="${KC_INK}">PROFESSIONAL STEAM CLEANING</text>
-    <text x="80" y="76" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="14" fill="${KC_INK}">916-767-2520</text>
+    <rect x="70" y="54" width="6" height="2" rx="1" fill="#2a2a2a"/><rect x="84" y="54" width="6" height="2" rx="1" fill="#2a2a2a"/>
+    <text x="80" y="31" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="17.6" textLength="114" lengthAdjust="spacingAndGlyphs" fill="${KC_INK}" stroke="#ffffff" stroke-linejoin="round" paint-order="stroke" stroke-width="5">Khean &amp; Clean</text>
+    <text x="80" y="43.5" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="6.6" textLength="112" lengthAdjust="spacingAndGlyphs" fill="${KC_INK}" stroke="#ffffff" stroke-linejoin="round" paint-order="stroke" stroke-width="3">PROFESSIONAL STEAM CLEANING</text>
+    <text x="80" y="79" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="18.4" textLength="114" lengthAdjust="spacingAndGlyphs" fill="${KC_INK}" stroke="#ffffff" stroke-linejoin="round" paint-order="stroke" stroke-width="3">916-767-2520</text>
     <rect x="62" y="84" width="36" height="18" rx="2" fill="#ffffff" stroke="#888" stroke-width="1"/>
     <text x="80" y="89.5" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="4.2" fill="#c4161c">California</text>
     <text x="80" y="99" text-anchor="middle" font-family="Arial Narrow, Arial, sans-serif" font-weight="900" font-size="9" fill="#1a2a6c">KHEAN</text>
@@ -663,7 +662,7 @@ function vanBody(truck, t) {
   });
   // sides: seams, handles, lettering
   [1, -1].forEach(sd => {
-    const p = new THREE.Mesh(new THREE.PlaneGeometry(L * s, 65 * s), new THREE.MeshStandardMaterial({ map: svgTexture(vanSideSVG(sd > 0), 1090, 325), transparent: true, roughness: .4, depthWrite: false }));
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(L * s, 65 * s), new THREE.MeshStandardMaterial({ map: svgTexture(vanSideSVG(sd > 0), 1744, 520), transparent: true, roughness: .4, depthWrite: false }));
     p.position.set(X(L / 2), Y(48.5), sd * (BW / 2 + .04)); if (sd < 0) p.rotation.y = Math.PI; p.renderOrder = 1; truck.add(p);
     // tall taillights on the back corners
     const red = std('#d0141b', { emissive: '#8a0000', emissiveIntensity: 1.2, roughness: .2 }), amber = std('#f0a020', { emissive: '#7a4a00', roughness: .2 });
@@ -673,7 +672,7 @@ function vanBody(truck, t) {
     const step = mesh(new THREE.BoxGeometry(60 * s, .04, .12), black); step.position.set(X(100), Y(17.5), sd * (BW / 2 + .02)); truck.add(step);
   });
   // back doors
-  const back = new THREE.Mesh(new THREE.PlaneGeometry(BW - .02, 60 * s), new THREE.MeshStandardMaterial({ map: svgTexture(vanBackSVG(t), 480, 360), roughness: .4 }));
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(BW - .02, 60 * s), new THREE.MeshStandardMaterial({ map: svgTexture(vanBackSVG(t), 800, 600), roughness: .4 }));
   back.position.set(X(L) - .04, Y(19 + 60 / 2 - 3), 0); back.rotation.y = -Math.PI / 2; truck.add(back);
   const rb = mesh(new THREE.BoxGeometry(.08, 5 * s, BW + .04), gray); rb.position.set(X(L) - .03, Y(18.5), 0); truck.add(rb);
   // a ladder rack on the roof
