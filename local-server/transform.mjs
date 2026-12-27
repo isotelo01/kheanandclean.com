@@ -35,6 +35,8 @@ export function transform(name, s) {
     .replace(/<a class="back" href="\.\/personal\.html">[^<]*Personal<\/a>/, '<a class="back" href="/">&lsaquo; Casinos</a>')
     .replace(/^.*data-p="game-map\.html".*\n/m, "")   // needs map pictures from the internet
     .replace(/^.*data-p="install\.html".*\n/m, "")   // it's already installed
+    .replace('id="gmLogins"', 'id="gmLogins" hidden style="display:none"')   // the floor managers' own logins need the internet
     .replace('<section class="card"><div class="grp">Sign-in</div>', '<section class="card" hidden><div class="grp">Sign-in</div>');   // the online sign-in isn't here
+  if (name === "dealer-schedule.html") s = s.replace('id="scan"', 'id="scan" hidden style="display:none"');   // reading a photo needs the internet
   return s;
 }
