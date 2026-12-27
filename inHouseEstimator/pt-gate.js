@@ -3,7 +3,7 @@
    signs in (same email and password as the Khean & Clean app login); it stays signed in on that device.
    Switch: playerTracker/ptLogin { on: { edh: true, parkwest: false, ... } }. Not on player pages or inside
    another page (frames). Note: this locks the screens; locking the data itself (Firestore rules) is a later step. */
-import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
+import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { CASINO, casinoDoc, mergeStaff, withCasino, keepLook, keepLogo } from "./pt-people.js";
@@ -45,6 +45,9 @@ if (!inFrame) {
       try { await sendPasswordResetEmail(auth, em); m.style.color = "#4ade80"; m.textContent = "Reset email sent."; } catch (x) { m.textContent = "Couldn't send it."; } };
   };
   onSnapshot(casinoDoc(doc)(getFirestore(app), "playerTracker", "staffAdded"), s => mergeStaff(s.exists() ? s.data() : {}, true), () => {});   // employees added on the Staff page
+  /* The staff list only opens for a staff sign-in, and the sign-in on the page itself (login.html) is a different one than this lock's: ask with that one too. */
+  let tries = 0, asked = false; (function pageStaff() { const a = getApps().find(x => x.name === "[DEFAULT]"); if (!a) { if (tries++ < 20) setTimeout(pageStaff, 500); return; }
+    onAuthStateChanged(getAuth(a), u => { if (!u || asked) return; asked = true; onSnapshot(casinoDoc(doc)(getFirestore(a), "playerTracker", "staffAdded"), s => mergeStaff(s.exists() ? s.data() : {}, true), () => {}); }); })();
   onSnapshot(casinoDoc(doc)(getFirestore(app), "playerTracker", "floorSettings"), s => { const v = s.exists() ? s.data() : {}; keepLook(v.look); keepLogo(v.logo); }, () => {});   // this casino's colors and logo (Settings page)
   onAuthStateChanged(auth, u => { user = u; known = true; draw(); });
   onSnapshot(doc(getFirestore(app), "playerTracker", "ptLogin"), s => { on = !!(s.exists() && (s.data().on || {})[CASINO]); draw(); }, () => {});

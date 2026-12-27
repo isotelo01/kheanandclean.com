@@ -2,7 +2,7 @@
    Rotation (dealer-rotation.html) and the phone version (rotation-demo.html). Same data as the rotation box on Floor Control:
    playerTracker rotation (the order), poc (where each dealer is), dealerSched, log and downs_<day>. */
 import { doc as fsDoc, getDoc, arrayUnion, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { CASINO, DEALERS, casinoDoc, tLbl, setLabels } from "./pt-people.js";
+import { CASINO, DEALERS, casinoDoc, tLbl, setLabels, mergeStaff, staffAdded, FLOOR } from "./pt-people.js";
 import { db, setDoc, onSnapshot } from "./tourney.js";
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";
 import { toast } from "./pt-soon.js";
@@ -16,7 +16,7 @@ export let state = {}, rot = [], up = false, tables = {}, tlist = {}, sched = {}
 const loaded = new Set();
 export const ready = () => ["poc", "rotation", "tables", "tablelist", "dealerSched"].every(k => loaded.has(k));
 export const MIN = 60000, HR = 60 * MIN;
-export const name = d => DEALERS[d] || d, first = d => { const p = name(d).trim().split(/\s+/); return Object.keys(DEALERS).some(x => x !== d && name(x).trim().split(/\s+/)[0] === p[0]) && p[1] ? p[0] + " " + p[1][0] + "." : p[0]; };
+export const name = d => DEALERS[d] || (staffAdded[d] || {}).name || d, first = d => { const p = name(d).trim().split(/\s+/); return Object.keys(DEALERS).some(x => x !== d && name(x).trim().split(/\s+/)[0] === p[0]) && p[1] ? p[0] + " " + p[1][0] + "." : p[0]; };
 export const isoDay = t => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 export const tm = t => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 export const dur = ms => { const m = Math.max(0, Math.floor(ms / MIN)); return m < 60 ? m + "m" : Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
@@ -144,13 +144,20 @@ const done = new Set();
 setInterval(() => { if (!ready()) return; const slot = lastPushAt(ROT_MIN), k = String(Math.round(slot / MIN) * MIN), age = Date.now() - slot; if (age < MIN || age > 30 * MIN || done.has(k)) return;
   const snap = {}; rot.forEach(d => { const t = dT(d); if (t) snap[d] = (tlist[t] || {}).label || "T" + t; else if (onBrk(d) && !red(d)) snap[d] = brush(d) ? "BR" : "B"; }); if (!Object.keys(snap).length) return;
   done.add(k); setDoc(D("downs_" + isoDay(+k)), { [k]: snap }, { merge: true }).catch(() => done.delete(k)); }, 30000);
+/* The floor managers on the schedule: every floor shift that starts on a day. key = that shift, so somebody else can be put on it (rotation doc, fm). */
+export function floorOn(day) { const [y, m, dd] = day.split("-").map(Number), wd = (new Date(y, m - 1, dd).getDay() + 6) % 7, mon = isoDay(new Date(y, m - 1, dd - wd, 12)), out = [], at = (hm, x) => { const [h, mi] = hm.split(":").map(Number); return new Date(y, m - 1, dd + x, h, mi).getTime(); };
+  for (const [id, row] of Object.entries((sched.weeks || {})[mon] || {})) { const s = (sched.shifts || {})[row && row[wd]]; if (!s || s.role !== "floor" || !s.start || !s.end || !(FLOOR[id] || DEALERS[id])) continue; const st = at(s.start, 0); out.push({ id, st, en: at(s.end, s.end <= s.start ? 1 : 0), key: id + "_" + st }); }
+  return out.sort((a, b) => a.st - b.st); }
+export const openTable = (n, on) => { tables[n] = { ...(tables[n] || {}), open: on }; setDoc(D("tables"), { [n]: { open: on } }, { merge: true }).catch(fail); draw(); };
 /* The day's report: { time of a push: { dealer: table label, "B" or "BR" } }, saved at every push. */
 export async function dayDowns(day) { const s = await getDoc(D("downs_" + day)); return s.exists() ? s.data() : {}; }
 
 /* ---- live data ---- (more = extra documents the page wants: [name, fn]) */
 export function start(more = []) {
   const on = (k, set) => onSnapshot(D(k), s => { set(s.exists() ? s.data() : {}); loaded.add(k); draw(true); }, fail);
-  on("poc", v => state = v); on("rotation", v => { rot = Array.isArray(v.order) ? v.order.filter(d => DEALERS[d]) : []; up = v.dir === "up"; }); on("tables", v => tables = v); on("tablelist", v => { tlist = v; setLabels(v); });
+  let order = []; const keep = () => { rot = order.filter(d => DEALERS[d]); };
+  onSnapshot(D("staffAdded"), s => { mergeStaff(s.exists() ? s.data() : {}, true); keep(); draw(true); }, () => {});   // the casino's own people (names), before anybody is left out for not being one of them
+  on("poc", v => state = v); on("rotation", v => { order = Array.isArray(v.order) ? v.order : []; keep(); up = v.dir === "up"; }); on("tables", v => tables = v); on("tablelist", v => { tlist = v; setLabels(v); });
   on("dealerSched", v => { sched = v; ROT_MIN = pushLen(v); }); more.forEach(([k, f]) => on(k, f));
   watchAlerts({ db, doc, onSnapshot, nameOf: name, cb: (l, x) => { cash = dealerCash(x.tx, x.alerts); trayRed = (x.S && x.S.trayRed) || 2000; draw(true); } });
 }
