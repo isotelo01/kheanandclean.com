@@ -151,8 +151,8 @@ body:not(.moving) .ptbl:not(.floorc):not(.chips):not(.svc):hover{filter:drop-sha
 .bub{border:1px solid var(--gold);background:none;color:var(--gold);border-radius:999px;padding:4px 11px;font:700 13px system-ui,sans-serif;cursor:pointer}
 .bub.on{background:var(--ok);border-color:var(--ok);color:#000}
 html.phone #plan,html.phone #plan *,html.phone body{touch-action:auto!important}
-html.phone #plan [data-pc],html.phone #plan [data-pg],html.phone #plan [data-pc] *,html.phone #plan [data-pg] *{touch-action:none!important}   /* a phone still scrolls and pinches the plan, but a finger on somebody drags them */
-#plan [data-pc],#plan [data-pg]{cursor:grab}body.seatDragging,body.seatDragging *{cursor:grabbing!important;-webkit-user-select:none;user-select:none}
+html.phone #plan [data-dl],html.phone #plan [data-dl] *,html.phone #plan [data-pc],html.phone #plan [data-pg],html.phone #plan [data-pc] *,html.phone #plan [data-pg] *{touch-action:none!important}   /* a phone still scrolls and pinches the plan, but a finger on somebody drags them */
+#plan [data-pc],#plan [data-pg],#plan [data-dl]{cursor:grab}body.seatDragging,body.seatDragging *{cursor:grabbing!important;-webkit-user-select:none;user-select:none}
 #plan .dropAt rect{fill:#4ade80!important;stroke:#fff!important;stroke-width:3px}#plan .dropAt{filter:drop-shadow(0 0 6px #4ade80)}
 </style>
 </head>
@@ -214,6 +214,7 @@ import { ROSTER, TEST_ALIAS, DEALERS, CASINO, casinoDoc, tLbl, watchLabels, with
 import { pushLen, nextPushAt } from "./pt-push.js";   // the dealer push clock
 if (CASINO === "parkwest") document.documentElement.classList.add("pw");   // Park West carpet (CSS background inside Floor Control)
 import { startSim } from "./pt-sim.js";
+import * as RT from "./pt-rotation.js";   // the dealer rotation and its moves (dragging a dealer to another table)
 import { pg, setPg, pgName, pgAll, stakesFor, STAKES_NL, mountPgMenu, TABLE_GAMES, tableGames } from "./pg-menu.js";   // the Games menu (poker and table games)   // 200 test players, 10 test dealers
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 /* Inside the Waitlist page (?embed). PLAN_ROT turns the whole plan (0 = as drawn; 90 = a quarter turn clockwise). */
@@ -327,11 +328,11 @@ function planTable(n, tb, open, bySeat, dealer, nSeated, nBreak, pos) {
   const dealerSeat = (x, y, cx, cy) => {
     const f = dealer ? "#e5e7eb" : open ? "#f97316" : "#0b1220";
     const rot = Math.atan2(y - cy, x - cx) * 180 / Math.PI - 90;
-    return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)})">`
+    return `<g data-dt="${n}"${dealer ? ` data-dl="${esc(dealer)}"` : ""}><g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)})">`   // data-dl: the dealer to drag; data-dt: this table's dealer spot
       + `<rect x="-8" y="-6" width="16" height="12" rx="3" fill="${f}" stroke="rgba(255,255,255,.55)" stroke-width="1.2"/>`
       + `<rect x="-9" y="6" width="18" height="4" rx="2" fill="${f}" stroke="rgba(255,255,255,.55)" stroke-width="1"/></g>`
       + `<text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" fill="${dealer || open ? "#000" : "#fff"}" font-size="10" font-weight="800" text-anchor="middle" pointer-events="none">D</text>`
-      + (dealer ? `<text x="${x.toFixed(1)}" y="${(y - 17).toFixed(1)}" fill="#e5e7eb" stroke="#000" stroke-width="3" paint-order="stroke" font-size="14" font-weight="700" text-anchor="middle">${esc(String(nameOf(dealer)).split(/\s+/)[0])}</text>` : "");   // the dealer's name, behind their chair
+      + (dealer ? `<text x="${x.toFixed(1)}" y="${(y - 17).toFixed(1)}" fill="#e5e7eb" stroke="#000" stroke-width="3" paint-order="stroke" font-size="14" font-weight="700" text-anchor="middle">${esc(String(nameOf(dealer)).split(/\s+/)[0])}</text>` : "") + "</g>";   // the dealer's name, behind their chair
   };
   let s = `<rect width="200" height="182" fill="transparent"/>`, label;
   /* Felt texture: fine fuzzy grain + a soft light in the middle, laid over the felt (taps go through to the felt). */
@@ -1072,8 +1073,8 @@ const seatGhost = document.createElement("div"); seatGhost.style.cssText = "posi
 document.body.appendChild(seatGhost);
 /* A phone shows this page zoomed out, so a finger covers more of it: distances and the name bubble grow to match. */
 const fz = () => { let k = 1; try { k = (window.top.visualViewport || {}).scale || 1; } catch (e) {} return Math.min(4, Math.max(1, 1 / k)); };
-const SAT = "[data-pc],[data-pg]", whoOf = el => el.dataset.pc ? { c: el.dataset.pc } : { g: el.dataset.pg };
-const whoNm = w => w.c ? shortNm(w.c) : "Guest", sameWho = (a, b) => !!a && !!b && a.c === b.c && a.g === b.g;
+const SAT = "[data-pc],[data-pg]", GRAB = SAT + ",[data-dl]", whoOf = el => el.dataset.dl ? { d: el.dataset.dl } : el.dataset.pc ? { c: el.dataset.pc } : { g: el.dataset.pg };
+const whoNm = w => w.d ? RT.first(w.d) : w.c ? shortNm(w.c) : "Guest", sameWho = (a, b) => !!a && !!b && a.c === b.c && a.g === b.g;
 /* Where they are right now ("table|seat", "" = not sitting), and who's in a seat right now. */
 const seatOf = w => { if (w.c) { const p = state[w.c]; return p && p.status === "seated" && p.seat ? (p.table || 1) + "|" + p.seat : ""; } const g = guests[w.g]; return g && !g.end ? g.t + "|" + g.s : ""; };
 const inSeat = at => { const c = Object.keys(state).find(k => !DEALERS[k] && seatOf({ c: k }) === at); if (c) return { c }; const g = Object.keys(guests).find(k => seatOf({ g: k }) === at); return g ? { g } : null; };
@@ -1107,12 +1108,27 @@ function dropChair(x, y, who) {
   const tb = el && el.closest && $("plan").contains(el) ? el.closest(".ptbl") : null; if (tb && !(seatOf(who).split("|")[0] === tb.dataset.tbl)) return chairNear(x, y, `[data-st^="${tb.dataset.tbl}|"]:not([data-pc]):not([data-pg])`, 1e5);
   const c = chairNear(x, y, "[data-st]", 30 * fz()); return me(c) ? null : c;
 }
+/* A dealer: let go anywhere on another table. One with a dealer: the two trade tables. An open one with nobody dealing: they go there.
+   The same moves as Dealer Rotation (pt-rotation.js), so the rotation, the log and Undo all follow. */
+RT.ui.fail = () => fail();
+function dropTable(x, y, d) {
+  const el = document.elementFromPoint(x, y), tb = el && el.closest && $("plan").contains(el) ? el.closest(".ptbl") : null, s = tb ? tb.querySelector("[data-dt]") : chairNear(x, y, "[data-dt]", 30 * fz());
+  return s && s.dataset.dl !== d ? s : null;
+}
+function moveDealer(d, n) {
+  if (!RT.ready()) { toast("The rotation is still loading. Try again in a second", { bad: true }); return; }
+  if (!RT.dT(d)) { toast(RT.first(d) + " isn't on a table anymore", { bad: true }); return; }
+  const o = RT.dealerAt(n); if (o === d) return;
+  if (!o) { if (!RT.running(n)) toast(tLbl(n) + " is closed. Open it first", { bad: true }); else RT.toTable(d, n); return; }
+  const off = [d, o].find(x => !RT.rot.includes(x)); if (off) { toast(RT.first(off) + " isn't on the rotation. Add them on Floor Control first", { bad: true }); return; }
+  RT.swap(d, o);
+}
 const dropMark = el => { const d = seatDrag; if (!d || d.over === el) return; if (d.over) d.over.classList.remove("dropAt"); d.over = el; if (el) el.classList.add("dropAt"); };
 function endSeatDrag() { dropMark(null); seatDrag = null; seatGhost.style.display = "none"; document.body.classList.remove("seatDragging"); }
 $("plan").addEventListener("pointerdown", e => {
   if (seatDrag) { if (!seatDrag.moved) endSeatDrag(); else { e.preventDefault(); e.stopImmediatePropagation(); } return; }   // a second finger: a pinch if nothing has moved yet, otherwise it's ignored
   if (e.button) return;
-  const ch = !moveMode && !wallMode && ((e.target.closest && e.target.closest(SAT)) || (e.pointerType !== "mouse" && chairNear(e.clientX, e.clientY, SAT, 13 * fz()))); if (!ch) return;
+  const ch = !moveMode && !wallMode && ((e.target.closest && e.target.closest(GRAB)) || (e.pointerType !== "mouse" && chairNear(e.clientX, e.clientY, GRAB, 13 * fz()))); if (!ch) return;
   e.preventDefault(); e.stopImmediatePropagation(); if (ch.hasPointerCapture && e.target.hasPointerCapture && e.target.hasPointerCapture(e.pointerId)) e.target.releasePointerCapture(e.pointerId);
   seatDrag = { who: whoOf(ch), id: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false, over: null, up: e.pointerType === "mouse" ? 0 : 52 * fz(), slop: 6 * fz() }; seatGhost.style.fontSize = 15 * fz() + "px"; hoverTip.hidden = true;
 }, true);
@@ -1121,11 +1137,15 @@ addEventListener("pointermove", e => { const d = seatDrag; if (!d || e.pointerId
   if (e.pointerType === "mouse" && !(e.buttons & 1)) { endSeatDrag(); draw(); return; }   // the button came up outside the window
   if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < d.slop) return;
   if (!d.moved) { d.moved = true; document.body.classList.add("seatDragging"); seatGhost.style.display = "block"; }
+  if (d.who.d) { const s = dropTable(e.clientX, e.clientY, d.who.d), n = s ? +s.dataset.dt : 0, shut = n && !s.dataset.dl && !(tables[n] || {}).open; dropMark(shut ? null : s);
+    seatGhost.textContent = whoNm(d.who) + (!n ? "" : shut ? ": " + tLbl(n) + " is closed" : s.dataset.dl ? " trades with " + RT.first(s.dataset.dl) : " to " + tLbl(n)); ghostAt(e, d); return; }
   const ch = dropChair(e.clientX, e.clientY, d.who), at = ch ? ch.dataset.st : "", shut = at && !(tables[at.split("|")[0]] || {}).open; dropMark(shut ? null : ch);
-  seatGhost.textContent = whoNm(d.who) + (!at ? "" : shut ? ": " + tLbl(+at.split("|")[0]) + " is closed" : ch.matches(SAT) ? " trades with " + whoNm(whoOf(ch)) : " to " + seatTxt(at));
-  const w = seatGhost.offsetWidth, h = seatGhost.offsetHeight, y = d.up ? e.clientY - d.up - h / 2 : e.clientY + 14;
-  seatGhost.style.transform = `translate(${Math.max(4, Math.min(innerWidth - w - 4, d.up ? e.clientX - w / 2 : e.clientX + 14))}px,${Math.max(4, Math.min(innerHeight - h - 4, y))}px)`; });
-addEventListener("pointerup", e => { const d = seatDrag; if (!d || e.pointerId !== d.id) return; const ch = d.moved ? dropChair(e.clientX, e.clientY, d.who) : null; endSeatDrag();
+  seatGhost.textContent = whoNm(d.who) + (!at ? "" : shut ? ": " + tLbl(+at.split("|")[0]) + " is closed" : ch.matches(SAT) ? " trades with " + whoNm(whoOf(ch)) : " to " + seatTxt(at)); ghostAt(e, d); });
+const ghostAt = (e, d) => { const w = seatGhost.offsetWidth, h = seatGhost.offsetHeight, y = d.up ? e.clientY - d.up - h / 2 : e.clientY + 14;
+  seatGhost.style.transform = `translate(${Math.max(4, Math.min(innerWidth - w - 4, d.up ? e.clientX - w / 2 : e.clientX + 14))}px,${Math.max(4, Math.min(innerHeight - h - 4, y))}px)`; };
+addEventListener("pointerup", e => { const d = seatDrag; if (!d || e.pointerId !== d.id) return;
+  if (d.who.d) { const s = d.moved ? dropTable(e.clientX, e.clientY, d.who.d) : null, n = s ? +s.dataset.dt : 0; endSeatDrag(); if (n) moveDealer(d.who.d, n); else if (!d.moved) { const t = RT.dT(d.who.d); if (t) { selP = ""; selT = selT === t ? 0 : t; } } draw(); return; }   // a tap: the table's menu, as before
+  const ch = d.moved ? dropChair(e.clientX, e.clientY, d.who) : null; endSeatDrag();
   if (!d.moved) return; if (ch) moveSeat(d.who, ch.dataset.st); draw(); });
 const dropSeatDrag = () => { if (seatDrag) { endSeatDrag(); draw(); } };   // called off: a phone call, the page hidden, Escape
 addEventListener("pointercancel", e => { if (seatDrag && e.pointerId === seatDrag.id) dropSeatDrag(); }); addEventListener("blur", dropSeatDrag);
@@ -1210,6 +1230,8 @@ $("plan").addEventListener("mousemove", e => {
   if (pc) { const c = pc.dataset.pc, p = c ? state[c] || {} : null;
     hoverTip.textContent = !c ? "Guest" : shortNm(c) + " · " + (p.breakAt ? "on break " + ago(p.breakAt) : "seated " + ago(p.since || Date.now())) + (p.seat ? " · seat " + p.seat : "");
     hoverTip.hidden = false; hoverTip.style.left = e.clientX + 14 + "px"; hoverTip.style.top = e.clientY + 14 + "px"; return; }
+  const dl = !moveMode && !planDrag && e.target.closest && e.target.closest("[data-dl]");
+  if (dl) { hoverTip.textContent = RT.name(dl.dataset.dl) + " · drag to another table"; hoverTip.hidden = false; hoverTip.style.left = e.clientX + 14 + "px"; hoverTip.style.top = e.clientY + 14 + "px"; return; }
   const g = e.target.closest && e.target.closest(".ptbl");
   if (!g || moveMode || planDrag) { hoverTip.hidden = true; return; }
   const n = +g.dataset.tbl, flash = FLASH.some(k => callsAt(n, k).length), open = !!(tables[n] && tables[n].open);
@@ -1266,6 +1288,7 @@ onAuthStateChanged(getAuth(app), u => {
   on(BLDREF, v => { try { building = v.sketch ? JSON.parse(v.sketch) : null; } catch (e) { building = null; } });
   on(ROOMSREF, v => { rooms = v || {}; drawRooms(); });
   watchLabels(doc(db, "playerTracker", "tablelist"), onSnapshot, drawSoon);   // table labels
+  RT.start([], false);   // the rotation, for dragging dealers (no pushing from here)
   onSnapshot(FSETREF, snap => { fset = snap.exists() ? snap.data() : {}; drawMax(); }, () => {});
   onSnapshot(WALLREF, snap => { walls = ((snap.exists() && snap.data().lines) || []).filter(w => w && isFinite(w.x1)); if (!wallDraw) draw(); }, () => {});
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});

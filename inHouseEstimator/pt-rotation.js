@@ -153,12 +153,13 @@ export function doPush() {
 export function setDir(v) { up = v; setDoc(ROTREF, { dir: up ? "up" : "down" }, { merge: true }).catch(fail); draw(); }
 export function setLen(v) { ROT_MIN = v; sched.rotation = v; setDoc(D("dealerSched"), { rotation: v }, { merge: true }).catch(fail); draw(); }
 export function clearCash(d) { delete cash[name(d)]; setDoc(D(ALERTS_DOC), { ["dclr_" + name(d)]: Date.now() }, { merge: true }).catch(fail); draw(); }
+let pushes = true;   // false: only moves dealers (the Floor Plan), the push is left to the pages that show the rotation
 /* On its own every push. Any open Floor Control or Dealer Rotation page can do it; claimPush makes sure only one does. */
-setInterval(async () => { if (!ready() || ui.dragging) return;
+setInterval(async () => { if (!ready() || ui.dragging || !pushes) return;
   try { if (await claimPush(runTransaction, db, ROTREF, ROT_MIN)) doPush(); } catch (e) {} }, 15000);
 /* The daily downs report (Floor Control's Downs grid): where everybody is right after each push. */
 const done = new Set();
-setInterval(() => { if (!ready()) return; const slot = lastPushAt(ROT_MIN), k = String(Math.round(slot / MIN) * MIN), age = Date.now() - slot; if (age < MIN || age > 30 * MIN || done.has(k)) return;
+setInterval(() => { if (!ready() || !pushes) return; const slot = lastPushAt(ROT_MIN), k = String(Math.round(slot / MIN) * MIN), age = Date.now() - slot; if (age < MIN || age > 30 * MIN || done.has(k)) return;
   const snap = {}; rot.forEach(d => { const t = dT(d); if (t) snap[d] = (tlist[t] || {}).label || "T" + t; else if (host(d)) snap[d] = "HOST"; else if (onBrk(d) && !red(d)) snap[d] = brush(d) ? "BR" : "B"; }); if (!Object.keys(snap).length) return;
   done.add(k); setDoc(D("downs_" + isoDay(+k)), { [k]: snap }, { merge: true }).catch(() => done.delete(k)); }, 30000);
 /* The floor managers on the schedule: every floor shift that starts on a day. key = that shift, so somebody else can be put on it (rotation doc, fm). */
@@ -170,7 +171,8 @@ export const openTable = (n, on) => { tables[n] = { ...(tables[n] || {}), open: 
 export async function dayDowns(day) { const s = await getDoc(D("downs_" + day)); return s.exists() ? s.data() : {}; }
 
 /* ---- live data ---- (more = extra documents the page wants: [name, fn]) */
-export function start(more = []) {
+export function start(more = [], push = true) {
+  pushes = push;
   const on = (k, set) => onSnapshot(D(k), s => { set(s.exists() ? s.data() : {}); loaded.add(k); draw(true); }, fail);
   let order = []; const keep = () => { rot = order.filter(d => DEALERS[d]); };
   onSnapshot(D("staffAdded"), s => { mergeStaff(s.exists() ? s.data() : {}, true); keep(); draw(true); }, () => {});   // the casino's own people (names), before anybody is left out for not being one of them
