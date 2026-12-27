@@ -11,7 +11,11 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z), FLOOR_Y = -1.35;
 const sits = t => t.shape === "oval" || !/black\s*jack/i.test(t.game || "") || /^bj\s*-?4$/i.test(String(t.label || "").trim());
 const hash = s => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; h = Math.imul(h ^ h >>> 15, 0x45d9f3b); h = Math.imul(h ^ h >>> 13, 0x45d9f3b); return (h ^ h >>> 16) >>> 0; };
 const SKIN = ["#f1c9a5", "#d9a066", "#a86b3c", "#7a4a2a", "#e8b48c"], HAIR = ["#1b1512", "#3d2817", "#6b4423", "#b9b4ae", "#c79a4b"],
-  SHIRT = ["#1d4e9e", "#8f1d2c", "#1f6f4a", "#3a3f4b", "#b3541e", "#0f766e", "#6d597a", "#c2a14a"], CHIP = ["#f4f4f4", "#d62828", "#1f9d55", "#1b1b1b", "#7b3fbf"];
+  SHIRT = ["#1d4e9e", "#8f1d2c", "#1f6f4a", "#3a3f4b", "#b3541e", "#0f766e", "#6d597a", "#c2a14a"];
+/* Dollars into chips, the fewest it takes: 35 = one green, two reds. chips = [[dollars, color]] small to big. Gives [[which chip, how many]], big first. */
+export function chipsFor(amt, chips) { let left = Math.round(amt); const out = []; for (let i = chips.length - 1; i >= 0; i--) { const n = Math.floor(left / chips[i][0]); if (n) { out.push([i, n]); left -= n * chips[i][0]; } } return out; }
+/* The same for what's in front of a player: chips they can bet with. Up to about 20 of each before the next color, adding up to the same dollars. */
+export function rackFor(amt, chips) { let left = Math.round(amt); const out = []; for (let i = 0; i < chips.length && left > 0; i++) { const v = chips[i][0], up = (chips[i + 1] || [0])[0]; let n = !up ? Math.floor(left / v) : Math.floor(left % up / v); if (up && i) while ((n + up / v) <= 20 && (n + up / v) * v <= left) n += up / v; if (n) { out.push([i, n]); left -= n * v; } } return out.reverse(); }
 
 /* The room around this table, from the Floor Plan (floor.html): every other table and the walls, moved and turned so this
    table is at the middle with its dealer toward us. The plan has dealers at the top, this picture has them at the bottom,
@@ -38,6 +42,7 @@ export function layRoom({ T, tables, plan, building, walls, open, who, dealer })
 }
 
 export async function start3d(o) {
+  const CHIPS = o.chips, CHIP = CHIPS.map(c => c[1]);
   const el = o.el, img = u => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = u; });
   const cvTex = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
   const canvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return [c, c.getContext("2d")]; };
@@ -103,7 +108,24 @@ export async function start3d(o) {
   let backT = null; const cardBack = () => backT || (backT = (() => { const [c, g] = canvas(100, 140); g.fillStyle = "#fff"; g.fillRect(0, 0, 100, 140); g.fillStyle = "#a01828"; g.fillRect(7, 7, 86, 126); g.strokeStyle = "#f0cf7a"; g.lineWidth = 2; for (let i = -140; i < 140; i += 14) { g.beginPath(); g.moveTo(7, i + 7); g.lineTo(93, i + 93); g.moveTo(93, i + 7); g.lineTo(7, i + 93); g.stroke(); } g.strokeStyle = "#fff"; g.lineWidth = 14; g.strokeRect(0, 0, 100, 140); return cvTex(c); })());
   const cardG = new THREE.BoxGeometry(.17, .006, .24), white = std("#f8f6f0"), chipG = new THREE.CylinderGeometry(.055, .055, .02, 18), chipM = CHIP.map(c => std(c, { roughness: .45 }));
   const card = (x, z, yaw, y = .012) => { const m = std("#fff", { map: cardBack(), roughness: .5 }), q = mesh(cardG, [white, white, m, white, white, white], x, y, z); q.rotation.y = yaw; return q; };
-  const stack = (x, z, n, c) => { for (let i = 0; i < n; i++) mesh(chipG, chipM[(c + (i % 5 === 4 ? 1 : 0)) % 5], x + ((i * 7) % 3 - 1) * .0025, .012 + i * .021, z); };
+  const stack = (x, z, n, c) => { for (let i = 0; i < n; i++) mesh(chipG, chipM[(c + (i % 5 === 4 ? 1 : 0)) % 5], x + ((i * 7) % 3 - 1) * .0025, .012 + i * .021, z); };   // tournament chips
+  /* Real chips. One round shape for each color in a stack (not one for every chip, so a cheap tablet keeps up): the side picture is 20 chips
+     with their edge spots, cut to how many there are; the top shows the dollars. */
+  const CH = .021, chipSet = [], keepM = new Set();
+  const chipOf = i => chipSet[i] || (chipSet[i] = (() => { const [v, col] = CHIPS[i], spot = v === 1 ? "#2b6cb0" : "#fff", [sc, g] = canvas(256, 640); g.fillStyle = col; g.fillRect(0, 0, 256, 640);
+    for (let r = 0; r < 20; r++) { g.fillStyle = spot; for (let q = 0; q < 6; q++) { const x = (q * 42.67 + r * 61) % 256; g.fillRect(x, r * 32, 17, 32); g.fillRect(x - 256, r * 32, 17, 32); } g.fillStyle = "rgba(0,0,0,.6)"; g.fillRect(0, r * 32, 256, 3); g.fillStyle = "rgba(255,255,255,.2)"; g.fillRect(0, r * 32 + 3, 256, 3); }
+    const [fc, f] = canvas(256, 256); f.fillStyle = col; f.fillRect(0, 0, 256, 256); f.translate(128, 128); f.fillStyle = spot; for (let q = 0; q < 6; q++) { f.rotate(Math.PI / 3); f.fillRect(-19, -128, 38, 34); }
+    f.fillStyle = "#fbf7ec"; f.beginPath(); f.arc(0, 0, 82, 0, 7); f.fill(); f.strokeStyle = v === 1 ? spot : col; f.lineWidth = 8; f.beginPath(); f.arc(0, 0, 72, 0, 7); f.stroke(); f.fillStyle = "#111"; f.font = "800 " + (v > 99 ? 62 : 76) + "px system-ui"; f.textAlign = "center"; f.textBaseline = "middle"; f.fillText("$" + v, 0, 5);
+    const S = std("#fff", { map: cvTex(sc), roughness: .45 }), F = std("#fff", { map: cvTex(fc), roughness: .45 }); [S, F, S.map, F.map].forEach(q => keepM.add(q)); return [S, F, F]; })());
+  function pile(x, z, list, yaw = 0, big = 1) {   // list = [[which chip, how many]], bottom first, all in one pile. big = drawn this much bigger
+    let y = .001; for (const [i, n0] of list) { const n = Math.min(n0, 20), h = n * CH * big, G = new THREE.CylinderGeometry(.055 * big, .055 * big, h, 24), uv = G.attributes.uv; for (let q = 0; q < 50; q++) uv.setY(q, uv.getY(q) * n / 20);   // 50 = the side's corners (25 around, top and bottom)
+      const m = mesh(G, chipOf(i), x, y + h / 2, z); m.rotation.y = yaw; y += h; } }
+  /* Real cards, from one shuffled deck a hand: a new hand every minute. */
+  const SUIT = ["\u2660", "\u2665", "\u2663", "\u2666"], RANK = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"], faces = {};
+  const cardFace = n => faces[n] || (faces[n] = (() => { const [c, g] = canvas(125, 175), r = RANK[n % 13], u = SUIT[n / 13 | 0]; g.fillStyle = "#fdfdfb"; g.fillRect(0, 0, 125, 175); g.fillStyle = (n / 13 | 0) % 2 ? "#c81e1e" : "#111"; g.textAlign = "center";
+    for (let q = 0; q < 2; q++) { g.font = "800 44px system-ui"; g.fillText(r, r === "10" ? 28 : 24, 44); g.font = "36px system-ui"; g.fillText(u, 24, 78); g.translate(125, 175); g.rotate(Math.PI); } g.font = "76px system-ui"; g.fillText(u, 66, 116); const m = std("#fff", { map: cvTex(c), roughness: .5 }); keepM.add(m); keepM.add(m.map); return m; })());
+  const upCard = (n, x, z, yaw, y = .012) => { const q = mesh(cardG, [white, white, cardFace(n), white, white, white], x, y, z); q.rotation.y = yaw; return q; };
+  const deckFor = s => { const D = Array.from({ length: 52 }, (_, i) => i); let h = hash(s); for (let i = 51; i > 0; i--) { h = hash(h + "." + i); const j = h % (i + 1); [D[i], D[j]] = [D[j], D[i]]; } return D; };
 
   /* Clear plastic chip racks, the kind players carry: five rows of twenty chips standing on edge. One color to a rack. */
   const rowT = {}, rowM = c => rowT[c] || (rowT[c] = (() => { const [v, g] = canvas(128, 256); g.fillStyle = c; g.fillRect(0, 0, 128, 256); for (let i = 0; i < 20; i++) { const y = i * 12.8; g.fillStyle = "#fff"; for (let k = 0; k < 6; k++) g.fillRect((k * 21.3 + (i * 37) % 17) % 128, y + 1, 7, 10.5); g.fillStyle = "rgba(0,0,0,.55)"; g.fillRect(0, y, 128, 1.6); } return std("#fff", { map: cvTex(v), roughness: .42 }); })());
@@ -172,7 +194,7 @@ export async function start3d(o) {
     g.textAlign = "left"; g.fillStyle = "#fff"; g.font = "700 46px system-ui"; g.fillText(s.name, 124, s.sub ? 68 : 91, 244); if (s.sub) { g.fillStyle = s.st === "break" ? col : "#e8dcc0"; g.font = "600 36px system-ui"; g.fillText(s.sub, 124, 118, 244); }
     const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: cvTex(c), depthTest: false, fog: false, toneMapped: false })); m.scale.set(.66, .258, 1); m.renderOrder = 10; return m;
   }
-  function wipe(g) { g.traverse(x => { if (x.geometry && x.geometry !== cardG && x.geometry !== chipG && !x.isSprite) x.geometry.dispose(); [].concat(x.material || []).forEach(m => { if (m.map && ![backT, beamT, poolT, ...Object.values(rowT).map(q => q.map)].includes(m.map)) m.map.dispose(); if (![leather, goldM, dark, white, ...chipM, ...Object.values(rowT)].includes(m)) m.dispose(); }); }); g.clear(); }
+  function wipe(g) { g.traverse(x => { if (x.geometry && x.geometry !== cardG && x.geometry !== chipG && !x.isSprite) x.geometry.dispose(); [].concat(x.material || []).forEach(m => { if (m.map && !keepM.has(m.map) && ![backT, beamT, poolT, ...Object.values(rowT).map(q => q.map)].includes(m.map)) m.map.dispose(); if (!keepM.has(m) && ![leather, goldM, dark, white, ...chipM, ...Object.values(rowT)].includes(m)) m.dispose(); }); }); g.clear(); }
 
   /* The base. Poker tables stand on two posts; the table games have the horseshoe base, same proportions as Table 4
      (table-underside-11.html): a curved wall under the half-moon, open on the dealer's side, with a foot step. */
@@ -211,7 +233,7 @@ export async function start3d(o) {
         const q = new THREE.Group(), cz = oval ? -.04 : .8, h = hash(w || i); q.position.set(x, -.28, z); q.rotation.y = Math.atan2((oval ? cx : 0) - x, cz - z); g.add(q);
         mesh(new THREE.CylinderGeometry(.24, .22, .09, 14), cush, 0, -.32, 0, q); mesh(new THREE.CylinderGeometry(.035, .035, .7, 8), goldM, 0, -.7, 0, q); mesh(new THREE.CylinderGeometry(.2, .22, .03, 14), dark, 0, FLOOR_Y + .3, 0, q);
         if (w && w.startsWith("tpp")) { person(q, { who: w, st: "tpp" }); const r = new THREE.Group(); r.position.set(cx + (x - cx) * .66, 0, cz + (z - cz) * .66); r.rotation.y = q.rotation.y; g.add(r); [["#1f9d55", .05], ["#d62828", .16]].forEach(([c, y]) => mesh(new THREE.BoxGeometry(.58, .1, .32), std(c), 0, y, 0, r)); }
-        else if (w) { person(q, { who: w, st: "in" }); const n = 2 + h % 6; mesh(new THREE.CylinderGeometry(.06, .06, n * .021, 10), std(CHIP[h % 5]), cx + (x - cx) * .66, n * .0105, cz + (z - cz) * .66, g); } });
+        else if (w) { person(q, { who: w, st: "in" }); let y = 0; const L = (d.bets || {})[w] ? chipsFor(d.bets[w], CHIPS) : oval ? [[1, 3 + h % 8], [2, 1 + h % 4]] : []; for (const [i, n] of L) { mesh(new THREE.CylinderGeometry(.06, .06, n * CH, 10), std(CHIP[i]), cx + (x - cx) * .66, y + n * CH / 2, cz + (z - cz) * .66, g); y += n * CH; } } });   // their average bet, real chips; a poker table just has stacks
       if (t.dealer) { const q = new THREE.Group(); const sit = sits(t); q.position.set(0, sit ? -.28 : 0, oval ? 1.3 : 1.15); q.rotation.y = Math.PI; g.add(q); person(q, { who: t.dealer, st: "in" });
         if (!sit) mesh(new THREE.CylinderGeometry(.17, .15, 1.1, 12), dark, 0, -.8, 0, q); else { mesh(new THREE.CylinderGeometry(.24, .22, .09, 14), cush, 0, -.32, 0, q); mesh(new THREE.CylinderGeometry(.035, .035, .7, 8), dark, 0, -.7, 0, q); mesh(new THREE.CylinderGeometry(.2, .22, .03, 14), dark, 0, FLOOR_Y + .3, 0, q); } }
       const [c, x] = canvas(384, 120); x.fillStyle = "rgba(10,8,12,.8)"; x.beginPath(); x.roundRect ? x.roundRect(2, 2, 380, 116, 26) : x.rect(2, 2, 380, 116); x.fill(); x.textAlign = "center"; x.fillStyle = "#f0d58a"; x.font = "800 50px system-ui"; x.fillText(t.label, 192, 54, 360);
@@ -242,9 +264,13 @@ export async function start3d(o) {
     base3(d.shape, live);
     // the dealer's chip tray
     const tz = d.shape === "oval" ? .66 : .42; mesh(new THREE.BoxGeometry(1.06, .05, .27), dark, 0, .02, tz);
-    ["#f4f4f4", "#f4f4f4", "#d62828", "#d62828", "#1f9d55", "#1f9d55", "#1b1b1b", "#7b3fbf", "#f08c00"].forEach((c, i) => { const [cv, g] = canvas(8, 64); g.fillStyle = c; g.fillRect(0, 0, 8, 64); g.fillStyle = "rgba(0,0,0,.32)"; for (let y = 0; y < 64; y += 4) g.fillRect(0, y, 8, 1);
+    [0, 1, 1, 2, 2, 3, 3, 4, 4].map(i => CHIP[i]).forEach((c, i) => { const [cv, g] = canvas(8, 64); g.fillStyle = c; g.fillRect(0, 0, 8, 64); g.fillStyle = "rgba(0,0,0,.32)"; for (let y = 0; y < 64; y += 4) g.fillRect(0, y, 8, 1);
       const m = mesh(new THREE.CylinderGeometry(.052, .052, .23, 18), std("#fff", { map: cvTex(cv), roughness: .4 }), (i - 4) * .114, .055, tz); m.rotation.x = Math.PI / 2; });
-    if (d.shape === "oval") for (let i = 0; i < 5; i++) card((i - 2) * .2, -.33, 0); else { card(-.72, .42, 0); card(-.65, .43, -.06, .019); }
+    const gm = String(d.game || ""), bj = /black\s*jack/i.test(gm), bac = /baccarat/i.test(gm), tcp = /three card/i.test(gm), deck = deckFor((d.label || "") + d.hand), dealing = d.open && d.dealer && d.seats.some(s => s.st === "in" || s.st === "guest");
+    if (!dealing) card(-.72, .42, 0);   // no hand out: just the deck
+    else if (d.shape === "oval") { const up = [0, 3, 4, 5][d.hand % 4]; for (let i = 0; i < up; i++) upCard(deck.pop(), (i - 2) * .2, -.33, 0); }   // before the flop, flop, turn, river
+    else if (bac) [-.42, -.23, .23, .42].forEach(x => upCard(deck.pop(), x, -.02, 0));   // player and banker hands
+    else { upCard(deck.pop(), -.1, .1, 0); card(.09, .1, 0); if (tcp) card(.28, .1, 0); }   // the dealer's hand
     if (d.open && d.dealer) ghost(d); if (d.open) shine({ x: 0, z: -.1 }, live, true);   // nobody dealing: no dealer; table closed: light out
     d.seats.forEach(s => {
       const out = V(s.rx - s.x, 0, s.rz - s.z).normalize(), side = V(-out.z, 0, out.x), yaw = Math.atan2(-out.x, -out.z), h = hash(s.who || s.n);
@@ -261,8 +287,11 @@ export async function start3d(o) {
         rack(q, 0, "#1f9d55"); rack(q, .118, "#d62828", [20, 20, 20, 13, 0]);   // green on the bottom, red on top with some gone
       }
       const at = (o1, s1) => [s.x + out.x * o1 + side.x * s1, s.z + out.z * o1 + side.z * s1];
-      if (s.st !== "tpp") { const n = 2 + h % 3; for (let i = 0; i < n; i++) stack(...at(.05 + (i % 2) * .03, .19 + i * .125), 3 + (h >>> (i * 3)) % 9, (h >>> i) % 5); }
-      if (s.st !== "break" && s.st !== "tpp") { card(...at(-.23, -.06), yaw + .1); card(...at(-.23, .06), yaw - .08, .019); }
+      if (d.tourney) { const n = 2 + h % 3; for (let i = 0; i < n; i++) stack(...at(.05 + (i % 2) * .03, .19 + i * .125), 3 + (h >>> (i * 3)) % 9, (h >>> i) % 5); }
+      /* Their average bet, on their spot: a little bigger than life, a pile for each color side by side, so it reads at a glance (35 = one green, two reds). */
+      if (s.bet) { const L = chipsFor(s.bet, CHIPS), AT = L.length < 2 ? [[0, 0]] : L.length < 3 ? [[0, .055], [0, -.085]] : [[-.02, .055], [-.02, -.085], [.1, -.015], [.1, -.155], [.1, .125]]; L.forEach((c, i) => pile(...at(...AT[i]), [c], yaw + i, 1.25)); }
+      if (s.bank) { const L = rackFor(s.bank, CHIPS).flatMap(([i, n]) => Array.from({ length: Math.min(4, Math.ceil(n / 20)) }, (_, q) => [i, Math.min(20, n - q * 20)])); L.slice(0, 6).forEach((c, i) => pile(...at(.1 - (i / 3 | 0) * .115, .18 + (i % 3) * .115), [c], yaw + i)); }   // the chips they have, in front of them
+      if (dealing && s.st !== "break" && s.st !== "tpp" && !bac) for (let i = 0, n = tcp ? 3 : 2; i < n; i++) { const p = at(-.24, (i - (n - 1) / 2) * (bj ? .09 : .1)), y = .012 + i * .007; bj ? upCard(deck.pop(), ...p, yaw + .05, y) : card(...p, yaw + (i - .5) * -.15, y); }   // blackjack is dealt face up, the rest face down
       const t = tag(s); const nr = out.z > .5; t.position.set(s.rx + out.x * (nr ? .5 : .4), nr ? .12 : s.st === "break" ? .34 : cast[s.who] && kit ? 1.02 : .68, s.rz + out.z * (nr ? .9 : .4)); t.userData.seat = s.n; live.add(t); tags.push(t); picks.push(t);
     });
     ren.shadowMap.needsUpdate = true;

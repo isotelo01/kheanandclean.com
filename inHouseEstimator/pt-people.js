@@ -13,6 +13,8 @@ const qsCasino = new URLSearchParams(location.search).get("casino");
 let pick = CASINOS[qsCasino] ? qsCasino : null;
 try { if (pick && !new URLSearchParams(location.search).has("bg")) localStorage.setItem("playerTracker.casino", pick); else if (!pick) pick = localStorage.getItem("playerTracker.casino"); } catch (e) {}
 export const CASINO = CASINOS[pick] ? pick : CASINOS.edh ? "edh" : Object.keys(CASINOS)[0] || "edh", CASINO_NAME = CASINOS[CASINO] || "";
+/* The casino's chips: [dollars, color]. White 1, red 5, green 25, black 100. The 500 is pink at Cordova. */
+export const CHIPS = [[1, "#f4f4f4"], [5, "#d62828"], [25, "#1f9d55"], [100, "#1b1b1b"], [500, CASINO === "parkwest" ? "#f472b6" : "#7b3fbf"]];
 /* Off the tables but on the floor helping: Cordova calls it Up, everybody else Brush. Cordova also posts a dealer as the host. */
 export const UP_NAME = CASINO === "parkwest" ? "Up" : "Brush", HOSTS = CASINO === "parkwest";
 /* FRESH: a casino somebody set up themselves on the computer version. Real names only: its own staff, no test players,
