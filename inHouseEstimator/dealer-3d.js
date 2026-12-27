@@ -14,8 +14,6 @@ const SKIN = ["#f1c9a5", "#d9a066", "#a86b3c", "#7a4a2a", "#e8b48c"], HAIR = ["#
   SHIRT = ["#1d4e9e", "#8f1d2c", "#1f6f4a", "#3a3f4b", "#b3541e", "#0f766e", "#6d597a", "#c2a14a"];
 /* Dollars into chips, the fewest it takes: 35 = one green, two reds. chips = [[dollars, color]] small to big. Gives [[which chip, how many]], big first. */
 export function chipsFor(amt, chips) { let left = Math.round(amt); const out = []; for (let i = chips.length - 1; i >= 0; i--) { const n = Math.floor(left / chips[i][0]); if (n) { out.push([i, n]); left -= n * chips[i][0]; } } return out; }
-/* The same for what's in front of a player: chips they can bet with. Up to about 20 of each before the next color, adding up to the same dollars. */
-export function rackFor(amt, chips) { let left = Math.round(amt); const out = []; for (let i = 0; i < chips.length && left > 0; i++) { const v = chips[i][0], up = (chips[i + 1] || [0])[0]; let n = !up ? Math.floor(left / v) : Math.floor(left % up / v); if (up && i) while ((n + up / v) <= 20 && (n + up / v) * v <= left) n += up / v; if (n) { out.push([i, n]); left -= n * v; } } return out.reverse(); }
 
 /* The room around this table, from the Floor Plan (floor.html): every other table and the walls, moved and turned so this
    table is at the middle with its dealer toward us. The plan has dealers at the top, this picture has them at the bottom,
@@ -78,7 +76,7 @@ export async function start3d(o) {
   /* ---- the table and the people (rebuilt only when something changes) ---- */
   let picks = [], tags = [], chars = [], key = "";
   const leatherT = leatherI && (() => { const [c, g] = canvas(512, 128); g.drawImage(leatherI, 0, 0, 512, 128); const t = cvTex(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(10, 2); return t; })();
-  const leather = std("#2b2b2e", { roughness: .38, bumpMap: leatherT || null, bumpScale: 1.2 }), goldM = std("#d4a843", { metalness: .9, roughness: .28 }), dark = std("#0c0a0a", { roughness: .4 });
+  const leather = std("#2b2b2e", { roughness: .38, bumpMap: leatherT || null, bumpScale: 1.2 }), goldM = std("#d4a843", { metalness: .9, roughness: .28 }), steel = std("#8d9096", { metalness: .85, roughness: .35 }), dark = std("#0c0a0a", { roughness: .4 });
 
   function outline(d) {   // { felt: points on the table's edge, rail: points along the padded rail }, in x / z
     const P = [], R = [];
@@ -194,7 +192,7 @@ export async function start3d(o) {
     g.textAlign = "left"; g.fillStyle = "#fff"; g.font = "700 46px system-ui"; g.fillText(s.name, 124, s.sub ? 68 : 91, 244); if (s.sub) { g.fillStyle = s.st === "break" ? col : "#e8dcc0"; g.font = "600 36px system-ui"; g.fillText(s.sub, 124, 118, 244); }
     const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: cvTex(c), depthTest: false, fog: false, toneMapped: false })); m.scale.set(.66, .258, 1); m.renderOrder = 10; return m;
   }
-  function wipe(g) { g.traverse(x => { if (x.geometry && x.geometry !== cardG && x.geometry !== chipG && !x.isSprite) x.geometry.dispose(); [].concat(x.material || []).forEach(m => { if (m.map && !keepM.has(m.map) && ![backT, beamT, poolT, ...Object.values(rowT).map(q => q.map)].includes(m.map)) m.map.dispose(); if (!keepM.has(m) && ![leather, goldM, dark, white, ...chipM, ...Object.values(rowT)].includes(m)) m.dispose(); }); }); g.clear(); }
+  function wipe(g) { g.traverse(x => { if (x.geometry && x.geometry !== cardG && x.geometry !== chipG && !x.isSprite) x.geometry.dispose(); [].concat(x.material || []).forEach(m => { if (m.map && !keepM.has(m.map) && ![backT, beamT, poolT, ...Object.values(rowT).map(q => q.map)].includes(m.map)) m.map.dispose(); if (!keepM.has(m) && ![leather, goldM, steel, dark, white, ...chipM, ...Object.values(rowT)].includes(m)) m.dispose(); }); }); g.clear(); }
 
   /* The base. Poker tables stand on two posts; the table games have the horseshoe base, same proportions as Table 4
      (table-underside-11.html): a curved wall under the half-moon, open on the dealer's side, with a foot step. */
@@ -227,12 +225,12 @@ export async function start3d(o) {
       const { P, R } = outline(t), top = new THREE.Shape(P.map(([a, b]) => new THREE.Vector2(a, -b))), tz = oval ? .66 : .42;
       mesh(new THREE.ShapeGeometry(top, 1), std(t.open ? "#14713f" : "#3a3f4b"), 0, 0, 0, g).rotation.x = -Math.PI / 2; mesh(new THREE.ExtrudeGeometry(top, { depth: .12, bevelEnabled: false }), std("#2a1409"), 0, -.125, 0, g).rotation.x = -Math.PI / 2;
       mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(R.map(([a, b]) => V(a, .03, b))), 60, .1, 8), leather, 0, 0, 0, g); base3(t.shape, g);
-      mesh(new THREE.BoxGeometry(1.06, .06, .27), dark, 0, .02, tz, g); if (t.open) CHIP.forEach((c, i) => mesh(new THREE.BoxGeometry(.16, .05, .2), std(c), (i - 2) * .19, .05, tz, g));
+      mesh(new THREE.BoxGeometry(1.06, .06, .27), dark, 0, -.024, tz, g); if (t.open) CHIP.forEach((c, i) => mesh(new THREE.BoxGeometry(.16, .05, .2), std(c), (i - 2) * .19, -.008, tz, g));
       t.seats.forEach((w, i) => { const f = (i + 1) / (t.seats.length + 1); let x, z, cx = 0;
         if (oval) { const [a, b] = rrPt(evenAng(f, 96, 50, 50), 96, 50, 50); x = -a * .0245; z = -b * .0265 - .04; cx = Math.max(-1.2, Math.min(1.2, x)); } else { x = -Math.cos(Math.PI * f) * 2.12; z = .8 - Math.sin(Math.PI * f) * 2.12; }
         const q = new THREE.Group(), cz = oval ? -.04 : .8, h = hash(w || i); q.position.set(x, -.28, z); q.rotation.y = Math.atan2((oval ? cx : 0) - x, cz - z); g.add(q);
         mesh(new THREE.CylinderGeometry(.24, .22, .09, 14), cush, 0, -.32, 0, q); mesh(new THREE.CylinderGeometry(.035, .035, .7, 8), goldM, 0, -.7, 0, q); mesh(new THREE.CylinderGeometry(.2, .22, .03, 14), dark, 0, FLOOR_Y + .3, 0, q);
-        if (w && w.startsWith("tpp")) { person(q, { who: w, st: "tpp" }); const r = new THREE.Group(); r.position.set(cx + (x - cx) * .66, 0, cz + (z - cz) * .66); r.rotation.y = q.rotation.y; g.add(r); [["#1f9d55", .05], ["#d62828", .16]].forEach(([c, y]) => mesh(new THREE.BoxGeometry(.58, .1, .32), std(c), 0, y, 0, r)); }
+        if (w && w.startsWith("tpp")) { person(q, { who: w, st: "tpp" }); const r = new THREE.Group(); r.position.set(cx + (x - cx) * .66, 0, cz + (z - cz) * .66); r.rotation.y = q.rotation.y; g.add(r); [[CHIP[4], .05], [CHIP[3], .16]].forEach(([c, y]) => mesh(new THREE.BoxGeometry(.58, .1, .32), std(c), 0, y, 0, r)); }
         else if (w) { person(q, { who: w, st: "in" }); let y = 0; const L = (d.bets || {})[w] ? chipsFor(d.bets[w], CHIPS) : oval ? [[1, 3 + h % 8], [2, 1 + h % 4]] : []; for (const [i, n] of L) { mesh(new THREE.CylinderGeometry(.06, .06, n * CH, 10), std(CHIP[i]), cx + (x - cx) * .66, y + n * CH / 2, cz + (z - cz) * .66, g); y += n * CH; } } });   // their average bet, real chips; a poker table just has stacks
       if (t.dealer) { const q = new THREE.Group(); const sit = sits(t); q.position.set(0, sit ? -.28 : 0, oval ? 1.3 : 1.15); q.rotation.y = Math.PI; g.add(q); person(q, { who: t.dealer, st: "in" });
         if (!sit) mesh(new THREE.CylinderGeometry(.17, .15, 1.1, 12), dark, 0, -.8, 0, q); else { mesh(new THREE.CylinderGeometry(.24, .22, .09, 14), cush, 0, -.32, 0, q); mesh(new THREE.CylinderGeometry(.035, .035, .7, 8), dark, 0, -.7, 0, q); mesh(new THREE.CylinderGeometry(.2, .22, .03, 14), dark, 0, FLOOR_Y + .3, 0, q); } }
@@ -254,7 +252,8 @@ export async function start3d(o) {
   function build(d) {
     wipe(live); picks = []; tags = []; chars = [];
     { const L = d.seats.filter(s => s.st === "in" || s.st === "guest").map(s => s.who); cast = castFor(L, Math.max(1, Math.round(L.length * .45))); }
-    const { P, R } = outline(d), sh = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x, -z))), ft = feltTexture(d);
+    const { P, R } = outline(d), sh = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x, -z))), ft = feltTexture(d), tz = d.shape === "oval" ? .66 : .42, TW = .535, TL = .14;
+    { const h = new THREE.Path(); h.moveTo(-TW, -tz - TL); h.lineTo(-TW, -tz + TL); h.lineTo(TW, -tz + TL); h.lineTo(TW, -tz - TL); h.closePath(); sh.holes.push(h); }   // the hole the chip tray sits down in
     const top = new THREE.ShapeGeometry(sh, 1), pos = top.attributes.position, uv = top.attributes.uv; for (let i = 0; i < pos.count; i++) uv.setXY(i, .5 + pos.getX(i) / ft.userData.W, .5 + pos.getY(i) / ft.userData.H);
     mesh(top, std("#ffffff", { map: ft, roughness: .95, envMapIntensity: .25 })).rotation.x = -Math.PI / 2;
     const slab = mesh(new THREE.ExtrudeGeometry(sh, { depth: .12, bevelEnabled: false }), std("#2a1409", { roughness: .45 }), 0, -.125, 0); slab.rotation.x = -Math.PI / 2;
@@ -263,13 +262,16 @@ export async function start3d(o) {
     mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(P.concat([P[0]]).map(([x, z]) => V(x, .006, z))), 200, .011, 6), goldM);
     base3(d.shape, live);
     // the dealer's chip tray
-    const tz = d.shape === "oval" ? .66 : .42; mesh(new THREE.BoxGeometry(1.06, .05, .27), dark, 0, .02, tz);
+    mesh(new THREE.BoxGeometry(TW * 2, .012, TL * 2), dark, 0, -.092, tz);   // sunk into the table: the bottom, the sides, a thin metal lip at the felt, and just the tops of the chips showing
+    [[TW * 2, .014, 0, -TL], [TW * 2, .014, 0, TL], [.014, TL * 2, -TW, 0], [.014, TL * 2, TW, 0]].forEach(([w, l, x, z]) => { mesh(new THREE.BoxGeometry(w, .1, l), dark, x, -.045, tz + z); mesh(new THREE.BoxGeometry(w + .012, .008, l + .012), steel, x, .006, tz + z); });
     [0, 1, 1, 2, 2, 3, 3, 4, 4].map(i => CHIP[i]).forEach((c, i) => { const [cv, g] = canvas(8, 64); g.fillStyle = c; g.fillRect(0, 0, 8, 64); g.fillStyle = "rgba(0,0,0,.32)"; for (let y = 0; y < 64; y += 4) g.fillRect(0, y, 8, 1);
-      const m = mesh(new THREE.CylinderGeometry(.052, .052, .23, 18), std("#fff", { map: cvTex(cv), roughness: .4 }), (i - 4) * .114, .055, tz); m.rotation.x = Math.PI / 2; });
-    const gm = String(d.game || ""), bj = /black\s*jack/i.test(gm), bac = /baccarat/i.test(gm), tcp = /three card/i.test(gm), deck = deckFor((d.label || "") + d.hand), dealing = d.open && d.dealer && d.seats.some(s => s.st === "in" || s.st === "guest");
+      const m = mesh(new THREE.CylinderGeometry(.052, .052, .23, 18), std("#fff", { map: cvTex(cv), roughness: .4 }), (i - 4) * .114, -.034, tz); m.rotation.x = Math.PI / 2; });
+    const gm = String(d.game || ""), bj = /black\s*jack/i.test(gm), bac = /baccarat/i.test(gm), tcp = /three card/i.test(gm), uth = /ultimate/i.test(gm), pg = /pai\s*gow/i.test(gm), deck = deckFor((d.label || "") + d.hand), dealing = d.open && d.dealer && d.seats.some(s => s.st === "in" || s.st === "guest");
     if (!dealing) card(-.72, .42, 0);   // no hand out: just the deck
     else if (d.shape === "oval") { const up = [0, 3, 4, 5][d.hand % 4]; for (let i = 0; i < up; i++) upCard(deck.pop(), (i - 2) * .2, -.33, 0); }   // before the flop, flop, turn, river
     else if (bac) [-.42, -.23, .23, .42].forEach(x => upCard(deck.pop(), x, -.02, 0));   // player and banker hands
+    else if (uth) { const up = [0, 3, 5][d.hand % 3]; for (let i = 0; i < 5; i++) i < up ? upCard(deck.pop(), (i - 2) * .185, -.08, 0) : card((i - 2) * .185, -.08, 0); card(-.1, .163, 0); card(.09, .163, 0); }   // the board in the middle, the dealer's two under it
+    else if (pg) for (let i = 0; i < 7; i++) card(-.2 + i * .06, .1, 0, .012 + i * .002);   // the dealer's seven
     else { upCard(deck.pop(), -.1, .1, 0); card(.09, .1, 0); if (tcp) card(.28, .1, 0); }   // the dealer's hand
     if (d.open && d.dealer) ghost(d); if (d.open) shine({ x: 0, z: -.1 }, live, true);   // nobody dealing: no dealer; table closed: light out
     d.seats.forEach(s => {
@@ -284,14 +286,17 @@ export async function start3d(o) {
       if (s.st !== "break") person(g, s);
       if (s.st === "tpp") {   // the third-party player's racks of chips, stacked on the felt in front of them
         const q = new THREE.Group(); q.position.set(s.x - out.x * .02, 0, s.z - out.z * .02); q.rotation.y = yaw; live.add(q);
-        rack(q, 0, "#1f9d55"); rack(q, .118, "#d62828", [20, 20, 20, 13, 0]);   // green on the bottom, red on top with some gone
+        rack(q, 0, CHIP[4]); rack(q, .118, CHIP[3], [20, 20, 20, 13, 0]);   // the bank plays big: $500s on the bottom, $100s on top with some gone
       }
       const at = (o1, s1) => [s.x + out.x * o1 + side.x * s1, s.z + out.z * o1 + side.z * s1];
       if (d.tourney) { const n = 2 + h % 3; for (let i = 0; i < n; i++) stack(...at(.05 + (i % 2) * .03, .19 + i * .125), 3 + (h >>> (i * 3)) % 9, (h >>> i) % 5); }
-      /* Their average bet, on their spot: a little bigger than life, a pile for each color side by side, so it reads at a glance (35 = one green, two reds). */
-      if (s.bet) { const L = chipsFor(s.bet, CHIPS), AT = L.length < 2 ? [[0, 0]] : L.length < 3 ? [[0, .055], [0, -.085]] : [[-.02, .055], [-.02, -.085], [.1, -.015], [.1, -.155], [.1, .125]]; L.forEach((c, i) => pile(...at(...AT[i]), [c], yaw + i, 1.25)); }
-      if (s.bank) { const L = rackFor(s.bank, CHIPS).flatMap(([i, n]) => Array.from({ length: Math.min(4, Math.ceil(n / 20)) }, (_, q) => [i, Math.min(20, n - q * 20)])); L.slice(0, 6).forEach((c, i) => pile(...at(.1 - (i / 3 | 0) * .115, .18 + (i % 3) * .115), [c], yaw + i)); }   // the chips they have, in front of them
-      if (dealing && s.st !== "break" && s.st !== "tpp" && !bac) for (let i = 0, n = tcp ? 3 : 2; i < n; i++) { const p = at(-.24, (i - (n - 1) / 2) * (bj ? .09 : .1)), y = .012 + i * .007; bj ? upCard(deck.pop(), ...p, yaw + .05, y) : card(...p, yaw + (i - .5) * -.15, y); }   // blackjack is dealt face up, the rest face down
+      /* The fewest chips it takes, the biggest on the bottom. Their average bet is on their spot, a little bigger than life so it reads at a glance;
+         the chips they have are next to it. More than 20 chips: another pile. */
+      const piles = amt => { const out = [[]]; let room = 20; for (let [i, n] of chipsFor(amt, CHIPS)) while (n) { if (!room) { out.push([]); room = 20; } const k = Math.min(n, room); out[out.length - 1].push([i, k]); n -= k; room -= k; } return out; };
+      if (s.bet) pile(...at(-.01, 0), piles(s.bet)[0], yaw, 1.25);
+      if (s.bank) piles(s.bank).slice(0, 6).forEach((L, i) => pile(...at(.08 - (i / 3 | 0) * .115, .2 + (i % 3) * .115), L, yaw + i));
+      if (dealing && s.st !== "break" && s.st !== "tpp" && !bac) for (let i = 0, n = pg ? 7 : tcp ? 3 : 2; i < n; i++) { if (pg) { const lo = i < 2; card(...at(lo ? -.33 : -.2, lo ? (i - .5) * .1 : (i - 4) * .045), yaw, .012 + i * .002); continue; }   // Pai Gow: two in front, five behind
+        const p = at(-.24, (i - (n - 1) / 2) * (bj ? .09 : .1)), y = .012 + i * .007; bj ? upCard(deck.pop(), ...p, yaw + .05, y) : card(...p, yaw + (i - .5) * -.15, y); }   // blackjack is dealt face up, the rest face down
       const t = tag(s); const nr = out.z > .5; t.position.set(s.rx + out.x * (nr ? .5 : .4), nr ? .12 : s.st === "break" ? .34 : cast[s.who] && kit ? 1.02 : .68, s.rz + out.z * (nr ? .9 : .4)); t.userData.seat = s.n; live.add(t); tags.push(t); picks.push(t);
     });
     ren.shadowMap.needsUpdate = true;
