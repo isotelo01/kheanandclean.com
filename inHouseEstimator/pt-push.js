@@ -15,3 +15,22 @@ export async function claimPush(runTransaction, db, rotRef, len) {
   return runTransaction(db, async tx => { const s = await tx.get(rotRef), had = s.exists() ? s.data().pushKey : null; if (had === k) return false;
     tx.set(rotRef, { pushKey: k }, { merge: true }); return !!had && had.split("/")[1] === String(len); });
 }
+
+/* Spots in the rotation: "T5" = dealing table 5, "B" = break, "BR" = brush (off the tables like a break, but the dealer stays on
+   the floor and helps), "" = out of the rotation. Brush is a break record whose brush time is its break time, so an old one
+   left on a dealer never counts. */
+export const isBrush = p => !!(p && p.status === "break" && !p.redBrk && p.brush && p.brush === p.breakAt);
+export const isRest = s => s === "B" || s === "BR";
+/* The floor's rule: no more than 3 tables in a row (a string), then a break or brush. The longest string in a line of spots,
+   going around (the last spot leads back to the first). */
+export const STRING_MAX = 3;
+export function longString(spots) { if (!spots.some(isRest)) return spots.length; let best = 0, run = 0; for (const s of [...spots, ...spots]) { run = isRest(s) ? 0 : run + 1; best = Math.max(best, run); } return best; }
+/* The same line with the breaks spread out: table, table, table, break. list = [[who, spot]]. */
+export function spaceOut(list) { const T = list.filter(x => !isRest(x[1])), R = list.filter(x => isRest(x[1])), out = []; if (!R.length) return list;
+  while (T.length || R.length) { if (T.length) out.push(...T.splice(0, Math.min(STRING_MAX, Math.max(1, Math.ceil(T.length / Math.max(1, R.length)))))); if (R.length) out.push(R.shift()); else if (T.length > 0 && !R.length) { out.push(...T.splice(0)); } }
+  return out; }
+
+/* Did this dealer already leave the shift that started at st? By the time they left (offAt), so somebody who goes home after midnight
+   still comes in for that evening's shift. Older records only have the day (offDay / eoDay). */
+const dayIso = t => { const d = new Date(t); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+export function leftShift(p, st) { if (!p || !(p.offDay || p.eoDay)) return false; if (p.offAt && dayIso(p.offAt) === (p.offDay || p.eoDay)) return p.offAt >= st; const k = dayIso(st); return p.offDay === k || p.eoDay === k; }

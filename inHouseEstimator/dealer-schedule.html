@@ -56,14 +56,14 @@ tr.cnt td.ok b{color:var(--ok)}
       <input id="rot" inputmode="numeric" style="width:90px;height:42px;text-align:center"><span class="hint">minutes per table</span><span class="hint" id="rotMarks"></span></div>
   </div>
   <div class="wk"><button class="btn ghost sm" id="prev">&lsaquo; Week</button><b id="wkLbl"></b><button class="btn ghost sm" id="next">Week &rsaquo;</button>
-    <span style="flex:1"></span><button class="btn ghost sm" id="fillW">Fill empty weeks</button><button class="btn ghost sm" id="copy">Copy last week</button><button class="btn ghost sm" id="clear">Clear week</button></div>
+    <span style="flex:1"></span><button class="btn sm" id="imp" title="A spreadsheet file (.csv): Name, Job, then one column a day">Import schedule</button><input type="file" id="impF" accept=".csv,.txt,text/csv,text/plain" hidden><button class="btn ghost sm" id="fillW">Fill empty weeks</button><button class="btn ghost sm" id="copy">Copy last week</button><button class="btn ghost sm" id="clear">Clear week</button></div>
   <div id="shortMsg" style="margin-bottom:8px"></div>
   <div class="gridwrap"><table id="grid"></table></div>
 </div>
 <script type="module">
 import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
-import { CASINO, DEALERS, RUNNERS, FLOOR, DUAL, SHIFTMGR, SERVERS, TDS, CAGE, casinoDoc, FRESH } from "./pt-people.js";
+import { CASINO, DEALERS, RUNNERS, FLOOR, DUAL, SHIFTMGR, SERVERS, TDS, CAGE, casinoDoc, FRESH, mergeStaff, staffAdded } from "./pt-people.js";
 import { db, setDoc, deleteField, sub, esc, $ } from "./tourney.js";
 document.querySelectorAll("[data-p]").forEach(a => a.href = "./" + a.dataset.p + "?casino=" + CASINO);
 const SREF = casinoDoc(fsDoc)(db, "playerTracker", "dealerSched");
@@ -269,6 +269,11 @@ function seedFloor() {
    chip runners and floor managers (same rules as the test schedule, using the shifts as they're set now). Weeks that
    already have anyone on them are left alone. Runs when the page opens, and from the "Fill empty weeks" button. */
 function fillEmptyWeeks() {
+  if (data.repeat) {   // an imported schedule repeats: an empty week is a copy of the week before it
+    const patch = {}; let src = null, weeks = data.weeks = data.weeks || {};
+    for (let w = -4; w < 4; w++) { const m = new Date(mondayOf(new Date())); m.setDate(m.getDate() + 7 * w); const k = iso(m); if (weeks[k] && Object.keys(weeks[k]).length) src = weeks[k]; else if (src && w >= 0) weeks[k] = patch[k] = JSON.parse(JSON.stringify(src)); }
+    if (Object.keys(patch).length) { save({ weeks: patch }); draw(); } return Object.keys(patch).length;
+  }
   ensureShifts(); const sh = data.shifts, weeks = data.weeks = data.weeks || {}, patch = {};
   for (let w = 0; w < 4; w++) {
     const m = new Date(mondayOf(new Date())); m.setDate(m.getDate() + 7 * w); const k = iso(m);
@@ -301,6 +306,44 @@ function fillEmptyWeeks() {
   if (Object.keys(patch).length) { save({ weeks: patch }); draw(); }
   return Object.keys(patch).length;
 }
+/* Import a schedule: a .csv file with the casino's real people. First row: Name, Job, then the days (Sat, Sun, Mon ...). Job: Dealer, Floor
+   or Dual (deals and runs the floor). A day: a start time (6:45a = an 8-hour shift), a start and end (6a-6p), or OFF / VAC / LOA. "FSR" in
+   front = a floor shift. The dealers and floor managers in the file replace the ones here, and the week repeats until it's changed.
+   The names are only saved with this casino's data, never in the website's files. */
+const dayOf = s => ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].indexOf(String(s).trim().slice(0, 3).toLowerCase());
+const hm = s => { const m = String(s).trim().toLowerCase().match(/^(\d{1,2})(?::(\d\d))?\s*([ap])m?$/); if (!m || +m[1] > 12 || +m[1] < 1 || +(m[2] || 0) > 59) return null; return (+m[1] % 12 + (m[3] === "p" ? 12 : 0)) * 60 + +(m[2] || 0); };
+const hh = m => String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+function readSheet(text) {   // -> { people: [{ name, job, days: { 0..6: shift id } }], shifts, bad: [] }
+  const rows = text.replace(/^\ufeff/, "").split(/\r?\n/).map(l => l.split(/[,\t]/).map(c => c.trim().replace(/^"|"$/g, ""))).filter(r => r.some(Boolean)), hd = rows.shift() || [], cols = hd.map((h, i) => [i, dayOf(h)]).filter(([i, d]) => i > 1 && d >= 0);
+  const COL = { 405: "#facc15", 525: "#fb923c", 645: "#9ca3af", 765: "#d4a017", 885: "#5fa777", 1005: "#4f8ff7", 1125: "#ef6f61", 1245: "#22a05a", 1365: "#d9468f" }, shifts = {}, bad = [], people = [], seen = {};
+  if (cols.length !== 7 || new Set(cols.map(c => c[1])).size !== 7) return { people, shifts, bad: ["The first row needs Name, Job and all seven days."] };
+  for (const r of rows) { const name = r[0], job = { dealer: "dealer", floor: "floor", dual: "dual" }[String(r[1]).toLowerCase()]; if (!name) continue; if (!job) { bad.push(name + ": the job has to be Dealer, Floor or Dual"); continue; }
+    if (seen[name.toLowerCase()]) { bad.push(name + " is in the file twice"); continue; } seen[name.toLowerCase()] = 1; const days = {};
+    for (const [i, d] of cols) { let c = String(r[i] || "").trim(); if (!c || /^(off|vac|loa)$/i.test(c)) continue; const fl = /^fsr/i.test(c) || job === "floor"; c = c.replace(/^fsr\s*/i, ""); const [a, b] = c.split("-"), st = hm(a), en = b === undefined ? (st + 480) % 1440 : hm(b);
+      if (st === null || en === null) { bad.push(name + ", " + hd[i] + ': can\'t read "' + r[i] + '"'); continue; }
+      const id = (fl ? "xf" : "x") + hh(st).replace(":", "") + (b === undefined ? "" : "_" + hh(en).replace(":", "")); shifts[id] = shifts[id] || { ...(fl ? { role: "floor" } : {}), name: (fl ? "Floor " : "") + t12(hh(st)), start: hh(st), end: hh(en), color: COL[st] || (st < 720 ? "#E3B64A" : "#7dd3fc"), at: (fl ? 2000 : 0) + st, needs: [0, 0, 0, 0, 0, 0, 0] };
+      shifts[id].needs[d]++; days[d] = id; }
+    people.push({ name, job, days }); }
+  for (const s of Object.values(shifts)) s.need = Math.max(...s.needs);
+  return { people, shifts, bad };
+}
+$("imp").onclick = () => $("impF").click();
+$("impF").onchange = async () => { const f = $("impF").files[0]; $("impF").value = ""; if (!f) return; const S = readSheet(await f.text());
+  if (S.bad.length || !S.people.length) { alert("Nothing was changed. Fix this in the file first:\n\n" + (S.bad.slice(0, 12).join("\n") || "Nobody is in it.")); return; }
+  const old = { ...FLOOR, ...DEALERS }, nD = S.people.filter(p => p.job !== "floor").length, nF = S.people.length - nD;
+  if (!confirm("Import " + nD + " dealers and " + nF + " floor managers?\n\nThey replace the " + Object.keys(DEALERS).length + " dealers and " + Object.keys(FLOOR).length + " floor managers here now. The schedule starts this week and repeats every week.")) return;
+  ensureShifts(); const now = Date.now(), staff = {}, all = { ...staffAdded }, ids = [], keep = new Set();
+  for (const p of S.people) { const role = p.job, had = Object.keys(old).find(id => !keep.has(id) && old[id].toLowerCase() === p.name.toLowerCase() && (role === "floor") === (id in FLOOR)); let id = had;   // somebody already here keeps their number
+    if (!id) { const pre = role === "floor" ? "F" : ""; let n = role === "floor" ? 201 : 3001; while (all[pre + n] || old[pre + n]) n++; id = pre + n; }
+    all[id] = staff[id] = { name: p.name, role, at: now, gone: null }; keep.add(id); ids.push([id, p]); }
+  const gone = Object.keys(old).filter(id => !keep.has(id)), poc = {}; for (const id of gone) { all[id] = staff[id] = { ...(staffAdded[id] || {}), name: old[id], role: id in FLOOR ? "floor" : DUAL.includes(id) ? "dual" : "dealer", gone: now }; if (!(id in FLOOR)) poc[id] = deleteField(); }
+  const sh = { ...S.shifts }; for (const [id, s] of Object.entries(data.shifts)) if (s && !sh[id] && ["dealer", "floor"].includes(s.role || "dealer")) { sh[id] = deleteField(); delete data.shifts[id]; } Object.assign(data.shifts, S.shifts);
+  const weeks = {}; data.weeks = data.weeks || {}; for (let w = 0; w < 4; w++) { const m = new Date(mondayOf(new Date())); m.setDate(m.getDate() + 7 * w); const k = iso(m), W = data.weeks[k] = data.weeks[k] || {}, P = weeks[k] = {};
+    for (const id of gone) { delete W[id]; P[id] = deleteField(); } for (const [id, p] of ids) { W[id] = { ...p.days }; P[id] = {}; for (let i = 0; i < 7; i++) P[id][i] = p.days[i] || deleteField(); } }
+  data.repeat = true; const at = n => casinoDoc(fsDoc)(db, "playerTracker", n);
+  try { await setDoc(at("staffAdded"), staff, { merge: true }); await setDoc(SREF, { shifts: sh, weeks, repeat: true, seedV: 9, floorV: 1, seeded: true, pwStaff: 1 }, { merge: true }); if (gone.length) { await setDoc(at("poc"), poc, { merge: true }); await setDoc(at("rotation"), { order: [] }, { merge: true }); } }
+  catch (e) { fail(); return; }
+  mergeStaff(all, true); fillEmptyWeeks(); fillShiftMgr(); draw(); alert("Imported " + S.people.length + " people."); };
 /* Rotation length (minutes); start times line up on it. */
 function drawRot() {
   const r = +data.rotation || 40; if (document.activeElement !== $("rot")) $("rot").value = r;
