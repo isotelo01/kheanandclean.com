@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Rotation">
+<title>Floor sign in</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Floor sign in (?casino=parkwest): a casino's own login for the dealer rotation and the dealer schedule, nothing else. One login a casino:
+   username admin, and a password only Israel sets (this page, while he's signed in as staff; the setFloorLogin cloud function saves it).
+   What it can open is decided by the database rules (ptFloor in firestore.rules), not by this page. */
+.in{max-width:360px;margin:8vh auto 0}h1{margin:0 0 2px;font-size:26px}.in p{margin:0 0 18px;color:var(--muted)}
+.in input{margin-bottom:10px}.in .btn{width:100%;height:52px;font-size:17px;margin-bottom:10px;text-decoration:none}
+#msg{min-height:22px;font-weight:600;line-height:1.35}#msg.bad{color:var(--bad)}#msg.ok{color:var(--ok)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="in"><h1 id="nm"></h1>
+  <form id="fIn" hidden><p>Floor sign in</p><input id="u" placeholder="Username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"><input id="p" type="password" placeholder="Password" autocomplete="current-password"><button class="btn">Sign in</button></form>
+  <div id="menu" hidden><p>What do you need?</p><a class="btn" id="aR">Rotation</a><a class="btn ghost" id="aS">Dealer schedule</a><button class="btn ghost" id="out">Sign out</button></div>
+  <form id="fSet" hidden><p>This casino's floor login. Username: <b style="color:#fff">admin</b>. It opens the rotation and the dealer schedule, nothing else. Setting a new password signs everybody else out.</p><input id="np" type="text" placeholder="Password for this login" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"><button class="btn">Save password</button><button type="button" class="btn ghost" id="copy">Copy the link to send</button><button type="button" class="btn ghost" id="off">Turn this login off</button></form>
+  <div id="msg" role="status"></div></div>
+<script type="module">
+import { getApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
+import { CASINO, CASINO_NAME, withCasino } from "./pt-people.js";
+import { $ } from "./tourney.js";
+const auth = getAuth(getApp()), STAFF = ["6lZy8VTy4gTBeLg4HrEGnTNPixg1", "eoYah1xNcaT7R4lAMOVFFMS7ITN2"], KEY = "ptFloorLogin";
+const say = (t, bad) => { $("msg").textContent = t; $("msg").className = bad ? "bad" : "ok"; }, show = id => ["fIn", "menu", "fSet"].forEach(x => { $(x).hidden = x !== id; }), keep = v => { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch (e) {} };
+$("nm").textContent = CASINO_NAME; $("aR").href = withCasino("./rotation-demo.html"); $("aS").href = withCasino("./dealer-schedule.html");
+onAuthStateChanged(auth, async u => { if (!u) { keep(""); show("fIn"); return; } if (STAFF.includes(u.uid)) { keep(""); show("fSet"); return; }
+  const t = await u.getIdTokenResult().catch(() => null); if (t && t.claims.ptFloor === CASINO) { keep(CASINO); show("menu"); } else { keep(""); show("fIn"); } });
+$("fIn").onsubmit = async e => { e.preventDefault(); say(""); const name = $("u").value.trim().toLowerCase();
+  try { await signInWithEmailAndPassword(auth, name.replace(/[^a-z0-9._-]/g, "") + "@" + CASINO + ".kheanandclean.com", $("p").value); keep(CASINO); location.href = $("aR").href; }
+  catch (x) { say(x.code === "auth/too-many-requests" ? "Too many tries. Wait a few minutes." : x.code === "auth/network-request-failed" ? "No connection. Try again." : "Wrong username or password. Capital letters count.", true); } };
+$("out").onclick = () => signOut(auth);
+const call = async d => { const { getFunctions, httpsCallable } = await import("https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js"); return httpsCallable(getFunctions(getApp(), "us-central1"), "setFloorLogin")({ casino: CASINO, ...d }); };
+$("fSet").onsubmit = async e => { e.preventDefault(); const p = $("np").value; if (p.length < 6) { say("At least 6 letters or numbers.", true); return; } say("Saving…"); try { await call({ password: p }); $("np").value = ""; say("Saved. Username admin, with that password."); } catch (x) { say(x.message || "It didn't save. Try again.", true); } };
+$("off").onclick = async () => { if (!confirm("Turn off the " + CASINO_NAME + " floor login? Saving a password turns it back on.")) return; try { await call({ off: true }); say("It's off."); } catch (x) { say(x.message || "It didn't save. Try again.", true); } };
+$("copy").onclick = async () => { const l = location.origin + location.pathname + "?casino=" + CASINO; try { await navigator.clipboard.writeText(l); say("Copied. Paste it in a text."); } catch (e) { say(l); } };
+</script>
+</body>
+</html>

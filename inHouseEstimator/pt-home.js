@@ -8,6 +8,7 @@
     var a = document.createElement('a');
     a.id = 'ptHomeBtn';
     a.href = './player-tracker-hub.html';
+    try { var fl = localStorage.getItem('ptFloorLogin'); if (fl) a.href = './floor-login.html?casino=' + encodeURIComponent(fl); } catch (e) {}   // a casino's floor login goes back to its own page
     a.title = 'Hub';
     a.setAttribute('aria-label', 'Hub');
     a.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Hub</span>';
