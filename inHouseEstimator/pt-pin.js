@@ -33,7 +33,7 @@ export const canManage = (mine, theirs) => mine === "gm" || (RANK[mine] || 0) > 
 /* What each job can open. null = everything. Only pages on the hub are limited, and only while somebody is signed in on the
    screen (nobody signed in = open, for testing). Everybody can always open the hub and Staff. pt-gate.js does the stopping. */
 const NOT_FLOOR = ["gm.html", "last-year.html", "labor.html", "shifts.html", "player-import.html", "player-analytics.html", "casino-sim.html", "player-tracker.html", "test-logins.html", "demo-script.html", "player-tracker-hardware.html", "network.html", "install.html", "pt-settings.html"];
-const HUB_PAGES = [...NOT_FLOOR, "cage.html", "dealer-schedule.html", "dealer-table.html", "dealers.html", "floor-alerts.html", "floor-display.html", "floor.html", "game-map.html", "game-profiles.html", "games.html", "kitchen.html",
+const HUB_PAGES = [...NOT_FLOOR, "cage.html", "dealer-rotation.html", "dealer-schedule.html", "dealer-table.html", "dealers.html", "floor-alerts.html", "floor-display.html", "floor.html", "game-map.html", "game-profiles.html", "games.html", "kitchen.html",
   "lucky-chip.html", "players.html", "promotions.html", "security.html", "servers.html", "tournament-calendar.html", "tournament-hub.html", "waitlist-display.html", "waitlist.html"];
 const FLOOR_PAGES = HUB_PAGES.filter(p => !NOT_FLOOR.includes(p));
 export const CAN_OPEN = { gm: null, shiftmgr: HUB_PAGES.filter(p => p !== "gm.html"), floor: FLOOR_PAGES, dual: FLOOR_PAGES,

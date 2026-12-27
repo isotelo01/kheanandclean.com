@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Dealer Rotation</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Dealer Rotation: the full-screen version of Floor Control's rotation box, tied to the Dealer Schedule.
+   Left: the rotation (where each dealer is, where they go next, when their shift ends). Middle: the floor plan with the
+   dealers on it, the day's schedule on a time line, or the next pushes. Right: who's coming in and who's going home.
+   Moving a dealer: drag them, or tap them and then tap where they go (a dealer = trade spots, a table, Break).
+   Same data as the box on Floor Control (playerTracker rotation, poc, dealerSched), so both always match. */
+body{padding:calc(env(safe-area-inset-top) + 10px) 14px 14px;display:flex;flex-direction:column;height:100vh;height:100dvh}
+.hd{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;margin-bottom:10px}
+.hd h1{margin:0;font-size:24px;line-height:1.1}
+.push{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+.stat{font-size:15px;color:var(--muted);white-space:nowrap}.stat b{color:#fff;font-size:18px}.stat.bad,.stat.bad b{color:var(--bad)}
+.sp{flex:1}
+.btn.sm:disabled{opacity:.45;cursor:default}
+.cols{display:grid;grid-template-columns:minmax(400px,470px) minmax(0,1fr) minmax(260px,310px);gap:12px;flex:1;min-height:0}
+.pane{background:var(--card);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden}
+.ph{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);flex:none;flex-wrap:wrap}
+.pb{overflow:auto;flex:1;min-height:0;padding:6px 8px;-webkit-overflow-scrolling:touch}
+#rotB,#schB{padding-bottom:60px}
+/* one dealer in the rotation */
+.r{display:grid;grid-template-columns:26px minmax(0,1fr) 92px 62px 78px;gap:8px;align-items:center;min-height:48px;padding:4px 6px;border-radius:10px;border:2px solid transparent;cursor:pointer;-webkit-user-select:none;user-select:none}
+.r .nm{min-width:0;font-weight:700;font-size:16px;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r small,.c small{display:block;font-size:12px;font-weight:400;color:var(--muted);line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r small.red,.c small.red,b.red{color:var(--bad)}.r small.yel,b.yel{color:#facc15}
+.r.hd2{min-height:0;cursor:default;font-size:12px;color:var(--gold);font-weight:700;padding-top:0;padding-bottom:6px}
+.grip{color:var(--muted);font-size:20px;text-align:center;touch-action:none;cursor:grab;line-height:40px}
+.spot{display:block;text-align:center;border-radius:8px;padding:4px 4px;font-weight:700;font-size:15px;line-height:1.15;background:#0f6b3a;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spot small{color:rgba(255,255,255,.8)}
+.spot.b{background:#1d4ed8}.spot.x{background:#7f1d1d}.spot.o{background:#374151}
+.nx{text-align:center;font-size:14px;color:rgba(255,255,255,.8)}
+.en{text-align:right;font-size:14px;line-height:1.2}
+.on{border-color:var(--gold)!important;background:rgba(227,182,74,.14)}
+body.pick [data-d]:not(.on),body.pick [data-t],body.pick [data-brk]{cursor:copy}
+/* right side */
+.c{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 8px;border-radius:10px;border:2px solid transparent;-webkit-user-select:none;user-select:none}
+.c[data-d]{cursor:pointer}.c small{white-space:normal}.c .nm{font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.c .w{text-align:right;font-size:14px;font-weight:700;white-space:nowrap}
+.sec{font-size:13px;font-weight:700;color:var(--gold);padding:10px 8px 4px}
+/* middle */
+.tabs{display:flex;gap:6px}
+.tab{height:38px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:none;color:#fff;font:700 14px system-ui,sans-serif;cursor:pointer}
+.tab.sel{background:var(--gold);border-color:var(--gold);color:#000}
+#planB{padding:0;overflow:hidden;display:flex;flex-direction:column}
+#plan{flex:1;min-height:0;width:100%;display:block}
+#plan [data-d]{cursor:grab;touch-action:none}
+#brk{flex:none;border-top:1px solid var(--line);padding:8px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-height:58px;max-height:34%;overflow:auto;background:rgba(29,78,216,.14)}
+.chip{border-radius:9px;background:#1d4ed8;color:#fff;font-weight:700;font-size:14px;padding:6px 10px;min-height:40px;display:inline-flex;align-items:center;gap:6px;border:2px solid transparent;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none}
+.chip span{font-weight:400;font-size:13px;color:rgba(255,255,255,.85)}.chip.x{background:#7f1d1d}
+/* day time line */
+.tl{position:relative;min-width:620px}
+.tr{display:grid;grid-template-columns:150px 1fr;align-items:center;height:30px;border-bottom:1px solid rgba(255,255,255,.06);font-size:14px}
+.tr>b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:8px}
+.bar{position:absolute;top:4px;height:22px;border-radius:6px;color:#000;font-size:12px;font-weight:700;line-height:22px;padding:0 7px;overflow:hidden;white-space:nowrap}
+.bar.dim{opacity:.35}
+.trk{position:relative;height:100%}
+.now{position:absolute;top:0;bottom:0;width:2px;background:#ef4444;pointer-events:none}
+.hr{position:absolute;top:0;bottom:0;border-left:1px solid rgba(255,255,255,.09);font-size:11px;color:var(--muted);padding-left:4px;pointer-events:none;white-space:nowrap}
+#dayV input[type=date]{width:170px;height:38px;color-scheme:dark}
+/* next pushes */
+.ah{border-collapse:separate;border-spacing:3px;width:100%}
+.ah th{font-size:13px;color:var(--gold);padding:4px 6px;text-align:center;white-space:nowrap}
+.ah td{text-align:center;font-weight:700;font-size:14px;padding:7px 4px;border-radius:7px;background:#0f6b3a;white-space:nowrap}
+.ah td.b{background:#1d4ed8}.ah td.h{background:none;color:var(--bad);border:1px dashed rgba(248,113,113,.5)}
+.ah .n{text-align:left;background:none;font-weight:600;color:#fff}
+/* the bar for the dealer you tapped */
+#act{position:fixed;left:14px;right:14px;bottom:14px;z-index:60;background:#0b1220;border:2px solid var(--gold);border-radius:14px;padding:10px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;box-shadow:0 8px 28px rgba(0,0,0,.6)}
+#act .t{flex:1;min-width:200px;font-size:16px}
+#ghost{position:fixed;z-index:90;pointer-events:none;background:var(--gold);color:#000;font-weight:700;border-radius:9px;padding:8px 12px;transform:translate(-50%,-130%);box-shadow:0 6px 18px rgba(0,0,0,.6)}
+.over{outline:3px solid #fff;outline-offset:-1px}
+#addL{position:absolute;right:0;top:44px;z-index:70;background:#0b1220;border:1px solid var(--gold);border-radius:12px;max-height:60vh;overflow:auto;width:270px;padding:6px}
+#addL button{display:block;width:100%;text-align:left;background:none;border:0;color:#fff;font:600 15px system-ui,sans-serif;padding:11px 10px;border-radius:8px;cursor:pointer}
+#addL button:hover{background:rgba(227,182,74,.15)}
+#warn{background:#7f1d1d;border-radius:10px;padding:8px 12px;margin-bottom:8px;font-weight:600}
+@media (min-width:1181px){ #ptToast{bottom:auto!important;top:66px;left:auto!important;right:336px;transform:none!important;padding:5px 10px!important;font-size:15px!important;max-width:440px!important} }   /* what was saved + Undo: beside the tabs, so it never covers Break */
+#ptHomeBtn{display:none!important}   /* the Hub button is in the header here */
+.empty{color:var(--muted);padding:14px 8px}
+@media (max-width:1180px){ .cols{grid-template-columns:minmax(370px,420px) minmax(0,1fr);grid-template-rows:minmax(0,3fr) minmax(0,2fr)} .cols>.pane:nth-child(2){grid-column:2;grid-row:1/3} .hd{gap:8px 10px} .hd h1{font-size:20px} .push{font-size:20px} }   /* tablets: the schedule goes under the rotation, the floor plan gets the full height */
+@media (max-width:860px){ .cols{display:flex;flex-direction:column;height:auto} .pane{max-height:none} .pb{overflow:visible} #planB,#dayV .pb,#aheadV{overflow:auto} #plan{height:70vh;flex:none} .r{grid-template-columns:24px minmax(0,1fr) 84px 50px 68px;gap:6px} body{padding-bottom:110px;height:auto;display:block} .hd h1{width:100%} }
+</style>
+</head>
+<body>
+<div id="warn" hidden>Not syncing with the server.</div>
+<div class="hd">
+  <a class="btn ghost sm" data-p="player-tracker-hub.html" href="./player-tracker-hub.html">Hub</a>
+  <a class="btn ghost sm" data-p="waitlist.html" href="./waitlist.html">Floor Control</a>
+  <div class="top" style="margin:0"><h1>Dealer Rotation</h1></div>
+  <span class="push" id="push" title="Time to the next push"></span>
+  <span id="stats" style="display:flex;gap:14px;flex-wrap:wrap"></span><span class="sp"></span>
+  <button class="btn ghost sm" id="dir" title="Which way the rotation moves. Tap to flip."></button>
+  <button class="btn ghost sm" id="pushNow">Push now</button>
+  <span style="position:relative"><button class="btn sm" id="add">+ Add dealer</button><div id="addL" hidden></div></span>
+</div>
+<div class="cols">
+  <section class="pane"><div class="ph"><span class="lbl">Rotation</span><span class="hint" id="rotN"></span></div><div class="pb" id="rotB"></div></section>
+  <section class="pane">
+    <div class="ph"><div class="tabs"><button class="tab sel" data-v="plan">Floor plan</button><button class="tab" data-v="day">Day schedule</button><button class="tab" data-v="ahead">Next pushes</button></div><span class="sp"></span><select id="room" hidden style="width:auto;height:38px"></select></div>
+    <div id="planB" class="pb"><svg id="plan" preserveAspectRatio="xMidYMid meet"></svg><div id="brk" data-brk="1"></div></div>
+    <div id="dayV" hidden style="display:flex;flex-direction:column;min-height:0;flex:1"><div class="ph"><input type="date" id="day" aria-label="Day"><span class="hint" id="dayS"></span><span class="sp"></span><a class="btn ghost sm" data-p="dealer-schedule.html" href="./dealer-schedule.html">Edit schedule</a></div><div class="pb" id="dayB"></div></div>
+    <div id="aheadV" class="pb" hidden></div>
+  </section>
+  <section class="pane"><div class="ph"><span class="lbl">Schedule</span></div><div class="pb" id="schB"></div></section>
+</div>
+<div id="act" hidden></div>
+<script type="module">
+import { doc as fsDoc, arrayUnion, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { CASINO, DEALERS, casinoDoc, tLbl, setLabels, withCasino } from "./pt-people.js";
+import { db, setDoc, onSnapshot, esc, $ } from "./tourney.js";
+import { tgPath, tgRailPath } from "./pt-tables.js";
+import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";
+import { soon, toast, setH } from "./pt-soon.js";
+const doc = casinoDoc(fsDoc), D = n => doc(db, "playerTracker", n);
+document.querySelectorAll("[data-p]").forEach(a => a.href = withCasino("./" + a.dataset.p));
+const REF = D("poc"), ROTREF = D("rotation"), LOGREF = D("log");
+const fail = () => { $("warn").hidden = false; };
+let state = {}, rot = [], up = false, tables = {}, tlist = {}, plan = {}, walls = [], rooms = {}, sched = {}, cash = {}, trayRed = 2000;
+let loaded = new Set(), sel = "", view = "plan", room = "main", dragging = false;
+const MIN = 60000, HR = 60 * MIN;
+const name = d => DEALERS[d] || d, first = d => { const p = name(d).trim().split(/\s+/); return Object.keys(DEALERS).some(x => x !== d && name(x).trim().split(/\s+/)[0] === p[0]) && p[1] ? p[0] + " " + p[1][0] + "." : p[0]; };
+const isoDay = t => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const tm = t => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const dur = ms => { const m = Math.max(0, Math.floor(ms / MIN)); return m < 60 ? m + "m" : Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
+const log = (c, a) => setDoc(LOGREF, { events: arrayUnion({ c, a, t: Date.now() }) }, { merge: true }).catch(() => {});
+
+/* ---- tables (the same starter tables as the Floor Plan, plus the ones added or changed there) ---- */
+const BASE = CASINO !== "edh" ? {} : { 1: { game: "Blackjack" }, 2: { game: "Baccarat" }, 3: { game: "Poker", shape: "oval" }, 4: { game: "Three Card Poker" }, 5: { game: "Ultimate Texas Hold'em" } };
+const allT = () => { const T = {}; for (const n of new Set([...Object.keys(BASE), ...Object.keys(tlist)])) { const t = { ...BASE[n], ...tlist[n] }; if (!t.deleted && t.game) T[n] = t; } return T; };
+const isOpen = n => !!(tables[n] && tables[n].open);
+const dT = d => { const p = state[d]; return p && p.status === "seated" ? +(p.table || 1) : 0; };
+const dealerAt = n => Object.keys(DEALERS).find(d => dT(d) === +n);
+const running = n => isOpen(n) || !!((tlist[n] || {}).tourney && dealerAt(n));   // a tournament table is running while it has a dealer
+const gameOf = t => t.tourney ? "Tournament" : t.variant ? (t.stakes ? t.stakes + " " : "") + t.variant : t.game;
+const onBrk = d => (state[d] || {}).status === "break", red = d => onBrk(d) && !!state[d].redBrk;
+/* A dealer's spot: "T5" = dealing table 5, "B" = break, "" = out of the rotation (red break: their table closed). */
+const spotNow = d => dT(d) ? (running(dT(d)) ? "T" + dT(d) : "B") : onBrk(d) && !red(d) ? "B" : "";
+
+/* ---- the Dealer Schedule: every dealer shift that starts on a day ---- */
+function shiftsOn(day) {   // day = "YYYY-MM-DD" -> [{ d, st, en, name, color, id }]
+  const [y, m, dd] = day.split("-").map(Number), wd = (new Date(y, m - 1, dd).getDay() + 6) % 7, mon = isoDay(new Date(y, m - 1, dd - wd, 12)), out = [];
+  for (const [d, row] of Object.entries((sched.weeks || {})[mon] || {})) { const id = row && row[wd], s = (sched.shifts || {})[id]; if (!DEALERS[d] || !s || !s.start || !s.end || (s.role || "dealer") !== "dealer") continue;
+    const at = (hm, x) => { const [h, mi] = hm.split(":").map(Number); return new Date(y, m - 1, dd + x, h, mi).getTime(); };
+    out.push({ d, id, st: at(s.start, 0), en: at(s.end, s.end <= s.start ? 1 : 0), name: s.name || "", color: s.color || "#E3B64A" }); }
+  return out.sort((a, b) => a.st - b.st || name(a.d).localeCompare(name(b.d)));
+}
+const yest = () => { const d = new Date(); d.setDate(d.getDate() - 1); return isoDay(d); };
+let SH = {}, near = [];   // SH: the shift each dealer is on (or was last on); near: yesterday's and today's shifts, and tomorrow's early ones
+function readSched() {
+  const now = Date.now(), tom = new Date(); tom.setDate(tom.getDate() + 1); SH = {};
+  near = [...shiftsOn(yest()), ...shiftsOn(isoDay(now)), ...shiftsOn(isoDay(tom))];
+  for (const s of near) if (s.st <= now + 90 * MIN && (now < s.en + 4 * HR) && (!SH[s.d] || SH[s.d].en <= now || s.st <= now)) SH[s.d] = s;   // the current one; one that just ended stays (staying late) until the next begins
+}
+const goneToday = (d, st) => { const p = state[d] || {}, k = isoDay(st); return p.eoDay === k || p.offDay === k || (p.offDay === isoDay(Date.now()) && !rot.includes(d)); };
+
+/* ---- the push clock: every 40 minutes from 1:00 AM, the same clock as Floor Control ---- */
+const ROT_MIN = 40;
+const nextPush = () => { const d = new Date(Date.now() - HR), m = d.getHours() * 60 + d.getMinutes(); return Date.now() + ((ROT_MIN - m % ROT_MIN) * 60 - d.getSeconds()) * 1000; };
+const slotKey = () => { const d = new Date(Date.now() - HR); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + "#" + Math.floor((d.getHours() * 60 + d.getMinutes()) / ROT_MIN); };
+/* Where everybody goes: dealer -> [spot after push 1, after push 2, ...]. Down = to the spot below, up = the spot above. */
+function ahead(k) { const live = rot.filter(spotNow), S = live.map(spotNow), n = live.length, o = {};
+  live.forEach((d, i) => { o[d] = Array.from({ length: k }, (_, j) => S[(((i + (up ? -1 : 1) * (j + 1)) % n) + n) % n]); }); return o; }
+const spotTxt = s => s === "B" ? "Break" : s ? tLbl(+s.slice(1)) : "";
+
+/* ---- saving moves ---- */
+let last = null;   // the last move, for Undo
+/* ids = the rotation's new order, spots = the spot for each dealer in recs. Saves everything at once. */
+function commit(order, recs, msg, notes) {
+  const before = { order: rot.slice(), recs: {} };
+  for (const d of Object.keys(recs)) { before.recs[d] = { ...(state[d] || {}) }; state[d] = recs[d]; }
+  if (order.join() !== rot.join()) { rot = order; setDoc(ROTREF, { order }, { merge: true }).catch(fail); }
+  if (Object.keys(recs).length) setDoc(REF, recs, { merge: true }).catch(fail);
+  (notes || []).forEach(([d, a]) => log(d, a));
+  last = { before, after: { order: rot.slice(), recs } }; sel = ""; draw();
+  toast(msg, { undo });
+}
+function undo() {
+  if (!last) return; const { before, after } = last; last = null;
+  const same = after.order.join() === rot.join() && Object.entries(after.recs).every(([d, r]) => { const p = state[d] || {}; return p.status === r.status && (p.table || 0) === (r.table || 0) && (p.since || 0) === (r.since || 0) && (p.breakAt || 0) === (r.breakAt || 0); });
+  if (!same) { toast("Not undone: the rotation has moved since then"); return; }
+  const back = {}; for (const [d, r] of Object.entries(after.recs)) { back[d] = { ...Object.fromEntries(Object.keys(r).map(k => [k, null])), ...before.recs[d] }; state[d] = back[d]; log(d, "Last move undone by the floor"); }
+  rot = before.order.slice(); setDoc(ROTREF, { order: rot }, { merge: true }).catch(fail); if (Object.keys(back).length) setDoc(REF, back, { merge: true }).catch(fail);
+  draw(); toast("Undone");
+}
+const bank = (p, now) => (p.totalMs || 0) + (p.status === "seated" && p.since ? now - p.since : 0);   // the time dealt so far (their hours)
+const recAt = (d, spot, now) => { const p = state[d] || {}; return spot === "B" ? { ...p, status: "break", seat: null, since: null, breakAt: now, redBrk: null, totalMs: bank(p, now) }
+  : { ...p, status: "seated", seat: 0, table: +spot.slice(1), since: now, breakAt: null, redBrk: null, totalMs: bank(p, now) }; };
+const recOut = (d, now) => ({ ...(state[d] || {}), status: "out", seat: null, since: null, breakAt: null, redBrk: null, totalMs: bank(state[d] || {}, now), offDay: isoDay(now) });
+const recIn = (d, spot, now) => ({ ...recAt(d, spot, now), inAt: now, handAdd: isoDay(now) });
+const hereTxt = d => { const t = (state[d] || {}).inAt; return t && Date.now() - t < 16 * HR ? dur(Date.now() - t) : ""; };
+
+/* Two dealers trade spots: table for table, or table for break. The line of spots stays as it is. */
+function swap(a, b) {
+  const now = Date.now(), sa = spotNow(a) || "B", sb = spotNow(b) || "B", order = rot.map(d => d === a ? b : d === b ? a : d), recs = {}, notes = [];
+  for (const [d, s] of [[a, sb], [b, sa]]) if (s !== spotNow(d)) { recs[d] = recAt(d, s, now); notes.push([d, s === "B" ? "On break (swapped)" : "Dealing table " + s.slice(1) + " (swapped)"]); }
+  commit(order, recs, first(a) + " and " + first(b) + " traded spots", notes);
+}
+function toTable(d, n) { const now = Date.now(); commit(rot.slice(), { [d]: recAt(d, "T" + n, now) }, first(d) + " to " + tLbl(n), [[d, "Dealing table " + n + " (put there by the floor)"]]); }
+function toBreak(d) {
+  if (onBrk(d) && !red(d)) { sel = ""; draw(); return; }
+  const t = dT(d), now = Date.now(); commit(rot.slice(), { [d]: recAt(d, "B", now) }, first(d) + " on break" + (t && running(t) ? ". " + tLbl(t) + " needs a dealer" : ""), [[d, "On break" + (t ? " (off table " + t + ")" : "")]]);
+  setDoc(D(ALERTS_DOC), { ["dclr_" + name(d)]: now }, { merge: true }).catch(fail);   // on break: the tray is dropped, their cash starts over
+}
+function sendHome(d) {
+  const t = dT(d); if (!confirm("Send " + name(d) + " home?" + (hereTxt(d) ? " (here " + hereTxt(d) + ")" : ""))) return;
+  commit(rot.filter(x => x !== d), { [d]: recOut(d, Date.now()) }, first(d) + " sent home" + (t && running(t) ? ". " + tLbl(t) + " needs a dealer" : ""), [[d, "Off (sent home by the floor)" + (hereTxt(d) ? ", here " + hereTxt(d) : "")]]);
+}
+/* Somebody not on the rotation yet: on break at the end of the line, on an empty table, or in place of a dealer who goes home. */
+function checkIn(d, where, old) {
+  const now = Date.now(), recs = {}, notes = [[d, "Arrived (checked in by the floor)"]]; let order = rot.filter(x => x !== d);
+  if (old) {
+    if (!confirm(name(d) + " takes " + name(old) + "'s spot (" + spotTxt(spotNow(old) || "B") + "). Send " + name(old) + " home?" + (hereTxt(old) ? " (here " + hereTxt(old) + ")" : ""))) return;
+    where = spotNow(old) || "B"; recs[old] = recOut(old, now); notes.push([old, "Off (pushed out by " + name(d) + ")" + (hereTxt(old) ? ", here " + hereTxt(old) : "")]);
+    if (order.includes(old)) order = order.map(x => x === old ? d : x); else order.push(d);
+  } else order.push(d);
+  recs[d] = recIn(d, where, now); notes.push([d, where === "B" ? "On break (came on shift)" : "Dealing table " + where.slice(1) + " (came on shift)"]);
+  commit(order, recs, first(d) + (where === "B" ? " checked in, on break" : " checked in on " + tLbl(+where.slice(1))), notes);
+}
+/* Up or down the line without changing tables: changes who they follow, and when their break comes. */
+function shiftLine(d, by) { const i = rot.indexOf(d), j = i + by; if (i < 0 || j < 0 || j >= rot.length) return; const o = rot.slice(); o.splice(i, 1); o.splice(j, 0, d);
+  rot = o; last = null; setDoc(ROTREF, { order: o }, { merge: true }).catch(fail); draw(); }
+
+/* Put dealer d on what was tapped or dropped on. */
+function drop(d, to) {
+  if (!to) return; const inRot = rot.includes(d);
+  if (to.d) { const o = to.d; if (o === d) return;
+    if (!inRot) { if (rot.includes(o) || dT(o)) checkIn(d, "B", o); else { sel = o; draw(); } return; }
+    if (!rot.includes(o)) { checkIn(o, "B", d); return; }   // the other one is coming in: they take this dealer's spot
+    swap(d, o); return; }
+  if (to.t) { const o = dealerAt(to.t); if (o) return o === d ? undefined : rot.includes(o) || !inRot ? drop(d, { d: o }) : toast(first(o) + " is on that table but not on the rotation. Add them first");
+    if (!running(to.t)) { toast(tLbl(to.t) + " is closed"); return; }
+    if (inRot) toTable(d, to.t); else checkIn(d, "T" + to.t); return; }
+  if (to.brk) { if (inRot) toBreak(d); else checkIn(d, "B"); }
+}
+const hit = el => { if (!el || !el.closest) return null; const x = el.closest("[data-d],[data-t],[data-brk]"); return !x ? null : x.dataset.d ? { d: x.dataset.d, el: x } : x.dataset.t ? { t: +x.dataset.t, el: x } : { brk: 1, el: x }; };
+/* Drag: from anywhere on a dealer with a mouse, from the grip / the floor plan / a break bubble with a finger (so lists still scroll). */
+let eat = 0;
+document.addEventListener("pointerdown", e => {
+  const h = hit(e.target); if (!h || !h.d || e.button || e.target.closest("button,a")) return;
+  if (e.pointerType !== "mouse" && !e.target.closest(".grip,#plan,.chip")) return;
+  const d = h.d, x0 = e.clientX, y0 = e.clientY; let g = null, over = null;
+  const mark = el => { if (over === el) return; if (over) over.classList.remove("over"); over = el; if (el) el.classList.add("over"); };
+  const move = ev => {
+    if (!g) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8) return; g = document.createElement("div"); g.id = "ghost"; g.textContent = first(d); document.body.appendChild(g); dragging = true; }
+    ev.preventDefault(); g.style.left = ev.clientX + "px"; g.style.top = ev.clientY + "px"; const o = hit(document.elementFromPoint(ev.clientX, ev.clientY)); mark(o && o.d !== d ? o.el : null);
+  };
+  const end = ev => { removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
+    if (!g) return; g.remove(); mark(null); dragging = false; eat = Date.now();
+    if (ev.type === "pointerup") { const o = hit(document.elementFromPoint(ev.clientX, ev.clientY)); if (o && o.d !== d) drop(d, o); } draw(); };
+  addEventListener("pointermove", move, { passive: false }); addEventListener("pointerup", end); addEventListener("pointercancel", end);
+});
+document.addEventListener("click", e => {
+  if (!e.target.closest("#add,#addL")) $("addL").hidden = true;
+  if (Date.now() - eat < 80) return;   // the end of a drag isn't a tap
+  const a = e.target.closest("[data-act]");
+  if (a) { const d = sel, k = a.dataset.act; if (!d) return; if (k === "x") { sel = ""; draw(); } else if (k === "brk") drop(d, { brk: 1 }); else if (k === "home") sendHome(d); else if (k === "up") shiftLine(d, -1); else if (k === "dn") shiftLine(d, 1);
+    else if (k === "cash") { delete cash[name(d)]; setDoc(D(ALERTS_DOC), { ["dclr_" + name(d)]: Date.now() }, { merge: true }).catch(fail); draw(); } return; }
+  if (e.target.closest("a,button,input,select")) return;
+  const h = hit(e.target); if (!h) return;
+  if (!sel) { if (h.d) { sel = h.d; draw(); } else if (h.t && running(h.t)) toast("Tap a dealer first, then " + tLbl(h.t)); return; }
+  if (h.d === sel) { sel = ""; draw(); return; }
+  drop(sel, h);
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && sel) { sel = ""; draw(); } });
+
+/* ---- the push: everybody moves one spot (the same move Floor Control makes) ---- */
+function doPush() {
+  const spot = d => dT(d) ? (isOpen(dT(d)) ? "T" + dT(d) : "B") : onBrk(d) && !red(d) ? "B" : "";
+  const idx = rot.map((d, i) => spot(d) ? i : -1).filter(i => i >= 0); if (idx.length < 2) return false;
+  const spots = idx.map(i => spot(rot[i])), ds = idx.map(i => rot[i]), now = Date.now(), upd = {}, clr = {}, order = rot.slice(); if (up) ds.push(ds.shift()); else ds.unshift(ds.pop());
+  idx.forEach((i, k) => { const d = ds[k], s = spots[k]; order[i] = d; if (s === spot(d)) return; upd[d] = recAt(d, s, now); log(d, s === "B" ? "On break (rotation)" : "Dealing table " + s.slice(1) + " (rotation)"); if (s === "B") clr["dclr_" + name(d)] = now; });
+  Object.assign(state, upd); rot = order; last = null; setDoc(ROTREF, { order }, { merge: true }).catch(fail);
+  if (Object.keys(upd).length) setDoc(REF, upd, { merge: true }).catch(fail); if (Object.keys(clr).length) setDoc(D(ALERTS_DOC), clr, { merge: true }).catch(fail);
+  draw(); return true;
+}
+$("pushNow").onclick = () => { if (confirm("Push everybody one spot now?") && doPush()) toast("Pushed"); };
+$("dir").onclick = () => { up = !up; setDoc(ROTREF, { dir: up ? "up" : "down" }, { merge: true }).catch(fail); draw(); };
+/* On its own every 40 minutes. Any open Floor Control or Dealer Rotation page can do it; autoKey makes sure only one does. */
+setInterval(async () => { if (!ready() || dragging) return; const k = slotKey();
+  try { if (await runTransaction(db, async tx => { const s = await tx.get(ROTREF), had = s.exists() ? s.data().autoKey : null; if (had === k) return false; tx.set(ROTREF, { autoKey: k }, { merge: true }); return !!had; })) doPush(); } catch (e) {} }, 15000);
+/* The daily downs report (Floor Control's Downs grid): where everybody is right after each push. */
+const done = new Set();
+setInterval(() => { if (!ready()) return; const slot = nextPush() - ROT_MIN * MIN, k = String(Math.round(slot / MIN) * MIN), age = Date.now() - slot; if (age < MIN || age > 30 * MIN || done.has(k)) return;
+  const snap = {}; rot.forEach(d => { const t = dT(d); if (t) snap[d] = (tlist[t] || {}).label || "T" + t; else if (onBrk(d) && !red(d)) snap[d] = "B"; }); if (!Object.keys(snap).length) return;
+  done.add(k); setDoc(D("downs_" + isoDay(+k)), { [k]: snap }, { merge: true }).catch(() => done.delete(k)); }, 30000);
+setInterval(() => { const ms = Math.max(0, nextPush() - Date.now()); $("push").textContent = "Push " + Math.floor(ms / MIN) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0"); $("push").style.color = ms < 2 * MIN ? "#f87171" : ""; }, 1000);
+
+$("add").onclick = () => { const L = $("addL"); if (!L.hidden) { L.hidden = true; return; } const P = Object.keys(DEALERS).filter(d => !rot.includes(d)).sort((a, b) => name(a).localeCompare(name(b)));
+  L.innerHTML = P.map(d => `<button data-add="${esc(d)}">${esc(name(d))}</button>`).join("") || '<div class="empty">Everybody is on the rotation.</div>'; L.hidden = false; };
+$("addL").onclick = e => { const b = e.target.closest("[data-add]"); if (!b) return; $("addL").hidden = true; sel = b.dataset.add; draw(); };
+
+/* ---- drawing ---- */
+const ready = () => ["poc", "rotation", "tables", "tablelist"].every(k => loaded.has(k));
+function endTxt(d) { const s = SH[d], now = Date.now(); if (!s) return `<span class="hint">Not on schedule</span>`; const left = s.en - now;
+  return `${tm(s.en)}<small class="${left <= 0 ? "red" : left < HR ? "yel" : ""}">${left <= 0 ? dur(-left) + " over" : dur(left) + " left"}</small>`; }
+function spotH(d) { const p = state[d] || {}, t = dT(d), now = Date.now();
+  if (t) return running(t) ? `<span class="spot">${esc(tLbl(t))}<small>${p.since ? dur(now - p.since) : ""}</small></span>` : `<span class="spot o">${esc(tLbl(t))}<small>closed</small></span>`;
+  return onBrk(d) ? `<span class="spot ${red(d) ? "x" : "b"}">${red(d) ? "Red break" : "Break"}<small>${p.breakAt ? dur(now - p.breakAt) : ""}</small></span>` : `<span class="spot o">Off</span>`; }
+function drawRot() {
+  const nx = ahead(1); $("rotN").textContent = rot.length + (rot.length === 1 ? " dealer" : " dealers");
+  setH($("rotB"), rot.length ? `<div class="r hd2"><span></span><span>Dealer</span><span style="text-align:center">Now</span><span style="text-align:center">Next</span><span style="text-align:right">Shift ends</span></div>` + rot.map(d => { const c = cash[name(d)];
+    return `<div class="r${sel === d ? " on" : ""}" data-d="${esc(d)}"><span class="grip" title="Drag onto a dealer, a table or Break">&#10303;</span><div class="nm">${esc(name(d))}<small${c && c.amt >= trayRed ? ' class="red"' : ""}>${hereTxt(d) ? "Here " + hereTxt(d) : ""}${c && c.amt ? (hereTxt(d) ? ", " : "") + "$" + Math.round(c.amt).toLocaleString() + " cash" : ""}&nbsp;</small></div>${spotH(d)}<span class="nx">${esc(spotTxt((nx[d] || [])[0])) || "&ndash;"}</span><span class="en">${endTxt(d)}</span></div>`; }).join("")
+    : `<div class="empty">Nobody is on the rotation. Tap a dealer under Schedule, or + Add dealer.</div>`);
+}
+function drawPlan() {
+  const T = allT(), R = [["main", "Main floor"], ...Object.entries(rooms).filter(([id, r]) => r && r.name && Object.values(T).some(t => t.room === id)).map(([id, r]) => [id, r.name])];
+  $("room").hidden = R.length < 2 || view !== "plan"; if (R.length > 1) { setH($("room"), R.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join("")); $("room").value = room; }
+  const mine = Object.entries(T).filter(([, t]) => (t.room || "main") === room); if (!mine.length) { setH($("plan"), ""); return drawBrk(); }
+  const xs = [], ys = [], W = room === "main" ? walls : [];
+  let s = W.map(w => { xs.push(w.x1, w.x2); ys.push(w.y1, w.y2); return `<line x1="${+w.x1}" y1="${+w.y1}" x2="${+w.x2}" y2="${+w.y2}" stroke="#E3B64A" stroke-width="4" stroke-linecap="round" opacity=".45"/>`; }).join(""), chips = "";
+  const pos = n => plan[n] || { x: 40 + ((+n - 1) % 3) * 310, y: 30 + Math.floor((+n - 1) / 3) * 270 };
+  for (const [n, t] of mine) { const q = pos(n), k = +q.scale || 1, on = running(n), d = dealerAt(n), a = (+q.rot || 0) * Math.PI / 180, oval = t.shape === "oval", ly = (oval ? 62 : 50) - 91;
+    const cx = +q.x + 100 - Math.sin(a) * ly * k, cy = +q.y + 91 + Math.cos(a) * ly * k; xs.push(cx - 100 * k, cx + 100 * k); ys.push(cy - 70 * k, cy + 70 * k);
+    const felt = !on ? "#2b303b" : !d ? "#b45309" : t.tourney ? "#1d4e9e" : "#0f6b3a";
+    s += `<g data-t="${+n}"><g transform="translate(${+q.x} ${+q.y}) translate(100 91) rotate(${+q.rot || 0}) scale(${k}) translate(-100 -91)">${oval ? `<rect x="12" y="24" width="176" height="76" rx="38" fill="#0a0a0a"/><rect x="21" y="32" width="158" height="60" rx="30" fill="${felt}"/>` : `<path d="${tgRailPath(100, 16, 77.5)}" fill="none" stroke="#0a0a0a" stroke-width="9"/><path d="${tgPath(100, 16, 73)}" fill="${felt}"/>`}</g></g>`;
+    const f = 25 * k, o = !on ? .45 : 1;
+    chips += `<text pointer-events="none" x="${cx}" y="${cy - (on ? f * .62 : -f * .35)}" text-anchor="middle" font-size="${f}" font-weight="700" fill="#fff" opacity="${o}" stroke="#000" stroke-width="${f * .16}" paint-order="stroke">${esc(tLbl(+n))}</text>`;
+    if (on) { const txt = d ? first(d) : "No dealer", fz = Math.min(f * .9, 178 * k / Math.max(5, txt.length + 1) / .56), w = Math.min(182 * k, txt.length * fz * .6 + fz), late = d && SH[d] && SH[d].en <= Date.now(), p = state[d] || {};
+      chips += `<g ${d ? `data-d="${esc(d)}"` : `data-t="${+n}"`}><rect x="${cx - w / 2}" y="${cy - f * .38}" width="${w}" height="${f * 1.3}" rx="${f * .3}" fill="${d ? (sel === d ? "#E3B64A" : "#e5e7eb") : "#f97316"}" stroke="${late ? "#ef4444" : "#000"}" stroke-width="${f * (late ? .14 : .05)}"/><text x="${cx}" y="${cy + f * .27 + fz * .36}" text-anchor="middle" font-size="${fz}" font-weight="700" fill="#000">${esc(txt)}</text></g>`
+        + (d && p.since ? `<text pointer-events="none" x="${cx}" y="${cy + f * 1.62}" text-anchor="middle" font-size="${f * .62}" font-weight="700" fill="#fff" stroke="#000" stroke-width="${f * .14}" paint-order="stroke">${dur(Date.now() - p.since)}</text>` : ""); }
+  }
+  const x0 = Math.min(...xs) - 12, y0 = Math.min(...ys) - 12, vb = `${Math.round(x0)} ${Math.round(y0)} ${Math.round(Math.max(...xs) + 12 - x0)} ${Math.round(Math.max(...ys) + 12 - y0)}`;
+  if ($("plan").getAttribute("viewBox") !== vb) $("plan").setAttribute("viewBox", vb);
+  setH($("plan"), s + chips); drawBrk();
+}
+function drawBrk() { const B = rot.filter(onBrk).sort((a, b) => red(a) - red(b));
+  setH($("brk"), `<b style="font-size:15px">Break</b>` + (B.map(d => `<span class="chip${red(d) ? " x" : ""}${sel === d ? " on" : ""}" data-d="${esc(d)}">${esc(first(d))}<span>${red(d) ? "table closed, " : ""}${state[d].breakAt ? dur(Date.now() - state[d].breakAt) : ""}</span></span>`).join("") || '<span class="hint">Nobody is on break. Drop a dealer here.</span>')); }
+function status(s) { const now = Date.now(), p = state[s.d] || {}; if (rot.includes(s.d) && now >= s.st - 90 * MIN && now < s.en + 4 * HR) return "Here"; if (p.eoDay === isoDay(s.st)) return "Early out"; if (goneToday(s.d, s.st) && now >= s.st) return "Gone home"; return now < s.st ? "Coming in" : now >= s.en ? "Done" : "Not here"; }
+function drawDay() {
+  const day = $("day").value || isoDay(Date.now()), today = day === isoDay(Date.now()), [y, m, dd] = day.split("-").map(Number), d0 = new Date(y, m - 1, dd).getTime(), prev = isoDay(new Date(y, m - 1, dd - 1, 12));
+  const L = [...shiftsOn(prev).filter(s => s.en > d0), ...shiftsOn(day)], end = Math.max(d0 + 24 * HR, ...L.map(s => s.en)), W = end - d0, pc = t => (Math.max(0, t - d0) / W * 100).toFixed(2) + "%", now = Date.now(), wd = (new Date(y, m - 1, dd).getDay() + 6) % 7;
+  const short = Object.entries(sched.shifts || {}).filter(([, s]) => s && s.name && (s.role || "dealer") === "dealer").map(([id, s]) => [s.name, (Array.isArray(s.needs) ? +s.needs[wd] || 0 : +s.need || 0) - L.filter(x => x.id === id && x.st >= d0).length]).filter(x => x[1] > 0);
+  const n = shiftsOn(day).length;
+  $("dayS").textContent = n + (n === 1 ? " dealer" : " dealers") + (short.length ? ". Short: " + short.map(([nm, k]) => k + " on " + nm).join(", ") : ""); $("dayS").style.color = short.length ? "var(--bad)" : "";
+  if (today) { const fin = s => /Done|Gone|Early/.test(status(s)); L.sort((a, b) => fin(a) - fin(b)); }   // today: finished shifts at the bottom
+  const hrs = []; for (let h = 0; h * HR < W; h += 3) hrs.push(h);
+  setH($("dayB"), L.length ? `<div class="tl"><div class="tr" style="height:22px;border:0"><b></b><div class="trk">${hrs.map(h => `<span class="hr" style="left:${pc(d0 + h * HR)}">${new Date(d0 + h * HR).toLocaleTimeString("en-US", { hour: "numeric" })}</span>`).join("")}</div></div>`
+    + L.map(s => { const st = today ? status(s) : "", nr = st === "Not here"; return `<div class="tr"><b style="${nr ? "color:var(--bad)" : ""}">${esc(name(s.d))}</b><div class="trk">${hrs.map(h => `<span class="hr" style="left:${pc(d0 + h * HR)}"></span>`).join("")}<span class="bar${/Done|Gone|Early/.test(st) ? " dim" : ""}" title="${esc(s.name)}" style="left:${pc(s.st)};width:${((s.en - Math.max(s.st, d0)) / W * 100).toFixed(2)}%;background:${esc(s.color)}">${s.st < d0 ? "to " + tm(s.en) : tm(s.st) + " to " + tm(s.en)}${st ? " &middot; " + st : ""}</span>${today ? `<i class="now" style="left:${pc(now)}"></i>` : ""}</div></div>`; }).join("") + `</div>`
+    : `<div class="empty">No dealers are on the schedule this day.</div>`);
+}
+function drawAhead() { const N = 6, A = ahead(N), t0 = nextPush(), live = rot.filter(spotNow), out = rot.filter(d => !spotNow(d)), cell = (s, d, t) => { const e = SH[d]; return t && e && e.en <= t ? '<td class="h">Shift over</td>' : `<td class="${s === "B" ? "b" : ""}">${esc(spotTxt(s))}</td>`; };
+  setH($("aheadV"), live.length > 1 ? `<table class="ah"><thead><tr><th class="n"></th><th>Now</th>${Array.from({ length: N }, (_, i) => `<th>${tm(t0 + i * ROT_MIN * MIN)}</th>`).join("")}</tr></thead><tbody>${live.map(d => `<tr><td class="n">${esc(name(d))}</td>${cell(spotNow(d), d, 0)}${A[d].map((s, i) => cell(s, d, t0 + i * ROT_MIN * MIN)).join("")}</tr>`).join("")}</tbody></table><div class="hint" style="padding:8px">If nobody comes in, goes home or gets moved, and no table opens or closes.${out.length ? " Out of the rotation until you place them: " + esc(out.map(d => first(d).replace(/\.$/, "")).join(", ")) + "." : ""}</div>` : '<div class="empty">Not enough dealers on the rotation to push.</div>'); }
+function drawSch() {
+  const now = Date.now(), seen = new Set(), rows = near.filter(s => !rot.includes(s.d)), pushOut = rot.filter(d => (state[d] || {}).inAt && spotNow(d)).sort((a, b) => state[a].inAt - state[b].inAt);   // here the longest first: the suggestion for who a new one replaces
+  const all = rows.filter(s => s.st - now <= 90 * MIN && s.en > now && !goneToday(s.d, s.st)), due = all.filter(s => now - s.st <= HR), miss = all.filter(s => now - s.st > HR), late = due.filter(s => s.st <= now).length;
+  const later = rows.filter(s => s.st - now > 90 * MIN && s.st - now < 12 * HR), home = rot.filter(d => SH[d] && SH[d].en - now < 90 * MIN).sort((a, b) => SH[a].en - SH[b].en), gone = rows.filter(s => isoDay(s.st) === isoDay(now) && s.st <= now && (goneToday(s.d, s.st) || s.en <= now));
+  const row = (d, sub, w, cls) => `<div class="c${sel === d ? " on" : ""}" data-d="${esc(d)}"><div style="min-width:0"><div class="nm">${esc(name(d))}</div><small>${sub}</small></div><div class="w ${cls || ""}">${w}</div></div>`;
+  let h = `<div class="sec">Coming in</div>` + (due.sort((a, b) => a.st - b.st).map((s, i) => { seen.add(s.d); const o = pushOut[i], dm = Math.round((s.st - now) / MIN);
+      return row(s.d, tm(s.st) + " to " + tm(s.en) + (o ? ". Could replace " + esc(first(o)) + ", " + esc(spotTxt(spotNow(o))) : ""), `<b class="${dm < 0 ? "red" : "yel"}">${dm < 0 ? dur(-dm * MIN) + " late" : dm === 0 ? "now" : "in " + dur(dm * MIN)}</b>`); }).join("") || `<div class="empty">Nobody in the next hour and a half.</div>`);
+  h += `<div class="sec">Going home</div>` + (home.map(d => { const l = SH[d].en - now; return row(d, "Shift ends " + tm(SH[d].en) + (spotNow(d) ? ". On " + esc(spotTxt(spotNow(d)).replace(/^Break$/, "break")) : red(d) ? ". Red break" : ""), `<b class="${l <= 0 ? "red" : "yel"}">${l <= 0 ? dur(-l) + " over" : "in " + dur(l)}</b>`); }).join("") || `<div class="empty">Nobody in the next hour and a half.</div>`);
+  if (miss.length) h += `<div class="sec">Not here</div>` + miss.map(s => { seen.add(s.d); return row(s.d, tm(s.st) + " to " + tm(s.en), "Over an hour late", "hint"); }).join("");
+  if (later.length) h += `<div class="sec">Later</div>` + later.sort((a, b) => a.st - b.st).filter(s => !seen.has(s.d) && seen.add(s.d)).map(s => row(s.d, esc(s.name), tm(s.st))).join("");
+  if (gone.length) h += `<div class="sec">Gone home today</div>` + gone.filter(s => !seen.has(s.d) && seen.add(s.d)).map(s => row(s.d, tm(s.st) + " to " + tm(s.en), (state[s.d] || {}).eoDay === isoDay(now) ? "Early out" : "Done")).join("");
+  setH($("schB"), h);
+  const T = allT(), open = Object.keys(T).filter(running), no = open.filter(n => !dealerAt(n));
+  setH($("stats"), [[rot.filter(d => dT(d) && running(dT(d))).length, "dealing"], [rot.filter(onBrk).length, "on break"], [open.length, open.length === 1 ? "table open" : "tables open"], [no.length, no.length === 1 ? "table needs a dealer" : "tables need a dealer", 1], [late, "late", 1]].filter(x => !x[2] || x[0]).map(([n, t, b]) => `<span class="stat${b ? " bad" : ""}"><b>${n}</b> ${t}</span>`).join(""));
+}
+function drawAct() { const el = $("act"), d = sel; document.body.classList.toggle("pick", !!d); el.hidden = !d; if (!d) return; const inR = rot.includes(d), i = rot.indexOf(d), c = cash[name(d)];
+  setH(el, `<div class="t"><b>${esc(name(d))}</b> ${inR ? (spotNow(d) ? "is on " + esc(spotTxt(spotNow(d)).replace(/^Break$/, "break")) : red(d) ? "is on a red break (their table closed)" : "isn't on a table or a break") + ". Tap a dealer to trade spots, or an open table." : "isn't on the rotation. Tap a dealer to replace, an open table, or Break."}</div>`
+    + (inR && onBrk(d) && !red(d) ? "" : `<button class="btn sm" data-act="brk">${inR ? "Break" : "Check in on break"}</button>`)
+    + (inR ? `<button class="btn ghost sm" data-act="up"${i ? "" : " disabled"} title="Earlier in line, same table">Up in line</button><button class="btn ghost sm" data-act="dn"${i < rot.length - 1 ? "" : " disabled"} title="Later in line, same table">Down in line</button>${c && c.amt ? `<button class="btn ghost sm" data-act="cash">Cash picked up</button>` : ""}<button class="btn bad sm" data-act="home">Send home</button>` : "") + `<button class="btn ghost sm" data-act="x">Cancel</button>`); }
+function draw() {
+  if (dragging) return; if (!ready()) return; readSched(); if (sel && !DEALERS[sel]) sel = "";
+  $("dir").textContent = up ? "Moves up \u2191" : "Moves down \u2193"; drawRot(); drawSch(); drawAct();
+  if (view === "plan") drawPlan(); else if (view === "day") drawDay(); else drawAhead();
+}
+document.querySelectorAll("[data-v]").forEach(b => b.onclick = () => { view = b.dataset.v; document.querySelectorAll("[data-v]").forEach(x => x.classList.toggle("sel", x === b));
+  $("planB").hidden = view !== "plan"; $("dayV").hidden = view !== "day"; $("aheadV").hidden = view !== "ahead"; $("room").hidden = true; draw(); });
+$("room").onchange = () => { room = $("room").value; draw(); };
+$("day").value = isoDay(Date.now()); $("day").onchange = draw;
+
+const drawSoon = soon(draw);
+const on = (k, set) => onSnapshot(D(k), s => { $("warn").hidden = true; set(s.exists() ? s.data() : {}); loaded.add(k); drawSoon(); }, fail);
+on("poc", v => state = v); on("rotation", v => { rot = Array.isArray(v.order) ? v.order.filter(d => DEALERS[d]) : []; up = v.dir === "up"; }); on("tables", v => tables = v); on("tablelist", v => { tlist = v; setLabels(v); });
+on("floorplan", v => plan = v); on("walls", v => walls = Array.isArray(v.lines) ? v.lines : []); on("rooms", v => rooms = v); on("dealerSched", v => sched = v);
+watchAlerts({ db, doc, onSnapshot, nameOf: name, cb: (l, x) => { cash = dealerCash(x.tx, x.alerts); trayRed = (x.S && x.S.trayRed) || 2000; drawSoon(); } });
+setInterval(draw, 20000);
+</script>
+<script src="pt-logo.js"></script>
+<script type="module" src="./pt-gate.js"></script>   <!-- staff sign-in lock (off until switched on on the hub) -->
+</body>
+</html>
