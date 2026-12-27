@@ -10,39 +10,64 @@
 <title>Floor sign in</title>
 <link rel="stylesheet" href="./tourney.css">
 <style>
-/* Floor sign in (?casino=parkwest): a casino's own login for the dealer rotation and the dealer schedule, nothing else. One login a casino:
-   username admin, and a password only Israel sets (this page, while he's signed in as staff; the setFloorLogin cloud function saves it).
-   What it can open is decided by the database rules (ptFloor in firestore.rules), not by this page. */
+/* Floor sign in (?casino=parkwest): a floor manager's own login for that casino's dealer rotation and dealer schedule, nothing else.
+   Every floor manager on the schedule has a username, first name and initial (alexp). No emails. The general manager (for now that's Israel's
+   Khean & Clean login) sees the list and sends each one their link; its key (&k=) works once: they make a password and they're in (joinFloor
+   cloud function). Forgot it: Reset gives them a new link. Passwords can't be looked up by anybody. Kept in ptFloorLogins/<casino>, staff only.
+   What a login can open is decided by the database rules (ptFloor in firestore.rules), not by this page. */
 .in{max-width:360px;margin:8vh auto 0}h1{margin:0 0 2px;font-size:26px}.in p{margin:0 0 18px;color:var(--muted)}
 .in input{margin-bottom:10px}.in .btn{width:100%;height:52px;font-size:17px;margin-bottom:10px;text-decoration:none}
-#msg{min-height:22px;font-weight:600;line-height:1.35}#msg.bad{color:var(--bad)}#msg.ok{color:var(--ok)}
+#msg:not(:empty){position:sticky;bottom:0;background:var(--navy);padding:10px 0;overflow-wrap:anywhere}#msg{min-height:22px;font-weight:600;line-height:1.35}#msg.bad{color:var(--bad)}#msg.ok{color:var(--ok)}
+.lk{display:block;margin:4px auto 12px;background:none;border:0;color:var(--gold);font:600 16px system-ui,sans-serif;min-height:44px;cursor:pointer}.pr{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);min-height:48px}.pr span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:600}.pr small{display:block;font-size:13px;font-weight:400;color:var(--muted);overflow:hidden;text-overflow:ellipsis}.pr button[data-off]{color:var(--bad)}.pr button{background:none;border:0;color:var(--gold);padding:0 4px;font:600 15px system-ui,sans-serif;min-height:44px;cursor:pointer}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <div class="in"><h1 id="nm"></h1>
-  <form id="fIn" hidden><p>Floor sign in</p><input id="u" placeholder="Username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"><input id="p" type="password" placeholder="Password" autocomplete="current-password"><button class="btn">Sign in</button></form>
-  <div id="menu" hidden><p>What do you need?</p><a class="btn" id="aR">Rotation</a><a class="btn ghost" id="aS">Dealer schedule</a><button class="btn ghost" id="out">Sign out</button></div>
-  <form id="fSet" hidden><p>This casino's floor login. Username: <b style="color:#fff">admin</b>. It opens the rotation and the dealer schedule, nothing else. Setting a new password signs everybody else out.</p><input id="np" type="text" placeholder="Password for this login" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"><button class="btn">Save password</button><button type="button" class="btn ghost" id="copy">Copy the link to send</button><button type="button" class="btn ghost" id="off">Turn this login off</button></form>
+  <form id="fIn" hidden><p id="ttl"></p><input id="u" placeholder="Username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"><input id="p" type="password" placeholder="Password"><button class="btn" id="go"></button><p id="hint"></p></form>
+  <div id="menu" hidden><p id="hi"></p><a class="btn" id="aR">Rotation</a><a class="btn ghost" id="aS">Dealer schedule</a><button class="btn ghost" id="out">Sign out</button></div>
+  <div id="fSet" hidden><p>General manager</p><a class="btn" id="gR">Rotation and reports</a><a class="btn ghost" id="gS">Dealer schedule</a><p style="margin:12px 0"><b style="color:#fff">Floor manager profiles.</b> Send each one their own link. It works once: they make a password and they're in.</p><div id="ppl"></div></div>
   <div id="msg" role="status"></div></div>
 <script type="module">
 import { getApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
-import { CASINO, CASINO_NAME, withCasino } from "./pt-people.js";
-import { $ } from "./tourney.js";
-const auth = getAuth(getApp()), STAFF = ["6lZy8VTy4gTBeLg4HrEGnTNPixg1", "eoYah1xNcaT7R4lAMOVFFMS7ITN2"], KEY = "ptFloorLogin";
+import { doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { CASINO, CASINO_NAME, FLOOR, DEALERS, DUAL, casinoDoc, mergeStaff, withCasino } from "./pt-people.js";
+import { esc, $, db } from "./tourney.js";
+const auth = getAuth(getApp()), STAFF = ["6lZy8VTy4gTBeLg4HrEGnTNPixg1", "eoYah1xNcaT7R4lAMOVFFMS7ITN2"], KEY = "ptFloorLogin", k = new URLSearchParams(location.search).get("k") || "";
 const say = (t, bad) => { $("msg").textContent = t; $("msg").className = bad ? "bad" : "ok"; }, show = id => ["fIn", "menu", "fSet"].forEach(x => { $(x).hidden = x !== id; }), keep = v => { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch (e) {} };
-$("nm").textContent = CASINO_NAME; $("aR").href = withCasino("./rotation-demo.html"); $("aS").href = withCasino("./dealer-schedule.html");
-onAuthStateChanged(auth, async u => { if (!u) { keep(""); show("fIn"); return; } if (STAFF.includes(u.uid)) { keep(""); show("fSet"); return; }
-  const t = await u.getIdTokenResult().catch(() => null); if (t && t.claims.ptFloor === CASINO) { keep(CASINO); show("menu"); } else { keep(""); show("fIn"); } });
-$("fIn").onsubmit = async e => { e.preventDefault(); say(""); const name = $("u").value.trim().toLowerCase();
-  try { await signInWithEmailAndPassword(auth, name.replace(/[^a-z0-9._-]/g, "") + "@" + CASINO + ".kheanandclean.com", $("p").value); keep(CASINO); location.href = $("aR").href; }
-  catch (x) { say(x.code === "auth/too-many-requests" ? "Too many tries. Wait a few minutes." : x.code === "auth/network-request-failed" ? "No connection. Try again." : "Wrong username or password. Capital letters count.", true); } };
+const call = async (fn, d) => { const { getFunctions, httpsCallable } = await import("https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js"); return httpsCallable(getFunctions(getApp(), "us-central1"), fn)({ casino: CASINO, ...d }); };
+const mayOpen = async (u, now) => { const t = await u.getIdTokenResult(now); if (t.claims.ptFloor !== CASINO) return false; try { localStorage.setItem("ptFloorName", t.claims.ptName || ""); } catch (e) {} $("hi").textContent = "Hi" + (t.claims.ptName ? ", " + t.claims.ptName : ""); return true; };
+$("nm").textContent = CASINO_NAME; $("aR").href = $("gR").href = withCasino("./rotation-demo.html"); $("aS").href = $("gS").href = withCasino("./dealer-schedule.html");
+const slug = n => n.toLowerCase().replace(/[^a-z0-9]/g, ""), mail = u => slug(u) + "@" + CASINO + ".kheanandclean.com";   // only a name for the sign-in: no mailbox behind it
+let making = !!k, busy = false;   // making: a one-time link (first password, or a new one after Reset); busy: signing in right now
+function form(name) { $("ttl").textContent = making ? (name ? "Hi, " + name.replace(/\.$/, "") + ". This is your username. Make a password." : "One second…") : "Sign in"; $("u").readOnly = making; $("p").placeholder = making ? "Make a password" : "Password"; $("p").autocomplete = making ? "new-password" : "current-password"; $("go").textContent = making ? "Save and open" : "Sign in"; $("go").disabled = making && !name; $("hint").textContent = making ? "" : "Forgot it? Ask the general manager for a new link."; }
+form();
+async function open1() { try { const d = (await call("joinFloor", { key: k, look: true })).data; $("u").value = d.username; form(d.name || d.username); } catch (x) { making = false; form(); say(x.code === "functions/permission-denied" ? "This link was already used. If that was you, sign in. If not, ask for a new one." : "Couldn't open the link. Check your connection and refresh.", true); } }
+onAuthStateChanged(auth, async u => { if (busy) return; if (u && STAFF.includes(u.uid)) { keep(""); show("fSet"); staff(); return; }
+  if (u && !making && await mayOpen(u, true).catch(() => mayOpen(u).catch(() => false))) { keep(CASINO); show("menu"); return; } keep(""); show("fIn"); if (making && !$("u").value) open1(); });
+$("fIn").onsubmit = async e => { e.preventDefault(); if (busy) return; const pw = $("p").value; if (making && pw.length < 6) { say("Make the password at least 6 letters or numbers.", true); return; } busy = true; $("go").disabled = true; say(making ? "Saving…" : "Signing in…");
+  try { if (making) { await call("joinFloor", { key: k, password: pw }); making = false; }
+    const u = (await signInWithEmailAndPassword(auth, mail($("u").value), pw)).user; if (!await mayOpen(u, true)) throw 0; keep(CASINO); try { sessionStorage.setItem("ptHi", "1"); } catch (e) {} location.href = $("aR").href; return;
+  } catch (x) { x = x || {}; say(String(x.code).startsWith("functions/") ? x.message : x.code === "auth/too-many-requests" ? "Too many tries. Wait a few minutes." : x.code === "auth/network-request-failed" ? "No connection. Try again." : "Wrong username or password. Capital letters count.", true); }
+  busy = false; $("go").disabled = false; if (!making) form(); };
 $("out").onclick = () => signOut(auth);
-const call = async d => { const { getFunctions, httpsCallable } = await import("https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js"); return httpsCallable(getFunctions(getApp(), "us-central1"), "setFloorLogin")({ casino: CASINO, ...d }); };
-$("fSet").onsubmit = async e => { e.preventDefault(); const p = $("np").value; if (p.length < 6) { say("At least 6 letters or numbers.", true); return; } say("Saving…"); try { await call({ password: p }); $("np").value = ""; say("Saved. Username admin, with that password."); } catch (x) { say(x.message || "It didn't save. Try again.", true); } };
-$("off").onclick = async () => { if (!confirm("Turn off the " + CASINO_NAME + " floor login? Saving a password turns it back on.")) return; try { await call({ off: true }); say("It's off."); } catch (x) { say(x.message || "It didn't save. Try again.", true); } };
-$("copy").onclick = async () => { const l = location.origin + location.pathname + "?casino=" + CASINO; try { await navigator.clipboard.writeText(l); say("Copied. Paste it in a text."); } catch (e) { say(l); } };
+
+/* ---- Israel's side: every floor manager on the schedule, their login, and their link ---- */
+const REF = doc(db, "ptFloorLogins", CASINO), newKey = () => [...crypto.getRandomValues(new Uint8Array(20))].map(b => (b % 36).toString(36)).join(""); let D = {}, on = false;
+const userOf = n => { const w = n.trim().split(/\s+/).map(slug).filter(Boolean); return w.length > 1 ? w[0] + w[w.length - 1][0] : w[0] || ""; };   // Alex P. = alexp
+function staff() { if (on) return; on = true; const bad = () => say("Couldn't load the logins. Refresh the page.", true);
+  onSnapshot(casinoDoc(doc)(db, "playerTracker", "staffAdded"), s => { mergeStaff(s.exists() ? s.data() : {}, true); list(); }, bad); onSnapshot(REF, s => { D = s.exists() ? s.data() : {}; list(); }, bad); }
+/* username: name. Somebody who already has one keeps it; two people who'd get the same one: the second goes backward, last name and first initial (sotoa). Only an initial on the schedule: a 2 instead. */
+function people() { const P = {}, has = Object.fromEntries(Object.entries(D).filter(([, p]) => p && p.name).map(([k, p]) => [p.name, k])), names = [...new Set([...Object.keys(FLOOR), ...DUAL].map(id => FLOOR[id] || DEALERS[id]).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  for (const n of names) if (has[n]) P[has[n]] = n; for (const n of names) if (!has[n]) { const u = userOf(n), taken = x => P[x] || (D[x] && D[x].name), w = n.trim().split(/\s+/).map(slug).filter(Boolean), back = w.length > 1 && w[w.length - 1].length > 1 ? w[w.length - 1] + w[0][0] : ""; let k = u, i = 2; if (taken(k) && back) k = back; while (taken(k)) k = u + i++; if (u) P[k] = n; }
+  for (const [k, p] of Object.entries(D)) if (p && p.on && !P[k]) P[k] = p.name; return P; }   // still has a login but isn't on the floor any more: shown, so it can be removed
+function list() { $("ppl").innerHTML = Object.entries(people()).sort((a, b) => a[1].localeCompare(b[1])).map(([k, n]) => { const p = D[k] || {}; return `<div class="pr"><span>${esc(n)}<small>${esc(k)}, ${p.key ? "link not used yet" : p.on ? "has a login" : "no login yet"}</small></span><button data-link="${esc(k)}" data-nm="${esc(n)}"${p.on && !p.key ? " data-again" : ""}>${p.on && !p.key ? "Reset" : "Copy link"}</button>${p.on || p.key ? `<button data-off="${esc(k)}">Remove</button>` : ""}</div>`; }).join("") || "<p>No floor managers on the schedule yet.</p>"; }
+$("ppl").onclick = async e => { const b = e.target.closest("button"); if (!b) return; const { link, nm, off } = b.dataset;
+  if (link) { if ("again" in b.dataset && !confirm("Make " + nm + " a new link? They pick a new password with it. The old one works until they do.")) return;
+    const key = (D[link] || {}).key || newKey(), l = location.origin + "/inHouseEstimator/floor-login.html?casino=" + CASINO + "&k=" + key, save = setDoc(REF, { [link]: { name: nm, key } }, { merge: true }); let ok = true; try { await navigator.clipboard.writeText(l); } catch (x) { ok = false; }   // copy first: a phone only allows it right at the tap
+    try { await save; say(ok ? nm + "'s link is copied. Paste it in a text to them." : l); } catch (x) { say("It didn't save. Try again.", true); } }
+  if (off && confirm("Remove " + D[off].name + "'s login? They can't open the rotation or the schedule any more.")) { b.disabled = true; try { await call("setFloorLogin", { remove: off }); say("Removed."); } catch (x) { b.disabled = false; say(x.message || "It didn't work. Try again.", true); } } };
 </script>
 </body>
 </html>
