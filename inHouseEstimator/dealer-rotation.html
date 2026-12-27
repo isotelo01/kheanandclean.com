@@ -32,6 +32,7 @@ body{padding:calc(env(safe-area-inset-top) + 10px) 14px 14px;display:flex;flex-d
 .r small,.c small{display:block;font-size:12px;font-weight:400;color:var(--muted);line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .r small.red,.c small.red,b.red{color:var(--bad)}.r small.yel,b.yel{color:#facc15}
 .r.hd2{min-height:0;cursor:default;font-size:12px;color:var(--gold);font-weight:700;padding-top:0;padding-bottom:6px}
+.ev{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--muted);white-space:nowrap}.ev input{width:68px;height:36px;text-align:center;font-weight:700;padding:0 4px}
 .grip{color:var(--muted);font-size:20px;text-align:center;touch-action:none;cursor:grab;line-height:40px}
 .spot{display:block;text-align:center;border-radius:8px;padding:4px 4px;font-weight:700;font-size:15px;line-height:1.15;background:#0f6b3a;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .spot small{color:rgba(255,255,255,.8)}
@@ -99,7 +100,7 @@ body.pick [data-d]:not(.on),body.pick [data-t],body.pick [data-brk]{cursor:copy}
   <span style="position:relative"><button class="btn sm" id="add">+ Add dealer</button><div id="addL" hidden></div></span>
 </div>
 <div class="cols">
-  <section class="pane"><div class="ph"><span class="lbl">Rotation</span><span class="hint" id="rotN"></span></div><div class="pb" id="rotB"></div></section>
+  <section class="pane"><div class="ph"><span class="lbl">Rotation</span><span class="hint" id="rotN"></span><span class="sp"></span><label class="ev">Push every <input id="every" type="number" inputmode="numeric" min="5" max="240" list="evL" title="Minutes at each table: type any number from 5 to 240"> min</label><datalist id="evL"><option value="20"><option value="30"><option value="40"><option value="60"></datalist></div><div class="pb" id="rotB"></div></section>
   <section class="pane">
     <div class="ph"><div class="tabs"><button class="tab sel" data-v="plan">Floor plan</button><button class="tab" data-v="day">Day schedule</button><button class="tab" data-v="ahead">Next pushes</button></div><span class="sp"></span><select id="room" hidden style="width:auto;height:38px"></select></div>
     <div id="planB" class="pb"><svg id="plan" preserveAspectRatio="xMidYMid meet"></svg><div id="brk" data-brk="1"></div></div>
@@ -116,6 +117,7 @@ import { db, setDoc, onSnapshot, esc, $ } from "./tourney.js";
 import { tgPath, tgRailPath } from "./pt-tables.js";
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";
 import { soon, toast, setH } from "./pt-soon.js";
+import { pushLen, nextPushAt, lastPushAt, pushClock, claimPush, PUSH_MIN, PUSH_MAX } from "./pt-push.js";
 const doc = casinoDoc(fsDoc), D = n => doc(db, "playerTracker", n);
 document.querySelectorAll("[data-p]").forEach(a => a.href = withCasino("./" + a.dataset.p));
 const REF = D("poc"), ROTREF = D("rotation"), LOGREF = D("log");
@@ -158,10 +160,9 @@ function readSched() {
 }
 const goneToday = (d, st) => { const p = state[d] || {}, k = isoDay(st); return p.eoDay === k || p.offDay === k || (p.offDay === isoDay(Date.now()) && !rot.includes(d)); };
 
-/* ---- the push clock: every 40 minutes from 1:00 AM, the same clock as Floor Control ---- */
-const ROT_MIN = 40;
-const nextPush = () => { const d = new Date(Date.now() - HR), m = d.getHours() * 60 + d.getMinutes(); return Date.now() + ((ROT_MIN - m % ROT_MIN) * 60 - d.getSeconds()) * 1000; };
-const slotKey = () => { const d = new Date(Date.now() - HR); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + "#" + Math.floor((d.getHours() * 60 + d.getMinutes()) / ROT_MIN); };
+/* ---- the push clock (pt-push.js): the rotation time typed above the list, the same clock as Floor Control ---- */
+let ROT_MIN = 40;
+const nextPush = () => nextPushAt(ROT_MIN);
 /* Where everybody goes: dealer -> [spot after push 1, after push 2, ...]. Down = to the spot below, up = the spot above. */
 function ahead(k) { const live = rot.filter(spotNow), S = live.map(spotNow), n = live.length, o = {};
   live.forEach((d, i) => { o[d] = Array.from({ length: k }, (_, j) => S[(((i + (up ? -1 : 1) * (j + 1)) % n) + n) % n]); }); return o; }
@@ -278,24 +279,28 @@ function doPush() {
   if (Object.keys(upd).length) setDoc(REF, upd, { merge: true }).catch(fail); if (Object.keys(clr).length) setDoc(D(ALERTS_DOC), clr, { merge: true }).catch(fail);
   draw(); return true;
 }
+/* The rotation time: any number of minutes. Saved when you leave the box or press Enter; everybody's countdown starts over on it. */
+$("every").onchange = () => { const v = Math.round(+$("every").value); if (!(v >= PUSH_MIN && v <= PUSH_MAX)) { $("every").value = ROT_MIN; toast("Type " + PUSH_MIN + " to " + PUSH_MAX + " minutes"); return; }
+  if (v === ROT_MIN) { $("every").value = v; return; } ROT_MIN = v; sched.rotation = v; $("every").value = v; setDoc(D("dealerSched"), { rotation: v }, { merge: true }).catch(fail); draw(); toast("Dealers push every " + v + " minutes. Next push " + tm(nextPush())); };
+$("every").onkeydown = e => { if (e.key === "Enter") $("every").blur(); };
 $("pushNow").onclick = () => { if (confirm("Push everybody one spot now?") && doPush()) toast("Pushed"); };
 $("dir").onclick = () => { up = !up; setDoc(ROTREF, { dir: up ? "up" : "down" }, { merge: true }).catch(fail); draw(); };
-/* On its own every 40 minutes. Any open Floor Control or Dealer Rotation page can do it; autoKey makes sure only one does. */
-setInterval(async () => { if (!ready() || dragging) return; const k = slotKey();
-  try { if (await runTransaction(db, async tx => { const s = await tx.get(ROTREF), had = s.exists() ? s.data().autoKey : null; if (had === k) return false; tx.set(ROTREF, { autoKey: k }, { merge: true }); return !!had; })) doPush(); } catch (e) {} }, 15000);
+/* On its own every push. Any open Floor Control or Dealer Rotation page can do it; claimPush makes sure only one does. */
+setInterval(async () => { if (!ready() || dragging) return;
+  try { if (await claimPush(runTransaction, db, ROTREF, ROT_MIN)) doPush(); } catch (e) {} }, 15000);
 /* The daily downs report (Floor Control's Downs grid): where everybody is right after each push. */
 const done = new Set();
-setInterval(() => { if (!ready()) return; const slot = nextPush() - ROT_MIN * MIN, k = String(Math.round(slot / MIN) * MIN), age = Date.now() - slot; if (age < MIN || age > 30 * MIN || done.has(k)) return;
+setInterval(() => { if (!ready()) return; const slot = lastPushAt(ROT_MIN), k = String(Math.round(slot / MIN) * MIN), age = Date.now() - slot; if (age < MIN || age > 30 * MIN || done.has(k)) return;
   const snap = {}; rot.forEach(d => { const t = dT(d); if (t) snap[d] = (tlist[t] || {}).label || "T" + t; else if (onBrk(d) && !red(d)) snap[d] = "B"; }); if (!Object.keys(snap).length) return;
   done.add(k); setDoc(D("downs_" + isoDay(+k)), { [k]: snap }, { merge: true }).catch(() => done.delete(k)); }, 30000);
-setInterval(() => { const ms = Math.max(0, nextPush() - Date.now()); $("push").textContent = "Push " + Math.floor(ms / MIN) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0"); $("push").style.color = ms < 2 * MIN ? "#f87171" : ""; }, 1000);
+setInterval(() => { const ms = nextPush() - Date.now(); $("push").textContent = "Push " + pushClock(ms); $("push").style.color = ms < 2 * MIN ? "#f87171" : ""; }, 1000);
 
 $("add").onclick = () => { const L = $("addL"); if (!L.hidden) { L.hidden = true; return; } const P = Object.keys(DEALERS).filter(d => !rot.includes(d)).sort((a, b) => name(a).localeCompare(name(b)));
   L.innerHTML = P.map(d => `<button data-add="${esc(d)}">${esc(name(d))}</button>`).join("") || '<div class="empty">Everybody is on the rotation.</div>'; L.hidden = false; };
 $("addL").onclick = e => { const b = e.target.closest("[data-add]"); if (!b) return; $("addL").hidden = true; sel = b.dataset.add; draw(); };
 
 /* ---- drawing ---- */
-const ready = () => ["poc", "rotation", "tables", "tablelist"].every(k => loaded.has(k));
+const ready = () => ["poc", "rotation", "tables", "tablelist", "dealerSched"].every(k => loaded.has(k));
 function endTxt(d) { const s = SH[d], now = Date.now(); if (!s) return `<span class="hint">Not on schedule</span>`; const left = s.en - now;
   return `${tm(s.en)}<small class="${left <= 0 ? "red" : left < HR ? "yel" : ""}">${left <= 0 ? dur(-left) + " over" : dur(left) + " left"}</small>`; }
 function spotH(d) { const p = state[d] || {}, t = dT(d), now = Date.now();
@@ -377,7 +382,7 @@ $("day").value = isoDay(Date.now()); $("day").onchange = draw;
 const drawSoon = soon(draw);
 const on = (k, set) => onSnapshot(D(k), s => { $("warn").hidden = true; set(s.exists() ? s.data() : {}); loaded.add(k); drawSoon(); }, fail);
 on("poc", v => state = v); on("rotation", v => { rot = Array.isArray(v.order) ? v.order.filter(d => DEALERS[d]) : []; up = v.dir === "up"; }); on("tables", v => tables = v); on("tablelist", v => { tlist = v; setLabels(v); });
-on("floorplan", v => plan = v); on("walls", v => walls = Array.isArray(v.lines) ? v.lines : []); on("rooms", v => rooms = v); on("dealerSched", v => sched = v);
+on("floorplan", v => plan = v); on("walls", v => walls = Array.isArray(v.lines) ? v.lines : []); on("rooms", v => rooms = v); on("dealerSched", v => { sched = v; ROT_MIN = pushLen(v); if (document.activeElement !== $("every")) $("every").value = ROT_MIN; });
 watchAlerts({ db, doc, onSnapshot, nameOf: name, cb: (l, x) => { cash = dealerCash(x.tx, x.alerts); trayRed = (x.S && x.S.trayRed) || 2000; drawSoon(); } });
 setInterval(draw, 20000);
 </script>

@@ -65,6 +65,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { tLbl, watchLabels, ROSTER, TEST_ALIAS, DEALERS, CASINO, casinoDoc, withCasino, liveLists, expired } from "./pt-people.js";
+import { pushLen, nextPushAt } from "./pt-push.js"; let pushEvery = 40;   // minutes between dealer pushes (the casino's rotation time)
 import { setPg, pgName, pgAll, TABLE_GAMES } from "./pg-menu.js";
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 const app = initializeApp({
@@ -121,10 +122,10 @@ const byGame = (a, b) => {
 };
 
 /* No names: in rotation order, each dealer's table number, or B if on break (dealers who are off are skipped). */
-/* Countdown to the next dealer push (every 40 minutes from 1 AM, same clock as Floor Control). Red the last 2 minutes. */
+/* Countdown to the next dealer push (same clock as Floor Control). Red the last 2 minutes. */
 function tickPush() {
   const el = $("pushIn"); if (!el) return;
-  const d = new Date(Date.now() - 60 * 60000), m = d.getHours() * 60 + d.getMinutes(), ms = ((40 - m % 40) * 60 - d.getSeconds()) * 1000;
+  const ms = nextPushAt(pushEvery) - Date.now();
   el.textContent = Math.floor(ms / 60000) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0"); el.style.color = ms < 120000 ? "#f87171" : "";
 }
 setInterval(tickPush, 1000);
@@ -183,6 +184,7 @@ onAuthStateChanged(getAuth(app), u => {
   const on = (ref, set) => onSnapshot(ref, snap => { $("warn").style.display = "none"; set(snap.exists() ? snap.data() : {}); draw(); }, fail);
   on(REF, v => state = v); on(doc(db, "playerTracker", "guests"), v => guests = v); on(ROTREF, v => rot = Array.isArray(v.order) ? v.order.filter(d => DEALERS[d]) : []); on(WAITREF, v => wait = v); on(GAMESREF, v => games = v); on(TBLREF, v => tables = v); on(LISTREF, v => tlist = v); on(PGREF, setPg);
   watchLabels(doc(db, "playerTracker", "tablelist"), onSnapshot, draw);   // table labels
+  onSnapshot(doc(db, "playerTracker", "dealerSched"), s => { pushEvery = pushLen(s.data()); }, () => {});
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; draw(); }, () => {});
   setInterval(draw, 60000);

@@ -12,10 +12,11 @@
    around (break, seat held, hours stop) and come back; some never come back within 15 min and get logged out.
    Dealers: each open table gets a dealer who's on shift now (Dealer Schedule), else any free dealer.
    Turn it off: Casino Simulator page (playerTracker/simlock { off: true }). */
-import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { POKER_GAMES } from "./pg-menu.js";
 import { SIM_PERSONA, ROSTER, DEALERS, CAGE, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday, FRESH } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
+import { pushLen, claimPush } from "./pt-push.js";   // the dealer push clock
 import { cashSettings, gameDay, cashDocName, newId, SAR_MIN, DEALER_MAX } from "./pt-cash.js";
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";   // dealers' trays (est. cash since the last pickup)   // cash record for Title 31 (Cage page)
 
@@ -32,7 +33,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026122303;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026122701;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -144,7 +145,7 @@ export function startSim(dbIn, onStatus) {
     const R = n => doc(D, "playerTracker", n);
     let slowNext = 0;   // slow room: when the next player drifts home
     const lastHand = {};   // poker tables: the hand last dealt
-    let state = {}, open = {}, tablelist = {}, games = {}, wait = {}, sched = {}, lock = {}, guests = {}, rot = {}, ready = 0, timer = 0;
+    let state = {}, open = {}, tablelist = {}, games = {}, wait = {}, sched = {}, schedOn = false, pushing = false, lock = {}, guests = {}, rot = {}, ready = 0, timer = 0;
     const fail = () => {};
     const on = (n, set) => onSnapshot(R(n), s => { set(s.exists() ? s.data() : {}); ready |= 1; }, fail);
 
@@ -878,20 +879,17 @@ export function startSim(dbIn, onStatus) {
           } }
         if (order.join() !== (rot.order || []).join()) { rot = { ...rot, order }; setDoc(R("rotation"), { order }, { merge: true }).catch(fail); } }
 
-      /* Pushes: every 20 minutes (a down) the floor pushes the rotation. Down the list everyone moves one spot: each dealer
+      /* Pushes: on the same clock as Floor Control (the casino's rotation time, pt-push.js) the floor pushes the rotation. Down the list everyone moves one spot: each dealer
          goes to the next table, the one off the last spot goes on break, and the one on break comes in. With the list set
          table, table, table, break, each dealer deals 3 tables and then gets a break. Tournament tables too. */
-      { const DOWN = 20 * MIN, order = rot.order || [];
+      { const line = () => (rot.order || []).filter(dn => sp(dn) != null);
         const sp = dn => { const q = state[dn] || {}; return q.status === "seated" && (isOpen(q.table || 1) || (T[q.table || 1] || {}).tourney || /tournament/i.test(((tablelist[q.table || 1]) || {}).variant || "")) ? +(q.table || 1) : q.status === "break" && !q.redBrk ? "B" : null; };
-        const live = order.filter(dn => sp(dn) != null);
-        if (!rot.lastPush) { rot.lastPush = now; setDoc(R("rotation"), { lastPush: now }, { merge: true }).catch(fail); }
-        else if (now - rot.lastPush >= DOWN && live.length >= 2 && live.some(dn => sp(dn) === "B")) {
-          const slots = live.map(sp);
+        if (schedOn && !pushing && line().length >= 2) { pushing = true; claimPush(runTransaction, D, R("rotation"), pushLen(sched)).then(mine => { if (!mine) return;   // false: not time yet, or a page already pushed
+          const live = line(), slots = live.map(sp), now = Date.now();
           live.forEach((dn, i) => { const to = slots[(i + (rot.dir === "up" ? slots.length - 1 : 1)) % slots.length], q = state[dn] || {};   // the floor's arrow: down = to the spot below, up = the spot above
             if (to === "B") { save(dn, { ...q, status: "break", seat: null, table: q.table, since: null, breakAt: now, redBrk: null, totalMs: (q.totalMs || 0) + (q.since ? now - q.since : 0) }); log(dn, "Push: on break"); }
             else { save(dn, { ...q, status: "seated", seat: 0, table: to, since: now, breakAt: null, redBrk: null, sim: true }); log(dn, "Push: to table " + to, { tb: to }); } });
-          rot.lastPush = now; setDoc(R("rotation"), { lastPush: now }, { merge: true }).catch(fail);
-        } }
+        }).catch(fail).finally(() => { pushing = false; }); } }
       /* Rotation (Waitlist page Dealers box): the dealers on the tables in table order, then on-shift dealers on break.
          Only filled in while it's empty or the sim set it, so a rotation built by hand is left alone. */
       if (!(rot.order || []).length || rot.sim) {
@@ -910,7 +908,7 @@ export function startSim(dbIn, onStatus) {
     }
 
     on("poc", v => state = v); on("tables", v => open = v); on("floorSettings", v => fset = v || {}); on("tablelist", v => tablelist = v); on("waitgames", v => games = v);
-    on("accounts", v => { accts = v; seedAccounts(); }); on("cageCounts", v => { ccounts = v; ccLoaded = true; }); on("chipsOut", v => { if (!tppDirty) tpp = { ...(v && v.tpp || { bal: 0 }) }; tppLoaded = true; }); on("drop", v => { for (const [d, x] of Object.entries(v || {})) { dropDoc[d] = dropDoc[d] || {}; for (const [sh, S] of Object.entries(x || {})) if (!((dropDirty[d] || {})[sh])) dropDoc[d][sh] = S; } }); on("waitlist", v => wait = v); on("dealerSched", v => sched = v); on("cash", v => { cashSet = v; FEES = (v && v.fees) || {}; }); on("simlock", v => lock = v); watchAlerts({ db: D, doc, onSnapshot, nameOf: c => ROSTER[c] || c, cb: (l, d2) => { trayTx = d2.tx || {}; trayAl = d2.alerts || {}; } }); on("guests", v => guests = v); on("rotation", v => rot = v);
+    on("accounts", v => { accts = v; seedAccounts(); }); on("cageCounts", v => { ccounts = v; ccLoaded = true; }); on("chipsOut", v => { if (!tppDirty) tpp = { ...(v && v.tpp || { bal: 0 }) }; tppLoaded = true; }); on("drop", v => { for (const [d, x] of Object.entries(v || {})) { dropDoc[d] = dropDoc[d] || {}; for (const [sh, S] of Object.entries(x || {})) if (!((dropDirty[d] || {})[sh])) dropDoc[d][sh] = S; } }); on("waitlist", v => wait = v); on("dealerSched", v => { sched = v; schedOn = true; }); on("cash", v => { cashSet = v; FEES = (v && v.fees) || {}; }); on("simlock", v => lock = v); watchAlerts({ db: D, doc, onSnapshot, nameOf: c => ROSTER[c] || c, cb: (l, d2) => { trayTx = d2.tx || {}; trayAl = d2.alerts || {}; } }); on("guests", v => guests = v); on("rotation", v => rot = v);
     on("mmalerts", v => mmAl = v); on("heat", v => heatDoc = v); on("tournaments", v => tours = v); on("tclock", v => clocks = v);
     on("simProfile", v => simProf = v || {}); on("simPersonas", v => personaEdits = v); on("gameProfiles", v => profiles = v); on("pokerHands", v => hands = v);
     setTimeout(() => { tick(); timer = setInterval(tick, TICK); }, 4000);   // give the listeners a moment to load

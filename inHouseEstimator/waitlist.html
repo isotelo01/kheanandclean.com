@@ -286,7 +286,7 @@ html.phone body{padding-left:max(56px,env(safe-area-inset-left));padding-right:m
       <button class="rico" id="dAdd" title="Add a dealer to the rotation" aria-label="Add a dealer">+</button>
       <button class="rico" id="dSch" title="Today's dealer schedule: who's coming in" aria-label="Today's dealer schedule"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
       <button class="mini" id="trayBtn" title="Tap to change the tray total" style="margin-left:auto;background:none;border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:8px;padding:2px 8px;cursor:pointer;font:600 12px system-ui,sans-serif;text-transform:none;letter-spacing:0">Tray total $5,000</button>
-      <div id="dAddList" hidden></div><div id="dSchList" hidden></div><select id="dPick" hidden></select><button id="dNext" hidden></button></div>   <!-- no Rotate button: the push happens on its own every 40 minutes -->
+      <div id="dAddList" hidden></div><div id="dSchList" hidden></div><select id="dPick" hidden></select><button id="dNext" hidden></button></div>   <!-- no Rotate button: the push happens on its own -->
     <div id="dComing"></div>   <!-- dealers coming on shift in the next 1.5 hours (and any late), on top of the rotation -->
     <div class="drow dhead"><span></span><span></span><span class="dw">Rotation <button type="button" id="rotDir" title="Which way the rotation moves: tap to flip" style="background:none;border:1px solid var(--gold);color:var(--gold);border-radius:6px;padding:0 5px;font:800 13px system-ui,sans-serif;cursor:pointer;line-height:1.3">&darr;</button></span><span class="dc" style="justify-content:flex-start;white-space:normal;line-height:1.15">Cash in tray</span><span></span><span></span><span style="text-align:center">Here</span></div><div id="dRot"></div>
   </div>
@@ -335,6 +335,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, deleteField, arrayUnion, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { soon, toast, setH } from "./pt-soon.js";
+import { pushLen, nextPushAt, lastPushAt, claimPush } from "./pt-push.js";   // the dealer push clock (the casino's rotation time)
 import { ROSTER, TEST_ALIAS, TEST_PHONES, DEALERS, CASINO, casinoDoc, withCasino, liveLists, openGameNames, expired, CALL_MS, clockStart } from "./pt-people.js";   // 200 test players, 10 test dealers
 import { startSim } from "./pt-sim.js";
 import { watchNums, keyOfNum } from "./pt-nums.js";   // casino numbers (1001...) next to the universal number
@@ -733,7 +734,7 @@ $("dAdd").onclick = () => {
   L.innerHTML = pick.length ? pick.map(d => `<button data-dadd="${esc(d)}">${esc(dName(d))}</button>`).join("") : `<div style="padding:8px 10px;color:var(--muted)">Everyone's on the rotation.</div>`;
   L.hidden = false;
 };
-/* Today's downs: one row per dealer, one column per push (every 40 minutes from 1 AM, the last 24 hours); each box is
+/* Today's downs: one row per dealer, one column per push (from 1 AM, the last 24 hours); each box is
    where that dealer was right after that push: a table, B (break) or blank (not on). Built from the dealer history log. */
 async function drawDownGrid() {
   const W = $("dgWrap"); let ev = [];
@@ -837,36 +838,28 @@ $("dNext").onclick = () => {
   });
   saveRot(); if (Object.keys(upd).length) setDoc(REF, upd, { merge: true }).catch(fail); draw();
 };
-/* Auto rotation: every 40 minutes starting at 1:00 AM (1:00, 1:40, 2:20 ... 24 hours is exactly 36 of them).
-   Any open Floor Control page can do it; the rotation doc's autoKey makes sure only one page rotates each time. */
-const ROT_MIN = 40;
+/* Auto rotation: on the casino's rotation time (set on Dealer Rotation or Dealer Schedule, 40 minutes to start), counted from 1:00 AM.
+   Any open Floor Control page can do it; claimPush makes sure only one page rotates each time. */
+let ROT_MIN = 40, rotOn = false;   // rotOn: the casino's time has loaded
 /* Countdown to the next push, next to History: "Push in 12:34" (red the last 2 minutes). */
 setInterval(() => { const el = $("pushIn"); if (!el) return; const ms = Math.max(0, nextRotAt() - Date.now()), m = Math.floor(ms / 60000), sec = Math.floor(ms / 1000) % 60;
   el.textContent = "Push " + m + ":" + String(sec).padStart(2, "0"); el.style.color = ms < 120000 ? "#f87171" : "#fff"; }, 1000);
-const rotSlotKey = () => { const d = new Date(Date.now() - 60 * 60000); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + "#" + Math.floor((d.getHours() * 60 + d.getMinutes()) / ROT_MIN); };
-const nextRotAt = () => { const d = new Date(Date.now() - 60 * 60000), m = d.getHours() * 60 + d.getMinutes(); return new Date(Date.now() + ((ROT_MIN - m % ROT_MIN) * 60 - d.getSeconds()) * 1000); };
+const nextRotAt = () => new Date(nextPushAt(ROT_MIN));
 /* Daily downs report: right after each push, where every dealer on the rotation is (table label, or B) is saved to
    that day's own record (playerTracker downs_YYYY-MM-DD), so the Downs grid never loses a day. */
 const isoDay = t => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 const downsDone = new Set();
 setInterval(() => {
-  const slot = nextRotAt().getTime() - ROT_MIN * 60000, k = String(Math.round(slot / 60000) * 60000), age = Date.now() - slot;
+  const slot = lastPushAt(ROT_MIN), k = String(Math.round(slot / 60000) * 60000), age = Date.now() - slot;
   if (age < 60000 || age > 30 * 60000 || downsDone.has(k) || !rot.length) return;
   const snap = {}; rot.forEach(d => { const p = state[d] || {}; if (p.status === "seated" && p.table) snap[d] = ((tlist || {})[p.table] || {}).label || "T" + p.table; else if (p.status === "break" && !p.redBrk) snap[d] = "B"; });
   if (!Object.keys(snap).length) return; downsDone.add(k);
   setDoc(doc(db, "playerTracker", "downs_" + isoDay(+k)), { [k]: snap }, { merge: true }).catch(() => downsDone.delete(k));
 }, 30000);
 setInterval(async () => {
-  $("dNext").title = "Rotates on its own every 40 min from 1 AM. Next: " + nextRotAt().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ". Tap to rotate now.";
-  const k = rotSlotKey();
+  $("dNext").title = "Rotates on its own every " + ROT_MIN + " min from 1 AM. Next: " + nextRotAt().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ". Tap to rotate now.";
   try {
-    const go = await runTransaction(db, async tx => {
-      const snap = await tx.get(ROTREF), had = snap.exists() ? snap.data().autoKey : null;
-      if (had === k) return false;
-      tx.set(ROTREF, { autoKey: k }, { merge: true });
-      return !!had;   // first time ever: just start the clock, no rotate
-    });
-    if (go) $("dNext").onclick();
+    if (rotOn && await claimPush(runTransaction, db, ROTREF, ROT_MIN)) $("dNext").onclick();
   } catch (e) {}
 }, 15000);
 /* Send home (the last button shows how long they've been here today): off the rotation and off the floor. */
@@ -1776,7 +1769,7 @@ onAuthStateChanged(getAuth(app), u => {
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; drawSoon(); if (numW) numW.fill(); }, () => {});
   numW = watchNums({ db, ref: doc(db, "playerTracker", "casinoNums"), onSnapshot, runTransaction, keys: () => [...new Set([...Object.keys(ROSTER), ...Object.keys(roster)])], onChange: n => { pNums = n; } });
   onSnapshot(PROFREF, snap => { profiles = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
-  onSnapshot(doc(db, "playerTracker", "dealerSched"), snap => { dSched = snap.exists() ? snap.data() : {}; try { drawComing(); } catch (e) {} }, () => {});   // for Coming on shift
+  onSnapshot(doc(db, "playerTracker", "dealerSched"), snap => { dSched = snap.exists() ? snap.data() : {}; ROT_MIN = pushLen(dSched); rotOn = true; $("pushIn").title = "Next dealer push (every " + ROT_MIN + " minutes)"; try { drawComing(); } catch (e) {} }, () => {});   // for Coming on shift
   onSnapshot(LAYREF, snap => { if (lyDragging) return; layouts = snap.exists() ? snap.data() : {}; applyLayout();
     if (!window._lyAsked && !document.body.classList.contains("lyMode")) { window._lyAsked = true; openMine(); }
     else if (SETUP && !window._lyAsked) { window._lyAsked = true; $("lyNew").click(); } }, () => {});   // the casino's saved layouts

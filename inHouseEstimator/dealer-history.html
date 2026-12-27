@@ -54,6 +54,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { casinoDoc, DEALERS, tLbl, watchLabels } from "./pt-people.js";
+import { pushLen, nextPushAt } from "./pt-push.js"; let pushEvery = 40;   // minutes between dealer pushes (the casino's rotation time)
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 const app = initializeApp({
   apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg",
@@ -79,8 +80,8 @@ const inDay = t => { const r = dayRange(); return !r || (t >= r[0] && t < r[1]);
 $("day").onchange = draw;
 
 /* Shifts: for each day and dealer, when they started, then each table and break in order (from the same log). */
-setInterval(() => { const el = $("pushIn"); if (!el) return;   // next dealer push (every 40 min from 1 AM)
-  const d = new Date(Date.now() - 60 * 60000), m = d.getHours() * 60 + d.getMinutes(), ms = ((40 - m % 40) * 60 - d.getSeconds()) * 1000;
+setInterval(() => { const el = $("pushIn"); if (!el) return;   // next dealer push (same clock as Floor Control)
+  const ms = nextPushAt(pushEvery) - Date.now();
   el.textContent = Math.floor(ms / 60000) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0"); el.style.color = ms < 120000 ? "#f87171" : ""; }, 1000);
 function drawShifts(w) {
   const E = events.filter(e => e && DEALERS[e.c] && (!w || e.c === w) && inDay(e.t)).sort((a, b) => a.t - b.t), days = {};
@@ -118,6 +119,7 @@ onAuthStateChanged(getAuth(app), u => {
   document.body.style.visibility = "visible";
   draw();
   watchLabels(doc(db, "playerTracker", "tablelist"), onSnapshot, draw);   // table labels
+  onSnapshot(doc(db, "playerTracker", "dealerSched"), s => { pushEvery = pushLen(s.data()); }, () => {});
   onSnapshot(LOGREF, snap => { $("warn").style.display = "none"; events = (snap.exists() && Array.isArray(snap.data().events)) ? snap.data().events : []; draw(); }, fail);
 });
 </script>
