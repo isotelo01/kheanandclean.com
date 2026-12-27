@@ -20,6 +20,8 @@ export async function claimPush(runTransaction, db, rotRef, len) {
    the floor and helps), "" = out of the rotation. Brush is a break record whose brush time is its break time, so an old one
    left on a dealer never counts. */
 export const isBrush = p => !!(p && p.status === "break" && !p.redBrk && p.brush && p.brush === p.breakAt);
+/* Host: posted as the host, out of the push until the floor moves them. Kept like a red break (redBrk) so everything that skips those skips a host too. */
+export const isHost = p => !!(p && p.status === "break" && p.host && p.host === p.breakAt);
 export const isRest = s => s === "B" || s === "BR";
 /* The floor's rule: no more than 3 tables in a row (a string), then a break or brush. The longest string in a line of spots,
    going around (the last spot leads back to the first). */

@@ -2,11 +2,11 @@
    Rotation (dealer-rotation.html) and the phone version (rotation-demo.html). Same data as the rotation box on Floor Control:
    playerTracker rotation (the order), poc (where each dealer is), dealerSched, log and downs_<day>. */
 import { doc as fsDoc, getDoc, arrayUnion, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
-import { CASINO, DEALERS, casinoDoc, tLbl, setLabels, mergeStaff, staffAdded, FLOOR } from "./pt-people.js";
+import { CASINO, DEALERS, casinoDoc, tLbl, setLabels, mergeStaff, staffAdded, FLOOR, UP_NAME } from "./pt-people.js";
 import { db, setDoc, onSnapshot } from "./tourney.js";
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";
 import { toast } from "./pt-soon.js";
-import { pushLen, nextPushAt, lastPushAt, claimPush, isBrush, isRest, longString, spaceOut, leftShift, STRING_MAX } from "./pt-push.js";
+import { pushLen, nextPushAt, lastPushAt, claimPush, isBrush, isHost, isRest, longString, spaceOut, leftShift, STRING_MAX } from "./pt-push.js";
 const doc = casinoDoc(fsDoc), D = n => doc(db, "playerTracker", n);
 const REF = D("poc"), ROTREF = D("rotation"), LOGREF = D("log");
 /* The page fills these in: draw = something changed, moved = a move was saved (let go of who was tapped), fail = not saving, dragging = hold still. */
@@ -30,10 +30,10 @@ export const dT = d => { const p = state[d]; return p && p.status === "seated" ?
 export const dealerAt = n => Object.keys(DEALERS).find(d => dT(d) === +n);
 export const running = n => isOpen(n) || !!((tlist[n] || {}).tourney && dealerAt(n));   // a tournament table is running while it has a dealer
 export const gameOf = t => t.tourney ? "Tournament" : t.variant ? (t.stakes ? t.stakes + " " : "") + t.variant : t.game;
-export const onBrk = d => (state[d] || {}).status === "break", red = d => onBrk(d) && !!state[d].redBrk;
-/* A dealer's spot: "T5" = dealing table 5, "B" = break, "BR" = brush (on the floor, helping), "" = out of the rotation (red break: their table closed). */
+export const onBrk = d => (state[d] || {}).status === "break", host = d => isHost(state[d]), red = d => onBrk(d) && !!state[d].redBrk && !host(d);
+/* A dealer's spot: "T5" = dealing table 5, "B" = break, "BR" = brush (on the floor, helping), "H" = host and "" = out of the rotation (red break: their table closed). */
 export const brush = d => isBrush(state[d]);
-export const spotNow = d => dT(d) ? (running(dT(d)) ? "T" + dT(d) : "B") : onBrk(d) && !red(d) ? (brush(d) ? "BR" : "B") : "";
+export const spotNow = d => dT(d) ? (running(dT(d)) ? "T" + dT(d) : "B") : onBrk(d) && !red(d) && !host(d) ? (brush(d) ? "BR" : "B") : "";
 
 /* ---- the Dealer Schedule: every dealer shift that starts on a day ---- */
 export function shiftsOn(day) {   // day = "YYYY-MM-DD" -> [{ d, st, en, name, color, id }]
@@ -57,7 +57,9 @@ export const nextPush = () => nextPushAt(ROT_MIN);
 /* Where everybody goes: dealer -> [spot after push 1, after push 2, ...]. Down = to the spot below, up = the spot above. */
 export function ahead(k) { const live = rot.filter(spotNow), S = live.map(spotNow), n = live.length, o = {};
   live.forEach((d, i) => { o[d] = Array.from({ length: k }, (_, j) => S[(((i + (up ? -1 : 1) * (j + 1)) % n) + n) % n]); }); return o; }
-export const spotTxt = s => s === "B" ? "Break" : s === "BR" ? "Brush" : s ? tLbl(+s.slice(1)) : "";
+export const spotTxt = s => s === "B" ? "Break" : s === "BR" ? UP_NAME : s === "H" ? "Host" : s ? tLbl(+s.slice(1)) : "";
+
+const offT = s => isRest(s) || s === "H", onW = s => s === "H" ? "posted as host" : s === "BR" ? (UP_NAME === "Up" ? "up" : "on brush") : "on break", cap = t => t[0].toUpperCase() + t.slice(1);   // off the tables, in words
 
 /* ---- saving moves ---- */
 let last = null;   // the last move, for Undo
@@ -80,22 +82,23 @@ export function undo() {
   draw(); toast("Undone");
 }
 const bank = (p, now) => (p.totalMs || 0) + (p.status === "seated" && p.since ? now - p.since : 0);   // the time dealt so far (their hours)
-const recAt = (d, spot, now) => { const p = state[d] || {}; return isRest(spot) ? { ...p, status: "break", seat: null, since: null, breakAt: now, brush: spot === "BR" ? now : null, redBrk: null, totalMs: bank(p, now) }
+const recAt = (d, spot, now) => { const p = state[d] || {}; if (spot === "H") return { ...p, status: "break", seat: null, since: null, breakAt: now, brush: null, host: now, redBrk: now, totalMs: bank(p, now) };
+  return isRest(spot) ? { ...p, status: "break", seat: null, since: null, breakAt: now, brush: spot === "BR" ? now : null, redBrk: null, totalMs: bank(p, now) }
   : { ...p, status: "seated", seat: 0, table: +spot.slice(1), since: now, breakAt: null, brush: null, redBrk: null, totalMs: bank(p, now) }; };
 const recOut = (d, now) => ({ ...(state[d] || {}), status: "out", seat: null, since: null, breakAt: null, redBrk: null, totalMs: bank(state[d] || {}, now), offAt: now, offDay: isoDay(now) });
-const recIn = (d, spot, now) => ({ ...recAt(d, spot, now), inAt: now, handAdd: isoDay(now) });
+const recIn = (d, spot, now) => ({ ...recAt(d, spot, now), inAt: now, inDay: isoDay(now), handAdd: isoDay(now) });
 export const hereTxt = d => { const t = (state[d] || {}).inAt; return t && Date.now() - t < 16 * HR ? dur(Date.now() - t) : ""; };
 
 /* Two dealers trade spots: table for table, or table for break. The line of spots stays as it is. */
 export function swap(a, b) {
   const now = Date.now(), sa = spotNow(a) || "B", sb = spotNow(b) || "B", order = rot.map(d => d === a ? b : d === b ? a : d), recs = {}, notes = [];
-  for (const [d, s] of [[a, sb], [b, sa]]) if (s !== spotNow(d)) { recs[d] = recAt(d, s, now); notes.push([d, isRest(s) ? (s === "BR" ? "On brush (swapped)" : "On break (swapped)") : "Dealing table " + s.slice(1) + " (swapped)"]); }
+  for (const [d, s] of [[a, sb], [b, sa]]) if (s !== spotNow(d)) { recs[d] = recAt(d, s, now); notes.push([d, isRest(s) ? cap(onW(s)) + " (swapped)" : "Dealing table " + s.slice(1) + " (swapped)"]); }
   commit(order, recs, first(a) + " and " + first(b) + " traded spots", notes);
 }
 export function toTable(d, n) { const now = Date.now(); commit(rot.slice(), { [d]: recAt(d, "T" + n, now) }, first(d) + " to " + tLbl(n), [[d, "Dealing table " + n + " (put there by the floor)"]]); }
-export function toBreak(d, br) {   // br = brush: off the tables like a break, but on the floor helping
-  const s = br ? "BR" : "B", w = br ? "brush" : "break"; if (spotNow(d) === s && onBrk(d)) { ui.moved(); draw(); return; }
-  const t = dT(d), now = Date.now(); commit(rot.slice(), { [d]: recAt(d, s, now) }, first(d) + " on " + w + (t && running(t) ? ". " + tLbl(t) + " needs a dealer" : ""), [[d, "On " + w + (t ? " (off table " + t + ")" : "")]]);
+export function toBreak(d, br) {   // br = true: brush (off the tables like a break, but on the floor helping); "H": host
+  const s = br === "H" ? "H" : br ? "BR" : "B", w = onW(s); if (s === "H" ? host(d) : spotNow(d) === s && onBrk(d)) { ui.moved(); draw(); return; }
+  const t = dT(d), now = Date.now(); commit(rot.slice(), { [d]: recAt(d, s, now) }, first(d) + (s === "BR" && UP_NAME === "Up" ? " is " : " ") + w + (t && running(t) ? ". " + tLbl(t) + " needs a dealer" : ""), [[d, cap(w) + (t ? " (off table " + t + ")" : "")]]);
   setDoc(D(ALERTS_DOC), { ["dclr_" + name(d)]: now }, { merge: true }).catch(fail);   // off the table: the tray is dropped, their cash starts over
 }
 export function sendHome(d) {
@@ -110,9 +113,23 @@ export function checkIn(d, where, old) {
     where = spotNow(old) || "B"; recs[old] = recOut(old, now); notes.push([old, "Off (pushed out by " + name(d) + ")" + (hereTxt(old) ? ", here " + hereTxt(old) : "")]);
     if (order.includes(old)) order = order.map(x => x === old ? d : x); else order.push(d);
   } else order.push(d);
-  recs[d] = recIn(d, where, now); notes.push([d, isRest(where) ? "On " + spotTxt(where).toLowerCase() + " (came on shift)" : "Dealing table " + where.slice(1) + " (came on shift)"]);
-  commit(order, recs, first(d) + (isRest(where) ? " checked in, on " + spotTxt(where).toLowerCase() : " checked in on " + tLbl(+where.slice(1))), notes);
+  recs[d] = recIn(d, where, now); notes.push([d, offT(where) ? cap(onW(where)) + " (came on shift)" : "Dealing table " + where.slice(1) + " (came on shift)"]);
+  commit(order, recs, first(d) + (offT(where) ? " checked in, " + onW(where) : " checked in on " + tLbl(+where.slice(1))), notes);
 }
+/* EO order: the pre-shift dice cut. 1 goes home first when it's slow. Good for the shift that started at st. */
+export const eoRank = d => { const e = (state[d] || {}).eo; return e && e.n && Date.now() - e.st < 14 * HR ? e.n : 0; };
+export function setEo(d, n) { const st = (SH[d] || {}).st || Date.now(), eo = n ? { n, st } : null; state[d] = { ...(state[d] || {}), eo }; setDoc(REF, { [d]: { eo } }, { merge: true }).catch(fail); draw(); }
+/* Pre-shift: everybody coming in goes on at once. L = [{ d, to, stay, eo, st }]. to = "T5" a table, "D3040" the spot of a dealer on break who's
+   going home, "B", "BR", "H", or "EO" (home right now). stay = whoever was on that table goes on break instead of home. eo = their place in the cut. */
+export function preShift(L) { const now = Date.now(), recs = {}, notes = []; let order = rot.slice(), n = 0, home = 0;
+  for (const { d, to, stay, eo, st } of L) { if (rot.includes(d)) continue; n++; const cut = { eo: eo ? { n: eo, st } : null };
+    if (to === "EO") { const at = Math.max(now, st); recs[d] = { ...(state[d] || {}), ...cut, status: "out", seat: null, since: null, breakAt: null, redBrk: null, inAt: now, inDay: isoDay(now), offAt: at, offDay: isoDay(at) }; notes.push([d, "EO (won the cut at pre-shift)"]); home++; continue; }
+    const old = to[0] === "D" ? to.slice(1) : to[0] === "T" ? dealerAt(to.slice(1)) : "", where = to[0] === "D" ? spotNow(old) || "B" : to;
+    order = order.filter(x => x !== d); if (old && order.includes(old)) order = order.map(x => x === old ? d : x); else order.push(d);
+    if (old) { if (stay) { recs[old] = recAt(old, "B", now); order.push(old); notes.push([old, "On break (" + name(d) + " took over)"]); } else { recs[old] = recOut(old, now); notes.push([old, "Off (relieved by " + name(d) + ")" + (hereTxt(old) ? ", here " + hereTxt(old) : "")]); } }
+    recs[d] = { ...recIn(d, where, now), ...cut }; notes.push([d, "Arrived (pre-shift)"], [d, (offT(where) ? cap(onW(where)) : "Dealing table " + where.slice(1)) + " (came on shift)"]); }
+  if (!n) return false; const olds = Object.keys(recs).filter(x => !L.some(y => y.d === x)); if (olds.length) setDoc(D(ALERTS_DOC), Object.fromEntries(olds.map(x => ["dclr_" + name(x), now])), { merge: true }).catch(fail);   // off the table: their tray starts over
+  commit(order, recs, n - home + (n - home === 1 ? " dealer" : " dealers") + " started" + (home ? ", " + home + " EO" : ""), notes); return true; }
 /* Up or down the line without changing tables: changes who they follow, and when their break comes. */
 export function shiftLine(d, by) { const i = rot.indexOf(d), j = i + by; if (i < 0 || j < 0 || j >= rot.length) return; const o = rot.slice(); o.splice(i, 1); o.splice(j, 0, d);
   rot = o; last = null; setDoc(ROTREF, { order: o }, { merge: true }).catch(fail); draw(); }
@@ -125,10 +142,10 @@ export function spaceBreaks() { const live = rot.filter(spotNow); commit([...spa
 
 /* ---- the push: everybody moves one spot (the same move Floor Control makes) ---- */
 export function doPush() {
-  const spot = d => dT(d) ? (isOpen(dT(d)) ? "T" + dT(d) : "B") : onBrk(d) && !red(d) ? (brush(d) ? "BR" : "B") : "";
+  const spot = d => dT(d) ? (isOpen(dT(d)) ? "T" + dT(d) : "B") : onBrk(d) && !red(d) && !host(d) ? (brush(d) ? "BR" : "B") : "";
   const idx = rot.map((d, i) => spot(d) ? i : -1).filter(i => i >= 0); if (idx.length < 2) return false;
   const spots = idx.map(i => spot(rot[i])), ds = idx.map(i => rot[i]), now = Date.now(), upd = {}, clr = {}, order = rot.slice(); if (up) ds.push(ds.shift()); else ds.unshift(ds.pop());
-  idx.forEach((i, k) => { const d = ds[k], s = spots[k]; order[i] = d; if (s === spot(d)) return; upd[d] = recAt(d, s, now); log(d, isRest(s) ? "On " + spotTxt(s).toLowerCase() + " (rotation)" : "Dealing table " + s.slice(1) + " (rotation)"); if (isRest(s)) clr["dclr_" + name(d)] = now; });
+  idx.forEach((i, k) => { const d = ds[k], s = spots[k]; order[i] = d; if (s === spot(d)) return; upd[d] = recAt(d, s, now); log(d, isRest(s) ? cap(onW(s)) + " (rotation)" : "Dealing table " + s.slice(1) + " (rotation)"); if (isRest(s)) clr["dclr_" + name(d)] = now; });
   Object.assign(state, upd); rot = order; last = null; setDoc(ROTREF, { order }, { merge: true }).catch(fail);
   if (Object.keys(upd).length) setDoc(REF, upd, { merge: true }).catch(fail); if (Object.keys(clr).length) setDoc(D(ALERTS_DOC), clr, { merge: true }).catch(fail);
   draw(); return true;
@@ -142,7 +159,7 @@ setInterval(async () => { if (!ready() || ui.dragging) return;
 /* The daily downs report (Floor Control's Downs grid): where everybody is right after each push. */
 const done = new Set();
 setInterval(() => { if (!ready()) return; const slot = lastPushAt(ROT_MIN), k = String(Math.round(slot / MIN) * MIN), age = Date.now() - slot; if (age < MIN || age > 30 * MIN || done.has(k)) return;
-  const snap = {}; rot.forEach(d => { const t = dT(d); if (t) snap[d] = (tlist[t] || {}).label || "T" + t; else if (onBrk(d) && !red(d)) snap[d] = brush(d) ? "BR" : "B"; }); if (!Object.keys(snap).length) return;
+  const snap = {}; rot.forEach(d => { const t = dT(d); if (t) snap[d] = (tlist[t] || {}).label || "T" + t; else if (host(d)) snap[d] = "HOST"; else if (onBrk(d) && !red(d)) snap[d] = brush(d) ? "BR" : "B"; }); if (!Object.keys(snap).length) return;
   done.add(k); setDoc(D("downs_" + isoDay(+k)), { [k]: snap }, { merge: true }).catch(() => done.delete(k)); }, 30000);
 /* The floor managers on the schedule: every floor shift that starts on a day. key = that shift, so somebody else can be put on it (rotation doc, fm). */
 export function floorOn(day) { const [y, m, dd] = day.split("-").map(Number), wd = (new Date(y, m - 1, dd).getDay() + 6) % 7, mon = isoDay(new Date(y, m - 1, dd - wd, 12)), out = [], at = (hm, x) => { const [h, mi] = hm.split(":").map(Number); return new Date(y, m - 1, dd + x, h, mi).getTime(); };

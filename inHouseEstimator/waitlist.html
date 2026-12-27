@@ -335,8 +335,8 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, deleteField, arrayUnion, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { soon, toast, setH } from "./pt-soon.js";
-import { pushLen, nextPushAt, lastPushAt, claimPush, isBrush, isRest, leftShift } from "./pt-push.js";   // the dealer push clock (the casino's rotation time)
-import { ROSTER, TEST_ALIAS, TEST_PHONES, DEALERS, CASINO, casinoDoc, withCasino, liveLists, openGameNames, expired, CALL_MS, clockStart } from "./pt-people.js";   // 200 test players, 10 test dealers
+import { pushLen, nextPushAt, lastPushAt, claimPush, isBrush, isHost, isRest, leftShift } from "./pt-push.js";   // the dealer push clock (the casino's rotation time)
+import { ROSTER, TEST_ALIAS, TEST_PHONES, DEALERS, CASINO, UP_NAME, casinoDoc, withCasino, liveLists, openGameNames, expired, CALL_MS, clockStart } from "./pt-people.js";   // 200 test players, 10 test dealers
 import { startSim } from "./pt-sim.js";
 import { watchNums, keyOfNum } from "./pt-nums.js";   // casino numbers (1001...) next to the universal number
 import { askDesc } from "./pt-desc.js";   // the describe-a-player form (hair, height, clothes...)
@@ -709,7 +709,7 @@ function drawDealers() {
   const brk = d => state[d] && state[d].status === "break" ? state[d].breakAt || Date.now() : 0;
     const bBtn = d => { const red = (state[d] || {}).redBrk && brk(d);   // red B: on a red break, out of the rotation
     return `<button class="mini brk${brk(d) ? " on" : ""}${red ? " red" : ""}" data-dbrk="${esc(d)}" data-tip="${red ? "Out of the rotation: tap to end the break" : brk(d) ? "End break" : "Break"}">B</button>`; };
-  const where = d => dTable(d) ? (tables[dTable(d)] && tables[dTable(d)].open ? esc(tLbl(dTable(d))) : `<span style="color:rgba(255,255,255,.35)" title="Table closed: no dealer needed. Tap Seat to move them, x to take them off, or they go to break on the next push">${esc(tLbl(dTable(d)))} closed</span>`) : brk(d) ? ((state[d] || {}).redBrk ? `<span style="color:#f87171" title="Table closed: out of the rotation until the floor puts them back (Seat, or B to end the break)">Red break ${ago(brk(d))}</span>` : `<span class="onbrk"${isBrush(state[d]) ? ' style="color:#c4b5fd" title="Off the tables, on the floor helping"' : ""}>${isBrush(state[d]) ? "Brush" : "Break"} ${ago(brk(d))}</span>`) : "Off";
+  const where = d => dTable(d) ? (tables[dTable(d)] && tables[dTable(d)].open ? esc(tLbl(dTable(d))) : `<span style="color:rgba(255,255,255,.35)" title="Table closed: no dealer needed. Tap Seat to move them, x to take them off, or they go to break on the next push">${esc(tLbl(dTable(d)))} closed</span>`) : brk(d) ? (isHost(state[d]) ? `<span style="color:#5eead4" title="Posted as host: out of the push until the floor moves them">Host ${ago(brk(d))}</span>` : (state[d] || {}).redBrk ? `<span style="color:#f87171" title="Table closed: out of the rotation until the floor puts them back (Seat, or B to end the break)">Red break ${ago(brk(d))}</span>` : `<span class="onbrk"${isBrush(state[d]) ? ' style="color:#c4b5fd" title="Off the tables, on the floor helping"' : ""}>${isBrush(state[d]) ? UP_NAME : "Break"} ${ago(brk(d))}</span>`) : "Off";
   $("dCount").textContent = rot.length + (rot.length === 1 ? " dealer" : " dealers");
   const _now = Date.now(), _miss = {};   // a dealer in the rotation with no start time: start their clock now, so the button always shows time
   rot.forEach(d => { const p = state[d] || {}; if (!p.inAt || _now - p.inAt > 16 * 3600000) { state[d] = { ...p, inAt: _now }; _miss[d] = { inAt: _now }; } });
@@ -750,7 +750,7 @@ async function drawDownGrid() {
   if (DK.length) {
     const who = [...new Set(DK.flatMap(t => Object.keys(DR[t] || {})))].filter(c => DEALERS[c]).sort((a, b) => DEALERS[a].localeCompare(DEALERS[b]));
     W.innerHTML = `<table id="dgT"><thead><tr><th class="nm">Dealer</th>${DK.map(t => `<th>${tmF(t)}</th>`).join("")}</tr></thead><tbody>`
-      + who.map(c => `<tr><th class="nm">${esc(DEALERS[c])}</th>${DK.map((t, j) => { const v = (DR[t] || {})[c] || ""; return `<td class="${v === "B" || v === "BR" ? "b" : v ? "" : "o"}${j === DK.length - 1 ? " now" : ""}">${esc(v || "-")}</td>`; }).join("")}</tr>`).join("") + `</tbody></table>`;
+      + who.map(c => `<tr><th class="nm">${esc(DEALERS[c])}</th>${DK.map((t, j) => { const v = (DR[t] || {})[c] || ""; return `<td class="${v === "B" || v === "BR" ? "b" : v ? "" : "o"}${j === DK.length - 1 ? " now" : ""}">${esc(v === "BR" ? UP_NAME : v === "HOST" ? "Host" : v || "-")}</td>`; }).join("")}</tr>`).join("") + `</tbody></table>`;
     W.scrollLeft = W.scrollWidth; return;
   }
   const E = ev.filter(e => e && DEALERS[e.c] && e.t >= from - 12 * 3600000).sort((a, b) => a.t - b.t);
@@ -834,7 +834,7 @@ $("dNext").onclick = () => {
     if (sp === spot(d)) return;
     const tot = (p.totalMs || 0) + (p.status === "seated" && p.since ? now - p.since : 0);   // bank the time dealt so far (Dealers page hours)
     state[d] = isRest(sp) ? { ...p, status: "break", breakAt: now, brush: sp === "BR" ? now : null, since: null, totalMs: tot } : { ...p, status: "seated", seat: 0, table: +sp.slice(1), since: now, breakAt: null, totalMs: tot };
-    upd[d] = state[d]; logEvent(d, isRest(sp) ? (sp === "BR" ? "On brush (rotation)" : "On break (rotation)") : "Dealing table " + sp.slice(1) + " (rotation)"); if (isRest(sp)) clearTray(d);
+    upd[d] = state[d]; logEvent(d, isRest(sp) ? (sp === "BR" ? (UP_NAME === "Up" ? "Up" : "On brush") + " (rotation)" : "On break (rotation)") : "Dealing table " + sp.slice(1) + " (rotation)"); if (isRest(sp)) clearTray(d);
   });
   saveRot(); if (Object.keys(upd).length) setDoc(REF, upd, { merge: true }).catch(fail); draw();
 };
@@ -852,7 +852,7 @@ const downsDone = new Set();
 setInterval(() => {
   const slot = lastPushAt(ROT_MIN), k = String(Math.round(slot / 60000) * 60000), age = Date.now() - slot;
   if (age < 60000 || age > 30 * 60000 || downsDone.has(k) || !rot.length) return;
-  const snap = {}; rot.forEach(d => { const p = state[d] || {}; if (p.status === "seated" && p.table) snap[d] = ((tlist || {})[p.table] || {}).label || "T" + p.table; else if (p.status === "break" && !p.redBrk) snap[d] = isBrush(p) ? "BR" : "B"; });
+  const snap = {}; rot.forEach(d => { const p = state[d] || {}; if (p.status === "seated" && p.table) snap[d] = ((tlist || {})[p.table] || {}).label || "T" + p.table; else if (isHost(p)) snap[d] = "HOST"; else if (p.status === "break" && !p.redBrk) snap[d] = isBrush(p) ? "BR" : "B"; });
   if (!Object.keys(snap).length) return; downsDone.add(k);
   setDoc(doc(db, "playerTracker", "downs_" + isoDay(+k)), { [k]: snap }, { merge: true }).catch(() => downsDone.delete(k));
 }, 30000);
@@ -921,7 +921,7 @@ function applySpots(ids, spots) {
     state[d] = isRest(sp) ? { ...p, status: "break", breakAt: now, brush: sp === "BR" ? now : null, since: null, totalMs: tot }
              : sp ? { ...p, status: "seated", seat: 0, table: +sp.slice(1), since: now, breakAt: null, totalMs: tot }
              : { ...p, status: "out", table: null, seat: null, since: null, breakAt: null, totalMs: tot };
-    upd[d] = state[d]; logEvent(d, isRest(sp) ? (sp === "BR" ? "On brush (swapped)" : "On break (swapped)") : sp ? "Dealing table " + sp.slice(1) + " (swapped)" : "Off (swapped)");
+    upd[d] = state[d]; logEvent(d, isRest(sp) ? (sp === "BR" ? (UP_NAME === "Up" ? "Up" : "On brush") + " (swapped)" : "On break (swapped)") : sp ? "Dealing table " + sp.slice(1) + " (swapped)" : "Off (swapped)");
   });
   rot = ids; saveRot(); if (Object.keys(upd).length) setDoc(REF, upd, { merge: true }).catch(fail); draw();
 }

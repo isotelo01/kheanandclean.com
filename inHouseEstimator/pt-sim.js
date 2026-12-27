@@ -16,7 +16,7 @@ import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc, runT
 import { POKER_GAMES } from "./pg-menu.js";
 import { SIM_PERSONA, ROSTER, DEALERS, CAGE, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday, FRESH, mergeStaff } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
-import { pushLen, claimPush, lastPushAt, isBrush, isRest, leftShift, STRING_MAX } from "./pt-push.js";   // the dealer push clock
+import { pushLen, claimPush, lastPushAt, isBrush, isHost, isRest, leftShift, STRING_MAX } from "./pt-push.js";   // the dealer push clock
 import { cashSettings, gameDay, cashDocName, newId, SAR_MIN, DEALER_MAX } from "./pt-cash.js";
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";   // dealers' trays (est. cash since the last pickup)   // cash record for Title 31 (Cage page)
 
@@ -33,7 +33,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026122702;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026122703;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -504,7 +504,7 @@ export function startSim(dbIn, onStatus) {
     /* The daily downs report (Downs grid, Rotation Demo): where every dealer is right after each push, so a day is complete even
        when nobody has the floor's pages open. */
     function saveDowns() { const len = pushLen(sched), slot = lastPushAt(len), k = String(Math.round(slot / MIN) * MIN), age = Date.now() - slot; if (!schedOn || age < MIN || age > Math.min(30, len) * MIN || downsK === k) return;
-      const s = {}; for (const dn of rot.order || []) { const p = state[dn] || {}; if (!DEALERS[dn]) continue; if (p.status === "seated") s[dn] = ((tablelist || {})[p.table || 1] || {}).label || "T" + (p.table || 1); else if (p.status === "break" && !p.redBrk) s[dn] = isBrush(p) ? "BR" : "B"; }
+      const s = {}; for (const dn of rot.order || []) { const p = state[dn] || {}; if (!DEALERS[dn]) continue; if (p.status === "seated") s[dn] = ((tablelist || {})[p.table || 1] || {}).label || "T" + (p.table || 1); else if (isHost(p)) s[dn] = "HOST"; else if (p.status === "break" && !p.redBrk) s[dn] = isBrush(p) ? "BR" : "B"; }
       if (!Object.keys(s).length) return; downsK = k; const N = {}; for (const [dn, v] of Object.entries(s)) N[dn] = isRest(v) ? 0 : (runs[dn] || 0) + 1; runs = N; setDoc(R("downs_" + isoOf(new Date(+k))), { [k]: s }, { merge: true }).catch(() => { downsK = ""; }); }
     /* Taking over mid-shift: the tables in a row so far come from the saved downs. */
     async function loadRuns() { runsBusy = true; const R1 = {}; try { const now = Date.now(), D1 = {}; for (const t of [now - 864e5, now]) { const q = await getDoc(R("downs_" + isoOf(new Date(t)))); if (q.exists()) Object.assign(D1, q.data()); }
@@ -866,7 +866,7 @@ export function startSim(dbIn, onStatus) {
         if (!isOpen(n) && !ttT) { if (dn) { save(dn, { ...state[dn], status: "break", seat: null, since: null, breakAt: now, redBrk: true }); log(dn, "Red break (table " + n + " closed)"); trayPickup(DEALERS[dn], +n); } continue; }   // out of the rotation till the floor puts them back
         if (dn && (!state[dn].sim || !shift.size || shift.has(dn))) continue;
         const busy = new Set(Object.keys(DEALERS).filter(x => state[x] && state[x].status === "seated"));
-        const rk = x => isBrush(state[x]) ? 0 : (state[x] || {}).status === "break" ? 1 : 2, pickD = [...shift].filter(x => !busy.has(x)).sort((a, b) => rk(a) - rk(b) || ((state[a] || {}).breakAt || 0) - ((state[b] || {}).breakAt || 0))[0] || (!shift.size ? Object.keys(DEALERS).find(x => !busy.has(x)) : null);
+        const rk = x => isBrush(state[x]) ? 0 : (state[x] || {}).status === "break" ? 1 : 2, pickD = [...shift].filter(x => !busy.has(x) && !isHost(state[x])).sort((a, b) => rk(a) - rk(b) || ((state[a] || {}).breakAt || 0) - ((state[b] || {}).breakAt || 0))[0] || (!shift.size ? Object.keys(DEALERS).find(x => !busy.has(x)) : null);
         if (!pickD) continue;
         if (dn) save(dn, { ...state[dn], status: "out", seat: null, since: null });
         save(pickD, { ...(state[pickD] || {}), status: "seated", seat: 0, table: +n, since: now, sim: true, breakAt: null, redBrk: null });
@@ -881,11 +881,11 @@ export function startSim(dbIn, onStatus) {
         const openN = Object.keys(T).filter(n => isOpen(n)).length, need = openN + Math.max(1, Math.ceil(openN / 3));
         const offD = (dn, why) => { const p = state[dn] || {}; save(dn, { ...p, status: "out", seat: null, since: null, breakAt: null, offAt: now, offDay: today, ...(why === "EO" ? { eoDay: today } : {}) });
           const i = order.indexOf(dn); if (i >= 0) order.splice(i, 1); log(dn, why === "EO" ? "EO (early out: slow, sent home by the floor)" : "Off (shift over, sent home by the floor)"); };
-        for (const dn of shift) if (!order.includes(dn) && !((state[dn] || {}).inDay && (state[dn].inAt || 0) >= times[dn].st - 3 * 60 * MIN)) {   // once a shift: if the floor takes them off the rotation by hand, they stay off
+        if (now - (rot.preAt || 0) > 90000) for (const dn of shift) if (!order.includes(dn) && !((state[dn] || {}).inDay && (state[dn].inAt || 0) >= times[dn].st - 3 * 60 * MIN)) {   // once a shift: if the floor takes them off the rotation by hand, they stay off. Not while the floor has the pre-shift screen up (rotation preAt): they place them
           order.push(dn); { const p = state[dn] || {}; save(dn, { ...p, inDay: today, inAt: now, ...(p.status === "seated" ? {} : { status: "break", seat: null, since: null, breakAt: now, brush: null, redBrk: null }) }); }   // in line right away: on break till the next push
            log(dn, "Came in (Dealer Schedule): on the rotation"); }
         /* The floor puts dealers back in line after their table closes (or if they're on the list with no spot). */
-        for (const dn of order) { const p = state[dn] || {}; if (shift.has(dn) && (p.status === "break" ? p.redBrk && now - (p.breakAt || 0) > 2 * MIN : p.status !== "seated")) { save(dn, { ...p, status: "break", seat: null, since: null, breakAt: p.breakAt || now, brush: null, redBrk: null }); log(dn, "Back in the rotation (break)"); } }
+        for (const dn of order) { const p = state[dn] || {}; if (!isHost(p) && shift.has(dn) && (p.status === "break" ? p.redBrk && now - (p.breakAt || 0) > 2 * MIN : p.status !== "seated")) { save(dn, { ...p, status: "break", seat: null, since: null, breakAt: p.breakAt || now, brush: null, redBrk: null }); log(dn, "Back in the rotation (break)"); } }
         for (const [dn, t] of Object.entries(ended)) if (order.includes(dn) && !shift.has(dn)) {
           const short = order.length - 1 < openN; if (short && now - t.en < 30 * MIN) continue;   // busy: held over, up to 30 minutes
           offD(dn, "off"); }
