@@ -52,3 +52,8 @@ The demo version is Big Blind: it holds the test casinos, runs their simulation,
 - `launch.mjs`, `update.mjs`: updates itself every hour from this repo's master branch (the repo has to stay public). Pushing is enough: no
   new installer is needed for an update to reach the server.
 - Connect or go back to the website's own database: the Big Blind page (`inHouseEstimator/big-blind.html`).
+
+## Pit Boss and Big Blind's report
+
+- The server's simulation (`pt-sim.js`) is the game. `pit-boss.html` shows it live and controls it (`boss` marks what was done there; `bossOut` sends somebody home on the next tick). `?practice` plays a separate game in the page's own memory.
+- Big Blind watches each test casino (`pt-watch.js`, not Capitol) and writes `playerTracker/<casino>pitReport`. `happened.html` and the hub's top line show it (`pt-happened.js`).

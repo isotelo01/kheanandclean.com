@@ -207,6 +207,7 @@ if (DEMO && !has("no-sim")) {
   for (const id in BUILT) { try {
     globalThis.location = { search: "?casino=" + id + "&bg=1", pathname: "/", origin: "http://localhost", href: "http://localhost/", reload() {} };
     const me = { id, seen: 0 }; sims.push(me); (await import(FILE + "?sim=" + id)).startSim({ local: true }, s => { if (s && (s.driving || s.off)) me.seen = Date.now(); });
+    if (id !== "capitol") (await import(pathToFileURL(path.join(path.dirname(fileURLToPath(FILE)), "pt-watch.js")).href + "?sim=" + id)).startWatch({ local: true });   // Big Blind watches the game and gives the casino its report
   } catch (e) { console.error("The " + BUILT[id] + " test casino didn't start:", e); } }
 }
 

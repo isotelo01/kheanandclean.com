@@ -36,7 +36,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026122814;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026122816;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -553,6 +553,7 @@ export function startSim(dbIn, onStatus) {
          was closed. Their dealer goes on a red break in step 5. A tournament table with its players in it is the tournament's. */
       const tourLive = n => !!(T[n] && T[n].tourney) || !!(tablelist[n] || {}).tourney || players(n).some(([, p]) => p.tourney), shutT = n => !isOpen(n) && !tourLive(n);
       for (const [c, p] of Object.entries(state)) if (p && p.status === "seated" && !DEALERS[c] && !p.tourney && shutT(p.table || 1)) leave(c, "table closed");
+      for (const [c, p] of Object.entries(state)) if (p && p.bossOut) { if (p.status === "seated" && !DEALERS[c] && !p.tourney) leave(c, "sent home by the pit boss"); save(c, { ...state[c], bossOut: null }); }   // Pit Boss: Send home
       for (const [id, g] of Object.entries(guests)) if (g && !g.end && shutT(g.t)) { if (g.sim) { g.simEnd = now; continue; }   // the simulation's guests cash out just below
         guests[id] = { ...g, end: now }; setDoc(R("guests"), { [id]: { end: now } }, { merge: true }).catch(fail); heatSet(g.t, g.s, false); log("guest", "Guest left table " + g.t + " (table closed)", { tb: g.t, sn: g.s }); }
       /* Fills: now and then a working table runs low on chips and the dealer calls for a fill (about once every 4 hours a table).
