@@ -1,9 +1,8 @@
-/* California breaks, for the dealers (dir.ca.gov: meal periods and rest periods FAQs; Labor Code 512).
-   - Lunch: 30 minutes, started before the end of the 5th hour, on a shift over 5 hours (6 or less can skip it if both agree).
-     A second one before the end of the 10th hour on a shift over 10.
-   - Breaks: 10 minutes for every 4 hours or most of one (none under 3 and a half hours).
+/* The break rules for dealers.
+   - Lunch: 30 minutes, started in the first 5 hours, on a shift over 5 hours (6 or less can skip it). A second one by hour 10 on a shift over 10.
+   - Breaks: one for every 4 hours or most of one (none under 3 and a half hours).
    A time off the tables covers one of them: 30 minutes or more can be the lunch. Up and host are work, not a break, and sitting on
-   break before the first table isn't one either. This is a reminder for the floor, not the payroll record. */
+   break before the first table isn't one either. */
 const MIN = 60000, HR = 60 * MIN;
 export const LUNCH = 30 * MIN, STRETCH = 4 * HR;
 export const restsFor = h => h < 3.5 ? 0 : h <= 6 ? 1 : h <= 10 ? 2 : h <= 14 ? 3 : 4;
@@ -17,7 +16,7 @@ export function dayOf(D, d, len, since = 0) {
 /* A whole day, for the report: what was missed. done = they've gone home (or the day is over). -> ["No lunch", ...] */
 export function missed(x, start, done) {
   const from = start || x.from, h = (x.to - from) / HR, lunch = x.breaks.find(b => b.e - b.s >= LUNCH), out = [];
-  if (!lunch && h > 5) out.push(done && h <= 6 ? "No lunch (6 hours or less: OK if they agreed)" : "No lunch"); else if (lunch && lunch.s - from > 5 * HR) out.push("Late lunch");
+  if (!lunch && h > 5) out.push(done && h <= 6 ? "No lunch (short shift)" : "No lunch"); else if (lunch && lunch.s - from > 5 * HR) out.push("Late lunch");
   const need = (done ? restsFor(h) : Math.floor(h / 4)) + (h > (done ? 6 : 5) ? 1 : 0) + (h > (done ? 12 : 10) ? 1 : 0);
   if (x.breaks.length < need) out.push(x.breaks.length + " of " + need + " breaks");
   return out;

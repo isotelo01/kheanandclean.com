@@ -98,7 +98,7 @@ import { DEALERS, FLOOR, DUAL, CASINO_NAME, UP_NAME, HOSTS, tLbl, withCasino, ca
 import { esc, $, db, setDoc } from "./tourney.js";
 import { soon, toast, setH } from "./pt-soon.js";
 import { pushClock, PUSH_MIN, PUSH_MAX, STRING_MAX } from "./pt-push.js";
-import { dayOf, missed, needs, LUNCH } from "./pt-breaks.js";   // California lunches and breaks
+import { dayOf, missed, needs, LUNCH } from "./pt-breaks.js";   // the lunch and break rules
 import { ui, state, rot, ROT_MIN, up, ready, MIN, HR, name, first, isoDay, tm, dur, shiftsOn, allT, dT, dealerAt, isOpen, running, onBrk, red, host, brush, eoRank, setEo, preShift, spotNow, SH, near, readSched, goneToday, yest, floorOn, openTable,
   nextPush, ahead, spotTxt, swap, toTable, toBreak, sendHome, checkIn, shiftLine, doPush, setPush, setDir, tooLong, shortBrk, spaceBreaks, dayDowns, start } from "./pt-rotation.js";
 let floorUser = ""; try { floorUser = localStorage.getItem("ptFloorLogin") || ""; } catch (e) {}   // signed in on floor-login.html: that's their home
@@ -115,7 +115,7 @@ const pName = id => FLOOR[id] || name(id), short = t => tm(t).replace(":00 ", " 
 const fmNow = () => { const n = Date.now(), L = [...floorOn(yest()), ...floorOn(isoDay(n))].filter(s => s.st <= n && n < s.en); return L.length ? L : [{ id: "", key: "none_" + isoDay(n) }]; };
 const fmWho = s => fmBy[s.key] || s.id;
 
-/* ---- who needs a break ---- California's rules (pt-breaks.js) against what they've had so far and when the rotation gives them the next one. */
+/* ---- who needs a break ---- the break rules (pt-breaks.js) against what they've had so far and when the rotation gives them the next one. */
 let live = {}, liveAt = 0;   // the pushes saved yesterday and today
 async function loadLive() { try { live = { ...(await dayDowns(yest())), ...(await dayDowns(isoDay(Date.now()))) }; liveAt = Date.now(); draw(); } catch (e) {} }
 const startOf = d => { const t = (state[d] || {}).inAt, s = SH[d]; return t && Date.now() - t < 16 * HR ? t : s && s.st <= Date.now() ? s.st : 0; };
@@ -239,7 +239,7 @@ function gridView() {
   return `<table>${hd("Table")}<tbody>${T.map(t => `<tr><th>${esc(t)}</th>${ks.map(k => { const w = who(k, t); return `<td class="${w ? "" : "e"}">${w ? esc(w) : "-"}</td>`; }).join("")}</tr>`).join("")}</tbody></table>`;
 }
 const order = (D, ks, dir = 1) => { const f = {}; ks.forEach((k, i) => Object.keys(D[k]).forEach(d => { if (!(d in f)) f[d] = i; })); return Object.keys(f).sort((a, b) => (f[a] - f[b]) * dir || name(a).localeCompare(name(b))); };   // in the order they came in (dir -1: the latest on top, the earliest at the bottom, for the grid)
-/* What a dealer missed that day, by California's rules (always their whole day, even when one floor manager's shift is showing). */
+/* What a dealer missed that day, by the break rules (always their whole day, even when one floor manager's shift is showing). */
 let full = {}, stDay = {};
 const dayX = d => dayOf(full, d, ROT_MIN), gone = (d, x) => !rot.includes(d) || Date.now() - x.to > 2 * ROT_MIN * MIN;
 const stOf = (d, x) => { const s = (stDay[d] || []).find(t => Math.abs(t - x.from) <= 65 * MIN); return s && s < x.from ? s : 0; };   // when their shift started, if the first push was after it
@@ -260,7 +260,7 @@ function repView() { const L = dayLines(), top = `<div class="rp"><b>${esc(title
   const M = Object.fromEntries(L.map(x => [x.d, missedBy(x.d)])), bad = L.filter(x => M[x.d].length).length, wv = Object.values(M).flat().some(m => m.endsWith("*"));
   return top + `<div>${L.length} dealers, ${Object.keys(downs).length} ${Object.keys(downs).length === 1 ? "push" : "pushes"}. ${bad ? `<b class="ms">${bad} missed a lunch or break</b>` : "Everybody got their lunch and breaks"}</div></div>
     <table class="rt"><thead><tr><th>Dealer</th><th>In</th><th>Out</th><th>Tables</th><th>Breaks</th><th>Lunch</th><th>Longest string</th><th>Check</th></tr></thead><tbody>${[...L].sort((a, b) => !!M[b.d].length - !!M[a.d].length).map(x => { const dx = dayX(x.d); return `<tr class="${M[x.d].length ? "fl" : ""}"><th>${esc(name(x.d))}</th><td>${short(stOf(x.d, dx) || dx.from)}</td><td>${gone(x.d, dx) ? short(dx.to) : "Here"}</td><td>${x.t}</td><td class="b">${dx.breaks.length}</td><td class="b">${lunchOf(x.d) || "-"}</td><td class="${x.mx > STRING_MAX ? "ms" : ""}">${x.mx}</td><td class="${M[x.d].length ? "ms" : "e"}">${M[x.d].length ? esc(M[x.d].join(", ")) : "OK"}</td></tr>`; }).join("")}</tbody></table>
-    <div class="rp"><div>Lunch is the first break of 30 minutes or more. It has to start in the first 5 hours.${wv ? " * 6 hours or less: OK if they agreed to skip it." : ""}</div></div>`; }
+    <div class="rp"><div>Break rules: lunch is a 30 minute break in the first 5 hours, plus a break every 4 hours.${wv ? " * Short shift, 6 hours or less." : ""}</div></div>`; }
 /* Send or post as plain text: the phone's share sheet (text it, email it), or copied when there isn't one. */
 async function share(title, text) { try { if (navigator.share) { await navigator.share({ title, text }); return; } } catch (e) { if (e && e.name === "AbortError") return; } try { await navigator.clipboard.writeText(text); toast("Copied. Paste it anywhere"); } catch (e) { toast("Couldn't copy it"); } }
 
