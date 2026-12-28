@@ -12,7 +12,7 @@
    around (break, seat held, hours stop) and come back; some never come back within 15 min and get logged out.
    Dealers: each open table gets a dealer who's on shift now (Dealer Schedule), else any free dealer.
    Turn it off: Casino Simulator page (playerTracker/simlock { off: true }). */
-import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc, runTransaction, onServer } from "./pt-store.js";
+import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc, runTransaction, simHere } from "./pt-store.js";
 import { POKER_GAMES } from "./pg-menu.js";
 import { SIM_PERSONA, POKER_MIX, ROSTER, DEALERS, CAGE, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday, FRESH, mergeStaff } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
@@ -35,7 +35,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026122812;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026122813;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -520,9 +520,9 @@ export function startSim(dbIn, onStatus) {
     async function loadRuns() { runsBusy = true; const R1 = {}; try { const now = Date.now(), D1 = {}; for (const t of [now - 864e5, now]) { const q = await getDoc(R("downs_" + isoOf(new Date(t)))); if (q.exists()) Object.assign(D1, q.data()); }
         for (const k of Object.keys(D1).filter(k => now - k < 4 * 3600000).sort()) { for (const [dn, v] of Object.entries(D1[k])) R1[dn] = isRest(v) ? 0 : (R1[dn] || 0) + 1; downsK = k; } } catch (e) {} runs = R1; }
     function tick() {
+      if (!simHere()) { onStatus && onStatus({ driving: false, server: true }); return; }   // only the server PC (Big Blind) runs the simulation, never a page on the website: saving every move to Google's database costs money
       if (!runs) { if (!runsBusy) loadRuns(); return; }
       if (lock.off) { onStatus && onStatus({ off: true }); return; }
-      if (onServer() !== false) { onStatus && onStatus({ driving: false, server: true }); return; }   // the casinos live on the server PC: it runs the simulation
       /* Newest code drives: a page with a newer simulation version takes over right away; an older page that sees a
          newer one running stops and reloads itself (so a fix goes live without hunting down the tab that was driving). */
       if ((lock.ver || 0) > SIM_VER) { onStatus && onStatus({ driving: false }); if (lock.owner !== me && !reloading) { reloading = true; setTimeout(() => location.reload(), 3000 + Math.random() * 5000); } return; }

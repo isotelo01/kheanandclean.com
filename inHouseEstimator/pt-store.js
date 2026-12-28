@@ -19,13 +19,15 @@ const decide = u => { if (mode !== null) return; mode = okUrl(u) ? u : ""; go();
 const keep = u => { try { u === null ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, u); } catch (e) {} }, kept = () => { try { return localStorage.getItem(KEY); } catch (e) { return null; } };
 function wake(db) { if (db0) return; db0 = db; const k = kept(); if (k !== null) decide(k);
   F.getDoc(F.doc(db, "playerTracker", "floorSettings")).then(s => { const v = (s.exists() && s.data().dataServer) || {}, u = v.on && okUrl(v.url) ? v.url : ""; keep(u); if (mode === null) decide(u); else if (mode !== u && !sessionStorage.getItem("ptSwitch" + u)) { sessionStorage.setItem("ptSwitch" + u, "1"); location.reload(); } }).catch(() => { if (mode === null) decide(""); }); }   // it was switched since: open the page again the new way
+export const simHere = () => false;   // the simulation never runs on the website (pt-sim.js asks)
 export const onServer = () => mode === null ? null : mode !== "";
 export const serverInfo = () => known.then(() => mode ? L.info() : null);
 /* Big Blind page only: set the switch; copy every casino from Firebase to the server. */
 export const setServer = async (db, url, on) => { if (on && !okUrl(url)) throw new Error("That isn't a server address."); await F.setDoc(F.doc(db, "playerTracker", "floorSettings"), { dataServer: { url, on: !!on } }, { merge: true });
-  for (const c of ["", "parkwest_", "capitol_"]) await F.setDoc(F.doc(db, "playerTracker", c + "simlock"), { off: !!on }, { merge: true }); keep(on ? url : ""); };   // a page still open the old way stops running the simulation
+  if (on) for (const c of ["", "parkwest_", "capitol_"]) await F.setDoc(F.doc(db, "playerTracker", c + "simlock"), { off: true }, { merge: true }); keep(on ? url : ""); };   // a page still open the old way stops running the simulation; it stays off if he goes back (no surprise bill)
 export const serverSaved = async db => { const s = await F.getDoc(F.doc(db, "playerTracker", "floorSettings")); return (s.exists() && s.data().dataServer) || {}; };
-export async function copyToServer(db, step) { const all = await F.getDocs(F.collection(db, "playerTracker")); let n = 0; for (const d of all.docs) { await L.setDoc({ path: "playerTracker/" + d.id }, ms(d.data())); step && step(++n, all.size); } return n; }
+export async function copyToServer(db, step) { const all = await F.getDocs(F.collection(db, "playerTracker")); let n = 0; for (const d of all.docs) { const v = ms(d.data()); if (/(^|_)simlock$/.test(d.id)) v.off = d.id === "capitol_simlock"; await L.setDoc({ path: "playerTracker/" + d.id }, v);   // on the server the simulation runs (not Capitol: he doesn't simulate it)
+    step && step(++n, all.size); } return n; }
 export const connectNow = (db, url) => { db0 = db0 || db; mode = null; decide(url); return L.info(); };
 const plainO = v => v && typeof v === "object" && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
 const ms = v => Array.isArray(v) ? v.map(ms) : v && typeof v.toMillis === "function" ? v.toMillis() : plainO(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, ms(x)])) : v;

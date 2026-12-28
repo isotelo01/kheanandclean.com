@@ -10,8 +10,8 @@
 <link rel="stylesheet" href="./tourney.css">
 <style>
 /* Big Blind: the program on the server PC (local-server/) that holds the casinos and runs their simulation. This page connects the website to
-   it (pt-store.js), shows how it's doing, turns each casino's simulation on and off, and has the download. Not connected: the simulation
-   runs in this page's hidden frames (sim-bg.js) and the casinos live in Google's database, as before. */
+   it (pt-store.js), shows how it's doing, turns each casino's simulation on and off, and has the download. Not connected: the
+   casinos sit still in Google's database. The simulation never runs there (it cost money). */
 .wrap{max-width:1000px;padding-bottom:70px}
 .box{margin-bottom:16px}
 h2{font-size:21px;line-height:1.25;margin:0 0 10px}
@@ -53,21 +53,20 @@ import { getInstaller, installers } from "./pt-install.js";
 import { db } from "./tourney.js";
 import { doc, setDoc, getDoc, onServer, serverInfo, connectNow, copyToServer, setServer } from "./pt-store.js";
 const $ = id => document.getElementById(id), say = (t, bad) => { $("msg").textContent = t; $("msg").className = bad ? "bad" : ""; };
-/* ---- the simulation, casino by casino: on the server, or in this page's hidden frames (each keeps its own numbers in simStat) ---- */
-const C = [["edh", "EDH Casino"], ["parkwest", "Park West Cordova"], ["capitol", "Capitol Casino"]], frame = id => { const f = document.querySelector('iframe[src*="sim-bg.html?casino=' + id + '"]'); try { return f && f.contentWindow; } catch (e) { return null; } };
+/* ---- the simulation, casino by casino. It runs on the server only ---- */
+const C = [["edh", "EDH Casino"], ["parkwest", "Park West Cordova"], ["capitol", "Capitol Casino"]];
 let user = null, known = false, I = null, infoAt = 0; const lock = id => doc(db, "playerTracker", (id === "edh" ? "" : id + "_") + "simlock");
 getDoc(lock("edh")).catch(() => {});   // finds out where the casinos live
 for (const [id, name] of C) { const q = "?casino=" + id, d = document.createElement("div"); d.className = "sim"; d.id = "s_" + id;
   d.innerHTML = `<div><b>${name}</b><span></span></div><button class="btn ghost" disabled>Turn off</button><nav><a href="./player-tracker-hub.html${q}">Open casino</a><a href="./floor.html${q}">Floor plan</a><a href="./casino-sim.html${q}">Settings</a><a href="./sim-players.html${q}">Players</a></nav>`;
-  d.querySelector("button").onclick = async () => { if (onServer()) { const c = I && I.find(x => x.id === id); if (!c) return; c.off = !c.off; draw(); await setDoc(lock(id), { off: c.off }, { merge: true }).catch(() => {}); return; }
-    const w = frame(id); if (w && w.simOff) { const off = !(w.simStat || {}).off; w.simOff(off); w.simStat = { off, at: Date.now() }; draw(); } }; $("sims").append(d); }
-function draw() { const srv = onServer(), late = Date.now() - infoAt > 20000; $("back2").hidden = !srv; let mine = 0, other = 0, off = 0;
+  d.querySelector("button").onclick = async () => { if (onServer()) { const c = I && I.find(x => x.id === id); if (!c) return; c.off = !c.off; draw(); await setDoc(lock(id), { off: c.off }, { merge: true }).catch(() => {}); return; } }; $("sims").append(d); }
+function draw() { const srv = onServer(), late = Date.now() - infoAt > 20000; $("back2").hidden = !srv; 
   for (const [id] of C) { const d = $("s_" + id), t = d.querySelector("span"), b = d.querySelector("button"); let text = "Starting...", cls = "", ok = false, isOff = false;
     if (known && !user) text = "Not signed in";
     else if (srv) { const c = I && !late && I.find(x => x.id === id); if (!c) text = "No answer"; else { ok = true; isOff = c.off; text = c.off ? "Off" : `Running on the server. ${c.tables} table${c.tables === 1 ? "" : "s"} open, ${c.players} playing.`; } }
-    else { const w = frame(id), s = w && w.simStat; if (s && !s.server) { ok = !!w.simOff; isOff = !!s.off; if (s.off) { off++; text = "Off"; } else if (s.driving) { mine++; text = `Running here. ${s.seated} playing, ${s.waiting} waiting.`; } else { other++; text = "Running on another device"; } } }
+    else text = "Waiting for the server."; 
     b.disabled = !ok; b.textContent = isOff ? "Turn on" : "Turn off"; t.textContent = text; t.className = isOff ? "off" : ok ? "on" : ""; }
-  $("who").textContent = known && !user ? "" : srv ? (I && !late ? "Your server holds the casinos and keeps them going." : infoAt || late ? "Can't reach your server. Is it on? The casinos come back when it is." : "Reaching your server...") : mine ? "This page is keeping the casinos going. They're saved in Google's database until your server is connected." : other ? "Another open page is keeping the casinos going." : off === 3 ? "All three are off." : "Starting...";
+  $("who").textContent = known && !user ? "" : srv ? (I && !late ? "Your server holds the casinos and keeps them going." : infoAt || late ? "Can't reach your server. Is it on? The casinos come back when it is." : "Reaching your server...") : "Stopped, so it isn't adding to your Google bill. It runs again when your server is connected.";
   if (known && !user) { const a = document.createElement("a"); a.className = "btn"; a.href = "./b2b-login.html?next=big-blind.html"; a.textContent = "Sign in"; a.onclick = () => { try { sessionStorage.setItem("bbConnect", location.hash); } catch (e) {} }; $("who").append(a); } }
 const ask = () => { if (user && onServer()) serverInfo().then(r => { if (r && r.casinos) { I = r.casinos; infoAt = Date.now(); draw(); } }).catch(() => {}); };
 onAuthStateChanged(getAuth(), u => { user = u; known = true; draw(); setTimeout(ask, 1500); }); setInterval(draw, 2000); setInterval(ask, 6000); draw();

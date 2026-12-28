@@ -2,5 +2,5 @@
    The connection itself is pt-live.js (the website uses the same one to reach the server from anywhere). */
 import { start } from "/app/pt-live.js";
 export * from "/app/pt-live.js";
-export const onServer = () => false;   // (pt-sim.js asks: is another computer running the simulation?)
+export const onServer = () => false, simHere = () => true;   // simHere: pt-sim.js asks whether it may run
 start();
