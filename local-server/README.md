@@ -43,8 +43,12 @@ Other options: `--port 8080`, `--data <folder>`, `--no-sim` (no test room), `--c
 Photo uploads, texting, email and AI. The camera works after a one-time setup on each tablet (`https.mjs`, `/camera`).
 There are no log-ins: anyone on the Wi-Fi with the address can open it. Don't put real players' information in it yet.
 
-## Big Blind on the server PC (online)
+## Big Blind on the server PC
 
-`big-blind.sh` is the small program for the server PC: it keeps the website's Big Blind page open (`inHouseEstimator/big-blind.html?server=1`)
-so the simulation never stops, and that page gets updates from the website by itself. `./big-blind-deb.sh` makes the download,
-`inHouseEstimator/server/big-blind.deb`; only needed again when `big-blind.sh` changes. Everything above is the offline version, for when a casino wants one.
+The demo version is Big Blind: it holds the test casinos, runs their simulation, and the website fills in from it.
+
+- `door.mjs`: the way in from the website, through Tailscale Funnel (free). Checks who everybody is and gives the same access as the
+  database rules (firestore.rules). Change one, change the other. Website side: `inHouseEstimator/pt-store.js` and `pt-live.js`.
+- `launch.mjs`, `update.mjs`: updates itself every hour from this repo's master branch (the repo has to stay public). Pushing is enough: no
+  new installer is needed for an update to reach the server.
+- Connect or go back to the website's own database: the Big Blind page (`inHouseEstimator/big-blind.html`).

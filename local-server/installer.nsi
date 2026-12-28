@@ -5,7 +5,7 @@ SetCompressor lzma
 Name "${TITLE}"
 OutFile "${OUT}"
 RequestExecutionLevel user
-InstallDir "$LOCALAPPDATA\Programs\${TITLE}"
+InstallDir "$LOCALAPPDATA\Programs\${DIR}"   ; (Big Blind keeps the folder it had when it was called Player Tracker Demo, so its data stays)
 !include MUI2.nsh
 !define MUI_ICON "${ICO}"
 !define MUI_UNICON "${ICO}"
@@ -33,6 +33,8 @@ Section
   SetOutPath "$INSTDIR"
   File "${FROM}/Start Player Tracker.bat"
   File "/oname=icon.ico" "${ICO}"
+  Delete "$DESKTOP\${DIR}.lnk"
+  Delete "$SMPROGRAMS\${DIR}.lnk"
   CreateShortcut "$DESKTOP\${TITLE}.lnk" "$INSTDIR\Start Player Tracker.bat" "" "$INSTDIR\icon.ico"
   CreateShortcut "$SMPROGRAMS\${TITLE}.lnk" "$INSTDIR\Start Player Tracker.bat" "" "$INSTDIR\icon.ico"
   WriteUninstaller "$INSTDIR\Uninstall.exe"

@@ -3,10 +3,11 @@
 # Put there by the installer, it already runs in the background (a service): then this only opens it.
 cd "$(dirname "$(readlink -f "$0")")" || exit 1
 NODE="./runtime/linux/node"; chmod +x "$NODE" 2>/dev/null
-DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"; ICON="$DESK/Player Tracker.desktop"
+DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"; NAME="Player Tracker"; grep -qs '"demo":true' app/version.json && NAME="Big Blind"; ICON="$DESK/$NAME.desktop"
 SVC="$(basename "$PWD")"; TERM_=true; [ -f "/etc/systemd/system/$SVC.service" ] && TERM_=false
 if [ -d "$DESK" ] && { ! grep -qsF "Path=$PWD" "$ICON" || ! grep -qsF "Terminal=$TERM_" "$ICON"; }; then
-  printf '[Desktop Entry]\nType=Application\nName=Player Tracker\nPath=%s\nExec=bash "%s/start-linux.sh"\nIcon=%s/app/icon.svg\nTerminal=%s\n' "$PWD" "$PWD" "$PWD" "$TERM_" > "$ICON"
+  printf '[Desktop Entry]\nType=Application\nName=%s\nPath=%s\nExec=bash "%s/start-linux.sh"\nIcon=%s/app/icon.svg\nTerminal=%s\n' "$NAME" "$PWD" "$PWD" "$PWD" "$TERM_" > "$ICON"
+  [ "$NAME" = "Big Blind" ] && grep -qsF "Path=$PWD" "$DESK/Player Tracker.desktop" && rm -f "$DESK/Player Tracker.desktop"   # what it used to be called
   chmod +x "$ICON"; gio set "$ICON" metadata::trusted true 2>/dev/null; gio set -t string "$ICON" metadata::xfce-exe-checksum "$(sha256sum "$ICON" | cut -d' ' -f1)" 2>/dev/null
 fi
 if [ "$TERM_" = false ]; then
