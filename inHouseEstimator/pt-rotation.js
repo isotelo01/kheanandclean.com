@@ -71,7 +71,7 @@ function commit(order, recs, msg, notes) {
   if (Object.keys(recs).length) setDoc(REF, recs, { merge: true }).catch(fail);
   (notes || []).forEach(([d, a]) => log(d, a));
   last = { before, after: { order: rot.slice(), recs } }; ui.moved(); draw();
-  toast(msg, { undo });
+  if (msg) toast(msg, { undo });
 }
 export function undo() {
   if (!last) return; const { before, after } = last; last = null;
@@ -121,7 +121,7 @@ export function checkIn(d, where, old) {
     if (order.includes(old)) order = order.map(x => x === old ? d : x).concat(old); else order.push(d, old);
   } else order.push(d);
   recs[d] = recIn(d, where, now); notes.push([d, offT(where) ? cap(onW(where)) + " (came on shift)" : "Dealing table " + where.slice(1) + " (came on shift)"]);
-  commit(order, recs, first(d) + (offT(where) ? " checked in, " + onW(where) : " checked in on " + tLbl(+where.slice(1))) + (old && recs[old] ? ". " + first(old) + " is on break" : ""), notes);
+  commit(order, recs, "", notes);   // no message: they show up in the rotation
 }
 /* EO order: the pre-shift dice cut. 1 goes home first when it's slow. Good for the shift that started at st. */
 export const eoRank = d => { const e = (state[d] || {}).eo; return e && e.n && Date.now() - e.st < 14 * HR ? e.n : 0; };
