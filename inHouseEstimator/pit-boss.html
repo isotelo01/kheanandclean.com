@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#05070c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="../images/icon-180.png">
+<title>Pit Boss</title>
+<!-- Pit Boss: the casino game. It plays itself, seen from above like an old Atari game: tables, dealers, people walking in, playing and going home.
+     The brain is the same one Big Blind runs (pt-sim.js), but here it lives in this page's memory (pit-store.js): no Google, no server.
+     Tap a table to open or close it, tap a person to see how they're doing, drag a person to another seat. Few words on purpose. -->
+<script type="importmap">{"imports":{"./pt-store.js":"./pit-store.js"}}</script>
+<style>
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#05070c;color:#fff;font:700 18px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+body{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+button{font:inherit;color:#fff;background:#1b2233;border:0;border-bottom:4px solid #0a0e17;border-radius:8px;min-width:52px;height:50px;padding:0 12px;cursor:pointer}
+button:active{transform:translateY(2px);border-bottom-width:2px}button[aria-pressed=true]{background:#E3B64A;color:#000;border-bottom-color:#8d6d1f}
+#top{display:flex;align-items:center;justify-content:center;gap:clamp(12px,4vw,44px);padding:calc(8px + env(safe-area-inset-top)) 12px 8px;font-size:clamp(20px,5vw,30px);font-variant-numeric:tabular-nums;white-space:nowrap}
+#top span{display:flex;align-items:center;gap:7px}#top canvas{height:.95em;width:auto;image-rendering:pixelated}
+#stage{position:relative;overflow:hidden;touch-action:none}#cv{position:absolute;image-rendering:pixelated;image-rendering:crisp-edges;image-rendering:pixelated}
+#bot{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom))}#bot i{width:14px}
+#card{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;background:#0e1422;border:4px solid #E3B64A;border-radius:10px;padding:12px 14px;max-width:calc(100% - 20px);white-space:nowrap;box-shadow:0 8px 0 rgba(0,0,0,.5)}#card[hidden]{display:none}
+#card canvas{width:56px;height:72px;image-rendering:pixelated;flex:none}#card .m{font-size:30px;font-variant-numeric:tabular-nums}#card .n{font-size:17px;overflow:hidden;text-overflow:ellipsis}#card>div{min-width:0}.up{color:#4ade80}.dn{color:#ff6b6b}.no{background:#c23b3b;border-bottom-color:#6e1d1d}.ok{background:#25964a;border-bottom-color:#125228}
+#wait{position:absolute;inset:0;display:grid;place-items:center;font-size:24px}a.x{color:#fff;text-decoration:none;font-size:26px;padding:4px 10px;position:absolute;left:6px;top:calc(6px + env(safe-area-inset-top))}
+@media(max-width:560px){button{min-width:44px;height:46px;padding:0 8px;font-size:16px}#bot{flex-wrap:nowrap;gap:5px}#bot i{width:2px}#top{padding-left:40px}#card button{padding:0 14px}}
+</style>
+</head>
+<body>
+<div id="top"><a class="x" href="./big-blind.html" aria-label="Back to Big Blind">&lsaquo;</a><span id="hT"></span><span id="hP"></span><span id="hB"></span><span id="hW"></span></div>
+<div id="stage"><canvas id="cv" role="img" aria-label="The casino from above"></canvas><div id="card" hidden></div><div id="wait">Opening the doors...</div></div>
+<div id="bot"><button data-s="0" aria-label="Pause">&#10074;&#10074;</button><button data-s="1" aria-label="Real speed">&#9654;</button><button data-s="20" aria-label="Fast">&#9654;&#9654;</button><button data-s="90" aria-label="Fastest">&#9654;&#9654;&#9654;</button><i></i><button data-c="parkwest" aria-label="Park West Cordova">PW</button><button data-c="edh" aria-label="EDH Casino">EDH</button></div>
+<script>
+/* The game's clock. The brain asks for the time and sets timers like it always does; here both run at the speed on the buttons. */
+(() => { const q = new URLSearchParams(location.search), D = Date, rn = performance.now.bind(performance), st = new D(); if (!q.get("casino")) { q.set("casino", "parkwest"); } q.set("bg", "1"); history.replaceState(null, "", "?" + q);
+  st.setDate(st.getDate() + (6 - st.getDay() + 7) % 7); st.setHours(18, 30, 0, 0);   // opens on a Saturday evening
+  const G = window.GAME = { speed: 20, t: +st, last: rn() }, L = new Map(); let id = 1;
+  window.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(G.t); } static now() { return Math.floor(G.t); } };
+  window.setTimeout = (f, ms = 0, ...a) => { L.set(id, { at: G.t + Math.max(0, ms), f, a }); return id++; }; window.setInterval = (f, ms = 0, ...a) => { L.set(id, { at: G.t + ms, f, a, every: Math.max(50, ms) }); return id++; }; window.clearTimeout = window.clearInterval = i => L.delete(i);
+  G.run = () => { const n = rn(), dt = Math.min(250, n - G.last) * G.speed; G.last = n; const end = G.t + dt; for (let k = 0; k < 400; k++) { let b = null, bi = 0; for (const [i, x] of L) if (x.at <= end && (!b || x.at < b.at)) { b = x; bi = i; } if (!b) { G.t = end; return; } G.t = Math.max(G.t, b.at); if (b.every) b.at = G.t + b.every; else L.delete(bi); try { b.f(...b.a); } catch (e) { console.error(e); } if (rn() - n > 40) return; } G.t = end; };
+})();
+</script>
+<script type="module">
+const $ = i => document.getElementById(i), Q = new URLSearchParams(location.search), CAS = Q.get("casino"), PRE = "playerTracker/" + (CAS === "edh" ? "" : CAS + "_"), G = window.GAME;
+document.querySelectorAll("[data-c]").forEach(b => { b.setAttribute("aria-pressed", b.dataset.c === CAS); b.onclick = () => location.search = "?casino=" + b.dataset.c; });
+const speed = v => { G.speed = v; document.querySelectorAll("[data-s]").forEach(b => b.setAttribute("aria-pressed", +b.dataset.s === v)); }; document.querySelectorAll("[data-s]").forEach(b => b.onclick = () => speed(+b.dataset.s)); speed(20);
+const { memory, setDoc, doc, getFirestore, deleteField } = await import("./pit-store.js"), seed = await (await fetch("./pit-seed.json")).json();
+/* The saved room, moved up to tonight. */
+const DAY = 864e5, iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"), by = Date.now() - seed.savedAt, LIVE = /_?(poc|guests|waitlist|rotation|tables)$/, moveUp = v => typeof v === "number" ? v > 1.5e12 && v < 4e12 ? v + by : v : Array.isArray(v) ? v.map(moveUp) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, moveUp(x)])) : v;
+for (const [p, d] of Object.entries(seed.docs)) if (p.startsWith(PRE) && (CAS !== "edh" || !/_/.test(p.slice(14)))) memory.write(p, LIVE.test(p) ? moveUp(d) : d);
+{ const W = (memory.read(PRE + "dealerSched") || {}).weeks; if (W) { const add = {}, m = new Date(); m.setHours(12, 0, 0, 0); m.setDate(m.getDate() - (m.getDay() + 6) % 7 - 7); for (let i = 0; i < 4; i++) { const k = iso(m); if (!W[k]) { const s = Object.keys(W).filter(x => Object.keys(W[x] || {}).length).sort().pop(); if (s) add[k] = W[s]; } m.setDate(m.getDate() + 7); } memory.write(PRE + "dealerSched", { weeks: add }, true); } }
+const { ROSTER, DEALERS } = await import("./pt-people.js"), { startSim } = await import("./pt-sim.js"), { gameOf } = await import("./pt-mood.js"), db = getFirestore(), R = n => doc(db, "playerTracker", PRE.slice(14) + n);
+startSim(db, () => {});
+
+/* ---- the look: everything is drawn small, in chunky pixels, then blown up ---- */
+const FELT = { Blackjack: ["#1f9d4c", "#167a3a"], Baccarat: ["#c23a45", "#972b35"], "Three Card Poker": ["#2f74d6", "#245aa6"], "Ultimate Texas Hold'em": ["#8a4fd0", "#6b3ca3"], "Pai Gow": ["#d48425", "#a8671b"], Poker: ["#17938f", "#10706d"] }, SHUT = ["#30374a", "#272d3d"];
+const hash = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }, SKIN = ["#f2c9a1", "#d9a071", "#b87a4b", "#8a5532", "#5f3a22"], HAIR = ["#2a1a12", "#5b3a1e", "#c79a4b", "#111", "#8b8b8b", "#a23b1f"], SHIRT = ["#ef4444", "#f59e0b", "#22d3ee", "#a3e635", "#f472b6", "#60a5fa", "#e5e7eb", "#facc15", "#c084fc", "#fb923c", "#34d399"];
+const looks = {}, lookOf = c => looks[c] = looks[c] || (h => ({ skin: SKIN[h % 5], hair: HAIR[(h >>> 4) % 6], shirt: SHIRT[(h >>> 8) % 11], pants: ["#1e3a8a", "#374151", "#4b3621", "#111827"][(h >>> 13) % 4], hat: (h >>> 16) % 7 === 0 }))(hash(c));
+function person(g, x, y, c, kind, step) {   // 7 wide, 9 tall, feet at y
+  x = Math.round(x) - 3; y = Math.round(y) - 8; const L = lookOf(c), px = (a, b, w, h, f) => { g.fillStyle = f; g.fillRect(x + a, y + b, w, h); }; px(1, 8, 5, 1, "rgba(0,0,0,.35)");
+  const dl = kind === "dealer", shirt = dl ? "#f8fafc" : L.shirt; px(2, 0, 3, 1, L.hair); px(1, 0, 1, 2, L.hair); px(5, 0, 1, 2, L.hair); px(2, 1, 3, 2, L.skin); if (L.hat && !dl) { px(1, 0, 5, 1, L.shirt); px(0, 1, 7, 0, L.shirt); }
+  px(1, 3, 5, 3, shirt); px(0, 3, 1, 2, shirt); px(6, 3, 1, 2, shirt); px(0, 5, 1, 1, L.skin); px(6, 5, 1, 1, L.skin); if (dl) { px(2, 3, 3, 3, "#111"); px(3, 3, 1, 1, "#E3B64A"); }
+  const p = dl ? "#111" : L.pants; if (step === 1) { px(1, 6, 2, 2, p); px(4, 6, 2, 1, p); } else if (step === 2) { px(1, 6, 2, 1, p); px(4, 6, 2, 2, p); } else px(2, 6, 3, 2, p); }
+const DIG = { 0: "757577", 1: "26227", 2: "71747", 3: "71717", 4: "55711", 5: "74717", 6: "74757", 7: "71122", 8: "75757", 9: "75717", "+": "02720", "-": "00700", $: "36763" }; DIG[0] = "75557";
+function digits(g, s, x, y, f) { const w = s.length * 4 - 1; x = Math.round(x - w / 2); y = Math.round(y); for (const [dx, dy, c] of [[1, 1, "#000"], [0, 0, f]]) { g.fillStyle = c; [...s].forEach((ch, i) => [...(DIG[ch] || "0")].forEach((r, j) => { for (let k = 0; k < 3; k++) if (+r & (4 >> k)) g.fillRect(x + i * 4 + k + dx, y + j + dy, 1, 1); })); } }
+const icon = (w, h, f) => { const c = document.createElement("canvas"); c.width = w; c.height = h; f(c.getContext("2d")); return c; };
+
+/* ---- the room: the casino's own floor plan ---- */
+const cv = $("cv"), g = cv.getContext("2d"), stage = $("stage"); let BW = 0, BH = 0, K = 1, turned = false, S = 1, ox = 0, oy = 0, floor = null, T = {}, door = [0, 0], bar = [0, 0], line = [0, 0], grid = null, GW = 0, GH = 0; const CELL = 4;
+const read = n => memory.read(PRE + n) || {}, isPoker = x => !!x.variant || /poker$|hold'?em|omaha/i.test(x.game || "") && !/three card|ultimate/i.test(x.game || "");
+const BASE = CAS !== "edh" ? {} : { 1: ["Blackjack", 7], 2: ["Baccarat", 7], 3: ["Poker", 9], 4: ["Three Card Poker", 7], 5: ["Ultimate Texas Hold'em", 7] };
+const W2 = (x, y) => { const a = (x - ox) * S, b = (y - oy) * S; return turned ? [b, BH - a] : [a, b]; };   // floor plan to pixels
+function build() {
+  const TL = read("tablelist"), FP = read("floorplan"), w = read("walls").lines || [], keys = [...new Set([...Object.keys(BASE), ...Object.keys(TL)])].filter(n => !(TL[n] || {}).deleted && (!(TL[n] || {}).room || TL[n].room === "main")), at = (n, i) => FP[n] || (BASE[n] ? { x: 40 + (i % 3) * 310, y: 30 + (i / 3 | 0) * 270 } : { x: 40 + (i % 4) * 235, y: 50 + (i / 4 | 0) * 240 });
+  const list = keys.map((n, i) => { const x = TL[n] || {}, b = BASE[n] || [], q = at(n, i); return { n, label: x.label || "T" + n, game: isPoker({ game: x.game || b[0], variant: x.variant }) ? "Poker" : gameOf(x.game || b[0] || ""), seats: (Array.isArray(x.seats) ? x.seats : Array.from({ length: b[1] || 7 }, (_, k) => k + 1)).map(Number), x: q.x + 100, y: q.y + 91, rot: (q.rot || 0) * Math.PI / 180, sc: q.scale || 1, oval: x.shape === "oval" || isPoker({ game: x.game || b[0], variant: x.variant }) }; });
+  const med = list.map(t => t.sc).sort((a, b) => a - b)[list.length >> 1] || 1; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const see = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
+  list.forEach(t => { const r = 118 * t.sc; see(t.x - r, t.y - r); see(t.x + r, t.y + r); }); w.forEach(l => { see(l.x1, l.y1); see(l.x2, l.y2); });
+  S = 50 / (200 * med); const pad = 6 / S; x0 -= pad; y0 -= pad; x1 += pad; y1 += pad + 10 / S; ox = x0; oy = y0; const rw = (x1 - x0) * S, rh = (y1 - y0) * S, wide = stage.clientWidth > stage.clientHeight; turned = wide !== rw > rh; BW = Math.ceil(turned ? rh : rw); BH = Math.ceil(turned ? rw : rh);
+  T = {}; for (const t of list) { const [cx, cy] = W2(t.x, t.y), rot = t.rot - (turned ? Math.PI / 2 : 0), sc = Math.max(t.sc, med * .9) * S, out = (lx, ly) => { const a = (lx - 100) * sc, b = (ly - 91) * sc; return [cx + a * Math.cos(rot) - b * Math.sin(rot), cy + a * Math.sin(rot) + b * Math.cos(rot)]; };
+    const N = t.seats.length, seat = {}, bet = {}; t.seats.forEach((s, i) => { const a = t.oval ? Math.PI * (-.36 + 1.72 * (i / (N - 1))) : Math.PI * (.03 + .94 * (1 - i / Math.max(1, N - 1))), r = t.oval ? [112, 78] : [104, 104], cxy = t.oval ? [100, 91] : [100, 44]; seat[s] = out(cxy[0] + Math.cos(a) * r[0], cxy[1] + Math.sin(a) * r[1]); bet[s] = out(cxy[0] + Math.cos(a) * r[0] * (t.oval ? .52 : .46), cxy[1] + Math.sin(a) * r[1] * .5 + (t.oval ? 0 : 7)); });
+    T[t.n] = { ...t, cx, cy, rot, sc, seat, bet, dl: out(100, t.oval ? 14 : 20), mid: out(100, t.oval ? 91 : 78), rad: 100 * sc }; }
+  const k = Math.max(1, Math.floor(Math.min(stage.clientWidth * devicePixelRatio / BW, stage.clientHeight * devicePixelRatio / BH) * 2) / 2); K = k / devicePixelRatio; cv.width = BW; cv.height = BH; Object.assign(cv.style, { width: BW * K + "px", height: BH * K + "px", left: (stage.clientWidth - BW * K) / 2 + "px", top: (stage.clientHeight - BH * K) / 2 + "px" });
+  /* where people can walk */
+  GW = Math.ceil(BW / CELL); GH = Math.ceil(BH / CELL); grid = new Uint8Array(GW * GH); for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) { const X = x * CELL + 2, Y = y * CELL + 2; if (X < 5 || Y < 7 || X > BW - 5 || Y > BH - 5) grid[y * GW + x] = 1; for (const t of Object.values(T)) if (Math.hypot(X - t.mid[0], Y - t.mid[1]) < t.rad * .8) grid[y * GW + x] = 1; }
+  const free = (x, y) => { let b = null, bd = 1e9; for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) if (!grid[j * GW + i]) { const d = Math.hypot(i * CELL - x, j * CELL - y); if (d < bd) { bd = d; b = [i * CELL + 2, j * CELL + 2]; } } return b || [x, y]; };
+  door = free(BW / 2, BH - 6); const far = (list) => { let b = door, bd = -1; for (let j = 6; j < GH - 5; j++) for (let i = 6; i < GW - 6; i++) if (!grid[j * GW + i]) { const X = i * CELL + 2, Y = j * CELL + 2, d = Math.min(...Object.values(T).map(t => Math.hypot(X - t.cx, Y - t.cy) - t.rad), ...list.map(q => Math.hypot(X - q[0], Y - q[1]) * .6), 34); if (d > bd) { bd = d; b = [X, Y]; } } return b; }; bar = far([door]); line = far([door, bar]);
+  floor = icon(BW, BH, f => { f.fillStyle = "#0b1a16"; f.fillRect(0, 0, BW, BH); for (let y = 0; y < BH; y += 6) for (let x = (y / 6 % 2) * 6; x < BW; x += 12) { f.fillStyle = "#0f231d"; f.fillRect(x, y, 6, 6); f.fillStyle = "#17352b"; f.fillRect(x + 2, y + 2, 2, 2); }
+    f.fillStyle = "#6b4d17"; f.fillRect(0, 0, BW, 4); f.fillRect(0, BH - 3, BW, 3); f.fillRect(0, 0, 3, BH); f.fillRect(BW - 3, 0, 3, BH); f.fillStyle = "#E3B64A"; f.fillRect(0, 0, BW, 1); f.fillRect(3, 4, BW - 6, 1);
+    w.forEach(l => { const [a, b] = W2(l.x1, l.y1), [c, d] = W2(l.x2, l.y2); const lx = Math.round(Math.min(a, c)), ly = Math.round(Math.min(b, d)), ww = Math.round(Math.abs(a - c)), hh = Math.round(Math.abs(b - d)); if (ww > BW * .7 || hh > BH * .7) return;   // the outside walls are drawn already
+      f.fillStyle = "#6b4d17"; f.fillRect(lx, ly, Math.max(3, ww), Math.max(4, hh)); f.fillStyle = "#E3B64A"; f.fillRect(lx, ly, Math.max(3, ww), 1); });
+    f.fillStyle = "#8b1e2b"; f.fillRect(door[0] - 9, door[1] - 2, 18, BH - door[1] + 2); f.fillStyle = "#c23a45"; f.fillRect(door[0] - 7, door[1], 14, BH); f.fillStyle = "#ffe9a8"; f.fillRect(door[0] - 9, BH - 3, 18, 3);
+    const [bx, by2] = bar; f.fillStyle = "#4a2c13"; f.fillRect(bx - 10, by2 - 13, 20, 5); f.fillStyle = "#7a4a21"; f.fillRect(bx - 10, by2 - 13, 20, 2); ["#22d3ee", "#f472b6", "#facc15", "#4ade80"].forEach((c, i) => { f.fillStyle = c; f.fillRect(bx - 8 + i * 5, by2 - 16, 2, 3); }); });
+  Object.values(T).forEach(t => t.pic = {}); people.forEach(p => { p.path = null; p.x = null; }); }
+function tablePic(t, on) { if (t.pic[on]) return t.pic[on]; const r = Math.ceil(110 * t.sc) + 2, [f1, f2] = on ? FELT[t.game] || FELT.Blackjack : SHUT; return t.pic[on] = icon(r * 2, r * 2 + 3, f => { const inside = (x, y, m) => t.oval ? ((x - 100) / (88 - m)) ** 2 + ((y - 91) / (52 - m)) ** 2 <= 1 : y >= 42 + m && Math.hypot(x - 100, y - 42) <= 82 - m;
+  for (const [dy, pass] of [[2, 0], [0, 1]]) for (let y = 0; y < r * 2; y++) for (let x = 0; x < r * 2; x++) { const a = (x - r + .5) / t.sc, b = (y - r + .5) / t.sc, c = Math.cos(-t.rot), s = Math.sin(-t.rot), lx = a * c - b * s + 100, ly = a * s + b * c + 91; if (!inside(lx, ly, 0)) continue; f.fillStyle = !pass ? "rgba(0,0,0,.45)" : !inside(lx, ly, 11) ? on ? "#6b3d1a" : "#1d2230" : (x + y) % 4 === 0 ? f2 : f1; f.fillRect(x, y + dy, 1, 1); } }); }
+
+/* ---- the people ---- */
+const people = new Map(), pops = [];
+function route(a, b) {   // the way around the tables
+  const s = [a[0] / CELL | 0, a[1] / CELL | 0], e = [b[0] / CELL | 0, b[1] / CELL | 0], id = (x, y) => y * GW + x, prev = new Int32Array(GW * GH).fill(-1), Qe = [id(...s)]; prev[Qe[0]] = Qe[0]; const goal = id(Math.min(GW - 1, e[0]), Math.min(GH - 1, e[1]));
+  for (let h = 0; h < Qe.length; h++) { const c = Qe[h]; if (c === goal) break; const x = c % GW, y = c / GW | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= GW || Y >= GH) continue; const n = id(X, Y); if (prev[n] >= 0 || grid[n] && n !== goal && !(grid[c] && Math.hypot(X - s[0], Y - s[1]) < 5) && Math.hypot(X - e[0], Y - e[1]) > 4) continue; prev[n] = c; Qe.push(n); } }
+  if (prev[goal] < 0) return [b]; const out = []; for (let c = goal; c !== prev[c]; c = prev[c]) out.push([c % GW * CELL + 2, (c / GW | 0) * CELL + 2]); out.reverse(); out[out.length ? out.length - 1 : 0] = b; return out; }
+let first = true, counts = [0, 0, 0];
+function look() {   // what's going on right now, from the game's memory
+  const P = read("poc"), O = read("tables"), RO = read("rotation").order || [], want = new Map(), GU = read("guests"), used = new Set(); let on = 0, bk = 0, wt = 0;
+  const wants = (id, x, y, o) => want.set(id, { to: [x, y], ...o });
+  for (const [c, p] of Object.entries(P)) { if (!p || typeof p !== "object") continue; const t = T[p.table || 1];
+    if (DEALERS[c]) { if (p.status === "seated" && t && O[p.table] && O[p.table].open) wants(c, t.dl[0], t.dl[1] + 4, { kind: "dealer", n: t.n }); else if (RO.includes(c)) { const i = bk++; wants(c, bar[0] - 16 + i % 5 * 8, bar[1] + 2 + (i / 5 | 0) * 10, { kind: "dealer", rest: 1 }); } continue; }
+    if (p.status !== "seated" || !p.seat || !t || !t.seat[p.seat]) continue; on++; const [x, y] = t.seat[p.seat]; used.add(t.n + "_" + p.seat);
+    if (p.breakAt && p.simBack) { const h = hash(c); wants(c, bar[0] - 14 + h % 28, bar[1] + 4 + (h >>> 6) % 14, { n: t.n, s: p.seat, p, rest: 1 }); } else wants(c, x, y + 4, { n: t.n, s: p.seat, p }); }
+  for (const [id, x] of Object.entries(GU)) if (x && !x.end && T[x.t] && T[x.t].seat[x.s] && !used.has(x.t + "_" + x.s)) { on++; const q = T[x.t].seat[x.s]; wants("G" + id, q[0], q[1] + 4, { n: String(x.t), s: x.s, guest: x.n || "Guest" }); }
+  const L = Object.values(read("waitlist")).filter(v => v && !v.call && (v.card || v.name)).sort((a, b) => a.at - b.at), seen = new Set(); for (const v of L) { const c = v.card || "W" + v.name; if (seen.has(c) || want.has(c)) continue; seen.add(c); wt++; if (wt > 14) continue; const i = wt - 1; wants(c, line[0] - 16 + i % 5 * 8, line[1] - 6 + (i / 5 | 0) * 11, { wait: 1 }); }
+  counts = [on, Object.keys(T).filter(n => O[n] && O[n].open).length, wt];
+  for (const [c, w] of want) { let q = people.get(c); if (!q) { people.set(c, q = { c, x: null, y: null }); if (!first) [q.x, q.y] = [door[0], BH - 2]; } if (q.x === null) { [q.x, q.y] = w.to; q.path = null; q.at = w.to; }
+    if (w.p) { const net = (w.p.simBank || 0) - (w.p.simBuy || 0) - (w.p.simRebought || 0); if (q.net !== undefined && Math.abs(net - q.net) >= Math.max(5, (w.p.simBuy || 100) * .12) && pops.length < 24) pops.push({ x: w.to[0], y: w.to[1] - 11, up: net > q.net, t: 0 }); q.net = net; }
+    if (!q.at || Math.abs(q.at[0] - w.to[0]) + Math.abs(q.at[1] - w.to[1]) > 1) { q.at = w.to; q.path = route([q.x, q.y], w.to); } Object.assign(q, { kind: w.kind, n: w.n, s: w.s, rest: w.rest, wait: w.wait, guest: w.guest, gone: false }); }
+  for (const q of people.values()) if (!want.has(q.c) && !q.gone) { q.gone = true; if (q.net !== undefined && q.n && !q.wait) pops.push({ x: q.x, y: q.y - 14, txt: (q.net < 0 ? "-$" : "+$") + Math.abs(Math.round(q.net)), up: q.net >= 0, t: 0 }); q.at = [door[0], BH + 4]; q.path = route([q.x, q.y], door).concat([[door[0], BH + 4]]); }
+  first = false; }
+
+/* ---- drawing ---- */
+let lastLook = 0, prev = performance.now(), drag = null, pick = null;
+function frame(now) {
+  G.run(); const dt = Math.min(.1, (now - prev) / 1000); prev = now; if (now - lastLook > 200) { lastLook = now; look(); hud(); card(); }
+  const v = (G.speed === 0 ? 0 : G.speed > 30 ? 130 : G.speed > 1 ? 70 : 24) * dt, O = read("tables"); g.drawImage(floor, 0, 0);
+  for (const t of Object.values(T)) { const open = !!(O[t.n] && O[t.n].open), p = tablePic(t, open), r = p.width / 2; g.drawImage(p, Math.round(t.cx - r), Math.round(t.cy - r)); if (pick && pick.table === t.n) { g.strokeStyle = "#ffe066"; g.strokeRect(Math.round(t.cx - r) + 1.5, Math.round(t.cy - r) + 1.5, r * 2 - 3, r * 2 - 1); } }
+  const all = [...people.values()], busy = {}; for (const q of all) if (q.n && !q.rest && !q.wait && !q.path) (busy[q.n] = busy[q.n] || []).push(q);
+  for (const [n, L] of Object.entries(busy)) { const t = T[n]; if (!L.some(q => q.kind === "dealer")) continue; const cyc = G.speed === 0 ? t.cyc || 0 : t.cyc = ((t.cyc ?? hash(n) % 100 / 25) + dt * (G.speed > 1 ? 1 : .4)) % 4.2, S2 = L.filter(q => q.s).sort((a, b) => a.s - b.s); S2.forEach((q, i) => { const b = t.bet[q.s]; if (!b) return; g.fillStyle = "#facc15"; g.fillRect(Math.round(b[0]) + 3, Math.round(b[1]), 2, 2); for (let k = 0; k < 2; k++) if (cyc > .2 + (i + k * S2.length) * .12 && cyc < 3.7) { g.fillStyle = "#fff"; g.fillRect(Math.round(b[0]) - 3 + k * 3, Math.round(b[1]) - 1, 2, 3); g.fillStyle = (hash(q.c + k) & 1) ? "#e11d48" : "#111"; g.fillRect(Math.round(b[0]) - 3 + k * 3, Math.round(b[1]), 1, 1); } }); }
+  for (const q of all) { if (drag && drag.q === q) continue; if (q.path && q.path.length) { let left = v; while (left > 0 && q.path.length) { const [x, y] = q.path[0], d = Math.hypot(x - q.x, y - q.y); if (d <= left) { q.x = x; q.y = y; left -= d; q.path.shift(); } else { q.x += (x - q.x) / d * left; q.y += (y - q.y) / d * left; left = 0; } } q.walk = (q.walk || 0) + v; if (!q.path.length) { q.path = null; if (q.gone) people.delete(q.c); } } }
+  all.sort((a, b) => a.y - b.y).forEach(q => { person(g, q.x, q.y, q.c, q.kind, q.path ? 1 + (q.walk / 5 | 0) % 2 : 0); if (pick && pick.c === q.c) { g.fillStyle = "#ffe066"; const y = Math.round(q.y) - 13 + (now / 250 | 0) % 2; g.fillRect(Math.round(q.x) - 2, y, 5, 1); g.fillRect(Math.round(q.x) - 1, y + 1, 3, 1); g.fillRect(Math.round(q.x), y + 2, 1, 1); } });
+  if (drag && drag.on) { for (const s of drag.spots) { g.fillStyle = (now / 200 | 0) % 2 ? "#4ade80" : "#14532d"; g.fillRect(Math.round(s.x) - 3, Math.round(s.y) - 3, 6, 6); } person(g, drag.x, drag.y, drag.q.c, "", 1); }
+  for (let i = pops.length; i--;) { const p = pops[i]; p.t += dt; if (p.t > (p.txt ? 2 : .9)) { pops.splice(i, 1); continue; } const y = Math.round(p.y - p.t * 6), x = Math.round(p.x), f = p.up ? "#4ade80" : "#ff5a5a"; if (p.txt) digits(g, p.txt, Math.max(12, Math.min(BW - 12, x)), Math.max(6, y), f); else { g.fillStyle = f; for (let k = 0; k < 3; k++) g.fillRect(x - (p.up ? k : 2 - k), y + k, 1 + 2 * (p.up ? k : 2 - k), 1); } }
+  requestAnimationFrame(frame); }
+const I = { man: icon(9, 11, f => person(f, 4, 9, "x7", "")), tab: icon(13, 9, f => { f.fillStyle = "#6b3d1a"; f.fillRect(0, 0, 13, 5); f.fillRect(2, 5, 9, 2); f.fillRect(4, 7, 5, 1); f.fillStyle = "#1f9d4c"; f.fillRect(1, 1, 11, 3); f.fillRect(3, 4, 7, 2); }), hour: icon(9, 11, f => { f.fillStyle = "#E3B64A"; f.fillRect(0, 0, 9, 2); f.fillRect(0, 9, 9, 2); f.fillStyle = "#fff"; f.fillRect(2, 2, 5, 2); f.fillRect(3, 4, 3, 1); f.fillRect(4, 5, 1, 1); f.fillRect(3, 6, 3, 1); f.fillRect(2, 7, 5, 2); }), sun: icon(11, 11, f => { f.fillStyle = "#facc15"; f.fillRect(3, 3, 5, 5); [[5, 0], [5, 10], [0, 5], [10, 5], [1, 1], [9, 1], [1, 9], [9, 9]].forEach(p => f.fillRect(...p, 1, 1)); }), moon: icon(11, 11, f => { f.fillStyle = "#fde68a"; [[4, 0, 4], [2, 1, 4], [1, 2, 4], [0, 3, 4], [0, 4, 4], [0, 5, 4], [0, 6, 5], [1, 7, 5], [1, 8, 9], [2, 9, 7], [4, 10, 4]].forEach(([x, y, w]) => f.fillRect(x, y, w, 1)); }) };
+["hT", "hP", "hB", "hW"].forEach((h, i) => { $(h).append([I.sun, I.man, I.tab, I.hour][i], document.createElement("b")); });
+function hud() { const d = new Date(), h = d.getHours(), day = h >= 6 && h < 18, ic = day ? I.sun : I.moon; if ($("hT").firstChild !== ic) $("hT").replaceChild(ic, $("hT").firstChild); $("hT").lastChild.textContent = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); ["hP", "hB", "hW"].forEach((k, i) => $(k).lastChild.textContent = counts[i]); }
+
+/* ---- you're the boss: tap and drag ---- */
+const here = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / K, (e.clientY - r.top) / K]; }, near = ([x, y]) => { let b = null, bd = Math.max(8, 18 / K); for (const q of people.values()) { if (q.gone) continue; const d = Math.hypot(q.x - x, q.y - 4 - y); if (d < bd) { bd = d; b = q; } } return b; };
+stage.addEventListener("pointerdown", e => { if (e.target.closest("#card")) return; const p = here(e), q = near(p); drag = q ? { q, x: p[0], y: p[1], sx: e.clientX, sy: e.clientY, on: false, spots: [] } : null; const t = q ? null : Object.values(T).find(t => Math.hypot(p[0] - t.mid[0], p[1] - t.mid[1]) < t.rad); pick = q ? { c: q.c } : t ? { table: t.n } : null; shown = ""; card(); try { stage.setPointerCapture(e.pointerId); } catch (x) {} });
+stage.addEventListener("pointermove", e => { if (!drag) return; [drag.x, drag.y] = here(e); drag.y += 4; if (!drag.on && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8 && drag.q.s && !drag.q.guest) { drag.on = true; const O = read("tables"), tk = new Set([...people.values()].filter(q => q.s && !q.gone).map(q => q.n + "_" + q.s)); for (const t of Object.values(T)) if (O[t.n] && O[t.n].open) for (const s of t.seats) if (!tk.has(t.n + "_" + s)) drag.spots.push({ n: t.n, s, x: t.seat[s][0], y: t.seat[s][1] }); } });
+const drop = () => { if (drag && drag.on) { const b = drag.spots.map(s => [Math.hypot(s.x - drag.x, s.y - drag.y + 4), s]).sort((a, b) => a[0] - b[0])[0], q = drag.q; if (b && b[0] < Math.max(12, 26 / K)) { [q.x, q.y] = [drag.x, drag.y]; q.at = null; setDoc(R("poc"), { [q.c]: { table: +b[1].n, seat: b[1].s, simMove: Date.now() + 40 * 6e4 } }, { merge: true }); lastLook = 0; } } drag = null; }; stage.addEventListener("pointerup", drop); stage.addEventListener("pointercancel", () => drag = null);
+const out = c => setDoc(R("poc"), { [c]: Object.fromEntries([["status", "out"], ...["seat", "since", "waitAt", "breakAt", "chair", "sim", "simEnd", "simSit", "simNext", "simBack", "simMove", "simMoved"].map(k => [k, deleteField()])]) }, { merge: true });
+let shown = "";
+function card() { const C = $("card"); if (!pick) { C.hidden = true; return; }
+  if (pick.table) { const t = T[pick.table], o = !!(read("tables")[t.n] || {}).open, n = [...people.values()].filter(q => q.n === t.n && q.s && !q.gone).length, k = "t" + t.n + o + n; if (k === shown) return; shown = k; C.hidden = false; C.innerHTML = `<div><div class="m">${t.label}</div><div class="n" style="color:${(FELT[t.game] || FELT.Blackjack)[0]};filter:brightness(1.35)">${t.game}</div></div><div class="m">${n}</div><button class="${o ? "no" : "ok"}">${o ? "Close" : "Open"}</button>`;
+    C.querySelector("button").onclick = () => { if (o) [...people.values()].forEach(q => q.n === t.n && q.s && !q.guest && !q.gone && out(q.c)); setDoc(R("tables"), { [t.n]: { open: !o, handShut: o, ...(o ? {} : { sim: true }) } }, { merge: true }); lastLook = 0; shown = ""; }; return; }
+  const q = people.get(pick.c); if (!q || q.gone) { pick = null; C.hidden = true; return; } const dl = q.kind === "dealer", net = Math.round(q.net || 0), k = q.c + net + q.wait + q.rest + q.n; if (k === shown) return; shown = k; C.hidden = false; const nm = dl ? DEALERS[q.c] : q.guest || ROSTER[q.c] || q.c.slice(1);
+  C.innerHTML = `<div><div class="n"></div>${dl || q.guest || q.wait ? "" : `<div class="m ${net >= 0 ? "up" : "dn"}">${net >= 0 ? "&#9650;" : "&#9660;"} $${Math.abs(net).toLocaleString()}</div>`}</div>${q.s && !q.guest ? `<button class="no">Send home</button>` : ""}`; C.querySelector(".n").textContent = nm; C.prepend(icon(7, 9, f => person(f, 3, 8, q.c, q.kind, 0))); const b = C.querySelector("button"); if (b) b.onclick = () => { out(q.c); pick = null; C.hidden = true; lastLook = 0; }; }
+
+build(); let rs = 0; new ResizeObserver(() => { cancelAnimationFrame(rs); rs = requestAnimationFrame(() => { first = true; build(); }); }).observe(stage); $("wait").remove(); requestAnimationFrame(frame);
+window.PIT = { people, T, G, read };
+</script>
+</body>
+</html>
