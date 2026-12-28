@@ -19,6 +19,7 @@
      total for the game day turns yellow at the log line and red close to $10,000.
    Suspicious activity tab: the day's notes (SAR section), for floor and compliance staff.
    Daily report tab: the game day's totals, the multiple transaction log, anyone over $10,000 and the suspicious activity notes.
+   Everi tab: the log lined up with the casino's Everi screen, to copy over box by box or as a spreadsheet (pt-everi.js).
    Settings tab: the hour the game day starts and stops, the log line, the red warning line.
    Dealers enter buy-ins on Dealer Control (same data); the test casino fills it in too. Data and math: pt-cash.js. */
 .daybar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
@@ -125,7 +126,7 @@ h2{font-size:18px;margin:20px 0 8px;color:var(--gold)}
   <div class="top"><h1>Cage</h1><button class="btn ghost sm noprint" style="margin-left:auto" onclick="cageLogOut()">Log out</button></div>
   <div class="warnline" id="warn" hidden>Not syncing with the server.</div>
   <div class="daybar"><button class="btn ghost sm" id="prev">&lsaquo;</button><b id="dayLbl"></b><button class="btn ghost sm" id="next">&rsaquo;</button><button class="btn sm" id="todayBtn" hidden>Today</button><span class="hint" id="dayHrs"></span></div>
-  <div class="chips noprint" id="tabs"><button class="chip on" data-tab="cage">Cage</button><button class="chip" data-tab="acct">Player accounts</button><button class="chip" data-tab="sar">Suspicious activity</button><button class="chip" data-tab="counts">Counts</button><button class="chip" data-tab="drop">Drop</button><button class="chip" data-tab="report">Daily report</button><button class="chip" data-tab="set">Settings</button></div>
+  <div class="chips noprint" id="tabs"><button class="chip on" data-tab="cage">Cage</button><button class="chip" data-tab="acct">Player accounts</button><button class="chip" data-tab="sar">Suspicious activity</button><button class="chip" data-tab="counts">Counts</button><button class="chip" data-tab="drop">Drop</button><button class="chip" data-tab="report">Daily report</button><button class="chip" data-tab="everi">Everi</button><button class="chip" data-tab="set">Settings</button></div>
   <div class="who noprint"><span class="lbl">Cashier</span><b id="who" title="Whoever is on duty right now (later: the person signed in)">…</b></div>
 
   <!-- Cage: look a player up, enter cash in or cash out -->
@@ -215,6 +216,9 @@ h2{font-size:18px;margin:20px 0 8px;color:var(--gold)}
     <div id="report"></div>
   </section>
 
+  <!-- Everi: the log, lined up with the casino's Everi screen (pt-everi.js) -->
+  <section id="tab-everi" hidden></section>
+
   <!-- Settings -->
   <section id="tab-set" hidden>
     <div class="box">
@@ -227,7 +231,8 @@ h2{font-size:18px;margin:20px 0 8px;color:var(--gold)}
   </section>
 </div>
 <script type="module">
-import { doc as fsDoc, arrayUnion } from "./pt-store.js";
+import { doc as fsDoc, arrayUnion, deleteField } from "./pt-store.js";
+import { everiTab } from "./pt-everi.js";
 import { CASINO, CASINO_NAME, ROSTER, TEST_PHONES, TEST_TYPE, SHIFTMGR, FLOOR, CAGE, casinoDoc, tLbl } from "./pt-people.js";
 import { db, setDoc, sub, esc, $, ROSTREF, PROFREF, TREF, occurrences, view, playerPatch, keyLabel, entries } from "./tourney.js";
 import { cashSettings, gameDay, dayBounds, shiftDay, cashDocName, newId, parseAmount, usd, hourLabel, dayLabel, timeLabel, cashTotals, cashLevel, playerLevel, onLog, LEVEL_TEXT, CTR } from "./pt-cash.js";
@@ -279,7 +284,7 @@ $("todayBtn").onclick = () => setDay(today());
 setInterval(() => { if (follow && day !== today()) setDay(today()); }, 30000);   // the game day rolled over
 
 /* ---- tabs ---- */
-const TABS = ["cage", "acct", "sar", "counts", "drop", "report", "set"];
+const TABS = ["cage", "acct", "sar", "counts", "drop", "report", "everi", "set"];
 function setTab(t) { tab = TABS.includes(t) ? t : "cage"; document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   TABS.forEach(x => { $("tab-" + x).hidden = x !== tab; }); try { history.replaceState(null, "", "#" + tab); } catch (e) {} draw(); }
 $("tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) setTab(b.dataset.tab); };
@@ -613,11 +618,19 @@ $("sDay").onchange = () => saveSet({ dayStart: +$("sDay").value });
 $("sMtl").onchange = () => { const v = parseAmount($("sMtl").value); if (v) saveSet({ mtl: Math.round(v) }); else drawSet(); $("sMtl").blur(); };
 $("sWarn").onchange = () => { const v = parseAmount($("sWarn").value); if (v) saveSet({ warn: Math.round(v) }); else drawSet(); $("sWarn").blur(); };
 
+/* ---- Everi tab ---- */
+let alertsDoc = {}, tablesNow = {}, cashDoc = {};
+sub(R("floorAlerts"), v => { alertsDoc = v || {}; if (tab === "everi") draw(); }); sub(R("tablelist"), v => { tablesNow = v || {}; if (tab === "everi") setTimeout(draw); }); sub(R("cash"), v => { cashDoc = v || {}; if (tab === "everi") draw(); });
+const everi = everiTab({ box: $("tab-everi"), S: () => S, saved: () => cashDoc.everi, day: () => day, data: () => data, alerts: () => alertsDoc, who, nameOf, phoneOf: c => fmtPhone(phoneOf(c)), label: n => tLbl(n), game: n => (tablesNow[n] || {}).variant || (tablesNow[n] || {}).game || "", file: () => "everi-log-" + CASINO + "-" + day,
+  save: (id, ev) => setDoc(R(cashDocName(day)), { tx: { [id]: { ev: ev || deleteField() } } }, { merge: true }).catch(fail),
+  saveDesc: (c, n, d) => { const key = "b_" + day + "_" + c, at = Date.now(); alertsDoc = { ...alertsDoc, ["desc_" + key]: { d: d.slice(0, 500), by: who() || "Cage", at, c, n } }; draw(); setDoc(R("floorAlerts"), { ["desc_" + key]: alertsDoc["desc_" + key], ["ack_" + key]: at }, { merge: true }).catch(fail); },
+  saveBoxes: L => { cashDoc = { ...cashDoc, everi: L }; setDoc(R("cash"), { everi: L }, { merge: true }).catch(fail); } });
+
 function draw() {
   const T = cashTotals(data.tx), live = day === today();
   $("dayLbl").textContent = "Game day " + dayLabel(day); $("dayHrs").textContent = hourLabel(S.dayStart) + " to " + hourLabel(S.dayStart);
   $("todayBtn").hidden = live; $("next").disabled = live; $("next").style.opacity = live ? .35 : 1;
-  if (tab === "cage") drawCage(T); else if (tab === "acct") drawAcct(); else if (tab === "sar") drawSar(); else if (tab === "report") drawReport(T); else drawSet();
+  if (tab === "cage") drawCage(T); else if (tab === "acct") drawAcct(); else if (tab === "sar") drawSar(); else if (tab === "report") drawReport(T); else if (tab === "everi") everi.draw(); else drawSet();
 }
 
 /* ---- start (no login for now: Player Tracker is open to anyone with the link while testing) ---- */
