@@ -335,7 +335,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, deleteField, arrayUnion, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { soon, toast, setH } from "./pt-soon.js";
-import { pushLen, nextPushAt, lastPushAt, claimPush, isBrush, isHost, isRest, leftShift } from "./pt-push.js";   // the dealer push clock (the casino's rotation time)
+import { pushLen, pushFrom, nextPushAt, lastPushAt, claimPush, isBrush, isHost, isRest, leftShift } from "./pt-push.js";   // the dealer push clock (the casino's rotation time)
 import { ROSTER, TEST_ALIAS, TEST_PHONES, DEALERS, CASINO, UP_NAME, casinoDoc, withCasino, liveLists, openGameNames, expired, CALL_MS, clockStart } from "./pt-people.js";   // 200 test players, 10 test dealers
 import { startSim } from "./pt-sim.js";
 import { watchNums, keyOfNum } from "./pt-nums.js";   // casino numbers (1001...) next to the universal number
@@ -756,7 +756,7 @@ async function drawDownGrid() {
   const E = ev.filter(e => e && DEALERS[e.c] && e.t >= from - 12 * 3600000).sort((a, b) => a.t - b.t);
   const kind = a => /break/i.test(a) && !/back from break|break over|end(ed)? break/i.test(a) ? "B" : /^EO\b/.test(a) || /log(ged)? ?out|went home|sent home|off the table|^off\b|off$|^off \(|pushed out/i.test(a) ? "" : (m => m ? (((tlist || {})[m[1]] || {}).label || "T" + m[1]) : null)(String(a).match(/table (\d+)/i));
   /* the push times: 1:00, 1:40, 2:20 ... (same clock as the rotation) */
-  const cols = []; { const d = new Date(from - 60 * 60000), m = d.getHours() * 60 + d.getMinutes(); let t = from + (ROT_MIN - m % ROT_MIN) * 60000 - d.getSeconds() * 1000 - d.getMilliseconds(); for (; t <= now; t += ROT_MIN * 60000) cols.push(t); }
+  const cols = []; { const o = pushFrom() ? new Date(pushFrom()) : 0, d = new Date(from - (o ? o.getHours() * 60 + o.getMinutes() : 60) * 60000), m = d.getHours() * 60 + d.getMinutes(); let t = from + (ROT_MIN - m % ROT_MIN) * 60000 - d.getSeconds() * 1000 - d.getMilliseconds(); for (; t <= now; t += ROT_MIN * 60000) cols.push(t); }
   const rows = {}; for (const c of new Set(E.filter(e => e.t >= from).map(e => e.c))) rows[c] = cols.map(() => "");
   for (const c of Object.keys(rows)) { let cur = "", i = 0; const L = E.filter(e => e.c === c);
     cols.forEach((t, k) => { while (i < L.length && L[i].t <= t + 90000) { const x = kind(L[i].a); if (x !== null) cur = x; i++; } rows[c][k] = cur; }); }
@@ -857,7 +857,7 @@ setInterval(() => {
   setDoc(doc(db, "playerTracker", "downs_" + isoDay(+k)), { [k]: snap }, { merge: true }).catch(() => downsDone.delete(k));
 }, 30000);
 setInterval(async () => {
-  $("dNext").title = "Rotates on its own every " + ROT_MIN + " min from 1 AM. Next: " + nextRotAt().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ". Tap to rotate now.";
+  $("dNext").title = "Rotates on its own every " + ROT_MIN + " min. Next: " + nextRotAt().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ". Tap to rotate now.";
   try {
     if (rotOn && await claimPush(runTransaction, db, ROTREF, ROT_MIN)) $("dNext").onclick();
   } catch (e) {}

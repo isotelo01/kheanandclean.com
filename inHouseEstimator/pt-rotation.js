@@ -152,6 +152,8 @@ export function doPush() {
 }
 export function setDir(v) { up = v; setDoc(ROTREF, { dir: up ? "up" : "down" }, { merge: true }).catch(fail); draw(); }
 export function setLen(v) { ROT_MIN = v; sched.rotation = v; setDoc(D("dealerSched"), { rotation: v }, { merge: true }).catch(fail); draw(); }
+/* The first push (a moment, 0 = back to the 1 AM clock) and the minutes at each table, together. */
+export function setPush(from, len) { ROT_MIN = len; sched.rotation = len; sched.rotationFrom = from; pushLen(sched); setDoc(D("dealerSched"), { rotation: len, rotationFrom: from }, { merge: true }).catch(fail); draw(); }
 export function clearCash(d) { delete cash[name(d)]; setDoc(D(ALERTS_DOC), { ["dclr_" + name(d)]: Date.now() }, { merge: true }).catch(fail); draw(); }
 let pushes = true;   // false: only moves dealers (the Floor Plan), the push is left to the pages that show the rotation
 /* On its own every push. Any open Floor Control or Dealer Rotation page can do it; claimPush makes sure only one does. */
