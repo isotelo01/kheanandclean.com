@@ -16,7 +16,7 @@ import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc, runT
 import { POKER_GAMES } from "./pg-menu.js";
 import { SIM_PERSONA, ROSTER, DEALERS, CAGE, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday, FRESH, mergeStaff } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
-import { pushLen, claimPush, lastPushAt, isBrush, isHost, isRest, leftShift, STRING_MAX } from "./pt-push.js";   // the dealer push clock
+import { pushLen, claimPush, lastPushAt, isBrush, isHost, isRest, leftShift, longString, STRING_MAX } from "./pt-push.js";   // the dealer push clock
 import { cashSettings, gameDay, cashDocName, newId, SAR_MIN, DEALER_MAX } from "./pt-cash.js";
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";   // dealers' trays (est. cash since the last pickup)   // cash record for Title 31 (Cage page)
 
@@ -33,7 +33,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026122801;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026122802;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -169,14 +169,15 @@ export function startSim(dbIn, onStatus) {
     const flat = v => v && typeof v === "object" && !v.__op && Object.getPrototypeOf(v) === Object.prototype;
     const mix = (a, b) => { for (const k in b) a[k] = flat(a[k]) && flat(b[k]) ? mix({ ...a[k] }, b[k]) : b[k]; return a; };
     const flush = () => { flushing = false; const E = evs, O = out; evs = []; out = new Map();
-      for (const [ref, v] of O.values()) setDoc(ref, v, { merge: true }).catch(fail);
+      for (const [ref, v] of O.values()) try { setDoc(ref, v, { merge: true }).catch(fail); } catch (e) { fail(e); }   // one bad save never takes the others with it
       if (E.length) setDoc(R("log"), { events: arrayUnion(...E) }, { merge: true }).catch(fail); };
     const later = () => { if (!flushing) { flushing = true; queueMicrotask(flush); } };
     const put1 = (ref, v) => { const o = out.get(ref.path); if (o) mix(o[1], v); else out.set(ref.path, [ref, mix({}, v)]); later(); };
     const log = (c, a, w) => { evs.push({ c, a, t: Date.now(), sim: true, ...(w || {}) }); later(); };
     /* A blank (null) is taken off the record instead of saved: Firestore counts every field, blank or not, and refuses all saves to a
-       document past 40,000 index entries (2 per field). Cordova's poc hit that on Dec 27 2026 and nobody's moves saved. */
-    const save = (c, p) => { state[c] = p; put1(R("poc"), { [c]: Object.fromEntries(Object.entries(p).map(([k, v]) => [k, v === null ? deleteField() : v])) }); };
+       document past 40,000 index entries (2 per field). Cordova's poc hit that on Dec 27 2026 and nobody's moves saved. An undefined
+       (a dealer on break who hasn't had a table yet) is left out: one of those makes Firestore throw out the whole save. */
+    const save = (c, p) => { state[c] = p; put1(R("poc"), { [c]: Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined).map(([k, v]) => [k, v === null ? deleteField() : v])) }); };
     /* Blanks already saved (by other pages, or from before) come off people who aren't here, 150 at a time. */
     const tidy = () => { let n = 0; for (const [c, p] of Object.entries(state)) { if (n >= 150) break; if (!p || p.status !== "out") continue; const b = Object.keys(p).filter(k => p[k] === null); if (!b.length) continue; n++;
       state[c] = Object.fromEntries(Object.entries(p).filter(([, v]) => v !== null)); put1(R("poc"), { [c]: Object.fromEntries(b.map(k => [k, deleteField()])) }); } };
@@ -892,6 +893,8 @@ export function startSim(dbIn, onStatus) {
            log(dn, "Came in (Dealer Schedule): on the rotation"); }
         /* The floor puts dealers back in line after their table closes (or if they're on the list with no spot). */
         for (const dn of order) { const p = state[dn] || {}; if (!isHost(p) && shift.has(dn) && (p.status === "break" ? p.redBrk && now - (p.breakAt || 0) > 2 * MIN : p.status !== "seated")) { save(dn, { ...p, status: "break", seat: null, since: null, breakAt: p.breakAt || now, brush: null, redBrk: null }); log(dn, "Back in the rotation (break)"); } }
+        /* Left on break from an old shift, not on the rotation and not on now: they went home. */
+        if (shift.size) for (const dn of Object.keys(DEALERS)) { const p = state[dn]; if (p && p.status === "break" && !order.includes(dn) && !shift.has(dn) && !isHost(p) && p.handAdd !== today) save(dn, { ...p, status: "out", since: null, breakAt: null, brush: null, redBrk: null }); }
         for (const [dn, t] of Object.entries(ended)) if (order.includes(dn) && !shift.has(dn)) {
           const short = order.length - 1 < openN; if (short && now - t.en < 30 * MIN) continue;   // busy: held over, up to 30 minutes
           offD(dn, "off"); }
@@ -913,7 +916,8 @@ export function startSim(dbIn, onStatus) {
           /* Whoever has dealt the most tables since their last break goes next to a break spot, so nobody really deals more than 3 in a row
              even when people come and go. Only redone when somebody would go over. */
           const step = rot.dir === "up" ? -1 : 1, away = i => { let k = 1; while (k <= S.length && !isRest(S[(((i + step * k) % S.length) + S.length) % S.length])) k++; return k; };   // pushes until their break
-          if (live.length > 2 && R0.length && R0.length >= needB && live.some((dn, i) => !isRest(S[i]) && (runs[dn] || 1) + away(i) - 1 > STRING_MAX)) {
+          if (live.length > 2 && R0.length && (R0.length >= needB ? live.some((dn, i) => !isRest(S[i]) && (runs[dn] || 1) + away(i) - 1 > STRING_MAX)
+              : longString(S) > Math.ceil((live.length - R0.length) / R0.length))) {   // too few on break for 3 tables each: spread out what there is
             const G = R0.map(dn => [dn]); live.filter(dn => !isRest(sp(dn))).sort((a, b) => (runs[b] || 1) - (runs[a] || 1)).forEach((dn, i) => G[i % G.length].unshift(dn));
             const out = G.flat(); if (step < 0) out.reverse(); const rest = order.filter(dn => !sp(dn)); order.length = 0; order.push(...out, ...rest);
           } }
@@ -933,7 +937,7 @@ export function startSim(dbIn, onStatus) {
       saveDowns(); if (Math.random() < .02) repeatWeeks();
       /* Rotation (Waitlist page Dealers box): the dealers on the tables in table order, then on-shift dealers on break.
          Only filled in while it's empty or the sim set it, so a rotation built by hand is left alone. */
-      if (!(rot.order || []).length || rot.sim) {
+      if (!(rot.order || []).length || (rot.sim && !schedOn)) {   // with a Dealer Schedule the line is kept above (3 tables, then a break)
         const onT = Object.keys(T).map(n => Object.keys(DEALERS).find(x => state[x] && state[x].status === "seated" && (state[x].table || 1) === +n)).filter(Boolean);
         const order = [...onT, ...[...shift].filter(x => !onT.includes(x)).slice(0, Math.max(1, Math.ceil(onT.length / 3)))];
         if (order.join() !== (rot.order || []).join()) { rot = { ...rot, order, sim: true }; setDoc(R("rotation"), { order, sim: true }, { merge: true }).catch(fail); }
