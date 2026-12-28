@@ -16,12 +16,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { register } from "node:module";
 import { openStore, moveUp } from "./store.mjs";
 import { accept } from "./ws.mjs";
+import { openDoor, look, turnOn, tunnel } from "./door.mjs";
+import { updates } from "./update.mjs";
 import { transform, PAGES, TOP } from "./transform.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), has = k => process.argv.includes("--" + k), arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
 const SITE = path.join(HERE, "site"), PACKED = fs.existsSync(SITE), WEB = path.join(HERE, "..");   // packed: the pages are in site/. Otherwise they're the website's own files.
 const readJ = (f, d) => { try { return JSON.parse(fs.readFileSync(path.join(HERE, f), "utf8")); } catch (e) { return d; } };
-const VER = readJ("version.json", {}).made || "";   // when this copy was made
+const VERSION = readJ("version.json", {}), VER = VERSION.made || "";   // when this copy was made
 const DEMO = !has("blank") && readJ("version.json", { demo: true }).demo, DATA = path.resolve(arg("data", path.join(HERE, PACKED ? "../data" : "data")));
 process.on("uncaughtException", e => console.error("Something went wrong, still running:", e)); process.on("unhandledRejection", e => console.error("Something went wrong, still running:", e));
 
@@ -55,10 +57,12 @@ async function bringOver(only) {   // (only: one casino) each casino's setup as 
 if (DEMO && !has("cloud")) {
   const s = seed();
   if (S.fresh) { if (s) putIn(s);
-    if (PACKED) bringOver().then(n => { web = "Your casinos came over from the website."; console.log(web, n, "documents"); }, () => { web = "Using the built-in setup of your three casinos (no internet yet)."; }); }
+    if (PACKED && !has("trial")) bringOver().then(n => { web = "Your casinos came over from the website."; console.log(web, n, "documents"); }, () => { web = "Using the built-in setup of your three casinos (no internet yet)."; }); }
   else { const by = Date.now() - S.savedAt; if (S.savedAt && by > 2 * 60000) for (const p of Object.keys(S.docs())) if (LIVE.test(p)) S.write(p, moveUp(S.docs()[p], by, S.savedAt - 2 * DAY)); fillWeeks(); }   // turned off for a while: the room picks up where it left off
   setInterval(fillWeeks, 6 * 3600000);
 }
+/* The seat sensor sends its readings to the website when it can't find this computer: pick them up there. */
+let seatIn = null; if (DEMO && !has("trial")) { const { pullDoc } = await import("./cloud-sync.js"); const poll = async () => { let ms = 60000; try { const d = await pullDoc("sensors"); for (const [k, m] of Object.entries(d || {})) { if (!/^\d{1,3}_\d{1,2}$/.test(k) || !m || !(m.at > (((S.read(PT + "sensors") || {})[k] || {}).at || 0))) continue; seatIn(k, m, m.at); } if (Object.values(d || {}).some(m => m && Date.now() - m.at < 120000)) ms = 5000; } catch (e) {} setTimeout(poll, ms); }; setTimeout(poll, 8000); }
 let cloud = null;
 if (has("cloud") && !PACKED) { const { startCloudSync } = await import("./cloud-sync.js"), ears = []; const w = S.write; S.write = (p, ...a) => { w(p, ...a); ears.forEach(f => f(p)); };
   cloud = startCloudSync({ read: S.read, write: S.write, watch: f => ears.push(f) }); console.log("Checking the cloud for the latest data..."); await cloud.ready; }
@@ -97,10 +101,14 @@ function network(mineToo) {
 }
 const kindOf = ua => /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? (/Mobile/.test(ua) ? "Android phone" : "Android tablet") : /Macintosh/.test(ua) ? "iPad or Mac" : /Windows/.test(ua) ? "Windows computer" : /Linux/.test(ua) ? "Linux computer" : "Device";   // an iPad says it's a Mac
 
+/* A seat sensor's reading: who's sitting, and its numbers. */
+seatIn = (k, m, at) => { const n = (v, a, z) => Math.max(a, Math.min(z, +v || 0)); const warm = m.warm === true, was = (S.read(PT + "heat") || {})[k] || {}; if (was.warm !== warm || was.sim !== false || at - (was.at || 0) > 240000) S.write(PT + "heat", { [k]: { warm, at, sim: false } }, true);
+      S.write(PT + "sensors", { [k]: { obj: n(m.obj, -70, 400), amb: n(m.amb, -70, 400), warm, sensor: m.sensor === true, delta: n(m.delta, 0, 20), rssi: Math.round(n(m.rssi, -120, 0)), ip: /^[\d.]{7,15}$/.test(m.ip) ? m.ip : "", up: Math.round(n(m.up, 0, 1e9)), at } }, true); };
+
 /* ---- the web server ---- */
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", mjs: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", json: "application/json", webmanifest: "application/json", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
   svg: "image/svg+xml", ico: "image/x-icon", webp: "image/webp", gif: "image/gif", mp3: "audio/mpeg", pdf: "application/pdf", stl: "model/stl", woff2: "font/woff2", txt: "text/plain; charset=utf-8" };
-let PORT = +arg("port", 8080);
+let PORT = +arg("port", 8080), door = null, up = null;
 function address() {   // this computer's address on the Wi-Fi or cable (not a virtual one)
   const A = Object.entries(os.networkInterfaces()).flatMap(([n, L]) => (L || []).filter(i => i.family === "IPv4" && !i.internal && !i.address.startsWith("169.254.")).map(i => ({ n, a: i.address })));
   const bad = x => /docker|veth|virbr|vethernet|vmware|virtualbox|vbox|wsl|tailscale|zerotier|tun|tap/i.test(x.n) ? 2 : /^(192\.168|10\.)/.test(x.a) ? 0 : 1;
@@ -132,7 +140,7 @@ const answer = async (req, res) => {
     if (p.includes("\0")) return send(res, 400, TYPES.txt, "Bad address");
     if (p === "/local.js") { const M = mine(); return send(res, 200, TYPES.js, "window.PT_LOCAL=" + JSON.stringify({ casinos: { ...BUILT, ...Object.fromEntries(Object.entries(M).map(([k, v]) => [k, v.name])) }, staff: Object.fromEntries(Object.entries(M).map(([k, v]) => [k, v.staff])) }).replace(/</g, "\\u003c") + (DEMO ? ";window.PT_SITE=" + JSON.stringify(SITE_URL) : "") + ";window.PT_ORIGIN=" + JSON.stringify(origin()) + ";\n" + localJs); }
     if (p === "/api/info") { const M = mine(), busy = id => { const P = PT + (id === "edh" ? "" : id + "_"), x = Object.values(S.read(P + "poc") || {}); return { tables: Object.values(S.read(P + "tables") || {}).filter(t => t && t.open).length, players: x.filter(v => v && v.status === "seated" && v.seat).length }; };
-      return json(res, { app: "Player Tracker", ver: VER, secure: secureUrl(), authority: CA ? CA.title : "", secureWhy: secureUrl() ? "" : !address() ? "The computer that runs Player Tracker isn't on a network. Connect it to the router first." : !isPrivate(address()) ? "This only works on a private network, like your own router." : "The secure address didn't start. Restart Player Tracker on the computer.", demo: DEMO, here: here(req), url: address() ? origin() : "", note: web, sim: Object.fromEntries(sims.map(s => [s.id, s.seen])), casinos: [...Object.entries(BUILT).map(([id, name]) => ({ id, name, test: true, ...busy(id) })), ...Object.entries(M).sort((a, b) => a[1].at - b[1].at).map(([id, v]) => ({ id, name: v.name, staff: here(req) ? v.staff : undefined, ...busy(id) }))] }); }
+      return json(res, { app: "Player Tracker", ver: VER, secure: secureUrl(), authority: CA ? CA.title : "", secureWhy: secureUrl() ? "" : !address() ? "The computer that runs Player Tracker isn't on a network. Connect it to the router first." : !isPrivate(address()) ? "This only works on a private network, like your own router." : "The secure address didn't start. Restart Player Tracker on the computer.", demo: DEMO, here: here(req), url: address() ? origin() : "", note: web, sim: Object.fromEntries(sims.map(s => [s.id, s.seen])), off: sims.filter(s => (S.read(PT + (s.id === "edh" ? "" : s.id + "_") + "simlock") || {}).off).map(s => s.id), ...(here(req) ? { tunnel, visitors: door ? door.count() : 0, update: up ? up.st : null } : {}), casinos: [...Object.entries(BUILT).map(([id, name]) => ({ id, name, test: true, ...busy(id) })), ...Object.entries(M).sort((a, b) => a[1].at - b[1].at).map(([id, v]) => ({ id, name: v.name, staff: here(req) ? v.staff : undefined, ...busy(id) }))] }); }
     if (p === "/api/ping") return send(res, 200, "application/json", '{"ok":true}', { "Access-Control-Allow-Origin": "*" });   // the camera page's check
     if (p === "/player-tracker.mobileconfig" && CA) return send(res, 200, "application/x-apple-aspen-config", CA.profile());
     if (p === "/player-tracker.crt" && CA) return send(res, 200, "application/x-x509-ca-cert", CA.der, { "Content-Disposition": 'attachment; filename="player-tracker.crt"' });
@@ -142,14 +150,16 @@ const answer = async (req, res) => {
       return json(res, { casino: id, docs: out }); }
     if (p === "/api/seat" && req.method === "POST") {   // a seat's heat sensor (firmware/seat_module_2): who's sitting, and its readings. Table numbers are EDH's, like before.
       if (req.headers.origin) return json(res, { error: "Not here." }, 403); let b = ""; for await (const c of req) { b += c; if (b.length > 1000) return json(res, { error: "Too big." }, 413); }
-      let m; try { m = JSON.parse(b); } catch (e) { return json(res, { error: "?" }, 400); } const n = (v, a, z) => Math.max(a, Math.min(z, +v || 0)), k = String(m.seat || ""); if (!/^\d{1,3}_\d{1,2}$/.test(k)) return json(res, { error: "?" }, 400);
-      const at = Date.now(), warm = m.warm === true, was = (S.read(PT + "heat") || {})[k] || {}; if (was.warm !== warm || was.sim !== false || at - (was.at || 0) > 240000) S.write(PT + "heat", { [k]: { warm, at, sim: false } }, true);
-      S.write(PT + "sensors", { [k]: { obj: n(m.obj, -70, 400), amb: n(m.amb, -70, 400), warm, sensor: m.sensor === true, delta: n(m.delta, 0, 20), rssi: Math.round(n(m.rssi, -120, 0)), ip: /^[\d.]{7,15}$/.test(m.ip) ? m.ip : "", up: Math.round(n(m.up, 0, 1e9)), at } }, true); return json(res, { ok: 1 }); }
+      let m; try { m = JSON.parse(b); } catch (e) { return json(res, { error: "?" }, 400); } const k = String(m.seat || ""); if (!/^\d{1,3}_\d{1,2}$/.test(k)) return json(res, { error: "?" }, 400);
+      seatIn(k, m, Date.now()); return json(res, { ok: 1 }); }
     if (p === "/api/network" && req.method === "GET") return json(res, network(here(req)));
     if (p.startsWith("/api/") && req.method === "POST") {
       if (!sameSite(req) || !here(req)) return json(res, { error: "Do this on the computer that runs Player Tracker." }, 403);   // nobody on the Wi-Fi can set up, remove or reset a casino
       let b = ""; for await (const c of req) { b += c; if (b.length > 2e6) return json(res, { error: "Too big." }, 413); }
       try { const m = b ? JSON.parse(b) : {};
+        if (p === "/api/sim" && BUILT[m.id]) { S.write(PT + (m.id === "edh" ? "" : m.id + "_") + "simlock", { off: m.off === true }, true); return json(res, {}); }
+        if (p === "/api/anywhere" && door) return json(res, await turnOn(door.port));
+        if (p === "/api/update" && up) return json(res, await up.check(true));
         if (p === "/api/casino") return json(res, setUp(m)); if (p === "/api/network") { S.write(NET, Object.fromEntries(NETF.map(k => [k, SECRET.includes(k) ? String(m[k] || "").slice(0, 80) : txt(m[k], 300)]))); return json(res, {}); }
         if (p === "/api/remove") { takeDown(m.id); return json(res, {}); }
         if (p === "/api/reset" && DEMO) { const s = seed(); if (!s) throw new Error("There's no starting copy to go back to."); putIn(s); return json(res, {}); }
@@ -200,6 +210,11 @@ if (DEMO && !has("no-sim")) {
   } catch (e) { console.error("The " + BUILT[id] + " test casino didn't start:", e); } }
 }
 
+/* ---- the way in from the website (door.mjs), and updates from it (update.mjs) ---- */
+if (DEMO && !has("trial") && !has("no-door")) { door = openDoor(S, () => ({ app: "Big Blind", ver: VER, casinos: Object.entries(BUILT).map(([id, name]) => { const P = PT + (id === "edh" ? "" : id + "_"), x = Object.values(S.read(P + "poc") || {}); return { id, name, off: !!(S.read(P + "simlock") || {}).off, seen: (sims.find(s => s.id === id) || {}).seen || 0, tables: Object.values(S.read(P + "tables") || {}).filter(t => t && t.open).length, players: x.filter(v => v && v.status === "seated" && v.seat).length }; }) }), +arg("door-port", 8090));
+  look(door.port).catch(() => {}); setInterval(() => look(door.port).catch(() => {}), 60000); }
+if (DEMO && PACKED && globalThis.PT_LAUNCHED && !has("trial") && !has("no-update")) up = updates({ DATA, version: VERSION, quiet: () => online.size === 0, restart: () => { S.saveNow(); process.exit(75); } });   // 75: start again (start-linux.sh, the service, start-windows.bat)
+
 /* ---- start ---- */
 const bye = () => { S.saveNow(); process.exit(0); }; for (const s of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) { try { process.on(s, bye); } catch (e) {} }
 function browse(url) { const [c, a] = process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]]; try { spawn(c, a, { detached: true, stdio: "ignore" }).on("error", () => {}).unref(); } catch (e) {} }
@@ -207,7 +222,7 @@ let tries = 0;
 server.on("error", async e => { if (e.code !== "EADDRINUSE") { console.error("Couldn't start:", e.message); process.exit(2); }
   const other = await fetch("http://localhost:" + PORT + "/api/info", { signal: AbortSignal.timeout(1500) }).then(r => r.json()).catch(() => null);
   if (other && other.app === "Player Tracker" && !has("port") && (other.ver || "") < VER && process.platform === "linux" && tries < 3) {   // an older copy is still running: turn it off and take its place
-    console.log("Turning off the older copy that's still running."); tries++; try { for (const p of execFileSync("pgrep", ["-f", "app/server.js"]).toString().split("\n")) if (+p && +p !== process.pid) try { process.kill(+p, "SIGTERM"); } catch (x) {} } catch (x) {}
+    console.log("Turning off the older copy that's still running."); tries++; try { for (const p of execFileSync("pgrep", ["-f", "app/(server.js|launch.mjs)"]).toString().split("\n")) if (+p && +p !== process.pid) try { process.kill(+p, "SIGTERM"); } catch (x) {} } catch (x) {}
     return void setTimeout(() => server.listen(PORT, "0.0.0.0"), 2500); }
   if (other && other.app === "Player Tracker" && !has("port")) { console.log("Player Tracker is already running."); if (has("open")) browse("http://localhost:" + PORT + "/"); setTimeout(() => process.exit(3), 800); return; }   // started twice: just show it
   if (++tries > 20) { console.error("No free spot to run on."); process.exit(2); } PORT++; server.listen(PORT, "0.0.0.0"); });
@@ -218,6 +233,6 @@ async function startSecure() { if (starting) return; starting = true; try { cons
     setInterval(() => { const a = address(); if (a && a !== certFor) { certFor = a; try { s.setSecureContext(CA.serverCert(a)); } catch (e) { console.error(e); } } }, 20000);   // a new address needs its own certificate
   } catch (e) { CA = null; console.error("The secure address didn't start:", e); } }
 server.on("listening", () => { setTimeout(startSecure, 1500);
-  console.log("\n  Player Tracker is running" + (DEMO ? " (demo)." : ".") + "\n\n  On this computer:      http://localhost:" + PORT + (address() ? "\n  On tablets and phones:  " + origin() : "\n  Not on a network yet, so only this computer can open it.") + "\n\n  Leave this window open. Closing it turns Player Tracker off.\n  Everything is saved in " + DATA + "\n");
+  console.log("\n  " + (DEMO ? "Big Blind" : "Player Tracker") + " is running." + "\n\n  On this computer:      http://localhost:" + PORT + (address() ? "\n  On tablets and phones:  " + origin() : "\n  Not on a network yet, so only this computer can open it.") + "\n\n  Leave this window open. Closing it turns Player Tracker off.\n  Everything is saved in " + DATA + "\n");
   if (has("open")) browse("http://localhost:" + PORT + "/"); });
 server.listen(PORT, "0.0.0.0");

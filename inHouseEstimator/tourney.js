@@ -4,7 +4,7 @@
            players: { card: { name, at, out (time busted), place } }, at } }
          playerTracker/tclock { id: { level (0-based), running, endsAt (ms, while running), left (ms, while paused) } } */
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
-import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot as fsOnSnapshot, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot as fsOnSnapshot, deleteField } from "./pt-store.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { ROSTER, casinoDoc } from "./pt-people.js";
 export { setDoc, onSnapshot, deleteField, ROSTER };

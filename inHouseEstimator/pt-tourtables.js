@@ -5,7 +5,7 @@
    On a tournament table, tap a seat (Sign-ups uses this to seat players and block seats). */
 import { CASINO, casinoDoc, DEALERS, tLbl } from "./pt-people.js";
 const feltNo = n => String(tLbl(n)).replace(/^Table /, "");   // the label on the felt (BJ1), or just the number
-import { doc as fsDoc } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { doc as fsDoc } from "./pt-store.js";
 import { db, setDoc, deleteField, sub, esc, entries } from "./tourney.js";
 import { tgPath, tgRailPath, rrPt, evenAng } from "./pt-tables.js";
 

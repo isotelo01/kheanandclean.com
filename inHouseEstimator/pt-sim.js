@@ -12,7 +12,7 @@
    around (break, seat held, hours stop) and come back; some never come back within 15 min and get logged out.
    Dealers: each open table gets a dealer who's on shift now (Dealer Schedule), else any free dealer.
    Turn it off: Casino Simulator page (playerTracker/simlock { off: true }). */
-import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc, runTransaction, onServer } from "./pt-store.js";
 import { POKER_GAMES } from "./pg-menu.js";
 import { SIM_PERSONA, POKER_MIX, ROSTER, DEALERS, CAGE, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday, FRESH, mergeStaff } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
@@ -522,6 +522,7 @@ export function startSim(dbIn, onStatus) {
     function tick() {
       if (!runs) { if (!runsBusy) loadRuns(); return; }
       if (lock.off) { onStatus && onStatus({ off: true }); return; }
+      if (onServer() !== false) { onStatus && onStatus({ driving: false, server: true }); return; }   // the casinos live on the server PC: it runs the simulation
       /* Newest code drives: a page with a newer simulation version takes over right away; an older page that sees a
          newer one running stops and reloads itself (so a fix goes live without hunting down the tab that was driving). */
       if ((lock.ver || 0) > SIM_VER) { onStatus && onStatus({ driving: false }); if (lock.owner !== me && !reloading) { reloading = true; setTimeout(() => location.reload(), 3000 + Math.random() * 5000); } return; }

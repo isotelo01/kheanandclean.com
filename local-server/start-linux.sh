@@ -16,7 +16,7 @@ if [ "$TERM_" = false ]; then
 fi
 OPEN="--open"; DATA=(); [ -w . ] || DATA=(--data "$HOME/.local/share/$(basename "$PWD")")   # put there by the installer: this folder is locked, so the data goes in the person's own
 while true; do
-  "$NODE" --max-old-space-size=700 app/server.js $OPEN "${DATA[@]}"; code=$?
+  "$NODE" --max-old-space-size=700 app/launch.mjs $OPEN "${DATA[@]}"; code=$?
   [ $code -eq 0 ] && exit 0
   if [ $code -eq 2 ] || [ $code -eq 3 ] || [ $code -eq 126 ] || [ $code -eq 127 ]; then [ $code -eq 3 ] || read -rp "Player Tracker couldn't start. Press Enter to close."; exit $code; fi
   [ $code -ge 129 ] && [ $code -ne 134 ] && [ $code -ne 137 ] && [ $code -ne 139 ] && exit 0

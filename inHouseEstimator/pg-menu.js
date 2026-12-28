@@ -2,7 +2,7 @@
    Star = favorite (favorite poker games are what a poker table can be set to). Tap a stakes bubble = a wait list
    for that game at those stakes (green = list open). Table games get one "List" bubble. Write in your own poker
    game at the bottom. Data: playerTracker/pokergames { fav, custom, stakes, hide }; lists go in playerTracker/waitgames. */
-import { setDoc, deleteField } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { setDoc, deleteField } from "./pt-store.js";
 
 /* Poker games (Hold'em and Omaha for now; no Stud or Razz yet). */
 export const POKER_GAMES = { nlh: "No-Limit Hold'em", lhe: "Limit Hold'em", plh: "Pot-Limit Hold'em", plo: "Pot-Limit Omaha (PLO)",

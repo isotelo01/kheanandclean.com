@@ -4,6 +4,7 @@
   try { if (window.self !== window.top || window.__simBg) return; } catch (e) { return; }
   window.__simBg = true;
   try { if (localStorage.getItem("ptFloorLogin")) return; } catch (e) {}   // a casino's floor login (floor-login.html) only opens the rotation and schedule: no simulation on their phone
+  try { if (localStorage.getItem("ptServer")) return; } catch (e) {}   // the casinos live on the server PC (pt-store.js): it runs the simulation
   var base = (document.currentScript && document.currentScript.src ? document.currentScript.src.replace(/sim-bg\.js.*$/, "") : "./");
   function go() {
     ["edh", "parkwest", "capitol"].forEach(function (c, i) {

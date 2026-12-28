@@ -5,7 +5,7 @@
    another page (frames). Note: this locks the screens; locking the data itself (Firestore rules) is a later step. */
 import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
-import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { getFirestore, doc, onSnapshot } from "./pt-store.js";
 import { CASINO, casinoDoc, mergeStaff, withCasino, keepLook, keepLogo } from "./pt-people.js";
 import { signedIn, signOut, allStaff, canOpen, HOME, ROLE_NAME } from "./pt-pin.js";
 const inFrame = (() => { try { return window.top !== window; } catch (e) { return true; } })();

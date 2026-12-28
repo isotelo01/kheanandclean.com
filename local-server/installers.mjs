@@ -40,7 +40,7 @@ StartLimitIntervalSec=0
 User=$U
 Environment="HOME=$H"
 WorkingDirectory=/opt/${id}
-ExecStart=/opt/${id}/runtime/linux/node --max-old-space-size=700 app/server.js --data "$H/.local/share/${id}"
+ExecStart=/opt/${id}/runtime/linux/node --max-old-space-size=700 app/launch.mjs --data "$H/.local/share/${id}"
 Restart=always
 RestartSec=5
 

@@ -1,7 +1,7 @@
 /* The dealer rotation: who's on which table, on break or on brush, and every move the floor makes with it. Shared by Dealer
    Rotation (dealer-rotation.html) and the phone version (rotation-demo.html). Same data as the rotation box on Floor Control:
    playerTracker rotation (the order), poc (where each dealer is), dealerSched, log and downs_<day>. */
-import { doc as fsDoc, getDoc, arrayUnion, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { doc as fsDoc, getDoc, arrayUnion, runTransaction } from "./pt-store.js";
 import { CASINO, DEALERS, casinoDoc, tLbl, setLabels, mergeStaff, staffAdded, FLOOR, UP_NAME } from "./pt-people.js";
 import { db, setDoc, onSnapshot } from "./tourney.js";
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";

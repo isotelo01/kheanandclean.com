@@ -1,7 +1,6 @@
 /* A small WebSocket server (the live connection to each page), so there's nothing to install. Text messages only. */
 import crypto from "node:crypto";
-const MAX = 32 * 1024 * 1024;
-export function accept(req, socket, head, on) {
+export function accept(req, socket, head, on, MAX = 32 * 1024 * 1024) {   // MAX: the biggest message taken
   const key = req.headers["sec-websocket-key"]; if (!key || (req.headers.upgrade || "").toLowerCase() !== "websocket") { socket.destroy(); return null; }
   socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + crypto.createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64") + "\r\n\r\n");
   socket.setNoDelay(true); socket.setTimeout(0);
@@ -23,5 +22,5 @@ export function accept(req, socket, head, on) {
     }
   };
   socket.on("data", take); socket.on("close", end); socket.on("error", end); if (buf.length) setImmediate(() => take());
-  return { send: s => { if (dead) return; if (socket.writableLength > 64 * 1024 * 1024) return end(); frame(1, Buffer.from(s, "utf8")); }, end };   // way behind: drop it, it reconnects and catches up
+  return { send: s => { if (dead) return; if (socket.writableLength > 64 * 1024 * 1024) return end(); frame(1, Buffer.from(s, "utf8")); }, bin: b => { if (dead) return; if (socket.writableLength > 64 * 1024 * 1024) return end(); frame(2, b); }, roomy: () => { MAX = 32 * 1024 * 1024; }, end };   // way behind: drop it, it reconnects and catches up
 }

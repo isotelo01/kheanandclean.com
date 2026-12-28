@@ -13,6 +13,7 @@ export function transform(name, s) {
   if (name === "sim-bg.js") return "/* Not needed here: the server runs the test casinos itself. */\n";
   s = s
     .replace(/https:\/\/www\.gstatic\.com\/firebasejs\/[0-9.]+\/(firebase-[a-z]+)\.js/g, "/fb/$1.js")
+    .replace(/(["'])\.\/pt-store\.js\1/g, "$1/fb/firebase-firestore.js$1")   // here, the database is this computer
     .replace(/https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/qrcodejs\/[0-9.]+\/qrcode\.min\.js/g, "/lib/qrcode.min.js")
     .replace(/https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/xlsx\/[0-9.]+\/xlsx\.full\.min\.js/g, "/lib/xlsx.full.min.js")
     .replace(/https:\/\/cdn\.jsdelivr\.net\/npm\/jsqr@[0-9.]+\/dist\/jsQR\.js/g, "/lib/jsQR.js")

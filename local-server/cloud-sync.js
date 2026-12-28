@@ -36,6 +36,8 @@ export async function pullSetup(prefixes, ms = 30000) {
   return out;
 }
 
+export async function pullDoc(id) { const r = await fetch(`${process.env.PT_CLOUD || BASE}/playerTracker/${encodeURIComponent(id)}?key=${KEY}`, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error("the website said " + r.status); return fromFS({ mapValue: { fields: (await r.json()).fields || {} } }); }   // one document as it is on the website
+
 export function startCloudSync({ read, write, watch }) {
   const status = { online: false, lastPull: 0, lastPush: 0, waiting: 0, error: "" };
   let dirty = new Map();   // path -> when it changed here

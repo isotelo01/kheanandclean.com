@@ -12,3 +12,4 @@ export const getDoc = async ref => snap(ref, S().read(ref.path));
 export function onSnapshot(ref, next) { let on = true; setTimeout(() => on && next(snap(ref, S().read(ref.path))), 0); const off = S().listen(ref.path, d => next(snap(ref, d))); return () => { on = false; off(); }; }
 /* Read, decide, save. Everything here happens in one go, so nobody can get in between. */
 export async function runTransaction(db, fn) { const w = [], tx = { get: async r => snap(r, S().read(r.path)), set: (r, d, o) => { w.push([r, d, o]); return tx; } }, out = await fn(tx); for (const [r, d, o] of w) await setDoc(r, d, o); return out; }
+export const onServer = () => false;

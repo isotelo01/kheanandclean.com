@@ -14,21 +14,24 @@ const add = (from, to) => { if (files.has(to)) return; if (!fs.existsSync(from) 
     if (at.startsWith("app/") && !at.endsWith(".html")) { if (fs.existsSync(path.join(SRC, at.slice(4)))) add(path.join(SRC, at.slice(4)), at); else if (u.startsWith(".")) missing.add(at + " (from " + to + ")"); }
     else if (at.startsWith("images/") || TOP.includes(at)) add(path.join(WEB, at), at);
     else if (u.startsWith("../") && !at.endsWith(".html")) missing.add(at + " (from " + to + ")"); } };
-for (const p of PAGES) add(path.join(SRC, p + ".html"), "app/" + p + ".html");
+for (const p of PAGES) add(path.join(SRC, p + ".html"), "app/" + p + ".html"); add(path.join(SRC, "pt-live.js"), "app/pt-live.js");   // the live connection (fb/firebase-firestore.js)
 for (const f of fs.readdirSync(SRC)) if (/^(power-box|parts-).*\.stl$/.test(f)) add(path.join(SRC, f), "app/" + f);
 for (const f of TOP) add(path.join(WEB, f), f);
 add(path.join(SRC, "img/dino-chip.svg"), "app/img/dino-chip.svg"); add(path.join(SRC, "sim-bg.js"), "app/sim-bg.js");
 for (const [f, b] of files) if (typeof b === "string") b.split("\n").forEach((l, i) => { if (/khean|carpet clean|steam clean|AIza|firebaseapp|gstatic|googleapis\.com\/css|cdnjs|unpkg|jsdelivr(?!\.net\/npm\/@mediapipe)|personal\.html/i.test(l)) left.push(f + ":" + (i + 1) + ": " + l.trim().slice(0, 170)); });
 if (missing.size) console.log("Not found:\n  " + [...missing].join("\n  ")); if (left.length) { console.log("Still pointing at the website or the internet:\n  " + left.join("\n  ")); process.exit(1); }
-const MADE = new Date().toISOString().slice(0, 16).replace("T", " ");   // shown on the title page, and how a new copy knows an old one is still running
+const MADE = arg("made", new Date().toISOString().slice(0, 16).replace("T", " "));   // shown on the title page, and how a new copy knows an old one is still running
 const cp = (a, b) => { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.cpSync(a, b, { recursive: true }); };
-for (const demo of [true, false]) {
-  const name = "Player Tracker " + (demo ? "Demo" : "Blank"), D = path.join(OUT, name), A = path.join(D, "app"); fs.rmSync(D, { recursive: true, force: true }); fs.mkdirSync(A, { recursive: true });
+/* The program itself: one app folder. */
+function makeApp(A, demo) { fs.mkdirSync(A, { recursive: true });
   for (const [f, b] of files) { const t = path.join(A, "site", f); fs.mkdirSync(path.dirname(t), { recursive: true }); fs.writeFileSync(t, b); }
-  for (const f of ["server.js", "store.mjs", "ws.mjs", "https.mjs", "vendor", "local.js", "fb", "pages", ...(demo ? ["sim-loader.js", "sim-fb", "cloud-sync.js", "seed.json"] : [])]) cp(path.join(HERE, f), path.join(A, f));
+  for (const f of ["launch.mjs", "server.js", "store.mjs", "ws.mjs", "https.mjs", "door.mjs", "update.mjs", "vendor", "local.js", "fb", "pages", ...(demo ? ["sim-loader.js", "sim-fb", "cloud-sync.js", "seed.json"] : [])]) cp(path.join(HERE, f), path.join(A, f));
   fs.writeFileSync(path.join(A, "transform.mjs"), `/* The pages in site/ are ready as they are. */\nexport const PAGES = ${JSON.stringify(PAGES)}, TOP = ${JSON.stringify(TOP)}, transform = (name, s) => s;\n`);
   cp(path.join(HERE, "lib"), path.join(A, "site/lib")); cp(path.join(SRC, "img/dino-chip.svg"), path.join(A, "icon.svg"));
-  fs.writeFileSync(path.join(A, "package.json"), '{ "name": "player-tracker", "private": true, "type": "module" }\n'); fs.writeFileSync(path.join(A, "version.json"), JSON.stringify({ demo, made: MADE }));
+  fs.writeFileSync(path.join(A, "package.json"), '{ "name": "player-tracker", "private": true, "type": "module" }\n'); fs.writeFileSync(path.join(A, "version.json"), JSON.stringify({ demo, made: MADE, digest: arg("digest", ""), dir: arg("app") ? path.basename(A) : "" })); }
+if (arg("app")) { makeApp(path.resolve(arg("app")), process.argv.includes("--demo")); process.exit(0); }   // only that, for an update (update.mjs)
+for (const demo of [true, false]) {
+  const name = "Player Tracker " + (demo ? "Demo" : "Blank"), D = path.join(OUT, name), A = path.join(D, "app"); fs.rmSync(D, { recursive: true, force: true }); makeApp(A, demo);
   for (const [k, f] of [["linux", "node"], ["windows", "node.exe"]]) if (arg(k)) { cp(arg(k), path.join(D, "runtime", k, f)); fs.chmodSync(path.join(D, "runtime", k, f), 0o755); }
   cp(path.join(HERE, "start-linux.sh"), path.join(D, "start-linux.sh")); fs.chmodSync(path.join(D, "start-linux.sh"), 0o755); cp(path.join(HERE, "start-windows.bat"), path.join(D, "Start Player Tracker.bat"));
   fs.writeFileSync(path.join(D, "READ ME FIRST.txt"), fs.readFileSync(path.join(HERE, "read-me.txt"), "utf8").replace(/\{demo\}([\s\S]*?)\{\/demo\}\n?/g, demo ? "$1" : "").replace(/\{blank\}([\s\S]*?)\{\/blank\}\n?/g, demo ? "" : "$1").replace(/\n/g, "\r\n"));

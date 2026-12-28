@@ -1,0 +1,54 @@
+/* Where Player Tracker keeps its casinos: on the server PC (Big Blind) or in Google's database. Every Player Tracker page gets its database
+   functions from here instead of straight from Firebase. Same names, same use.
+   - Server on (Big Blind page, "Use the server"): everything under playerTracker/ lives on the server PC, reached from anywhere at its own
+     address. Google's database isn't touched, so it costs nothing. Server PC off = the casinos are empty until it's back.
+   - Server off: exactly Firebase, as before.
+   Anything that isn't Player Tracker's always goes to Firebase. The switch is dataServer in playerTracker/floorSettings (always read from
+   Firebase; one read a page), remembered on the device so the next page knows right away. */
+import * as F from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+import { getApps } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
+import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
+import * as L from "./pt-live.js";
+export * from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+const KEY = "ptServer", okUrl = u => /^wss:\/\/[\w.-]+(:\d+)?$/.test(u || "") || /^ws:\/\/localhost:\d+$/.test(u || "");
+let mode = null, db0 = null, go; const known = new Promise(r => go = r);   // mode: null not known yet, "" Firebase, or the server's address
+const signIns = async () => { let a; for (let i = 0; i < 15 && !(a = getApps().find(x => x.name === "[DEFAULT]")); i++) await new Promise(r => setTimeout(r, 100)); const L2 = [...new Set([a, db0.app].filter(Boolean))].map(x => getAuth(x)); for (const x of L2) await x.authStateReady(); return L2; };   // the page's own sign-in first, then the staff lock's (pt-gate.js)
+let was, heard = new Set(); const person = L2 => (L2.find(x => x.currentUser) || {}).currentUser || null;
+const decide = u => { if (mode !== null) return; mode = okUrl(u) ? u : ""; go(); if (!mode) return;
+  L.start(mode, async () => { const A = await signIns(), p = person(A); was = p ? p.uid : ""; for (const x of A) if (!heard.has(x)) { heard.add(x); onAuthStateChanged(x, () => { const q = person(A); if ((q ? q.uid : "") !== was) L.again(); }); } return p ? p.getIdToken() : ""; }); };
+const keep = u => { try { u === null ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, u); } catch (e) {} }, kept = () => { try { return localStorage.getItem(KEY); } catch (e) { return null; } };
+function wake(db) { if (db0) return; db0 = db; const k = kept(); if (k !== null) decide(k);
+  F.getDoc(F.doc(db, "playerTracker", "floorSettings")).then(s => { const v = (s.exists() && s.data().dataServer) || {}, u = v.on && okUrl(v.url) ? v.url : ""; keep(u); if (mode === null) decide(u); else if (mode !== u && !sessionStorage.getItem("ptSwitch" + u)) { sessionStorage.setItem("ptSwitch" + u, "1"); location.reload(); } }).catch(() => { if (mode === null) decide(""); }); }   // it was switched since: open the page again the new way
+export const onServer = () => mode === null ? null : mode !== "";
+export const serverInfo = () => known.then(() => mode ? L.info() : null);
+/* Big Blind page only: set the switch; copy every casino from Firebase to the server. */
+export const setServer = async (db, url, on) => { if (on && !okUrl(url)) throw new Error("That isn't a server address."); await F.setDoc(F.doc(db, "playerTracker", "floorSettings"), { dataServer: { url, on: !!on } }, { merge: true }); keep(on ? url : ""); };
+export const serverSaved = async db => { const s = await F.getDoc(F.doc(db, "playerTracker", "floorSettings")); return (s.exists() && s.data().dataServer) || {}; };
+export async function copyToServer(db, step) { const all = await F.getDocs(F.collection(db, "playerTracker")); let n = 0; for (const d of all.docs) { await L.setDoc({ path: "playerTracker/" + d.id }, ms(d.data())); step && step(++n, all.size); } return n; }
+export const connectNow = (db, url) => { db0 = db0 || db; mode = null; decide(url); return L.info(); };
+const plainO = v => v && typeof v === "object" && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
+const ms = v => Array.isArray(v) ? v.map(ms) : v && typeof v.toMillis === "function" ? v.toMillis() : plainO(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, ms(x)])) : v;
+
+/* ---- the functions ---- A place under playerTracker/ is kept as { pt, path, db }; which way it goes is decided when it's used. */
+const PT = "playerTracker", ref = (db, path, type) => ({ pt: true, db, path, id: path.split("/").pop(), type }), real = r => r && r.pt ? (r.type === "collection" ? F.collection(r.db, r.path) : F.doc(r.db, r.path)) : r;
+export function doc(a, ...p) { if (a && a.pt) { wake(a.db); return ref(a.db, a.path + "/" + (p.length ? p.join("/") : F.doc(F.collection(a.db, a.path)).id), "document"); }
+  const path = p.join("/"); if (path.startsWith(PT + "/")) { wake(a); return ref(a, path, "document"); } return F.doc(a, ...p); }
+export function collection(a, ...p) { const path = p.join("/"); if (path === PT) { wake(a); return ref(a, path, "collection"); } return F.collection(a, ...p); }
+export const deleteField = () => L.deleteField(), arrayUnion = (...v) => L.arrayUnion(...v), arrayRemove = (...v) => L.arrayRemove(...v), increment = n => L.increment(n), serverTimestamp = () => L.serverTimestamp();
+const OPS = { del: () => F.deleteField(), au: v => F.arrayUnion(...v), ar: v => F.arrayRemove(...v), inc: v => F.increment(v), ts: () => F.serverTimestamp() };
+const fb = v => plainO(v) ? (v.__op ? OPS[v.__op](v.v) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fb(x)]))) : v;   // the special values, in Firebase's own form
+const way = (r, server, fire) => !r.pt ? fire() : mode !== null ? (mode ? server() : fire()) : known.then(() => mode ? server() : fire());
+export const setDoc = (r, d, o) => { const f = fb(d); return way(r, () => L.setDoc(r, d, o), () => o ? F.setDoc(real(r), f, o) : F.setDoc(real(r), f)); };
+export const updateDoc = (r, d, ...m) => { const f = fb(d), x = m.map(fb); return way(r, () => L.updateDoc(r, d), () => F.updateDoc(real(r), f, ...x)); };
+export const deleteDoc = r => way(r, () => L.deleteDoc(r), () => F.deleteDoc(real(r)));
+export const addDoc = async (c, d) => { const r = doc(c); await setDoc(r, d); return r; };
+export const getDoc = r => way(r, () => L.getDoc(r), () => F.getDoc(real(r)));
+export const getDocFromServer = r => way(r, () => L.getDoc(r), () => F.getDocFromServer(real(r)));
+export const getDocs = c => way(c, () => L.getDocs(c), () => F.getDocs(real(c)));
+export function onSnapshot(r, ...a) { if (!r.pt) return F.onSnapshot(r, ...a); if (mode !== null) return mode ? L.onSnapshot(r, ...a) : F.onSnapshot(real(r), ...a);
+  let off = null, dead = false; known.then(() => { if (!dead) off = mode ? L.onSnapshot(r, ...a) : F.onSnapshot(real(r), ...a); }); return () => { dead = true; if (off) off(); }; }
+export async function runTransaction(db, fn, o) { await known0(db); if (mode) return L.runTransaction(db, fn);
+  return F.runTransaction(db, t => { const tx = { get: r => t.get(real(r)), set: (r, d, m) => { m ? t.set(real(r), fb(d), m) : t.set(real(r), fb(d)); return tx; }, update: (r, d) => { t.update(real(r), fb(d)); return tx; }, delete: r => { t.delete(real(r)); return tx; } }; return fn(tx); }, o); }
+const known0 = db => { wake(db); return known; };
+export function writeBatch(db) { wake(db); const ops = [], b = { set: (...a) => { ops.push(["set", a]); return b; }, update: (...a) => { ops.push(["update", a]); return b; }, delete: (...a) => { ops.push(["delete", a]); return b; },
+  commit: async () => { await known; const w = mode ? L.writeBatch() : F.writeBatch(db); for (const [k, [r, ...a]] of ops) mode ? w[k](r, ...a) : w[k](real(r), ...a.map(fb)); return w.commit(); } }; return b; }
