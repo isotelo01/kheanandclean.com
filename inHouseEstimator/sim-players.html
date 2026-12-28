@@ -57,6 +57,7 @@ textarea{width:100%;min-height:70px}
 import { doc as fsDoc, setDoc, deleteField } from "./pt-store.js";
 import { ROSTER, TEST_TYPE, PLAYER_TYPES, SIM_PERSONA, casinoDoc } from "./pt-people.js";
 import { storyOf, planOf, seenAs, madeUp } from "./pt-stories.js";
+import { habitsOf, wanderWord } from "./pt-mood.js";
 import { db, sub, esc } from "./tourney.js";
 const $ = id => document.getElementById(id);
 const REFP = casinoDoc(fsDoc)(db, "playerTracker", "simPersonas");
@@ -81,6 +82,7 @@ function view(c) {
     <div class="ln">Plays: ${[...(+p.poker > 0 ? ["Poker " + (p.stakes || []).join(", ") + (p.poker < 1 ? " (" + Math.round(p.poker * 100) + "% of visits)" : "")] : []), ...(p.games || [])].map(esc).join(", ") || "—"}</div>
     ${p.bet && p.bet[1] && (p.games || []).length ? `<div class="ln">Bets $${p.bet[0]} to $${p.bet[1]} a hand</div>` : ""}
     <div class="ln">${p.perWk} visits a week, ${p.hrs[0]} to ${p.hrs[1]} hours${p.days ? " · weekends" : ""}</div>
+    ${(h => `<div class="ln"><b>Favorite:</b> ${esc(h.fav)}${h.top && h.top !== h.fav ? ", then " + esc(h.top) : ""}. ${{ rarely: "Rarely changes", sometimes: "Sometimes changes", often: "Often changes" }[wanderWord(h.wander)]} games in one visit</div>`)(habitsOf(c, p))}
     <div class="ln">Habits: ${lines(p.traits).map(esc).join("; ")}</div>
     ${lines(p.warnings).map(w => `<div class="warn">&#9888; ${esc(w)}</div>`).join("")}${lines(p.merits).map(m => `<div class="merit">&#9733; ${esc(m)}</div>`).join("")}
     ${open === c ? editor(c, p) : ""}</div>`;
@@ -91,6 +93,8 @@ function editor(c, p) {
     <div class="r"><label>Plays</label><select data-f="style">${STYLES.map(k => `<option${k === p.style ? " selected" : ""}>${k}</option>`).join("")}</select>
       <label>Poker % of visits</label><input type="number" min="0" max="100" data-f="poker" value="${Math.round((+p.poker || 0) * 100)}"></div>
     <div class="chk">${TG.map(g => `<label style="text-transform:none;color:#fff;letter-spacing:0;font-size:14px"><input type="checkbox" data-g="${g}"${(p.games || []).includes(g) ? " checked" : ""}> ${g}</label>`).join("")}</div>
+    <div class="r"><label>Favorite game</label><select data-f="fav"><option value="">Pick for me</option>${["Poker", ...TG].map(g => `<option${g === p.fav ? " selected" : ""}>${g}</option>`).join("")}</select>
+      <label>Changes games</label><select data-f="wander"><option value="">Goes by their kind</option>${["rarely", "sometimes", "often"].map(w => `<option value="${w}"${w === p.wander ? " selected" : ""}>${w[0].toUpperCase() + w.slice(1)}</option>`).join("")}</select></div>
     <div class="r"><label>Bet $</label><input type="number" data-f="bet0" value="${p.bet[0]}"><span>to</span><input type="number" data-f="bet1" value="${p.bet[1]}">
       <label>Stakes</label><input data-f="stakes" value="${esc((p.stakes || []).join(", "))}" style="width:120px"></div>
     <div class="r"><label>Visits/week</label><input type="number" step=".1" data-f="perWk" value="${p.perWk}"><label>Hours</label><input type="number" step=".25" data-f="hrs0" value="${p.hrs[0]}"><span>to</span><input type="number" step=".25" data-f="hrs1" value="${p.hrs[1]}"></div>
@@ -123,7 +127,7 @@ document.addEventListener("click", e => {
       games: [...f.querySelectorAll("[data-g]:checked")].map(x => x.dataset.g), bet: [num("bet0", 0), num("bet1", 0)],
       stakes: v("stakes").value.split(/[ ,]+/).filter(Boolean), perWk: num("perWk", base.perWk), hrs: [num("hrs0", base.hrs[0]), num("hrs1", base.hrs[1])],
       night: v("night").checked, days: v("wkend").checked ? [5, 6, 0] : null, home: v("home").value.trim(),
-      traits: ls("traits"), warnings: ls("warnings"), merits: ls("merits"), bio: v("bio").value.trim() };
+      fav: v("fav").value, wander: v("wander").value, traits: ls("traits"), warnings: ls("warnings"), merits: ls("merits"), bio: v("bio").value.trim() };
     edits[c] = p; setDoc(REFP, { [c]: p }, { merge: true }).then(() => { const m = $("msg" + c); if (m) m.textContent = "Saved."; }).catch(() => { const m = $("msg" + c); if (m) m.textContent = "Couldn't save."; });
     draw(); const m = $("msg" + c); if (m) m.textContent = "Saving...";
   }
