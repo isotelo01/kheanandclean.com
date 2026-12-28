@@ -109,12 +109,11 @@ export function sendHome(d) {
 export function checkIn(d, where, old) {
   const now = Date.now(), recs = {}, notes = [[d, "Arrived (checked in by the floor)"]]; let order = rot.filter(x => x !== d);
   if (old) {
-    if (!confirm(name(d) + " takes " + name(old) + "'s spot (" + spotTxt(spotNow(old) || "B") + "). Send " + name(old) + " home?" + (hereTxt(old) ? " (here " + hereTxt(old) + ")" : ""))) return;
-    where = spotNow(old) || "B"; recs[old] = recOut(old, now); notes.push([old, "Off (pushed out by " + name(d) + ")" + (hereTxt(old) ? ", here " + hereTxt(old) : "")]);
-    if (order.includes(old)) order = order.map(x => x === old ? d : x); else order.push(d);
+    where = spotNow(old) || "B"; if (!isRest(where)) { recs[old] = recAt(old, "B", now); notes.push([old, "On break (" + name(d) + " took over)"]); }   // whoever had the spot goes on break, at the end of the line (not home: that sent dealers home by accident)
+    if (order.includes(old)) order = order.map(x => x === old ? d : x).concat(old); else order.push(d, old);
   } else order.push(d);
   recs[d] = recIn(d, where, now); notes.push([d, offT(where) ? cap(onW(where)) + " (came on shift)" : "Dealing table " + where.slice(1) + " (came on shift)"]);
-  commit(order, recs, first(d) + (offT(where) ? " checked in, " + onW(where) : " checked in on " + tLbl(+where.slice(1))), notes);
+  commit(order, recs, first(d) + (offT(where) ? " checked in, " + onW(where) : " checked in on " + tLbl(+where.slice(1))) + (old && recs[old] ? ". " + first(old) + " is on break" : ""), notes);
 }
 /* EO order: the pre-shift dice cut. 1 goes home first when it's slow. Good for the shift that started at st. */
 export const eoRank = d => { const e = (state[d] || {}).eo; return e && e.n && Date.now() - e.st < 14 * HR ? e.n : 0; };
@@ -131,6 +130,8 @@ export function preShift(L) { const now = Date.now(), recs = {}, notes = []; let
   if (!n) return false; const olds = Object.keys(recs).filter(x => !L.some(y => y.d === x)); if (olds.length) setDoc(D(ALERTS_DOC), Object.fromEntries(olds.map(x => ["dclr_" + name(x), now])), { merge: true }).catch(fail);   // off the table: their tray starts over
   commit(order, recs, n - home + (n - home === 1 ? " dealer" : " dealers") + " started" + (home ? ", " + home + " EO" : ""), notes); return true; }
 /* Up or down the line without changing tables: changes who they follow, and when their break comes. */
+/* A dealer's whole line (with their table) to another place in the rotation: before or after somebody. Nobody changes tables, only who follows who. */
+export function moveLine(d, by, after) { if (d === by || !rot.includes(d) || !rot.includes(by)) return draw(); const o = rot.filter(x => x !== d); o.splice(o.indexOf(by) + (after ? 1 : 0), 0, d); if (o.join() === rot.join()) return draw(); commit(o, {}, first(d) + "'s line moved " + (after ? "after " : "before ") + first(by), []); }
 export function shiftLine(d, by) { const i = rot.indexOf(d), j = i + by; if (i < 0 || j < 0 || j >= rot.length) return; const o = rot.slice(); o.splice(i, 1); o.splice(j, 0, d);
   rot = o; last = null; setDoc(ROTREF, { order: o }, { merge: true }).catch(fail); draw(); }
 
