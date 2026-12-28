@@ -1,6 +1,6 @@
 /* Sotelo Plus: Kid mode for the photo editor. Same editor, same photo, fewer and bigger buttons, and 12 little lessons.
    Each lesson done is a star. Stars open more tools: Crop, then Light, then Fix, and all 12 open the whole editor.
-   Stars are kept with the person on the server PC, so they're there on any iPad. photo.js calls kidMode(E) and E is its door into the editor. */
+   Stars are kept with the person on the server PC, so they're there on any iPad. With a games login, each star also pays $2 to spend in the kids' games (payStars in plus-server.js). photo.js calls kidMode(E) and E is its door into the editor. */
 const STICKERS = ["👑", "🕶️", "🎩", "🎀", "🦄", "🌈", "⭐", "❤️", "🦖", "🐶", "🐱", "🐰", "🦋", "🌸", "⚽", "🚒", "🚀", "🔥", "⚡", "💎", "🍦", "🍕", "🎈", "🎉", "😂", "😎", "👻", "🤖", "🎄", "🎃"];
 const KFILTERS = ["None", "Bright day", "Folsom gold", "Beach", "Candy", "Punch", "Night drive", "Old film", "Black & white"], KLIGHT = [["light", "Brighter"], ["con", "Bolder"], ["sat", "Color"], ["warm", "Warmer"]], KSIZE = [["Thin", .008], ["Fat", .025], ["Huge", .06]];
 const KTOOLS = [["filters", "Magic", 0], ["stick", "Stickers", 0], ["draw", "Draw", 0], ["words", "Words", 0], ["crop", "Crop", 4], ["adjust", "Light", 7], ["fix", "Fix", 10]];
@@ -43,7 +43,7 @@ function kidMode(E) {
   /* Something changed. Was that the lesson? */
   function did(ev) {
     if (closed || resting || !now) return; let ok = false; try { ok = now[3](E.S, from, ev); } catch (e) {} if (!ok) { if (stuck() !== wasStuck) top(); return; }
-    const was = done.size; done.add(now[0]); keep(); resting = true; const got = KTOOLS.find(t => t[2] > was && t[2] <= done.size); party(); tools(); top(got ? `You got a new tool: ${got[1]}!` : done.size === LESSONS.length ? "You got every star!" : "You did it! You got a star."); setTimeout(() => { if (closed) return; resting = false; next(); top(); }, 2600);
+    const was = done.size; done.add(now[0]); keep(); resting = true; const got = KTOOLS.find(t => t[2] > was && t[2] <= done.size); party(); tools(); top(got ? `You got a new tool: ${got[1]}!${me.game ? " And $2!" : ""}` : done.size === LESSONS.length ? "You got every star!" + (me.game ? " And $2!" : "") : me.game ? "You did it! A star and $2 for your games!" : "You did it! You got a star."); setTimeout(() => { if (closed) return; resting = false; next(); top(); }, 2600);
   }
   const tools = () => { const x = row.scrollLeft; row.innerHTML = KTOOLS.map(t => { const ok = open(t), d = t[3] ? t[3][2] : TOOLS.find(q => q[0] === t[0])[2]; return `<button data-kt="${t[0]}" aria-pressed="${tool === t[0]}" ${ok ? "" : `aria-label="${t[1]}, opens at ${t[2]} stars"`} class="${ok ? "" : "shut"}">${pathIco(d)}<span>${ok ? t[1] : t[2] + " ★"}</span></button>`; }).join(""); row.scrollLeft = x; $$("[data-kt]", row).forEach(b => b.onclick = () => pick(b.dataset.kt)); };
   function pick(k) { const t = KTOOLS.find(q => q[0] === k); if (!open(t)) { toast(`${t[1]} opens when you have ${t[2]} stars. You have ${done.size}.`); return; } sweep(); tool = k; E.on = -1; E.mode = k === "stick" ? "words" : k; tools(); E.panel(); }
