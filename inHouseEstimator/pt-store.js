@@ -22,7 +22,8 @@ function wake(db) { if (db0) return; db0 = db; const k = kept(); if (k !== null)
 export const onServer = () => mode === null ? null : mode !== "";
 export const serverInfo = () => known.then(() => mode ? L.info() : null);
 /* Big Blind page only: set the switch; copy every casino from Firebase to the server. */
-export const setServer = async (db, url, on) => { if (on && !okUrl(url)) throw new Error("That isn't a server address."); await F.setDoc(F.doc(db, "playerTracker", "floorSettings"), { dataServer: { url, on: !!on } }, { merge: true }); keep(on ? url : ""); };
+export const setServer = async (db, url, on) => { if (on && !okUrl(url)) throw new Error("That isn't a server address."); await F.setDoc(F.doc(db, "playerTracker", "floorSettings"), { dataServer: { url, on: !!on } }, { merge: true });
+  for (const c of ["", "parkwest_", "capitol_"]) await F.setDoc(F.doc(db, "playerTracker", c + "simlock"), { off: !!on }, { merge: true }); keep(on ? url : ""); };   // a page still open the old way stops running the simulation
 export const serverSaved = async db => { const s = await F.getDoc(F.doc(db, "playerTracker", "floorSettings")); return (s.exists() && s.data().dataServer) || {}; };
 export async function copyToServer(db, step) { const all = await F.getDocs(F.collection(db, "playerTracker")); let n = 0; for (const d of all.docs) { await L.setDoc({ path: "playerTracker/" + d.id }, ms(d.data())); step && step(++n, all.size); } return n; }
 export const connectNow = (db, url) => { db0 = db0 || db; mode = null; decide(url); return L.info(); };
