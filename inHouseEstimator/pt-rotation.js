@@ -2,7 +2,7 @@
    Rotation (dealer-rotation.html) and the phone version (rotation-demo.html). Same data as the rotation box on Floor Control:
    playerTracker rotation (the order), poc (where each dealer is), dealerSched, log and downs_<day>. */
 import { doc as fsDoc, getDoc, arrayUnion, runTransaction } from "./pt-store.js";
-import { CASINO, DEALERS, casinoDoc, tLbl, setLabels, mergeStaff, staffAdded, FLOOR, UP_NAME } from "./pt-people.js";
+import { CASINO, DEALERS, casinoDoc, tLbl, setLabels, mergeStaff, nextStaffId, staffAdded, FLOOR, UP_NAME } from "./pt-people.js";
 import { db, setDoc, onSnapshot } from "./tourney.js";
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";
 import { toast } from "./pt-soon.js";
@@ -109,6 +109,10 @@ export function sendHome(d) {
   const t = dT(d); if (!confirm("Send " + name(d) + " home?" + (hereTxt(d) ? " (here " + hereTxt(d) + ")" : ""))) return;
   commit(rot.filter(x => x !== d), { [d]: recOut(d, Date.now()) }, first(d) + " sent home" + (t && running(t) ? ". " + tLbl(t) + " needs a dealer" : ""), [[d, "Off (sent home by the floor)" + (hereTxt(d) ? ", here " + hereTxt(d) : "")]]);
 }
+/* On the schedule but not coming, and never put on: goes with the sent-home dealers. Never here, so nothing goes on their hours. */
+export function clearOff(d) { if (!rot.includes(d)) commit(rot.slice(), { [d]: recOut(d, Date.now()) }, first(d) + " is off the list", []); }
+/* A dealer who isn't on the staff list yet, by name. Gives back their number, ready to check in. */
+export function newDealer(nm) { const id = nextStaffId("dealer"), who = { name: nm, role: "dealer", at: Date.now() }; mergeStaff({ ...staffAdded, [id]: who }, true); setDoc(D("staffAdded"), { [id]: who }, { merge: true }).catch(fail); return id; }
 /* Somebody not on the rotation yet: on break at the end of the line, on an empty table, or in place of a dealer who goes home. */
 export function checkIn(d, where, old) {
   const now = Date.now(), recs = {}, notes = [[d, "Arrived (checked in by the floor)"]]; let order = rot.filter(x => x !== d);
