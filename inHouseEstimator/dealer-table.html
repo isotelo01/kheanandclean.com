@@ -417,18 +417,32 @@ const shownReqs = new Set();
 /* ---- 3D button: the same table as a 3D picture (dealer-3d.js, loaded the first time it's tapped) ---- */
 /* Their average bet in dollars: what the dealer typed in, or in the simulation what they've been betting lately. 0 = not known, and no bet at poker. */
 const bet3 = (q, t) => { if (!q || (t && (t.shape === "oval" || t.tourney))) return 0; const a = +q.wager || +q.simAvg || +q.simBet || 0, k = a < 100 ? 5 : a < 300 ? 25 : 50; return +q.wager || (a ? Math.max(5, Math.round(a / k) * k) : 0); };
+/* The hand being played on this table right now (pt-hand.js): the same one on every screen, and the one the simulation settles the chips from. */
+let hand3 = null, HP = null, edits3 = {}, HM = null;
+const kind3 = () => HM ? (TB.tourney ? "holdem" : HM.gameKind(TB)) : "";
+function play3() {
+  if (!HM || !kind3() || !Object.keys(DEALERS).some(x => state[x] && state[x].status === "seated" && (state[x].table || 1) === T) || (!TB.tourney && clockStart(tables, T) == null)) return hand3 = null;
+  const h = HM.handNo(Date.now()), id = T + "#" + h; if (hand3 && hand3.id === id) return hand3;
+  const how = c => HP.playOf(c, edits3[c]), tb = { ...TB, n: T, key: CASINO }; let lu;
+  if (TB.tourney) lu = { kind: "holdem", bb: 200, hand: h, table: CASINO + T, seed: CASINO + T + "#" + h, chips: false, seats: TB.seats.map(i => [i, whoIn(i)]).filter(x => x[1]).map(([n, c]) => ({ n: +n, who: c, bank: 8000, buy: 0, play: how(c) })) };
+  else { lu = HM.lineup(tb, state, guests, h, how, c => !!DEALERS[c]); const late = lu.seats.filter(s => s.bank != null && state[s.who] && (state[s.who].simPlayed || 0) < h * HM.HAND && +state[s.who].since <= (h - 1) * HM.HAND);   // last minute's hand isn't in their chips yet: work it out
+    if (late.length) { const q = HM.lineup(tb, state, guests, h - 1, how, c => !!DEALERS[c]), H = HM.playHand(q); if (H) late.forEach(s => { s.bank = Math.max(0, s.bank + (H.nets[s.n] || 0)); }); lu.seats = lu.seats.filter(s => s.bank == null || s.bank >= HM.minNeed(lu.kind)); } }
+  const hand = lu.seats.length ? HM.playHand(lu) : null; if (!hand) return hand3 = null; const pk = lu.kind === "holdem" || lu.kind === "omaha";
+  return hand3 = { id, start: h * HM.HAND, kind: lu.kind, oval: TB.shape === "oval", hand, bank: TB.tourney ? {} : Object.fromEntries(lu.seats.map(s => [s.n, s.bank != null ? s.bank : pk ? 100 * lu.bb : 20 * Math.max(5, s.bet)])) };
+}
 function data3d() {   // what the 3D picture shows: table points (200,136 = middle) turned into 3D units
   const U = ([x, y]) => [Math.round(x - 200) / 100, Math.round(y - 136) / 100];
-  return { shape: TB.shape === "oval" ? "oval" : "half", label: TB.label || "", game: TB.tourney ? tourneyName() : TB.variant || TB.game,
+  const on = !!play3();
+  return { play: on, shape: TB.shape === "oval" ? "oval" : "half", label: TB.label || "", game: TB.tourney ? tourneyName() : TB.variant || TB.game,
     ...(o => ({ open: o, dealer: o && Object.keys(DEALERS).some(x => state[x] && state[x].status === "seated" && (state[x].table || 1) === T) }))(!!TB.tourney || clockStart(tables, T) != null),   // closed: no spotlight, no dealer
-    hand: Math.floor(Date.now() / 60000), tourney: !!TB.tourney, stakes: TB.stakes && !TB.tourney ? TB.stakes.split("/").map(x => "$" + x).join("/") : "",
+    hand: on ? 0 : Math.floor(Date.now() / 60000), tourney: !!TB.tourney, stakes: TB.stakes && !TB.tourney ? TB.stakes.split("/").map(x => "$" + x).join("/") : "",
     seats: TB.seats.map((i, k) => {
       const c = whoIn(i), gu = !c && guestIn(i), [x, z] = U(seatXY(k)), [rx, rz] = U(nfcXY(k)), s = { n: i, x, z, rx, rz, st: "open" }, wg = w => w && TB.shape !== "oval" ? "$" + w + " · " : "";
       if (tppAt(T, i) && !c && !gu) return { ...s, st: "tpp", who: "tpp" + T, name: "TPP", sub: "" };
-      if (gu) return { ...s, st: "guest", who: gu, name: guests[gu].n || "Guest", bet: bet3(guests[gu], TB), sub: wg(guests[gu].wager) + fmtHrs(Date.now() - guests[gu].start), warm: !!(heat[T + "_" + i] || {}).warm };
+      if (gu) return { ...s, st: "guest", who: gu, name: guests[gu].n || "Guest", bet: on ? 0 : bet3(guests[gu], TB), sub: wg(guests[gu].wager) + fmtHrs(Date.now() - guests[gu].start), warm: !!(heat[T + "_" + i] || {}).warm };
       if (!c) return s;
       const q = get(c), br = !TB.tourney && q.breakAt, col = br ? seatColor(q) : "";
-      return { ...s, st: br ? "break" : "in", who: c, name: shortName(c), color: col, bet: br ? 0 : bet3(q, TB), bank: TB.tourney ? 0 : q.simBank != null ? Math.max(0, Math.round(+q.simBank / 5) * 5) : TB.shape === "oval" ? 100 * (+String(TB.stakes || "1/3").split("/").pop() || 3) : 0,   // poker, chips not known: a normal buy-in, 100 big blinds
+      return { ...s, st: br ? "break" : "in", who: c, name: shortName(c), color: col, bet: br || on ? 0 : bet3(q, TB), bank: TB.tourney || on ? 0 : q.simBank != null ? Math.max(0, Math.round(+q.simBank / 5) * 5) : TB.shape === "oval" ? 100 * (+String(TB.stakes || "1/3").split("/").pop() || 3) : 0,   // poker, chips not known: a normal buy-in, 100 big blinds
          sub: TB.tourney ? "" : br ? "Break " + fmtHrs(Date.now() - q.breakAt) : wg(q.wager || bet3(q, TB)) + fmtHrs(seatedMs(q)), warm: !TB.tourney && !!(heat[T + "_" + i] || {}).warm };
     }) };
 }
@@ -458,9 +472,9 @@ $("btn3d").onclick = async () => {
   if (view3) { view3.stop(); view3 = null; show(false); draw(); return; }   // draw() also clears the 3D name and drop
   b.classList.add("wait");
   try {
-    const [{ start3d, layRoom }] = await Promise.all([import("./dealer-3d.js"), loadPlan3()]), pw = CASINO === "parkwest";
+    const [{ start3d, layRoom }] = await Promise.all([import("./dealer-3d.js"), loadPlan3(), import("./pt-hand.js").then(m => { HM = m; }), import("./pt-stories.js").then(m => { HP = m; }), getDoc(doc(db, "playerTracker", "simPersonas")).then(s => { edits3 = s.exists() ? s.data() : {}; }).catch(() => {})]), pw = CASINO === "parkwest";
     show(true); drawInfo3(dealerOn());
-    view3 = await start3d({ el: box, chips: CHIPS, data: data3d, room: () => room3d(layRoom), gone: () => box.hidden, toPage, turned, size: () => turned() ? [innerHeight, innerWidth] : [innerWidth, innerHeight],
+    view3 = await start3d({ el: box, chips: CHIPS, data: data3d, play: play3, room: () => room3d(layRoom), gone: () => box.hidden, toPage, turned, size: () => turned() ? [innerHeight, innerWidth] : [innerWidth, innerHeight],
       carpet: pw ? "../images/pw-carpet-crisp.svg" : "../images/edh-carpet.svg", tile: pw ? 2.2 : 1.5, logo: LOGO ? LOGO.src : pw ? "../images/parkwest-cordova-logo.png" : FRESH ? "" : "../images/edh-casino-logo.png", logoW: LOGO ? Math.min(.96, .47 * LOGO.w / LOGO.h) : pw ? .96 : .6,
       toons: toonsOn, tap: n => { if ($("modal").hidden) openSeat(n); },
       go: n => { if (!TABLES[n] || !$("modal").hidden) return; const q = new URLSearchParams(location.search); q.set("t", n); q.set("3d", "1"); location.href = location.pathname + "?" + q; },   // tapped another table in the room: go there, still in 3D

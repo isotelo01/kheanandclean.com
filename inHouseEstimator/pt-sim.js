@@ -14,8 +14,10 @@
    Turn it off: Casino Simulator page (playerTracker/simlock { off: true }). */
 import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { POKER_GAMES } from "./pg-menu.js";
-import { SIM_PERSONA, ROSTER, DEALERS, CAGE, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday, FRESH, mergeStaff } from "./pt-people.js";
+import { SIM_PERSONA, POKER_MIX, ROSTER, DEALERS, CAGE, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday, FRESH, mergeStaff } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
+import { HAND, handNo, playHand, lineup, gameKind, minNeed } from "./pt-hand.js";   // every hand, dealt and played out (the same one the 3D table shows)
+import { playOf, planOf } from "./pt-stories.js";   // how each player plays, and what sends them home
 import { pushLen, claimPush, lastPushAt, isBrush, isHost, isRest, leftShift, longString, STRING_MAX } from "./pt-push.js";   // the dealer push clock
 import { cashSettings, gameDay, cashDocName, newId, SAR_MIN, DEALER_MAX } from "./pt-cash.js";
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";   // dealers' trays (est. cash since the last pickup)   // cash record for Title 31 (Cage page)
@@ -33,7 +35,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026122804;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026122810;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -145,6 +147,7 @@ export function startSim(dbIn, onStatus) {
     const R = n => doc(D, "playerTracker", n);
     let slowNext = 0;   // slow room: when the next player drifts home
     const lastHand = {};   // poker tables: the hand last dealt
+    const slotSeen = {};   // each table: the minute its hands are settled up to
     let state = {}, open = {}, tablelist = {}, games = {}, wait = {}, sched = {}, schedOn = false, pushing = false, lock = {}, guests = {}, rot = {}, ready = 0, timer = 0;
     const fail = () => {};
     const on = (n, set) => onSnapshot(R(n), s => { set(s.exists() ? s.data() : {}); ready |= 1; }, fail);
@@ -625,14 +628,24 @@ export function startSim(dbIn, onStatus) {
       else if (tgSeated.length > target + 2 && now >= slowNext) { slowNext = now + rnd(5, 10) * MIN;
         const L = tgSeated.filter(([, p]) => !p.simHand && now - (p.simSeatAt || now) > 60 * MIN).sort((a, b) => (a[1].simEnd || 0) - (b[1].simEnd || 0)); if (L.length) leave(L[0][0], "slow night"); }
       /* 1. Seated sim players: walk around (break), come back, or go home. */
-      /* Poker is played hand by hand (about 3 minutes a hand): players only get up, come back or leave between hands,
+      /* Every hand is dealt and played out (pt-hand.js), one a minute at each table, the same hand the 3D table shows. When the minute is up the
+         chips are settled here: who won what, from the cards and from how each player plays (pt-stories.js). Nobody gets up in the middle of one. */
+      const cur = handNo(now), turned = {}, played = {}, plays = c => playOf(c, personaEdits[c]);
+      for (const n of Object.keys(T)) { const t = T[n], kind = !t.tourney && gameKind(t); if (!kind) continue; if (slotSeen[n] !== cur) turned[n] = true; let from = slotSeen[n];
+        if (from == null) { const L = players(n).map(([, p]) => +p.simPlayed || 0); from = L.length ? handNo(Math.max(...L)) : cur; } slotSeen[n] = cur; if (!dealt(n)) continue;
+        for (let h = Math.max(from, cur - 10); h < cur; h++) { const lu = lineup({ ...t, n, key: CASINO }, state, guests, h, plays, c => !!DEALERS[c]), H = lu && playHand(lu); if (!H) continue; if (H.rake) dropAdd(n, H.rake, 0);
+          for (const s of lu.seats) { const p = state[s.who]; if (!p || s.bank == null || !p.simBuy) continue; const win = H.nets[s.n] || 0; let bank = Math.max(0, Math.round((+p.simBank || 0) + win));
+            if (t.poker) { save(s.who, { ...p, simBank: bank, simPlayed: now }); if (win >= 100 * lu.bb) log(s.who, "Won a $" + win.toLocaleString("en-US") + " pot (table " + n + ")", { tb: +n }); continue; }
+            const bet = (H.items["b" + s.n + ".0"] || {}).amt || 5, { fee, jp } = feeFor(t.game, bet), q = played[s.who] = played[s.who] || { won: 0, fee: 0, jp: 0 }; q.won += win; if (fee + jp && bank - fee - jp >= 5) { bank -= fee + jp; q.fee += fee; q.jp += jp; }   // collection fee + jackpot drop: into the table's drop box
+            state[s.who] = { ...p, simBank: bank, simBet: bet, simAvg: p.simAvg ? p.simAvg * .92 + bet * .08 : bet }; } } }
+      /* Poker is played hand by hand (a minute a hand): players only get up, come back or leave between hands,
          so each poker table changes at most once every 3 minutes instead of people popping in and out all the time. */
-      const handTurn = {}; for (const [n, t] of Object.entries(T)) if (t.poker) { const h = Math.floor((now + n * 37000) / (3 * MIN)); if (lastHand[n] !== h) { lastHand[n] = h; handTurn[n] = true; } }
+      const handTurn = {}; for (const [n, t] of Object.entries(T)) if (t.poker && gameKind(t)) { if (turned[n] && (cur + +n) % 3 === 0) handTurn[n] = true; } else if (t.poker) { const h = Math.floor((now + n * 37000) / (3 * MIN)); if (lastHand[n] !== h) { lastHand[n] = h; handTurn[n] = true; } }
       /* Poker pots: real money between the players. Each hand, two or three players get involved and put chips in; one wins
          the pot minus the rake (10%, at most $5). Better players win pots more often, but everyone has a luck streak for the
          session, and now and then a bad player runs hot and wins big. What the table loses = what the table wins + the rake. */
       for (const n of Object.keys(handTurn)) {
-        if (!isOpen(n) || T[n].tourney) continue;
+        if (!isOpen(n) || T[n].tourney || gameKind(T[n])) continue;   // dealt out above; this is for the games that aren't (stud, mixed games)
         const bb = bbOf(T[n].stakes || "1/3"), live = players(n).filter(([c, p]) => p.sim && p.simBuy && !p.breakAt && !p.simSit && (p.simBank || 0) > 0);
         if (live.length < 2) continue;
         live.forEach(([c, p]) => { if (p.simLuck == null) { const bad = (POKER_WR[personaOf(c).kind] ?? -6) < 0; p.simLuck = bad && Math.random() < .2 ? rnd(1.5, 2.5) : gauss() * .7; save(c, { ...p }); } });
@@ -657,6 +670,7 @@ export function startSim(dbIn, onStatus) {
           if (now >= p.simSit) { heatSet(p.table, p.seat, true); save(c, { ...p, simSit: null, breakAt: null, since: clockStart(open, p.table), simNext: now + breakGap(c) * MIN, simWgAt: now + rnd(1.2, 2.5) * MIN }); log(c, "Heat sensor: sat down at seat " + p.seat + " (table " + p.table + "), clock started", { tb: p.table, sn: p.seat }); }
           continue; }
         if (T[p.table] && T[p.table].poker && !handTurn[p.table]) continue;   // mid-hand: nobody moves
+        if (T[p.table] && !T[p.table].poker && gameKind(T[p.table]) && !turned[p.table]) continue;   // the same at a table game
         if (p.breakAt) { if (now >= p.simBack) { const pk = !!(T[p.table] && T[p.table].poker), lim = pk ? 30 : 15;   // poker: away over 30 minutes and the seat gets picked up
           if (p.simBack - p.breakAt > lim * MIN && !pokerNew(c)) leave(c, pk ? "away over 30 min, seat picked up" : "away 15 min"); else { heatSet(p.table, p.seat, true); save(c, { ...p, breakAt: null, simBack: null, since: clockStart(open, p.table), simNext: now + breakGap(c) * MIN }); log(c, "Heat sensor: back at seat " + p.seat + " (table " + p.table + ")", { tb: p.table, sn: p.seat }); } } continue; }
         if (p.simHand) {   // seated by hand: stays 2 to 4 hours, sitting; one short walk (bathroom, about 5 min) partway through, never right away
@@ -664,26 +678,28 @@ export function startSim(dbIn, onStatus) {
           if (now >= (p.simEnd || 0)) { leave(c); continue; }
           if (p.simNext && now >= p.simNext && now < p.simEnd - 15 * MIN) { heatSet(p.table, p.seat, false); save(c, { ...p, totalMs: liveMs(p), sessionMs: (p.sessionMs || 0) + (p.since ? now - p.since : 0), since: null, breakAt: now, simBack: now + rnd(4, 7) * MIN, simNext: null }); log(c, "Heat sensor: left seat " + p.seat + " (bathroom), seat held"); }
           continue; }
-        if (now >= (p.simEnd || 0)) { leave(c); continue; }
+        if (now >= (p.simEnd || 0)) { leave(c, planOf(c, personaEdits[c]).timeWhy); continue; }
         if (p.simQuick && now >= p.simQuick) { leave(c, "left after a few minutes"); continue; }
         /* play the hands since last tick */
         const tb = TABLES()[p.table || 1];
         if (p.simBuy && tb && p.since) {
           const mins = (now - (p.simPlayed || now)) / MIN, P = personaOf(c);
-          if (mins >= .2) {
-            p._fee = 0; p._jp = 0; let bank = (p.simBank || 0) + playOut(c, p, tb, mins, players(p.table || 1).length);
+          const kind = gameKind(tb), q = played[c]; if (kind ? tb.poker || q : mins >= .2) {   // a game that's dealt out (pt-hand.js): settled above, already in their chips
+            p._fee = q ? q.fee : 0; p._jp = q ? q.jp : 0; let bank = (p.simBank || 0) + (kind ? 0 : playOut(c, p, tb, mins, players(p.table || 1).length));
             if (p._fee || p._jp) dropAdd(p.table || 1, p._fee, p._jp);
-            if (!tb.poker && tpp.bal > 0) tppMove(-(bank - (p.simBank || 0)));   // the third-party bank wins what the player loses, pays what they win
-            let extra = { simPlayed: now, ...(tb.poker ? {} : { simBet: p.simBet, _hc: p._hc || 0 }) };
+            if (!tb.poker && tpp.bal > 0) tppMove(-(q ? q.won : bank - (p.simBank || 0)));   // the third-party bank wins what the player loses, pays what they win
+            let extra = { simPlayed: now, ...(tb.poker ? {} : { simBet: p.simBet, ...(kind ? {} : { _hc: p._hc || 0 }) }) };
             const up = bank - p.simBuy - (p.simRebought || 0);
-            if (bank <= 0) {
+            const Pl = planOf(c, personaEdits[c]), inFor = p.simBuy + (p.simRebought || 0), sat = now - (p.simSeatAt || now) > 20 * MIN;
+            if (bank < (kind ? minNeed(kind) : 1)) {
               if (((p.simRebuys || 0) > 0 && Math.random() < .6 || pokerNew(c)) && dealerName(p.table || 1)) { extra = { ...extra, simBank: p.simBuy, simRebuys: Math.max(0, (p.simRebuys || 0) - 1), simRebought: (p.simRebought || 0) + p.simBuy };
                 save(c, { ...p, ...extra }); log(c, "Busted, rebought $" + p.simBuy + " (chasing it)"); cash(c, "in", p.simBuy, { tb: p.table, sn: p.seat }); continue; }
-              save(c, { ...p, simBank: 0 }); leave(c, "busted"); continue;
+              save(c, { ...p, simBank: bank }); leave(c, "busted"); continue;
             }
             if (has(c, /quits when up/i) && up >= 200 && !pokerNew(c)) { save(c, { ...p, simBank: bank }); leave(c, "up $" + up + ", quitting while ahead"); continue; }
-            if (P.kind === "Professional" && up > p.simBet * 250 && Math.random() < .3 && !pokerNew(c)) { save(c, { ...p, simBank: bank }); leave(c, "booked a win"); continue; }
-            if (!tb.poker && up >= p.simBuy && now - (p.simSeatAt || now) > 30 * MIN && Math.random() < .02) { save(c, { ...p, simBank: bank }); leave(c, "doubled up, took the win home"); continue; }
+            /* Their own plan (pt-stories.js): the number that sends them home happy, and how much they'll lose before they quit. Chasers don't have one. */
+            if (sat && !pokerNew(c) && Pl.win && up >= Pl.win * inFor && Math.random() < .35) { save(c, { ...p, simBank: bank }); leave(c, "up $" + up.toLocaleString("en-US") + ", " + Pl.winWhy); continue; }
+            if (sat && !pokerNew(c) && Pl.stop && up <= -Pl.stop * inFor && Math.random() < .35) { save(c, { ...p, simBank: bank }); leave(c, "down $" + (-up).toLocaleString("en-US") + ", " + Pl.stopWhy); continue; }
             if (up > p.simBuy * 2 && Math.random() < .08) log(c, "Running hot: up $" + up);
             /* Table games: the dealer enters their average wager a minute or two after they sit (before Dealer Control has to ask), and
                again every half hour or so if it's changed. Nobody dealing: nobody enters it. A wager somebody typed in on Dealer
@@ -825,7 +841,7 @@ export function startSim(dbIn, onStatus) {
       while (arrivals-- > 0 && pool.length) {
         const wts = pool.map(c => { const Ty = typeOf(c); return Ty.perWk * (Ty.days && !Ty.days.includes(d.getDay()) ? .2 : 1) * jobFree(c, d) * (Ty.night && (hr >= 23 || hr < 6) ? 4 : 1); });   // their job decides when they're free (pt-people.js JOBS)   // night owls show up overnight   // they come in at their usual time
         let r = Math.random() * wts.reduce((a, b) => a + b, 0), i = 0; while ((r -= wts[i]) > 0 && i < pool.length - 1) i++;
-        const c = pool.splice(i, 1)[0], Ty = typeOf(c), wantsPoker = !(BIG && (pokerShut || Math.random() < .8)) && Ty.games.includes("Poker") && Math.random() < (Ty.poker || (Ty.games.length === 1 ? 1 : .35)) * (hr >= 2 && hr < 9 && !Ty.night ? .1 : 1) * (CASINO === "edh" ? pokerEve : 1);   // poker players don't come in overnight; EDH poker tapers off in the evening
+        const c = pool.splice(i, 1)[0], Ty = typeOf(c), wantsPoker = !(BIG && (pokerShut || Math.random() < .8)) && Ty.games.includes("Poker") && Math.random() < (Ty.poker * POKER_MIX || (Ty.games.length === 1 ? 1 : .35)) * (hr >= 2 && hr < 9 && !Ty.night ? .1 : 1) * (CASINO === "edh" ? pokerEve : 1);   // poker players don't come in overnight; EDH poker tapers off in the evening
         if (wantsPoker) {
           const want = pickPoker(), pk = Object.entries(T).find(([, t]) => t.poker && t.gname === want.gname);   // a table running the game they want (if any)
           if (!pk) { addWait(c, gidFor(want.gname), Math.random() < .25); continue; }   // not running: on its list (starts an interest list)

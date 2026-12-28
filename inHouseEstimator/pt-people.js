@@ -442,6 +442,20 @@ export const SIM_PERSONA = {};
   }
 }
 
+/* Mostly a poker crowd: nearly everybody plays poker first and the other games on the side. (Their type, job, habits and money stay as they were
+   built above.) POKER_MIX: what share of that the simulation goes by when it picks where somebody sits, so the table games still fill. */
+export let POKER_MIX = 1;
+{
+  let was = 0, now = 0; const u = (c, k) => Math.abs(Math.sin(+c * 12.9898 + k * 37.719) * 43758.5453) % 1;
+  for (const [c, P] of Object.entries(SIM_PERSONA)) { was += P.poker * P.perWk;
+    if (P.style === "Poker only") { if (u(c, 1) < .75) { P.poker = .85; P.style = "Mostly poker"; P.games = u(c, 2) < .6 ? ["Blackjack"] : u(c, 2) < .8 ? ["Blackjack", "Ultimate Texas Hold'em"] : ["Three Card Poker"]; if (!P.bet[1]) P.bet = [10, 50]; } }
+    else if (P.style === "Half and half") { P.poker = .75; P.style = "Mostly poker"; }
+    else if (P.style === "Mostly table games") { P.poker = .6; P.style = "Half and half"; }
+    else if (u(c, 3) < .75) { P.poker = .5; P.style = "Half and half"; } else { P.poker = .25; P.style = "Mostly table games"; }
+    now += P.poker * P.perWk; }
+  POKER_MIX = now ? was / now : 1;
+}
+
 /* ---- Dealer profiles (test dealers): made-up work history and personality for each dealer, shown on the Dealer
    profile page (dealer-profile.html?d=4821). Edits are saved in playerTracker/dealerProfiles (shared by all casinos). ---- */
 export const DEALER_PERSONA = {};
