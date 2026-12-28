@@ -401,7 +401,7 @@ export async function start3d(o) {
     look(now); if (!face && !touching) aim.set(Math.sin(t * .4) * .22, .38 + Math.sin(t * .37) * .03, BACK);
     eye.lerp(aim, 1 - Math.pow(face ? .0005 : .04, dt));
     const u = Math.min(1, t / 1.6), e = u * u * (3 - 2 * u); { const go = cur ? .36 : TIP; if (Math.abs(go - tip) > .002) { tip += (go - tip) * (u < 1 ? 1 : Math.min(1, dt * 2)); settled = false; } } world.rotation.x = Math.PI / 2 + (tip - Math.PI / 2) * e; world.position.set(0, -.14 * e, -.55 + -.25 * e);
-    if (cur ? Date.now() >= cur.start + 60000 : frames % 120 === 0) newHand(); playFrame(Date.now());
+    if (cur ? Date.now() >= cur.start + (cur.ms || 60000) : frames % 120 === 0) newHand(); playFrame(Date.now());
     chars.forEach(c => { c.g.rotation.z = Math.sin(t * .9 + c.p) * .025; c.head.rotation.y = Math.sin(t * .5 + c.p * 2) * .3; c.head.rotation.x = .1 + Math.sin(t * .7 + c.p) * .06; if (c.tick) c.tick(dt); });
     if (u < 1 || !settled) { ren.shadowMap.needsUpdate = true; settled = u >= 1; }   // the light tips up with the table: its shadows follow until it settles
     project(); ren.render(scene, cam); o.frame && o.frame();

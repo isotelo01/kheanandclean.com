@@ -9,7 +9,9 @@
 <title>Big Blind</title>
 <link rel="stylesheet" href="./tourney.css">
 <style>
-/* Big Blind: Player Tracker running on its own computer (local-server/). See the simulation, download it, and everything it does.
+/* Big Blind: the program that keeps the test casinos going. The simulation runs in this page's hidden frames (sim-bg.js), against the live
+   website. On the server PC this page stays open in its own window (server/big-blind.deb, made by local-server/big-blind-deb.sh) and
+   checks the website for updates by itself. The offline version (local-server/) is on install.html.
    The list of what it does is read from the Player Tracker hub, so it's never out of date. */
 .wrap{max-width:1000px;padding-bottom:70px}
 .box{margin-bottom:16px}
@@ -18,6 +20,9 @@ p{margin:0 0 12px}
 .go{display:flex;flex-wrap:wrap;gap:10px}
 .go .btn{min-height:52px;display:inline-flex;align-items:center;text-decoration:none;font-size:17px}
 #msg{margin:12px 0 0;min-height:1.5em}#msg.bad{color:var(--bad)}
+.sim{display:grid;grid-template-columns:1fr auto;gap:10px 14px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.sim b{font-size:18px}.sim span{display:block;color:rgba(255,255,255,.72)}.sim .on{color:var(--ok)}.sim .off{color:var(--bad)}
+.sim nav{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 18px}.sim nav a{color:var(--gold);padding:8px 0}
 .gs{columns:290px;column-gap:28px}.gs>div{break-inside:avoid;margin-bottom:24px}
 .gs h3{margin:0 0 6px;font-size:18px;color:var(--gold)}
 .gs a{display:block;color:#fff;text-decoration:none;padding:9px 0;border-top:1px solid var(--line)}
@@ -29,22 +34,43 @@ p{margin:0 0 12px}
 <div class="wrap">
   <a class="back" href="./personal.html">&lsaquo; Personal</a>
   <div class="top"><h1>Big Blind</h1></div>
-  <div class="box"><h2>See the simulation</h2>
-    <p>The test casinos run all day by themselves: players, dealers, pushes, wait lists and cash.</p>
-    <div class="go"><a class="btn" href="http://192.168.2.200:8080/">On the server PC</a></div>
-    <p style="margin:12px 0 10px">The server PC one opens on its own Wi-Fi. Anywhere else, use the website's:</p>
-    <div class="go"><a class="btn ghost" href="./player-tracker-hub.html?casino=edh">EDH Casino</a><a class="btn ghost" href="./player-tracker-hub.html?casino=capitol">Capitol Casino</a><a class="btn ghost" href="./player-tracker-hub.html?casino=parkwest">Park West Cordova</a></div></div>
-  <div class="box"><h2>Download Big Blind</h2>
-    <p id="ver">The whole casino on one Linux Mint computer, no internet needed. Tablets connect to it over Wi-Fi.</p>
-    <div class="go"><button class="btn" id="dl" disabled>Download for Linux</button><a class="btn ghost" href="./install.html">Windows, or a blank casino</a></div>
-    <p id="msg" role="status"></p>
-    <p style="margin:0">Then double-click it in Downloads and click Install. It runs hidden in the background and starts by itself when the computer turns on.</p></div>
+  <div class="box"><h2>Simulation</h2>
+    <p id="who" role="status">Starting...</p>
+    <div id="sims"></div>
+    <p class="hint" id="upd" style="margin:14px 0 0"></p></div>
+  <div class="box"><h2>Put Big Blind on the server</h2>
+    <p>For the Linux Mint computer that stays on. It opens this page in its own window when the computer turns on, keeps the casinos going day and night, and gets every update from the website by itself. Everything stays live from anywhere.</p>
+    <div class="go"><a class="btn" href="./server/big-blind.deb" download>Download for the server</a><a class="btn ghost" href="./install.html">Offline version</a></div>
+    <p style="margin:12px 0 0">On the server, double-click it in Downloads and click Install. Open Big Blind from the menu and sign in once.</p></div>
   <div class="box"><h2>Everything it does</h2><div class="gs" id="gs"><p>Loading...</p></div></div>
 </div>
 <script type="module">
-import { getInstaller, installers } from "./pt-install.js";
-const $ = id => document.getElementById(id), say = (t, bad) => { $("msg").textContent = t; $("msg").className = bad ? "bad" : ""; };
-installers().then(j => { const x = j.files.find(f => f.os === "linux" && f.demo), b = $("dl"); $("ver").insertAdjacentHTML("beforeend", "<br><b></b>"); $("ver").lastChild.textContent = "Version " + j.ver; b.textContent = "Download for Linux (" + Math.round(x.size / 1e6) + " MB)"; b.disabled = false; b.onclick = async () => { b.disabled = true; await getInstaller(x, say); b.disabled = false; }; }).catch(() => say("Couldn't load the download. Refresh the page.", true));
+import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
+import "./tourney.js";
+const $ = id => document.getElementById(id), clock = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+/* ---- the simulation: one hidden frame per casino (sim-bg.js puts them in this page); each keeps its own numbers in simStat ---- */
+const C = [["edh", "EDH Casino"], ["parkwest", "Park West Cordova"], ["capitol", "Capitol Casino"]], frame = id => { const f = document.querySelector('iframe[src*="sim-bg.html?casino=' + id + '"]'); try { return f && f.contentWindow; } catch (e) { return null; } };
+let user = null, known = false;
+for (const [id, name] of C) { const q = "?casino=" + id, d = document.createElement("div"); d.className = "sim"; d.id = "s_" + id;
+  d.innerHTML = `<div><b>${name}</b><span></span></div><button class="btn ghost" disabled>Turn off</button><nav><a href="./player-tracker-hub.html${q}">Open casino</a><a href="./floor.html${q}">Floor plan</a><a href="./casino-sim.html${q}">Settings</a><a href="./sim-players.html${q}">Players</a></nav>`;
+  d.querySelector("button").onclick = e => { const w = frame(id); if (w && w.simOff) { const off = !(w.simStat || {}).off; w.simOff(off); w.simStat = { off, at: Date.now() }; draw(); } }; $("sims").append(d); }
+function draw() { let mine = 0, other = 0, off = 0;
+  for (const [id] of C) { const w = frame(id), s = w && w.simStat, d = $("s_" + id), t = d.querySelector("span"), b = d.querySelector("button"); b.disabled = !(w && w.simOff && s); b.textContent = s && s.off ? "Turn on" : "Turn off"; t.className = s && s.off ? "off" : s ? "on" : "";
+    t.textContent = !s ? (known && !user ? "Not signed in" : "Starting...") : s.off ? (off++, "Off") : s.driving ? (mine++, `Running here. ${s.seated} playing, ${s.waiting} waiting.`) : (other++, "Running on another device"); }
+  $("who").textContent = known && !user ? "" : mine ? "This computer is keeping the casinos going." : other ? "Another open page is keeping the casinos going. This one takes over when that one closes." : off === 3 ? "All three are off." : "Starting...";
+  if (known && !user) { const a = document.createElement("a"); a.className = "btn"; a.href = "./b2b-login.html?next=big-blind.html"; a.textContent = "Sign in to run the casinos"; $("who").append(a); } }
+onAuthStateChanged(getAuth(), u => { user = u; known = true; draw(); }); setInterval(draw, 2000); draw();
+/* ---- on the server PC (opened once with ?server=1): get updates from the website by itself ---- Every 10 minutes it looks whether any of the
+   simulation's files changed; if so it gets the new ones and starts over with them. Also starts fresh every day at 5 AM. No internet: it just keeps going. */
+let server = false; try { if (new URLSearchParams(location.search).get("server")) localStorage.setItem("bbServer", "1"); server = localStorage.getItem("bbServer") === "1"; } catch (e) {}
+if (server) { document.querySelectorAll("#sims a").forEach(a => { a.target = "_blank"; });   // so this page stays open
+  const FILES = ["big-blind.html", "sim-bg.html", "sim-bg.js", "pt-sim.js", "pt-hand.js", "pt-stories.js", "pt-people.js", "pt-push.js", "pt-alerts.js", "pt-cash.js", "pg-menu.js", "repeat.js", "tourney.js"], born = new Date(); let had = null;
+  const text = async f => { const r = await fetch("./" + f, { cache: "no-store" }); if (!r.ok) throw 0; return r.text(); };
+  const check = async () => { try { const now = await Promise.all(FILES.map(text)), t = new Date();
+      if (had && now.some((x, i) => x !== had[i]) || (t.getHours() === 5 && t - born > 36e5 * 2)) { $("upd").textContent = "Getting an update..."; await Promise.all(FILES.map(f => fetch("./" + f, { cache: "reload" }))); location.reload(); return; }
+      had = had || now; $("upd").textContent = "Up to date. Checked for updates at " + clock(t) + "."; } catch (e) { $("upd").textContent = "No internet right now. It checks again in 10 minutes."; } };
+  check(); setInterval(check, 600000);
+}
 fetch("./player-tracker-hub.html").then(r => r.text()).then(t => { const d = new DOMParser().parseFromString(t, "text/html"), out = $("gs"); out.textContent = "";
   d.querySelectorAll(".card").forEach(c => { const L = [...c.querySelectorAll(".it")].filter(i => i.querySelector(".s") && (i.dataset.p || /^\.\//.test(i.getAttribute("href") || ""))); if (!L.length) return; const s = document.createElement("div"), h = document.createElement("h3"); h.textContent = c.querySelector(".grp").textContent; s.append(h);
     L.forEach(i => { const p = i.dataset.p || i.getAttribute("href").slice(2), a = document.createElement("a"), b = document.createElement("b"), e = document.createElement("span"); a.href = "./" + p + (/casino=/.test(p) ? "" : (p.includes("?") ? "&" : "?") + "casino=edh") + (i.dataset.h ? "#" + i.dataset.h : ""); b.textContent = i.querySelector(".t").textContent; e.textContent = i.querySelector(".s").textContent; a.append(b, e); s.append(a); }); out.append(s); }); }).catch(() => { $("gs").textContent = "Couldn't load the list. Refresh the page."; });

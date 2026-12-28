@@ -422,13 +422,16 @@ let hand3 = null, HP = null, edits3 = {}, HM = null;
 const kind3 = () => HM ? (TB.tourney ? "holdem" : HM.gameKind(TB)) : "";
 function play3() {
   if (!HM || !kind3() || !Object.keys(DEALERS).some(x => state[x] && state[x].status === "seated" && (state[x].table || 1) === T) || (!TB.tourney && clockStart(tables, T) == null)) return hand3 = null;
-  const h = HM.handNo(Date.now()), id = T + "#" + h; if (hand3 && hand3.id === id) return hand3;
+  if (hand3 && hand3.t === T && Date.now() < hand3.start + hand3.ms) return hand3;   // let the hand finish, even if somebody sat down or left
+  const isD = c => !!DEALERS[c], ms = TB.tourney ? HM.handMs("holdem", TB.seats.filter(i => whoIn(i)).length) : HM.handLen({ ...TB, n: T }, state, guests, isD), h = Math.floor(Date.now() / ms), id = T + "#" + h + "." + ms;
   const how = c => HP.playOf(c, edits3[c]), tb = { ...TB, n: T, key: CASINO }; let lu;
-  if (TB.tourney) lu = { kind: "holdem", bb: 200, hand: h, table: CASINO + T, seed: CASINO + T + "#" + h, chips: false, seats: TB.seats.map(i => [i, whoIn(i)]).filter(x => x[1]).map(([n, c]) => ({ n: +n, who: c, bank: 8000, buy: 0, play: how(c) })) };
-  else { lu = HM.lineup(tb, state, guests, h, how, c => !!DEALERS[c]); const late = lu.seats.filter(s => s.bank != null && state[s.who] && (state[s.who].simPlayed || 0) < h * HM.HAND && +state[s.who].since <= (h - 1) * HM.HAND);   // last minute's hand isn't in their chips yet: work it out
-    if (late.length) { const q = HM.lineup(tb, state, guests, h - 1, how, c => !!DEALERS[c]), H = HM.playHand(q); if (H) late.forEach(s => { s.bank = Math.max(0, s.bank + (H.nets[s.n] || 0)); }); lu.seats = lu.seats.filter(s => s.bank == null || s.bank >= HM.minNeed(lu.kind)); } }
+  if (TB.tourney) lu = { kind: "holdem", bb: 200, hand: h, ms, table: CASINO + T, seed: CASINO + T + "#" + h, chips: false, seats: TB.seats.map(i => [i, whoIn(i)]).filter(x => x[1]).map(([n, c]) => ({ n: +n, who: c, bank: 8000, buy: 0, play: how(c) })) };
+  else {   // chips are settled about once a minute: hands since then aren't in them yet, so play those first
+    let st = state; const from = Math.min(...Object.values(state).filter(p => p && p.status === "seated" && (p.table || 1) === T && p.simBuy && p.simPlayed).map(p => +p.simPlayed), h * ms);
+    for (let k = Math.max(h - 6, Math.floor(from / ms)); k < h; k++) { const q = HM.lineup(tb, st, guests, k, how, isD, ms), H = HM.playHand(q); if (H) for (const s of q.seats) { const p = st[s.who]; if (s.bank != null && p && (p.simPlayed || 0) < (k + 1) * ms) st = { ...st, [s.who]: { ...p, simBank: Math.max(0, s.bank + (H.nets[s.n] || 0)) } }; } }
+    lu = HM.lineup(tb, st, guests, h, how, isD, ms); }
   const hand = lu.seats.length ? HM.playHand(lu) : null; if (!hand) return hand3 = null; const pk = lu.kind === "holdem" || lu.kind === "omaha";
-  return hand3 = { id, start: h * HM.HAND, kind: lu.kind, oval: TB.shape === "oval", hand, bank: TB.tourney ? {} : Object.fromEntries(lu.seats.map(s => [s.n, s.bank != null ? s.bank : pk ? 100 * lu.bb : 20 * Math.max(5, s.bet)])) };
+  return hand3 = { id, t: T, ms, start: h * ms, kind: lu.kind, oval: TB.shape === "oval", hand, bank: TB.tourney ? {} : Object.fromEntries(lu.seats.map(s => [s.n, s.bank != null ? s.bank : pk ? 100 * lu.bb : 20 * Math.max(5, s.bet)])) };
 }
 function data3d() {   // what the 3D picture shows: table points (200,136 = middle) turned into 3D units
   const U = ([x, y]) => [Math.round(x - 200) / 100, Math.round(y - 136) / 100];

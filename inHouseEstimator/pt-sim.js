@@ -16,7 +16,7 @@ import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc, runT
 import { POKER_GAMES } from "./pg-menu.js";
 import { SIM_PERSONA, POKER_MIX, ROSTER, DEALERS, CAGE, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday, FRESH, mergeStaff } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
-import { HAND, handNo, playHand, lineup, gameKind, minNeed } from "./pt-hand.js";   // every hand, dealt and played out (the same one the 3D table shows)
+import { handLen, playHand, lineup, gameKind, minNeed } from "./pt-hand.js";   // every hand, dealt and played out (the same one the 3D table shows)
 import { playOf, planOf } from "./pt-stories.js";   // how each player plays, and what sends them home
 import { pushLen, claimPush, lastPushAt, isBrush, isHost, isRest, leftShift, longString, STRING_MAX } from "./pt-push.js";   // the dealer push clock
 import { cashSettings, gameDay, cashDocName, newId, SAR_MIN, DEALER_MAX } from "./pt-cash.js";
@@ -35,7 +35,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026122810;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026122811;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -147,7 +147,8 @@ export function startSim(dbIn, onStatus) {
     const R = n => doc(D, "playerTracker", n);
     let slowNext = 0;   // slow room: when the next player drifts home
     const lastHand = {};   // poker tables: the hand last dealt
-    const slotSeen = {};   // each table: the minute its hands are settled up to
+    const slotSeen = {};   // each table: the time its hands are settled up to
+    let settledAt = 0;
     let state = {}, open = {}, tablelist = {}, games = {}, wait = {}, sched = {}, schedOn = false, pushing = false, lock = {}, guests = {}, rot = {}, ready = 0, timer = 0;
     const fail = () => {};
     const on = (n, set) => onSnapshot(R(n), s => { set(s.exists() ? s.data() : {}); ready |= 1; }, fail);
@@ -628,19 +629,20 @@ export function startSim(dbIn, onStatus) {
       else if (tgSeated.length > target + 2 && now >= slowNext) { slowNext = now + rnd(5, 10) * MIN;
         const L = tgSeated.filter(([, p]) => !p.simHand && now - (p.simSeatAt || now) > 60 * MIN).sort((a, b) => (a[1].simEnd || 0) - (b[1].simEnd || 0)); if (L.length) leave(L[0][0], "slow night"); }
       /* 1. Seated sim players: walk around (break), come back, or go home. */
-      /* Every hand is dealt and played out (pt-hand.js), one a minute at each table, the same hand the 3D table shows. When the minute is up the
+      /* Every hand is dealt and played out (pt-hand.js), the same hand the 3D table shows; how long one lasts goes by the game and the players. Once a minute the
          chips are settled here: who won what, from the cards and from how each player plays (pt-stories.js). Nobody gets up in the middle of one. */
-      const cur = handNo(now), turned = {}, played = {}, plays = c => playOf(c, personaEdits[c]);
-      for (const n of Object.keys(T)) { const t = T[n], kind = !t.tourney && gameKind(t); if (!kind) continue; if (slotSeen[n] !== cur) turned[n] = true; let from = slotSeen[n];
-        if (from == null) { const L = players(n).map(([, p]) => +p.simPlayed || 0); from = L.length ? handNo(Math.max(...L)) : cur; } slotSeen[n] = cur; if (!dealt(n)) continue;
-        for (let h = Math.max(from, cur - 10); h < cur; h++) { const lu = lineup({ ...t, n, key: CASINO }, state, guests, h, plays, c => !!DEALERS[c]), H = lu && playHand(lu); if (!H) continue; if (H.rake) dropAdd(n, H.rake, 0);
+      const settle = Math.floor(now / MIN) !== settledAt, turned = {}, played = {}, plays = c => playOf(c, personaEdits[c]);
+      for (const n of Object.keys(T)) { const t = T[n], kind = !t.tourney && gameKind(t); if (!kind) continue; if (!settle) continue; let from = slotSeen[n]; const isD = c => !!DEALERS[c], ms = handLen({ ...t, n }, state, guests, isD), cur = Math.floor(now / ms);
+        if (from == null) { const L = players(n).map(([, p]) => +p.simPlayed || 0); from = L.length ? Math.max(...L) : now; } from = Math.max(from, now - 10 * MIN); slotSeen[n] = Math.max(from, cur * ms); if (!dealt(n)) continue;
+        for (let h = Math.floor(from / ms); h < cur; h++) { if ((h + 1) * ms <= from) continue; turned[n] = h; const lu = lineup({ ...t, n, key: CASINO }, state, guests, h, plays, isD, ms), H = lu && playHand(lu); if (!H) continue; if (H.rake) dropAdd(n, H.rake, 0);
           for (const s of lu.seats) { const p = state[s.who]; if (!p || s.bank == null || !p.simBuy) continue; const win = H.nets[s.n] || 0; let bank = Math.max(0, Math.round((+p.simBank || 0) + win));
             if (t.poker) { save(s.who, { ...p, simBank: bank, simPlayed: now }); if (win >= 100 * lu.bb) log(s.who, "Won a $" + win.toLocaleString("en-US") + " pot (table " + n + ")", { tb: +n }); continue; }
             const bet = (H.items["b" + s.n + ".0"] || {}).amt || 5, { fee, jp } = feeFor(t.game, bet), q = played[s.who] = played[s.who] || { won: 0, fee: 0, jp: 0 }; q.won += win; if (fee + jp && bank - fee - jp >= 5) { bank -= fee + jp; q.fee += fee; q.jp += jp; }   // collection fee + jackpot drop: into the table's drop box
             state[s.who] = { ...p, simBank: bank, simBet: bet, simAvg: p.simAvg ? p.simAvg * .92 + bet * .08 : bet }; } } }
-      /* Poker is played hand by hand (a minute a hand): players only get up, come back or leave between hands,
+      settledAt = Math.floor(now / MIN);
+      /* Poker is played hand by hand (one to two minutes a hand): players only get up, come back or leave between hands,
          so each poker table changes at most once every 3 minutes instead of people popping in and out all the time. */
-      const handTurn = {}; for (const [n, t] of Object.entries(T)) if (t.poker && gameKind(t)) { if (turned[n] && (cur + +n) % 3 === 0) handTurn[n] = true; } else if (t.poker) { const h = Math.floor((now + n * 37000) / (3 * MIN)); if (lastHand[n] !== h) { lastHand[n] = h; handTurn[n] = true; } }
+      const handTurn = {}; for (const [n, t] of Object.entries(T)) if (t.poker && gameKind(t)) { if (turned[n] != null && (turned[n] + +n) % 2 === 0) handTurn[n] = true; } else if (t.poker) { const h = Math.floor((now + n * 37000) / (3 * MIN)); if (lastHand[n] !== h) { lastHand[n] = h; handTurn[n] = true; } }
       /* Poker pots: real money between the players. Each hand, two or three players get involved and put chips in; one wins
          the pot minus the rake (10%, at most $5). Better players win pots more often, but everyone has a luck streak for the
          session, and now and then a bad player runs hot and wins big. What the table loses = what the table wins + the rake. */

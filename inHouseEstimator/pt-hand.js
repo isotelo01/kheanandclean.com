@@ -1,10 +1,13 @@
 /* One hand of any game, played out card by card by the people at the table. Nothing is saved from here: the hand comes from the
    table, the minute and who's sitting, so every screen that looks at the table works out the very same hand, and the simulation
-   (pt-sim.js) works it out too when it settles the chips a minute later. A new hand every minute.
+   (pt-sim.js) works it out too when it settles the chips. How long a hand lasts goes by the game and how many are playing (handLen).
    playHand({ game, seats: [{ n, bank, buy, bet, play }], seed, bb, hole, hand }) ->
      { len, items: { id: { k: "card", n } or { k: "chips", amt }, f: [{ t, d, p, up }] }, says: [{ t, who, text }], stacks: [{ t, n, add }], nets: { seat: dollars }, rake }
    p = a place: ["shoe"] ["muck"] ["tray"] ["pot"] ["box"] ["dealer", i, of, row] ["board", i] ["hand", "P"/"B", i] ["cards", seat, i, of, row] ["bet", seat, spot, next to] ["stack", seat]. */
-export const HAND = 60000, handNo = t => Math.floor(t / HAND);
+/* Seconds from one hand to the next, for 1, 2, 3... players: dealing, thinking, paying, and everybody setting their next bets.
+   Blackjack one on one is about 200 hands an hour, a full table about 50; baccarat 60 to 80, Three Card 60 to 90, Ultimate 40 to 55, Pai Gow 30 to 40, hold'em 30 full. */
+const PACE = { bj: [17, 26, 34, 43, 51, 60, 69], bac: [45, 47, 49, 51, 53, 55, 57, 60], tcp: [40, 43, 47, 50, 53, 57, 60], uth: [65, 70, 75, 80, 85, 90, 95], pg: [85, 92, 99, 106, 113, 120], holdem: [60, 60, 68, 77, 85, 94, 102, 111, 120], omaha: [72, 72, 82, 92, 102, 113, 122, 133, 144] };
+export const handMs = (kind, players) => { const L = PACE[kind] || [60]; return L[Math.max(1, Math.min(L.length, players)) - 1] * 1000; };
 const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); h = Math.imul(h ^ h >>> 15, 0x45d9f3b); h = Math.imul(h ^ h >>> 13, 0x45d9f3b); return (h ^ h >>> 16) >>> 0; };
 export const dice = (...k) => hash(k.join("|")) / 4294967296;
 const deckOf = (seed, size = 52) => { const D = Array.from({ length: size }, (_, i) => i); for (let i = size - 1; i > 0; i--) { const j = Math.floor(dice(seed, "d", i) * (i + 1)); [D[i], D[j]] = [D[j], D[i]]; } return D; };
@@ -59,8 +62,9 @@ function reel() {
     say(who, text, d = 1.7) { says.push({ t, d, who, text }); }, stack(n, add, at = t) { if (add) stacks.push({ t: at, n, add }); } };
   return Z;
 }
-/* Fits the hand in the minute: a slow one is sped up, a quick one is left with time for the next bets. */
-function finish(Z, nets, rake = 0) { const end = Z.t + .3, lim = 56, k = end > lim ? lim / end : Math.min(2.5, lim / end);
+/* Fits the hand in its time (handMs): a slow one is sped up, a quick one is left with time for the next bets. */
+let LIM = 56;
+function finish(Z, nets, rake = 0) { const end = Z.t + .3, lim = LIM, k = end > lim ? lim / end : Math.min(2.5, lim / end);
   for (const i of Object.values(Z.items)) { i.f.forEach(q => { q.t *= k; q.d *= Math.min(1.1, k); }); if (i.end) i.end *= k; } Z.says.forEach(q => { q.t *= k; q.d *= Math.min(1.2, Math.max(.7, k)); }); Z.stacks.forEach(q => { q.t *= k; });
   return { len: end * k, items: Z.items, says: Z.says, stacks: Z.stacks, nets, rake }; }
 /* Bets go out, and at the end the dealer takes the losers and pays the winners. */
@@ -211,19 +215,24 @@ function poker({ seats, seed, bb, hand, hole = 2, chips = true }) {
   P.forEach(s => { nets[s.n] = (won[s.n] || 0) - inn[s.n]; }); muckAll(Z); return finish(Z, nets, raked);
 }
 export function playHand(o) {
-  if (!o.seats.length) return null; const f = { bj: blackjack, bac: baccarat, tcp: threeCard, uth: ultimate, pg: paiGow }[o.kind]; if (f) return f(o);
+  if (!o.seats.length) return null; LIM = (o.ms || 60000) / 1000 * .93; const f = { bj: blackjack, bac: baccarat, tcp: threeCard, uth: ultimate, pg: paiGow }[o.kind]; if (f) return f(o);
   if ((o.kind === "holdem" || o.kind === "omaha") && o.seats.length > 1) return poker({ ...o, seats: o.seats.slice(0, 10), hole: o.kind === "omaha" ? 4 : 2 }); return null;
 }
 
 /* ---- who's in the hand ---- The same answer on every screen and in the simulation: sitting in the chair when the hand began, not on a
    break, with enough chips. t = { n, game, variant, stakes, seats, tourney }, state = everybody (poc), play(card) = how they play (pt-stories.js). */
 export const BB = stakes => { const n = String(stakes || "1/3").split("/").map(Number); return n[1] || n[0] || 3; };
-export function lineup(t, state, guests, h, play, isDealer = () => false) {
-  const kind = gameKind(t); if (!kind) return null; const T0 = h * HAND, at = {}, poker = kind === "holdem" || kind === "omaha", bb = BB(t.stakes);
+/* How long a hand lasts at this table right now (ms), from how many are in their seats. Hand h starts at h * that. */
+export function handLen(t, state, guests, isDealer = () => false) { const S = new Set(), ok = new Set(t.seats.map(String));
+  for (const [c, p] of Object.entries(state || {})) if (p && p.status === "seated" && +(p.table || 1) === +t.n && ok.has(String(p.seat)) && !p.breakAt && !isDealer(c)) S.add(+p.seat);
+  for (const g of Object.values(guests || {})) if (g && !g.end && +g.t === +t.n && ok.has(String(g.s))) S.add(+g.s);
+  return handMs(gameKind(t), S.size); }
+export function lineup(t, state, guests, h, play, isDealer = () => false, ms = handLen(t, state, guests, isDealer)) {
+  const kind = gameKind(t); if (!kind) return null; const T0 = h * ms, at = {}, poker = kind === "holdem" || kind === "omaha", bb = BB(t.stakes);
   for (const [c, p] of Object.entries(state || {})) if (p && p.status === "seated" && +(p.table || 1) === +t.n && p.seat && !isDealer(c)) at[p.seat] = { c, p };
   for (const [id, g] of Object.entries(guests || {})) if (g && !g.end && +g.t === +t.n && !at[g.s]) at[g.s] = { g: id, p: g };
   const seats = []; for (const s of t.seats) { const x = at[s]; if (!x) continue; const p = x.p; if (p.breakAt || +(x.g ? p.start : p.since) > T0 || (!x.g && !p.since)) continue;
     const has = !x.g && p.simBuy && p.simBank != null, bank = has ? Math.max(0, +p.simBank) : null; if (has && bank < minNeed(kind)) continue;
     seats.push({ n: +s, who: x.c || x.g, bank: poker && !has ? null : bank, buy: has ? +p.simBuy + (+p.simRebought || 0) : 0, bet: +p.wager || +p.simAvg || [10, 15, 20, 25][hash(String(x.c || x.g)) % 4], play: x.c ? play(x.c) : { skill: .5, loose: .45, aggr: .3 } }); }
-  return { kind, seats, bb, hand: h, table: (t.key || "") + t.n, seed: (t.key || "") + t.n + "#" + h };
+  return { kind, seats, bb, hand: h, ms, table: (t.key || "") + t.n, seed: (t.key || "") + t.n + "#" + h + "." + ms };
 }

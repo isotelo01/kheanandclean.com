@@ -42,3 +42,9 @@ Other options: `--port 8080`, `--data <folder>`, `--no-sim` (no test room), `--c
 
 Photo uploads, texting, email and AI. The camera works after a one-time setup on each tablet (`https.mjs`, `/camera`).
 There are no log-ins: anyone on the Wi-Fi with the address can open it. Don't put real players' information in it yet.
+
+## Big Blind on the server PC (online)
+
+`big-blind.sh` is the small program for the server PC: it keeps the website's Big Blind page open (`inHouseEstimator/big-blind.html?server=1`)
+so the simulation never stops, and that page gets updates from the website by itself. `./big-blind-deb.sh` makes the download,
+`inHouseEstimator/server/big-blind.deb`; only needed again when `big-blind.sh` changes. Everything above is the offline version, for when a casino wants one.
