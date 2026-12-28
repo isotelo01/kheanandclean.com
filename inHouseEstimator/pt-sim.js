@@ -33,7 +33,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026122703;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026122801;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -166,7 +166,7 @@ export function startSim(dbIn, onStatus) {
     /* Everything one pass of the simulation changes goes out together: one save per document instead of one per player
        (a busy minute used to be over 100 saves, and every screen redrew for each one). */
     let evs = [], out = new Map(), flushing = false;
-    const flat = v => v && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype;
+    const flat = v => v && typeof v === "object" && !v.__op && Object.getPrototypeOf(v) === Object.prototype;
     const mix = (a, b) => { for (const k in b) a[k] = flat(a[k]) && flat(b[k]) ? mix({ ...a[k] }, b[k]) : b[k]; return a; };
     const flush = () => { flushing = false; const E = evs, O = out; evs = []; out = new Map();
       for (const [ref, v] of O.values()) setDoc(ref, v, { merge: true }).catch(fail);
@@ -174,7 +174,12 @@ export function startSim(dbIn, onStatus) {
     const later = () => { if (!flushing) { flushing = true; queueMicrotask(flush); } };
     const put1 = (ref, v) => { const o = out.get(ref.path); if (o) mix(o[1], v); else out.set(ref.path, [ref, mix({}, v)]); later(); };
     const log = (c, a, w) => { evs.push({ c, a, t: Date.now(), sim: true, ...(w || {}) }); later(); };
-    const save = (c, p) => { state[c] = p; put1(R("poc"), { [c]: p }); };
+    /* A blank (null) is taken off the record instead of saved: Firestore counts every field, blank or not, and refuses all saves to a
+       document past 40,000 index entries (2 per field). Cordova's poc hit that on Dec 27 2026 and nobody's moves saved. */
+    const save = (c, p) => { state[c] = p; put1(R("poc"), { [c]: Object.fromEntries(Object.entries(p).map(([k, v]) => [k, v === null ? deleteField() : v])) }); };
+    /* Blanks already saved (by other pages, or from before) come off people who aren't here, 150 at a time. */
+    const tidy = () => { let n = 0; for (const [c, p] of Object.entries(state)) { if (n >= 150) break; if (!p || p.status !== "out") continue; const b = Object.keys(p).filter(k => p[k] === null); if (!b.length) continue; n++;
+      state[c] = Object.fromEntries(Object.entries(p).filter(([, v]) => v !== null)); put1(R("poc"), { [c]: Object.fromEntries(b.map(k => [k, deleteField()])) }); } };
     /* Cash for Title 31 (pt-cash.js, Cage page): test players' buy-ins, re-buys and cash-outs of $500 or more go on the
        game day's cash record, like a dealer or the cage entering them. Now and then a big player buys in, barely plays and
        cashes out; the floor writes that up as a suspicious activity note. */
@@ -517,6 +522,7 @@ export function startSim(dbIn, onStatus) {
       if ((lock.ver || 0) > SIM_VER) { onStatus && onStatus({ driving: false }); if (lock.owner !== me && !reloading) { reloading = true; setTimeout(() => location.reload(), 3000 + Math.random() * 5000); } return; }
       if (lock.owner !== me && Date.now() - (lock.at || 0) < LOCK_MS && (lock.ver || 0) >= SIM_VER) { onStatus && onStatus({ driving: false }); return; }
       lock = { ...lock, owner: me, at: Date.now(), ver: SIM_VER }; setDoc(R("simlock"), { owner: me, at: lock.at, ver: SIM_VER }, { merge: true }).catch(fail);
+      tidy();
       const now = Date.now(), d = new Date(), T = TABLES(), events = [];
       /* Nobody sits at a closed game: anyone still in a seat at a table that isn't open gets up (they keep their chips), however it
          was closed. Their dealer goes on a red break in step 5. A tournament table with its players in it is the tournament's. */
