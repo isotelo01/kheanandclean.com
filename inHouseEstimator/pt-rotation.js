@@ -95,6 +95,10 @@ export function swap(a, b) {
   for (const [d, s] of [[a, sb], [b, sa]]) if (s !== spotNow(d)) { recs[d] = recAt(d, s, now); notes.push([d, isRest(s) ? cap(onW(s)) + " (swapped)" : "Dealing table " + s.slice(1) + " (swapped)"]); }
   commit(order, recs, first(a) + " and " + first(b) + " traded spots", notes);
 }
+/* The same, but the dealers keep their places in line: only the tables (or the break) switch. */
+export function swapTables(a, b) { const now = Date.now(), sa = spotNow(a) || "B", sb = spotNow(b) || "B", recs = {}, notes = []; if (sa === sb) return draw();
+  for (const [d, s] of [[a, sb], [b, sa]]) { recs[d] = recAt(d, s, now); notes.push([d, isRest(s) ? cap(onW(s)) + " (tables switched)" : "Dealing table " + s.slice(1) + " (tables switched)"]); }
+  commit(rot.slice(), recs, first(a) + " to " + spotTxt(sb) + ", " + first(b) + " to " + spotTxt(sa), notes); }
 export function toTable(d, n) { const now = Date.now(); commit(rot.slice(), { [d]: recAt(d, "T" + n, now) }, first(d) + " to " + tLbl(n), [[d, "Dealing table " + n + " (put there by the floor)"]]); }
 export function toBreak(d, br) {   // br = true: brush (off the tables like a break, but on the floor helping); "H": host
   const s = br === "H" ? "H" : br ? "BR" : "B", w = onW(s); if (s === "H" ? host(d) : spotNow(d) === s && onBrk(d)) { ui.moved(); draw(); return; }
@@ -118,6 +122,8 @@ export function checkIn(d, where, old) {
 /* EO order: the pre-shift dice cut. 1 goes home first when it's slow. Good for the shift that started at st. */
 export const eoRank = d => { const e = (state[d] || {}).eo; return e && e.n && Date.now() - e.st < 14 * HR ? e.n : 0; };
 export function setEo(d, n) { const st = (SH[d] || {}).st || Date.now(), eo = n ? { n, st } : null; state[d] = { ...(state[d] || {}), eo }; setDoc(REF, { [d]: { eo } }, { merge: true }).catch(fail); draw(); }
+/* The floor says the break they're on is (or isn't) their lunch. */
+export function setLunch(d, v) { const lun = { at: (state[d] || {}).breakAt || 0, v: !!v }; state[d] = { ...(state[d] || {}), lun }; setDoc(REF, { [d]: { lun } }, { merge: true }).catch(fail); draw(); }
 /* Pre-shift: everybody coming in goes on at once. L = [{ d, to, stay, eo, st }]. to = "T5" a table, "D3040" the spot of a dealer on break who's
    going home, "B", "BR", "H", or "EO" (home right now). stay = whoever was on that table goes on break instead of home. eo = their place in the cut. */
 export function preShift(L) { const now = Date.now(), recs = {}, notes = []; let order = rot.slice(), n = 0, home = 0;

@@ -174,10 +174,14 @@ const setOf = k => ({ end: k === "cordova" ? "07:45" : "", brk: 4.5, ...(S.set[k
 /* Opened partway through the usual Cordova shift (10:45 PM to 7:45 AM): start from 10:45, not from now. */
 const startOf = (k, now) => { const p = planNow(k); if (p) return p.s < now ? p.s : now; if (k !== "cordova") return now; const t = before("22:45", now); return now - t < 9 * HR ? t : now; };
 
+/* One lunch a shift. Two or more (tapped twice, or an old shift): a red flag. Usually he deletes one, and that time counts as paid work again;
+   Keep both (s.two) if there really were two. */
+const lunches = s => s.br.filter(x => kindOf(x) === "l");
+const flag2 = s => { const L = lunches(s); return L.length < 2 || s.two ? "" : `<div class="due now">${L.length} lunches on this shift. You only get one. Delete the wrong one.${L.map(x => `<button class="btn" data-cut="${s.id}|${x[0]}">Delete ${clock(x[0])}${x[1] ? " to " + clock(x[1]) : ", still on it"}</button>`).join("")}<button class="btn ghost" data-cut="${s.id}|0">Keep both</button></div>`; };
 /* Clocked out by mistake: puts him back on the clock as if it never happened, or makes it the start of lunch if that's what he meant.
    Works for 12 hours, also if he has clocked in again since. The shift comes back under a new id, so an old copy on another phone can't add it twice. */
 const lastOut = () => { const now = Date.now(), x = S.list.reduce((a, b) => !a || b.out > a.out ? b : a, null), o = S.on; return x && now - x.out < 12 * HR && now - x.in < 20 * HR && (!o || (o.at === x.at && o.in >= x.out - MIN)) ? x : null; };
-const undoOut = () => { const x = lastOut(); return x ? `<div class="due"><b>Clocked out by mistake?</b><div class="mut">${PLACE[x.at]}, clocked out at ${clock(x.out)}</div><button class="btn" data-a="unout">Undo clock out<br><small>Back on the clock since ${clock(x.in)}</small></button><button class="btn lun" data-a="unlun">It was my lunch<br><small>Lunch started at ${clock(x.out)}</small></button></div>` : ""; };
+const undoOut = () => { const x = lastOut(); return x ? `<div class="due"><b>Clocked out by mistake?</b><div class="mut">${PLACE[x.at]}, clocked out at ${clock(x.out)}</div><button class="btn" data-a="unout">Undo clock out<br><small>Back on the clock since ${clock(x.in)}</small></button>${lunches(x).length || (S.on && lunches(S.on).length) ? "" : `<button class="btn lun" data-a="unlun">It was my lunch<br><small>Lunch started at ${clock(x.out)}</small></button>`}</div>` : ""; };
 function backOn(lunch) { const x = lastOut(); if (!x) return false; const o = S.on, now = Date.now(), { out, ...r } = x, br = x.br.slice(), to = o ? Math.max(out, o.in) : out + LEN.l * MIN;
   if (lunch) br.push([out, to < now ? to : 0, "l"]);
   S.list = S.list.filter(y => y !== x); S.del.push(x.id); S.on = { ...r, id: "s" + now.toString(36), br: o ? br.concat(o.br) : br, end: o ? Math.max(o.end, x.end) : x.end }; tipFor = null; form = ""; return true; }
@@ -197,12 +201,13 @@ function draw() {
     <label>Minutes in a down<input id="eDn" inputmode="numeric" value="${dnOf(s)}"></label>
     <button class="btn" data-a="editSave">Save</button><button class="btn ghost" data-a="editX">Cancel</button></div>`; return past(); }
   form = "on"; const b = onBreak(s), o = b ? s.br[s.br.length - 1] : null, ok = o && kindOf(o), left = o ? o[0] + LEN[ok] * MIN - now : 0, up = b ? [] : next(s), due = up[0], late = now >= s.end;
-  M.innerHTML = `<div class="box"><div class="mut">${b ? (ok === "l" ? "Lunch" : "Break") + " started " + clock(o[0]) + ", back at " + clock(o[0] + LEN[ok] * MIN) : "Working at " + PLACE[s.at] + " since " + clock(s.in)}</div>
+  const ate = lunches(s)[0];
+  M.innerHTML = `${flag2(s)}<div class="box"><div class="mut">${b ? (ok === "l" ? "Lunch" : "Break") + " started " + clock(o[0]) + ", back at " + clock(o[0] + LEN[ok] * MIN) : "Working at " + PLACE[s.at] + " since " + clock(s.in)}</div>
     <div class="big" id="run">${b ? run(Math.abs(left)) : run(now - s.in)}</div>${b ? `<div class="mut" id="lefty">${left >= 0 ? "left" : "over"}</div>` : ""}
     <div class="earn" id="earn">${cents(pay(s, now))}</div><div class="mut">earned so far at ${cents(wageOf(s))} an hour, before taxes and tips</div>
     ${late ? `<div class="due now">Clock out! Your shift ended at ${clock(s.end)}.</div>` : b && left <= 0 ? `<div class="due now">Lunch is over. Clock back in!</div>` : due && now >= due.t ? `<div class="due now">Take your ${due.k === "l" ? "lunch" : "10-minute break"}.</div>` : ""}
     <div class="due">${late ? "" : up.filter(x => x.t > now).map(x => (x.k === "l" ? "Lunch at " : "Break at ") + clock(x.t) + "<br>").join("")}${late ? "" : "Clock out at " + clock(s.end) + "<br>"}<b>${dns(s, now)} so far</b> <span class="mut">${took(s)}</span>${s.br.map((x, i) => `<div class="mut">${kindOf(x) === "l" ? "Lunch " + clock(x[0]) + (x[1] ? " to " + clock(x[1]) : "") : "Break taken " + clock(x[0])}${i === s.br.length - 1 ? ' <button class="btn sm ghost" data-a="undo">Undo</button>' : ""}</div>`).join("")}</div>
-    ${b ? '<button class="btn" data-a="back">' + (ok === "l" ? "Clock back in" : "Back from break") + "</button>" : `<div class="two"><button class="btn${late ? " ghost" : ""}" data-a="brk">I'm going on break<br><small>10 min</small></button><button class="btn lun" data-a="lun">Clock out for lunch<br><small>30 min, then clock back in</small></button></div>`}
+    ${b ? '<button class="btn" data-a="back">' + (ok === "l" ? "Clock back in" : "Back from break") + "</button>" : `<div class="two"><button class="btn${late ? " ghost" : ""}" data-a="brk">I'm going on break<br><small>10 min</small></button>${ate ? `<button class="btn lun" data-a="lun" style="opacity:.45">Lunch taken<br><small>${clock(ate[0])} to ${clock(ate[1])}</small></button>` : `<button class="btn lun" data-a="lun">Clock out for lunch<br><small>30 min, then clock back in</small></button>`}</div>`}
     <button class="btn out" data-a="out" style="margin-top:22px">Clock out for shift<br><small>Done for the day</small></button><button class="btn ghost" data-a="cal">${b ? "Put a lunch alarm on my phone" : "Put alerts on my phone"}</button><button class="btn ghost" data-a="edit">Fix my times or pay</button>
     <p class="mut" style="margin:8px 0 0">Alerts go in your iPhone calendar, so they go off even with this page closed.</p></div>${saveBad ? '<div class="due now">This phone isn\'t saving. Turn off private browsing.</div>' : ""}${s.br.length ? "" : undoOut()}`;
   past();
@@ -212,7 +217,7 @@ function past() {
   const tot = f => S.list.filter(x => x.in >= f).reduce((a, x) => [a[0] + (+x.tips || 0), a[1] + x.out - x.in, a[2] + pay(x, x.out), a[3] + downs(x, x.out)], [0, 0, 0, 0]);
   $("sum").innerHTML = [["This week", tot(+wk)], ["This month", tot(+mo)]].map(([n, [t, h, w, dn]]) => `<div><div class="mut">${n}</div><div class="big">${usd(Math.round(t + w))}</div><div class="mut">${usd(Math.round(t))} tips<br>${usd(Math.round(w))} wages<br>${dur(h)}<br>${dn} downs</div></div>`).join("");
   $("past").innerHTML = S.list.slice().sort((a, b) => b.in - a.in).slice(0, 60).map(x => `<div class="sh"><div><b>${day(x.in)}, ${esc(PLACE[x.at])}</b><span class="mut">${clock(x.in)} to ${clock(x.out)}, ${dns(x, x.out)}, ${took(x)}, ${cents(pay(x, x.out))} wages${x.note ? "<br>" + esc(x.note) : ""}</span></div>
-    ${x.tips == null || x.tips === "" ? `<button class="btn sm" data-tip="${x.id}">Add tips</button>` : `<button class="btn sm ghost" data-tip="${x.id}">${usd(x.tips)}</button>`}<button class="btn sm ghost" data-del="${x.id}" aria-label="Delete this shift">&times;</button></div>`).join("") || '<span class="mut">None yet.</span>';
+    ${x.tips == null || x.tips === "" ? `<button class="btn sm" data-tip="${x.id}">Add tips</button>` : `<button class="btn sm ghost" data-tip="${x.id}">${usd(x.tips)}</button>`}<button class="btn sm ghost" data-del="${x.id}" aria-label="Delete this shift">&times;</button></div>${flag2(x)}`).join("") || '<span class="mut">None yet.</span>';
   $("csv").hidden = !S.list.length; cal();
 }
 /* Files: phone alerts (.ics, opens in the calendar) and the spreadsheet (.csv). */
@@ -232,13 +237,15 @@ document.addEventListener("click", e => {
   if (b.dataset.at) { at = b.dataset.at; S.draft = null; save(); form = ""; draw(); return; }
   if (b.dataset.tip) { tipFor = b.dataset.tip; form = ""; draw(); scrollTo(0, 0); return; }
   if (b.dataset.del) { const x = S.list.find(x => x.id === b.dataset.del); if (x && confirm("Delete the " + day(x.in) + " shift?")) { S.list = S.list.filter(y => y !== x); S.del.push(x.id); if (!S.draft && !tipFor) form = ""; save(); push(); draw(); } return; }
+  if (b.dataset.cut) { const [id, t0] = b.dataset.cut.split("|"), x = s && s.id === id ? s : S.list.find(q => q.id === id); if (!x) return; if (t0 === "0") x.two = true; else x.br = x.br.filter(q => kindOf(q) !== "l" || q[0] !== +t0);
+    if (x !== s) { S.del.push(x.id); if (tipFor === x.id) tipFor = null; x.id = "s" + now.toString(36); } S.upd = now; if (form !== "edit") form = ""; save(); push(); draw(); return; }
   if (b.id === "csv") { file("my-shifts.csv", "text/csv", ["Date,Casino,In,Out,Hours,Downs,Break minutes,Pay an hour,Wages before taxes,Tips,Note", ...S.list.slice().sort((a, b) => a.in - b.in).map(x => [new Date(x.in).toLocaleDateString("en-US"), PLACE[x.at], clock(x.in), clock(x.out), ((x.out - x.in) / HR).toFixed(2), downs(x, x.out), Math.round(brk(x, x.out) / MIN), wageOf(x), pay(x, x.out).toFixed(2), x.tips ?? "", '"' + String(x.note || "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"'].join(","))].join("\r\n")); return; }
   if (a === "in") { const st = before($("fIn").value || hm(now), now), en = $("fEnd").value || hm(st + 8 * HR), h = Math.min(12, Math.max(.5, parseFloat($("fBrk").value) || 4.5));
     const w = Math.max(0, parseFloat($("fPay").value.replace(/[$,\s]/g, "")) || 0); S.set[at] = { ...(S.set[at] || {}), end: en, brk: h, wage: w }; S.on = { dn: dnOf({ at }), id: "s" + now.toString(36), at, in: st, end: after(en, st), brk: h, wage: w, br: [] }; }
   else if (a === "unout" || a === "unlun") { if (!backOn(a === "unlun")) return; }
   else if (!s && a !== "tipSave" && a !== "tipLater") return;
   else if (a === "brk") s.br.push([now, now, "b"]);   // took it
-  else if (a === "lun") s.br.push([now, 0, "l"]);
+  else if (a === "lun") { const L = lunches(s)[0]; if (L && !confirm("You already had lunch, " + clock(L[0]) + " to " + clock(L[1]) + ". Clock out for a second lunch?")) return; if (L) s.two = true; s.br.push([now, 0, "l"]); }
   else if (a === "undo") { const x = s.br[s.br.length - 1]; if (!x) return; if (kindOf(x) === "l" && x[1]) { x[2] = "l"; x[1] = 0; } else s.br.pop(); }   // a break or a lunch just started: takes it away. Lunch already ended: back on lunch
   else if (a === "back") s.br[s.br.length - 1][1] = now;
   else if (a === "cal") { alerts(); return; }
