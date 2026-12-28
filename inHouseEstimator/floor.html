@@ -415,6 +415,9 @@ let planDrag = null;   // a table being dragged around the floor plan
    tap outside the felt for its menu, drag it and size it in Edit table position on floor, and it lines up with the tables. playerTracker/podiums { id: { kind: "floor"|"runner", x, y, rot, room } } */
 let pods = {}, sched = {}, floorAlertN = 0, runnerAlertN = 0, floorAl = [], runnerAl = [];   // podium alert counts and the newest few
 const PODREF = doc(db, "playerTracker", "podiums");
+/* The floor manager on now, the same as the top of the Rotation Demo: whoever has the floor shift (a dual rate too), or who was picked to cover it. */
+let fmBy = {};
+const floorNow = () => { const n = Date.now(); return [...new Set([...RT.floorOn(RT.yest()), ...RT.floorOn(RT.isoDay(n))].filter(x => x.st <= n && n < x.en).map(x => fmBy[x.key] || x.id))].map(id => FLOOR[id] || RT.name(id)); };
 function onShift(role, P) {   // who's on that role's shift right now, from the Dealer Schedule
   const now = new Date(), out = [];
   for (const back of [0, 1]) {   // today, and yesterday's shift that runs past midnight
@@ -463,7 +466,7 @@ function placeCarpet() {
 addEventListener("resize", () => requestAnimationFrame(placeCarpet));
 function putCarpet() { const s = document.getElementById("carpetSlot"); if (s && carpetNode) s.replaceWith(carpetNode); }
 function podSvg(id, p) {
-  const fl = p.kind !== "runner", who = onShift(fl ? "floor" : "runner", fl ? FLOOR : RUNNERS), n = fl ? floorAlertN : runnerAlertN;
+  const fl = p.kind !== "runner", who = fl ? floorNow() : onShift("runner", RUNNERS), n = fl ? floorAlertN : runnerAlertN;
   const felt = fl ? "#0f6b3a" : "#1d4e9e", nm = who.length ? who.map(w => String(w).split(/\s+/)[0]).join(", ") : "Nobody on";
   const sc = p.scale || 1;
   return `<g class="ppod${moveMode ? " mv" : ""}${selP === id ? " sel" : ""}" data-pod="${esc(id)}" transform="translate(${p.x} ${p.y})" style="cursor:${moveMode ? "move" : "pointer"}">${selP === id ? `<rect x="${60 - 66 * sc}" y="${60 - 66 * sc}" width="${132 * sc}" height="${166 * sc}" fill="none" stroke="#E3B64A" stroke-width="2" stroke-dasharray="6 5"/>` : ""}`
@@ -1288,7 +1291,7 @@ onAuthStateChanged(getAuth(app), u => {
   on(BLDREF, v => { try { building = v.sketch ? JSON.parse(v.sketch) : null; } catch (e) { building = null; } });
   on(ROOMSREF, v => { rooms = v || {}; drawRooms(); });
   watchLabels(doc(db, "playerTracker", "tablelist"), onSnapshot, drawSoon);   // table labels
-  RT.start([], false);   // the rotation, for dragging dealers (no pushing from here)
+  RT.start([["rotation", v => { fmBy = v.fm || {}; drawSoon(); }], ["dealerSched", () => drawSoon()]], false);   // the rotation, for dragging dealers (no pushing from here)
   onSnapshot(FSETREF, snap => { fset = snap.exists() ? snap.data() : {}; drawMax(); }, () => {});
   onSnapshot(WALLREF, snap => { walls = ((snap.exists() && snap.data().lines) || []).filter(w => w && isFinite(w.x1)); if (!wallDraw) draw(); }, () => {});
   onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
