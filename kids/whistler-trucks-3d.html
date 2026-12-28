@@ -164,6 +164,14 @@
   body.phone #racePick #rpBar > * { margin: 0; }
   #rpPlayers, #rpUndo { font: inherit; font-size: 18px; font-weight: 800; padding: 10px 14px; border: none; border-radius: 16px; background: #7b2cbf; color: #fff; box-shadow: 0 5px 0 #1a1a1a; cursor: pointer; }
   #rpUndo { background: #eee; color: #1a1a1a; }
+  /* racing for the EO, from the casino's Rotation page */
+  #rpAdd { display: none; font: inherit; font-size: 18px; font-weight: 800; padding: 10px 14px; border: none; border-radius: 16px; background: #7b2cbf; color: #fff; box-shadow: 0 5px 0 #1a1a1a; cursor: pointer; }
+  body.shift #rpAdd { display: inline-block; } body.shift #rpPlayers, body.shift #rpPhys, body.shift #rpStats, body.shift #jump, body.shift #crush, body.shift #flip, body.shift #flip2, body.shift #race { display: none !important; }
+  body.shift:not(.phone) #rpUndo { display: inline-block !important; }
+  #shiftEnd { position: fixed; inset: 0; z-index: 60; display: none; place-items: center; background: rgba(0,0,0,.6); } #shiftEnd.on { display: grid; }
+  #shiftEnd .box { background: #fff; color: #1a1a1a; border-radius: 22px; padding: 14px 20px; width: min(92vw, 520px); max-height: 94vh; overflow: auto; text-align: center; } #shiftEnd h2 { margin: 0 0 8px; font-size: 24px; }
+  #sdList { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 4px 16px; font-size: 20px; font-weight: 800; margin-bottom: 10px; text-align: left; } #sdList b { color: #d62828; margin-right: 6px; } #sdList small { color: #666; font-size: 14px; }
+  #shiftEnd button { font: inherit; font-size: 17px; font-weight: 800; padding: 10px 16px; margin: 4px; border: none; border-radius: 14px; background: #eee; color: #1a1a1a; cursor: pointer; } #sdUse { background: #2e9e44 !important; color: #fff !important; }
   /* phone turned sideways (short screen): Jump, Crush and Race in one row up top, trucks in one row at the bottom, the truck in the middle stays clear */
   @media (max-height: 500px) {
     #top { padding: 6px 10px; } #top .round { width: 44px; height: 44px; font-size: 20px; } #name { font-size: 26px; }
@@ -343,6 +351,7 @@ if (IS_PHONE) document.body.classList.add('phone');</script>
   <div id="rpDadBar"></div>
   <div id="rpBar">
     <button id="rpPlayers">👥 1 player</button>
+    <button id="rpAdd">➕ More trucks</button>
     <button id="rpUndo" aria-label="Take back the last pick" style="display:none">↩</button>
     <div id="rpLaps"><button data-l="3" class="on">3 laps</button><button data-l="5">5 laps</button></div>
     <button id="rpDad" style="display:none">💵 Race Dad</button>
@@ -351,6 +360,7 @@ if (IS_PHONE) document.body.classList.add('phone');</script>
     <button id="rpPhys" aria-label="Real physics on or off">⚙️ Real physics</button>
   </div>
 </div></div>
+<div id="shiftEnd"><div class="box"><h2>🏁 EO order</h2><div id="sdList"></div><button id="sdUse">Use this order</button><button id="sdAgain">Race again</button><button id="sdNew">Pick new trucks</button><button id="sdBack">Back to pre-shift</button></div></div>
 <div id="banner">BIG JUMP!</div>
 
 <script>
@@ -2131,7 +2141,7 @@ class MudSpray {
 // the winner's party: a bouncing trophy, "1st PLACE", their name, confetti and cheering
 function celebrate(name) {
   const pl = race && race.winner ? rpOwners[race.winner.ti] : 0;   // with 2+ players the trophy says which player won
-  const tr = document.getElementById('trophy'); tr.querySelector('.who').textContent = (pl ? 'Player ' + pl + ' · ' : '') + name; tr.querySelector('.rec').textContent = recText(name); tr.classList.add('show');
+  const tr = document.getElementById('trophy'); tr.querySelector('.who').textContent = (pl ? plName(pl - 1) + ' · ' : '') + name; tr.querySelector('.rec').textContent = recText(name); tr.classList.add('show');
   const cols = ['#ff5fa8', '#ffd23f', '#5fe08a', '#5fb8ff', '#b47cff', '#ff8c1a', '#ffffff'];
   for (let i = 0; i < 90; i++) {
     const c = document.createElement('div'); c.className = 'confetti';
@@ -2140,6 +2150,7 @@ function celebrate(name) {
     c.style.borderRadius = Math.random() < .4 ? '50%' : '2px';
     document.body.appendChild(c); setTimeout(() => c.remove(), 6500);
   }
+  if (SHIFT && SHIFT.list[pl - 1]) setTimeout(() => { if (race) speak(plName(pl - 1) + ' wins!'); }, 2600);
   if (actx) for (let k = 0; k < 3; k++) setTimeout(cheer, k * 700);
 }
 function cheer() {   // crowd roar
@@ -2148,7 +2159,8 @@ function cheer() {   // crowd roar
   const s = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
   s.buffer = b; f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = .6; g.gain.value = .35; s.connect(f).connect(g).connect(actx.destination); s.start();
 }
-function endRace() {
+function endRace(again) {
+  if (SHIFT && again !== true) shiftDone();
   document.getElementById('trophy').classList.remove('show'); document.querySelectorAll('.confetti').forEach(c => c.remove());
   if (mud) mud.clear();
   race.parked.forEach(t => scene.remove(t));
@@ -2171,6 +2183,12 @@ function endRace() {
 // race picker: the trucks are on a carousel (swipe it or use the arrows; tap a truck to pick it).
 // One player: tap 2 to 6 trucks to race, like before. 👥 Players: 2 to 6 players take turns - "Player 1, pick your truck!" - one truck each.
 const rp = document.getElementById('racePick'), rpList = document.getElementById('rpList'), rpGo = document.getElementById('rpGo'), rpWin = document.getElementById('rpWin'), rpHead = document.getElementById('rpHead');
+/* From the casino's Rotation page (checkered flag, ?race=shift): the dealers coming in race for their EO order. Straight to the picker, one truck
+   for each of them by name ("John, pick your truck!"), 3 laps. The list waits in localStorage.kcRace = { t, at, casino, list: [{ id, name }] }; the
+   finish goes back in kcRaceEO and Rotation puts it in as the EO order (first across = 1st EO). */
+const SHIFT = (() => { if (qs.get('race') !== 'shift') return null; let j = null; try { j = JSON.parse(localStorage.getItem('kcRace')); } catch (e) {} return j && Date.now() - j.t < 3 * 36e5 && Array.isArray(j.list) ? { ...j, list: j.list.slice(0, 6) } : { list: [] }; })();
+const plName = k => SHIFT && SHIFT.list[k] ? SHIFT.list[k].name : SHIFT && SHIFT.list.length > 1 ? 'Extra truck' : 'Player ' + (k + 1), escH = x => String(x).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
+const sayTurn = n => sayVO(SHIFT && SHIFT.list.length > 1 ? (SHIFT.list[n - 1] ? plName(n - 1) + ', pick your truck!' : 'Pick one more truck!') : 'race_p' + n);
 let rpSel = [], rpN = 1;   // rpSel: the trucks in the race, in the order they were picked (with 2+ players, player 1 picked rpSel[0], player 2 rpSel[1]...); rpN: how many players
 let rpOwners = {}, rpMine = null;   // for the race that's running: truck -> player number (2+ players only), and player 1's truck (the camera's truck)
 const P_COL = ['#d62828', '#1565c0', '#2e9e44', '#e07b00', '#7b2cbf', '#d6337f'];   // a color for each player
@@ -2185,18 +2203,18 @@ function drawRp() {
     let w = b.querySelector('.who'); if (w) w.remove();
     if (k < 0) return;
     if (dad.on) { if (dad.kid) b.insertAdjacentHTML('beforeend', `<span class="who">${k === 0 ? dad.kid.name : 'Dad'}</span>`); }
-    else if (rpN > 1) b.insertAdjacentHTML('beforeend', `<span class="who" style="background:${P_COL[k]};color:#fff">Player ${k + 1}</span>`);
+    else if (rpN > 1) b.insertAdjacentHTML('beforeend', `<span class="who" style="background:${P_COL[k]};color:#fff">${escH(plName(k))}</span>`);
     else if (IS_PHONE) b.insertAdjacentHTML('beforeend', '<span class="who">✔ Racing</span>');
   });
-  rpHead.textContent = counting ? '👥 How many players?' : turn ? `Player ${turn}, pick your truck!` : rpN > 1 && !dad.on ? '🏁 Ready? Tap Go!' : '🏁 Pick your racers';
+  rpHead.textContent = counting ? '👥 How many players?' : turn ? `${plName(turn - 1)}${plName(turn - 1) === 'Extra truck' ? ': pick one' : ', pick your truck!'}` : rpN > 1 && !dad.on ? '🏁 Ready? Tap Go!' : '🏁 Pick your racers';
   rpHead.style.color = turn && !counting ? P_COL[turn - 1] : '';
-  document.getElementById('rpHint').textContent = !IS_PHONE ? 'Tap 2 to 6 trucks' : rpN > 1 && !dad.on ? (turn ? 'Swipe to see the trucks, then tap yours' : 'Everybody has a truck!') : 'Swipe to see the trucks. Tap 2 to 6 to race';
+  document.getElementById('rpHint').textContent = !IS_PHONE && !(SHIFT && rpN > 1) ? 'Tap 2 to 6 trucks' : !IS_PHONE ? (turn ? 'Tap a truck' : 'Everybody has a truck!') : rpN > 1 && !dad.on ? (turn ? 'Swipe to see the trucks, then tap yours' : 'Everybody has a truck!') : 'Swipe to see the trucks. Tap 2 to 6 to race';
   document.getElementById('rpPlayers').textContent = '👥 ' + rpN + (rpN === 1 ? ' player' : ' players');
   document.getElementById('rpUndo').style.display = !dad.on && rpN > 1 && rpSel.length ? '' : 'none';
   if (IS_PHONE) {   // picked trucks leave the carousel and line up at the top, each with its player
     const pk = document.getElementById('rpPicked'), key = rpSel.join(',') + '|' + rpN + '|' + dad.on;
     if (pk.dataset.key !== key) { pk.dataset.key = key;
-      pk.innerHTML = rpSel.map((i, k) => { const col = rpN > 1 && !dad.on ? P_COL[k] : '#ffd60a', who = dad.on ? (k === 0 ? (dad.kid ? dad.kid.name : 'Kid') : 'Dad') : rpN > 1 ? 'Player ' + (k + 1) : ALL[i].name;
+      pk.innerHTML = rpSel.map((i, k) => { const col = rpN > 1 && !dad.on ? P_COL[k] : '#ffd60a', who = dad.on ? (k === 0 ? (dad.kid ? dad.kid.name : 'Kid') : 'Dad') : rpN > 1 ? escH(plName(k)) : ALL[i].name;
         return `<div class="pk" data-i="${i}" style="border-color:${col};color:${rpN > 1 && !dad.on ? col : '#1a1a1a'}"><canvas width="160" height="120"></canvas>${who}</div>`; }).join(''); }
   }
   rpGo.disabled = dad.on ? !(dad.kid && rpSel.length === 2) : rpSel.length < Math.max(2, rpN);
@@ -2268,7 +2286,7 @@ function rpTap(b) {   // a truck was tapped
     clearTimeout(rpNextT); rpNextT = setTimeout(() => {
       if (!rp.classList.contains('on')) return;
       const next = rpTurn(); if (!next) { sayVO('race_ready'); return; }
-      let j = i; do { j = (j + 1) % ALL.length; } while (rpSel.includes(j)); carTo(j); sayVO('race_p' + next);
+      let j = i; do { j = (j + 1) % ALL.length; } while (rpSel.includes(j)); carTo(j); sayTurn(next);
     }, 700);
   }
 }
@@ -2283,11 +2301,12 @@ document.getElementById('rpPlayers').onclick = () => { if (dad.on) return; clear
 document.getElementById('rpCount').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   rpN = +b.dataset.n; rpSel = rpN > 1 ? [] : [curIdx, (curIdx + 1) % ALL.length]; carTo(curIdx);
-  rp.classList.remove('count'); drawRp(); thud(); sayVO(rpN > 1 ? 'race_p1' : 'race_pick');
+  rp.classList.remove('count'); drawRp(); thud(); rpN > 1 ? sayTurn(1) : sayVO('race_pick');
 };
 document.getElementById('rpUndo').onclick = () => {   // take back the last pick: that player picks again
+  if (SHIFT && SHIFT.list.length > 1 && rpN > SHIFT.list.length && rpSel.length < rpN) { rpN--; drawRp(); return; }   // an extra truck nobody picked yet: never mind
   if (rpN < 2 || !rpSel.length) return;
-  clearTimeout(rpNextT); carTo(rpSel[rpSel.length - 1]); rpSel = rpSel.slice(0, -1); drawRp(); sayVO('race_p' + rpTurn());
+  clearTimeout(rpNextT); carTo(rpSel[rpSel.length - 1]); rpSel = rpSel.slice(0, -1); drawRp(); sayTurn(rpTurn());
 };
 // the carousel: drag it and it follows your finger, let go and it glides on and settles on a truck; the arrows go one truck at a time.
 // It goes around in a circle: after the last truck comes the first one again.
@@ -2421,9 +2440,28 @@ rpGo.onclick = () => {
   rpMine = !dad.on && rpN > 1 ? rpSel[0] : null;
   clearTimeout(rpNextT); rp.classList.remove('on'); startRace(rpSel.slice().sort((a, b) => a - b));
 };
-document.getElementById('rpX').onclick = () => rp.classList.remove('on');
+document.getElementById('rpX').onclick = () => { if (SHIFT) return shiftBack(); rp.classList.remove('on'); };
+/* ---- racing for the EO (SHIFT) ---- */
+const shiftBack = () => { let w = window; try { if (window.top.location.origin === location.origin) w = window.top; } catch (e) {} w.location.href = new URL('../inHouseEstimator/rotation-demo.html?casino=' + encodeURIComponent(SHIFT.casino || 'parkwest') + (SHIFT.at ? '&pre=' + SHIFT.at : ''), location.href).href; };
+let shiftList = [];
+function shiftDone() {   // the race is over: who came in where. Whoever hadn't crossed the line yet goes by how far they were
+  shiftList = race.racers.map(r => r.ti); const won = race.winner, O = race.racers.slice().sort((a, b) => (a.place || 99) - (b.place || 99) || b.s - a.s), named = SHIFT.list.length > 1, ids = O.map(r => (SHIFT.list[rpOwners[r.ti] - 1] || {}).id).filter(Boolean);
+  const nth = n => n + (['th', 'st', 'nd', 'rd'][n] || 'th'); let n = 0;
+  document.getElementById('sdList').innerHTML = won ? O.map(r => { const k = rpOwners[r.ti] - 1, d = named && SHIFT.list[k]; return `<div>${d ? `<b>${nth(++n)} EO</b> ${escH(d.name)}` : '<b></b>'} <small>${escH(ALL[r.ti].name)}</small></div>`; }).join('') : 'Nobody finished. Race again?';
+  document.getElementById('sdUse').style.display = won && ids.length > 1 && SHIFT.at ? '' : 'none';
+  document.getElementById('sdUse').onclick = () => { try { localStorage.setItem('kcRaceEO', JSON.stringify({ t: Date.now(), at: SHIFT.at, ids })); } catch (e) {} shiftBack(); };
+  document.getElementById('shiftEnd').classList.add('on');
+}
+if (SHIFT) { document.body.classList.add('shift');
+  const off = () => document.getElementById('shiftEnd').classList.remove('on');
+  document.getElementById('sdAgain').onclick = () => { off(); startRace(shiftList); };
+  document.getElementById('sdNew').onclick = () => { off(); shiftPick(); };
+  document.getElementById('sdBack').onclick = shiftBack; document.querySelector('#homeRow a').onclick = e => { e.preventDefault(); shiftBack(); };
+  document.getElementById('rpAdd').onclick = () => { if (rpN >= 6 || rpTurn()) { if (rpN >= 6) document.getElementById('rpHint').textContent = 'Six trucks is the most'; if (rpN >= 6) return; } rpN++; drawRp(); thud(); sayTurn(rpTurn()); };
+  const shiftPick = () => { document.getElementById('race').onclick(); if (SHIFT.list.length < 2) return; rpN = SHIFT.list.length; rpSel = []; rp.classList.remove('count'); drawRp(); sayTurn(1); };
+  const wait = setInterval(() => { if (!document.body.classList.contains('ready')) return; clearInterval(wait); shiftPick(); }, 150); }
 document.getElementById('raceX').onclick = () => { if (race) endRace(); };
-document.getElementById('raceRedo').onclick = () => { if (!race) return; const list = race.racers.map(r => r.ti); endRace(); startRace(list); };   // same trucks, same laps, start over
+document.getElementById('raceRedo').onclick = () => { if (!race) return; const list = race.racers.map(r => r.ti); endRace(true); startRace(list); };   // same trucks, same laps, start over
 document.getElementById('raceFollow').onclick = () => {   // watch the next truck in the race from behind
   if (!race) return; const ids = race.racers.map(r => r.ti), k = ids.indexOf(race.mine);
   race.mine = ids[(k + 1) % ids.length]; race.camMode = 'chase'; race.snap = true; race.chYaw = undefined; ctl.maxDistance = 30;
