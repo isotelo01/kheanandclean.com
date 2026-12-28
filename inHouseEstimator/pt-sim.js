@@ -33,7 +33,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026122803;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026122804;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -891,6 +891,10 @@ export function startSim(dbIn, onStatus) {
         if (now - (rot.preAt || 0) > 90000) for (const dn of shift) if (!order.includes(dn) && !((state[dn] || {}).inDay && (state[dn].inAt || 0) >= times[dn].st - 3 * 60 * MIN)) {   // once a shift: if the floor takes them off the rotation by hand, they stay off. Not while the floor has the pre-shift screen up (rotation preAt): they place them
           order.push(dn); { const p = state[dn] || {}; save(dn, { ...p, inDay: today, inAt: now, ...(p.status === "seated" ? {} : { status: "break", seat: null, since: null, breakAt: now, brush: null, redBrk: null }) }); }   // in line right away: on break till the next push
            log(dn, "Came in (Dealer Schedule): on the rotation"); }
+        /* The dice: everybody starting at the same time cuts for the EO, once, when they come in (a random place nobody else in the group has). */
+        for (const dn of order) { const st = (times[dn] || {}).st, p = state[dn] || {}; if (!st || (p.eo && p.eo.st === st)) continue;
+          const G = [...shift].filter(x => (times[x] || {}).st === st), used = new Set(G.map(x => (state[x] || {}).eo).filter(e => e && e.st === st).map(e => e.n)), free = G.map((x, i) => i + 1).filter(n => !used.has(n));
+          if (free.length) { const n = free[Math.floor(Math.random() * free.length)]; save(dn, { ...p, eo: { n, st } }); log(dn, "Dice cut: " + n + " of " + G.length + " for the EO"); } }
         /* The floor puts dealers back in line after their table closes (or if they're on the list with no spot). */
         for (const dn of order) { const p = state[dn] || {}; if (!isHost(p) && shift.has(dn) && (p.status === "break" ? p.redBrk && now - (p.breakAt || 0) > 2 * MIN : p.status !== "seated")) { save(dn, { ...p, status: "break", seat: null, since: null, breakAt: p.breakAt || now, brush: null, redBrk: null }); log(dn, "Back in the rotation (break)"); } }
         /* Left on break from an old shift, not on the rotation and not on now: they went home. */
@@ -902,7 +906,7 @@ export function startSim(dbIn, onStatus) {
            before the schedule was filled in): the floor sends them home. Dealers the floor added by hand today stay. */
         if (shift.size) for (const dn of [...order]) if (!shift.has(dn) && !ended[dn] && (state[dn] || {}).handAdd !== today && order.length - 1 >= openN) offD(dn, "off");
         if (order.length > need + 1 && now - (rot.lastEO || 0) > 20 * MIN && !Object.keys(T).some(n => T[n].tourney)) {
-          const pick = order.filter(dn => times[dn] && !(sched.repeat && now - times[dn].st < 4 * 60 * MIN) && !(state[dn] && state[dn].status === "seated" && players(state[dn].table || 1).length && Math.random() < .5)).sort((a, b) => times[a].st - times[b].st || Math.random() - .5)[0];   // came in at the same time: a random one goes
+          const pick = order.filter(dn => times[dn] && !(sched.repeat && now - times[dn].st < 4 * 60 * MIN) && !(state[dn] && state[dn].status === "seated" && players(state[dn].table || 1).length && Math.random() < .5)).sort((a, b) => times[a].st - times[b].st || (((state[a] || {}).eo || {}).n || 99) - (((state[b] || {}).eo || {}).n || 99) || Math.random() - .5)[0];   // came in at the same time: the dice cut decides
           if (pick) { offD(pick, "EO"); rot.lastEO = now; setDoc(R("rotation"), { lastEO: now }, { merge: true }).catch(fail); } }
         /* The floor sets the rotation so dealers get a break every 3 tables: down the list it goes table, table, table,
            break (each push moves everyone one spot down). Only redone when some dealer would deal more than 3 tables
