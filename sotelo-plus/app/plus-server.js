@@ -210,7 +210,7 @@ const address = () => { const L = [].concat(...Object.entries(os.networkInterfac
 const pick = (me, b, own) => (Array.isArray(b.ids) ? b.ids : []).slice(0, 5000).map(id => [String(id), items.get(String(id))]).filter(([, it]) => it && can(me, it) && (!own || owns(me, it)));
 const projFile = (me, id) => /^[0-9a-f]{12}$/.test(id || "") ? path.join(PROJ, me.id + "-" + id + ".json") : null;
 const API = {
-  async list(req, res, b, me) { if (me.owe) payStars(cfg.people[me.id]); if (Date.now() - lastScan > 60000) { if (lastScan) scan(); else await scan(); } json(req, res, { me: { id: me.id, name: me.name, role: me.role, game: me.game, wall: me.wall, wv: me.wv, art: me.art || [] }, items: Array.from(items).filter(([, it]) => can(me, it)).map(([id, it]) => card(id, it, me)), links: cfg.links.filter(l => me.role !== "kid" || l.kids), jobs: jobList(me), work: me.role === "owner" ? Object.keys(JOBS).map(id => ({ id, d: JOBS[id].d, at: JOBS[id].at })) : [], asks: me.role === "owner" ? Object.keys(cfg.asks).length : 0, sorting: looking || !!scanning }); },
+  async list(req, res, b, me) { if (me.owe) payStars(cfg.people[me.id]); if (Date.now() - lastScan > 60000) { if (lastScan) scan(); else await scan(); } const twice = CONV.made(); json(req, res, { me: { id: me.id, name: me.name, role: me.role, game: me.game, wall: me.wall, wv: me.wv, art: me.art || [] }, items: Array.from(items).filter(([, it]) => can(me, it) && !twice.has(it.p)).map(([id, it]) => card(id, it, me)), links: cfg.links.filter(l => me.role !== "kid" || l.kids), jobs: jobList(me), work: me.role === "owner" ? Object.keys(JOBS).map(id => ({ id, d: JOBS[id].d, at: JOBS[id].at })) : [], asks: me.role === "owner" ? Object.keys(cfg.asks).length : 0, sorting: looking || !!scanning }); },
   async jobs(req, res, b, me) { json(req, res, { jobs: jobList(me) }); },
   async have(req, res, b, me) { const L = Array.isArray(b.files) ? b.files.slice(0, 5000) : [], H = new Set(); for (const p in meta) if (mineP(p) && meta[p].orig && ownerOf(p) === me.id) H.add(meta[p].orig + "|" + meta[p].s); json(req, res, { have: L.map(f => H.has(clean(f.name) + "|" + f.size)) }); },
   async ready(req, res, b, me) { const id = String(b.id), it = items.get(id); if (!it || !can(me, it)) return json(req, res, { error: "It isn't here anymore." }, 404); if (b.stop) stopJob(id); else if (!isReady(id) && !(jobs[id] && /^(on|wait)$/.test(jobs[id].st))) queue(id, { by: me.id, n: title(it.p), go: convert(id) }); json(req, res, { jobs: jobList(me) }); },
@@ -249,6 +249,8 @@ const OWNER = {
   async folder(req, res, b) { if (b.add) { let p; try { p = await allowed(b.add); if (p === HOME || mineP(p) || !(await fsp.stat(p)).isDirectory()) throw 0; } catch (e) { return json(req, res, { error: "That folder can't be added." }, 400); } cfg.folders = cfg.folders.filter(f => !inside(f, p)); if (!cfg.folders.some(f => inside(p, f))) cfg.folders.push(p); } if (b.remove) cfg.folders = cfg.folders.filter(f => f !== b.remove); saveCfg(); if (found) found = found.filter(f => !cfg.folders.some(c => inside(f.path, c))); if (scanning) await scanning; await scan(); json(req, res, { folders: folders() }); },
   async rescan(req, res) { if (scanning) await scanning; await scan(); json(req, res, { ok: 1 }); },
 };
+/* Converting big movies on a faster PC (convert.js). */
+const CONV = require("./convert.js")({ cfg, saveCfg, meta, saveMeta, get items() { return items; }, json, send, file, body, clean, place, add, learn, plays, ext, readJ, writeJ, run, can, ownerOf, jobDir, idOf, KIND, PORT, ROOT }); Object.assign(OWNER, CONV.OWNER);
 /* The TV remote (tv.js): grown-ups only. */
 const TV = require("./tv.js")(DATA);
 /* A TV can't sign in, so it gets a link nobody could guess, to that one video, for 8 hours. */
@@ -256,7 +258,7 @@ const HAND = {}; async function toTV(me, b) { const it = items.get(String(b.item
   for (const k in HAND) if (Date.now() - HAND[k].t > 288e5) delete HAND[k]; const k = crypto.randomBytes(20).toString("hex"), h = HAND[k] = { p, t: Date.now(), type: TYPES[ext(p)] || "video/mp4", got: 0 }; return TV.play(String(b.id), { port: PORT, path: "/tv/" + k + "/video." + ext(p), type: h.type, title: title(it.p), at: num(b.at, 0, 1e6, 0), got: () => h.got }); }
 API.tvs = async (req, res, b, me) => { if (me.role === "kid") return json(req, res, { error: "Ask a grown-up." }, 403); await TV.check(); json(req, res, TV.list()); };
 API.tv = async (req, res, b, me) => { if (me.role === "kid") return json(req, res, { error: "Ask a grown-up." }, 403); let r; try { r = b.op === "play" ? await toTV(me, b) : await TV.op(b); } catch (e) { return json(req, res, { error: /^[A-Z]/.test(e.message) ? e.message : "The TV didn't answer that." }, 400); } json(req, res, r); };
-const GETS = ["list", "jobs", "back", "trashed", "projects", "tvs"];
+const GETS = ["list", "jobs", "back", "conv", "trashed", "projects", "tvs"];
 
 const server = http.createServer(async (req, res) => { try {
   const u = new URL(req.url, "http://x"), p = u.pathname, q = u.searchParams, get = req.method === "GET" || req.method === "HEAD";
@@ -264,11 +266,13 @@ const server = http.createServer(async (req, res) => { try {
   if (get && /^\/(plus|look|photo|kid|video|tvs)\.(js|css)$|^\/(icon|logo)\.png$|^\/plus\.webmanifest$/.test(p)) return send(req, res, 200, TYPES[ext(p)], fs.readFileSync(path.join(__dirname, p.slice(1))));
   { const h = get && /^\/tv\/([0-9a-f]{40})\//.exec(p), v = h && Object.prototype.hasOwnProperty.call(HAND, h[1]) && HAND[h[1]]; if (h) { if (!v || Date.now() - v.t > 288e5) return send(req, res, 404, "text/plain", "Not here"); v.got = 1; return file(req, res, v.p, v.type, "", { "transferMode.dlna.org": "Streaming", "contentFeatures.dlna.org": "DLNA.ORG_OP=01;DLNA.ORG_FLAGS=01700000000000000000000000000000", "Access-Control-Allow-Origin": "*" }); } }
   if (p === "/api/hello") return json(req, res, { app: "Sotelo Plus", ready: !!Object.keys(cfg.people).length, in: !!whoIs(req), here: here(req) });
+  if (p.startsWith("/helper/")) return await CONV.pc(req, res, p);   // the PC that converts movies, with its own key
   if (!get && req.headers["x-plus"] !== "1") { req.resume(); return json(req, res, { error: "Open Sotelo Plus itself." }, 403); }   // only its own pages can change things
   if (p === "/api/enter" && !get) return await enter(req, res, await body(req));
   if (get && p === "/cam-keep.js") return await game(req, res, "cam-keep.js"); if (get && /^\/(games|kids|cdn)\//.test(p) && whoIs(req)) return await game(req, res, p === "/games/" ? "kids/index.html" : p.replace(/^\/games\//, "kids/").replace(/^\//, ""));
   const me = whoIs(req); if (!me) { req.resume(); return json(req, res, { error: "locked" }, 401); }
   if (p === "/api/out" && !get) return json(req, res, { ok: 1 }, 200, { "Set-Cookie": "sp=; Path=/; Max-Age=0" });
+  if (get && p === "/helper.cmd" && me.role === "owner") return CONV.helper(req, res);
   if (p === "/api/up" && req.method === "POST") return await upload(req, res, q, me);
   let m; if ((m = /^\/api\/(\w+)$/.exec(p)) && (Object.prototype.hasOwnProperty.call(API, m[1]) || (me.role === "owner" && Object.prototype.hasOwnProperty.call(OWNER, m[1])))) { if (get !== GETS.includes(m[1])) return json(req, res, { error: "?" }, 405); return await (Object.prototype.hasOwnProperty.call(API, m[1]) ? API : OWNER)[m[1]](req, res, get ? {} : await body(req, m[1] === "export" ? 6e7 : 2e6), me); }
   if (get && p === "/wall") return file(req, res, path.join(WALLS, me.id + ".jpg"), "image/jpeg");

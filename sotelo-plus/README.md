@@ -4,6 +4,7 @@ The family's own movies, photos, videos, games and files, on the server PC (Linu
 
 - `app/plus-server.js` the server (port 8090). Who can see what is in `can()`. Files live in `~/SoteloPlus`. Khean & Clean jobs (owner only) are in `Khean and Clean/<customer, quote number>`, opened from the job sheet.
 - `app/plus.js` the screens, uploads and player. `photo.js` and `video.js` the editors, `kid.js` the photo editor's Kid mode (12 lessons, stars open more tools). `tv.js` finds the TVs in the house and sends them button presses, `tvs.js` its screens (the TV list and the remote). `look.js` colors, words and wallpapers (shared).
+- `convert.js` Convert movies (Back end): the line of big rips, and the way in for the faster PC that converts them. `converter.ps1` is what that PC runs (handed out as `Sotelo Plus Converter.cmd` with this server's addresses and a key; it gets ffmpeg 7.1.1 from GitHub once and checks it). The MP4 goes next to the original, which is then hidden, not deleted.
 - `build.mjs` packs `files/sotelo-plus.deb`. Run it again after changing anything here or in `kids/`:
   `node sotelo-plus/build.mjs --work <empty folder>`
 - The website page is `inHouseEstimator/sotelo-plus.html`.
