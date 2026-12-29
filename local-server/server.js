@@ -211,7 +211,7 @@ if (DEMO && !has("no-sim")) {
 }
 
 /* ---- the way in from the website (door.mjs). Updates are by hand (update.mjs) ---- */
-if (DEMO && !has("trial") && !has("no-door")) { door = openDoor(S, () => ({ app: "Big Blind", ver: VER, casinos: Object.entries(BUILT).map(([id, name]) => { const P = PT + (id === "edh" ? "" : id + "_"), x = Object.values(S.read(P + "poc") || {}); return { id, name, off: !!(S.read(P + "simlock") || {}).off, seen: (sims.find(s => s.id === id) || {}).seen || 0, tables: Object.values(S.read(P + "tables") || {}).filter(t => t && t.open).length, players: x.filter(v => v && v.status === "seated" && v.seat).length }; }) }), +arg("door-port", 8090));
+if (DEMO && !has("trial") && !has("no-door")) { door = openDoor(S, () => ({ app: "Big Blind", ver: VER, casinos: Object.entries(BUILT).map(([id, name]) => { const P = PT + (id === "edh" ? "" : id + "_"), x = Object.values(S.read(P + "poc") || {}); return { id, name, off: !!(S.read(P + "simlock") || {}).off, seen: (sims.find(s => s.id === id) || {}).seen || 0, tables: Object.values(S.read(P + "tables") || {}).filter(t => t && t.open).length, players: x.filter(v => v && v.status === "seated" && v.seat).length }; }) }), +arg("door-port", 8095));
   look(door.port).catch(() => {}); setInterval(() => look(door.port).catch(() => {}), 60000); }
 if (PACKED && globalThis.PT_LAUNCHED && !has("trial")) settle({ DATA, version: VERSION });
 

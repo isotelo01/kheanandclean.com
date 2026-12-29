@@ -25,7 +25,7 @@ export const mayWrite = (w, x, now) => { const n = name(x.p); if (!n) return fal
   if (/^([a-z]+_)?calls$/.test(n) && x.merge && !x.dotted) { const k = Object.keys(x.d); return k.length === 1 && !(k[0] in (now(x.p) || {})) && !(x.d[k[0]] && x.d[k[0]].__op); } return false; };   // food service: one new call
 
 const lately = new Map();
-export function openDoor(S, info, port = 8090) {
+export function openDoor(S, info, port = 8095) {   // not 8090: that's Sotelo Plus, on the same computer
   const inside = new Set(), zip = new Map(); const squeeze = (p, raw) => { const z = zip.get(p); if (z && z.raw === raw) return z.b; const b = zlib.deflateRawSync("D" + p + "\n" + raw, { level: 4 }); zip.set(p, { raw, b }); return b; };
   const s = http.createServer((q, r) => { r.writeHead(404, { "Content-Type": "text/plain" }); r.end("Nothing to see here."); });
   s.on("upgrade", (req, sock, head) => { if (!req.url.startsWith("/live") || !SITES.has(req.headers.origin || "") || inside.size > 400) return sock.destroy();
