@@ -26,7 +26,7 @@
 '          <li>Area rugs</li>',
 '          <li><a href="upholstery.html">Upholstery</a></li>',
 '          <li>Pet odor &amp; stains</li>',
-'          <li>Water extraction</li>',
+'          <li><a href="water-extraction.html">Water extraction</a></li>',
 '        </ul>',
 '      </div>',
 '      <div class="foot__contact">',
