@@ -1,7 +1,7 @@
 /* The dealer rotation: who's on which table, on break or on brush, and every move the floor makes with it. Shared by Dealer
    Rotation (dealer-rotation.html) and the phone version (rotation-demo.html). Same data as the rotation box on Floor Control:
    playerTracker rotation (the order), poc (where each dealer is), dealerSched, log and downs_<day>. */
-import { doc as fsDoc, getDoc, arrayUnion, runTransaction } from "./pt-store.js";
+import { doc as fsDoc, getDoc, arrayUnion, runTransaction, deleteField } from "./pt-store.js";
 import { CASINO, DEALERS, casinoDoc, tLbl, setLabels, mergeStaff, nextStaffId, staffAdded, FLOOR, UP_NAME } from "./pt-people.js";
 import { db, setDoc, onSnapshot } from "./tourney.js";
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";
@@ -179,7 +179,20 @@ setInterval(() => { if (!ready() || !pushes) return; const slot = lastPushAt(ROT
 export function floorOn(day) { const [y, m, dd] = day.split("-").map(Number), wd = (new Date(y, m - 1, dd).getDay() + 6) % 7, mon = isoDay(new Date(y, m - 1, dd - wd, 12)), out = [], at = (hm, x) => { const [h, mi] = hm.split(":").map(Number); return new Date(y, m - 1, dd + x, h, mi).getTime(); };
   for (const [id, row] of Object.entries((sched.weeks || {})[mon] || {})) { const s = (sched.shifts || {})[row && row[wd]]; if (!s || s.role !== "floor" || !s.start || !s.end || !(FLOOR[id] || DEALERS[id])) continue; const st = at(s.start, 0); out.push({ id, st, en: at(s.end, s.end <= s.start ? 1 : 0), key: id + "_" + st }); }
   return out.sort((a, b) => a.st - b.st); }
-export const openTable = (n, on) => { tables[n] = { ...(tables[n] || {}), open: on }; setDoc(D("tables"), { [n]: { open: on } }, { merge: true }).catch(fail); draw(); };
+export const openTable = (n, on) => { tables[n] = { ...(tables[n] || {}), open: on, handShut: !on }; setDoc(D("tables"), { [n]: { open: on, openAt: on ? Date.now() : deleteField(), handShut: on ? deleteField() : true } }, { merge: true }).catch(fail); draw(); };
+/* Closing a table for good, the same as on the Floor Plan: its dealer goes on break, its players are logged out with their time kept, guests' time ends,
+   a copy is kept so the Floor Plan can restore it, and the simulation leaves it closed. */
+export const playersAt = n => Object.keys(state).filter(c => { const p = state[c]; return p && p.status === "seated" && !DEALERS[c] && +(p.table || 1) === +n; });
+export const guestsAt = async n => { const s = await getDoc(D("guests")).catch(() => null), G = s && s.exists() ? s.data() : {}; return Object.fromEntries(Object.entries(G).filter(([, g]) => g && !g.end && +g.t === +n)); };
+export async function closeTable(n) {
+  const now = Date.now(), d = dealerAt(n), G = await guestsAt(n), P = Object.fromEntries(playersAt(n).map(c => [c, { ...state[c] }])), upd = {};
+  setDoc(D("closeSnaps"), { [n]: { at: now, players: { ...P, ...(d ? { [d]: { ...state[d] } } : {}) }, guests: G } }, { merge: true }).catch(() => {});
+  tables[n] = { ...(tables[n] || {}), open: false, handShut: true }; setDoc(D("tables"), { [n]: { open: false, openAt: deleteField(), handShut: true } }, { merge: true }).catch(fail); if (d) toBreak(d);
+  for (const [c, p] of Object.entries(P)) { state[c] = upd[c] = { ...p, status: "out", seat: null, chair: null, breakAt: null, waitAt: null, since: null, totalMs: bank(p, now), sessionMs: 0 }; log(c, "Logged out (table " + n + " closed)"); }
+  if (Object.keys(upd).length) setDoc(REF, upd, { merge: true }).catch(fail);
+  if (Object.keys(G).length) setDoc(D("guests"), Object.fromEntries(Object.entries(G).map(([id, g]) => [id, { ...g, end: now }])), { merge: true }).catch(() => toast(tLbl(n) + " closed, but its guests are still on the clock. End their time on the Floor Plan", { bad: true }));
+  draw();
+}
 /* The day's report: { time of a push: { dealer: table label, "B" or "BR" } }, saved at every push. */
 export async function dayDowns(day) { const s = await getDoc(D("downs_" + day)); return s.exists() ? s.data() : {}; }
 
