@@ -16,7 +16,7 @@ export let state = {}, rot = [], up = false, tables = {}, tlist = {}, sched = {}
 const loaded = new Set();
 export const ready = () => ["poc", "rotation", "tables", "tablelist", "dealerSched"].every(k => loaded.has(k));
 export const MIN = 60000, HR = 60 * MIN;
-export const name = d => DEALERS[d] || (staffAdded[d] || {}).name || d, first = d => { const p = name(d).trim().split(/\s+/); return Object.keys(DEALERS).some(x => x !== d && name(x).trim().split(/\s+/)[0] === p[0]) && p[1] ? p[0] + " " + p[1][0] + "." : p[0]; };
+export const name = d => DEALERS[d] || (staffAdded[d] || {}).name || d, first = d => { const p = name(d).trim().split(/\s+/); return Object.keys(DEALERS).some(x => x !== d && name(x).trim().split(/\s+/)[0] === p[0]) && p[1] ? p[0] + " " + p[1][0] + "." : p[0].replace(/,$/, ""); };
 export const isoDay = t => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 export const tm = t => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 export const dur = ms => { const m = Math.max(0, Math.floor(ms / MIN)); return m < 60 ? m + "m" : Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
@@ -59,7 +59,7 @@ export function ahead(k) { const live = rot.filter(spotNow), S = live.map(spotNo
   live.forEach((d, i) => { o[d] = Array.from({ length: k }, (_, j) => S[(((i + (up ? -1 : 1) * (j + 1)) % n) + n) % n]); }); return o; }
 export const spotTxt = s => s === "B" ? "Break" : s === "BR" ? UP_NAME : s === "H" ? "Host" : s ? tLbl(+s.slice(1)) : "";
 
-const offT = s => isRest(s) || s === "H", onW = s => s === "H" ? "posted as host" : s === "BR" ? (UP_NAME === "Up" ? "up" : "on brush") : "on break", cap = t => t[0].toUpperCase() + t.slice(1);   // off the tables, in words
+const offT = s => isRest(s) || s === "H", onW = s => s === "H" ? "posted as host" : s === "RB" ? "on a red break" : s === "BR" ? (UP_NAME === "Up" ? "up" : "on brush") : "on break", cap = t => t[0].toUpperCase() + t.slice(1);   // off the tables, in words
 
 /* ---- saving moves ---- */
 let last = null;   // the last move, for Undo
@@ -82,7 +82,8 @@ export function undo() {
   draw(); toast("Undone");
 }
 const bank = (p, now) => (p.totalMs || 0) + (p.status === "seated" && p.since ? now - p.since : 0);   // the time dealt so far (their hours)
-const recAt = (d, spot, now) => { const p = state[d] || {}; if (spot === "H") return { ...p, status: "break", seat: null, since: null, breakAt: now, brush: null, host: now, redBrk: now, totalMs: bank(p, now) };
+const recAt = (d, spot, now) => { const p = state[d] || {}; if (spot === "RB") return { ...p, status: "break", seat: null, since: null, breakAt: now, brush: null, host: null, redBrk: now, totalMs: bank(p, now) };   // red break: off the tables and out of the rotation, till the floor moves them
+  if (spot === "H") return { ...p, status: "break", seat: null, since: null, breakAt: now, brush: null, host: now, redBrk: now, totalMs: bank(p, now) };
   return isRest(spot) ? { ...p, status: "break", seat: null, since: null, breakAt: now, brush: spot === "BR" ? now : null, redBrk: null, totalMs: bank(p, now) }
   : { ...p, status: "seated", seat: 0, table: +spot.slice(1), since: now, breakAt: null, brush: null, redBrk: null, totalMs: bank(p, now) }; };
 const recOut = (d, now) => ({ ...(state[d] || {}), status: "out", seat: null, since: null, breakAt: null, redBrk: null, totalMs: bank(state[d] || {}, now), offAt: now, offDay: isoDay(now) });
@@ -100,8 +101,8 @@ export function swapTables(a, b) { const now = Date.now(), sa = spotNow(a) || "B
   for (const [d, s] of [[a, sb], [b, sa]]) { recs[d] = recAt(d, s, now); notes.push([d, isRest(s) ? cap(onW(s)) + " (tables switched)" : "Dealing table " + s.slice(1) + " (tables switched)"]); }
   commit(rot.slice(), recs, first(a) + " to " + spotTxt(sb) + ", " + first(b) + " to " + spotTxt(sa), notes); }
 export function toTable(d, n) { const now = Date.now(); commit(rot.slice(), { [d]: recAt(d, "T" + n, now) }, first(d) + " to " + tLbl(n), [[d, "Dealing table " + n + " (put there by the floor)"]]); }
-export function toBreak(d, br) {   // br = true: brush (off the tables like a break, but on the floor helping); "H": host
-  const s = br === "H" ? "H" : br ? "BR" : "B", w = onW(s); if (s === "H" ? host(d) : spotNow(d) === s && onBrk(d)) { ui.moved(); draw(); return; }
+export function toBreak(d, br) {   // br = true: brush (off the tables like a break, but on the floor helping); "H": host; "RB": red break, out of the rotation
+  const s = br === "H" || br === "RB" ? br : br ? "BR" : "B", w = onW(s); if (s === "H" ? host(d) : s === "RB" ? red(d) && !host(d) : spotNow(d) === s && onBrk(d)) { ui.moved(); draw(); return; }
   const t = dT(d), now = Date.now(); commit(rot.slice(), { [d]: recAt(d, s, now) }, first(d) + (s === "BR" && UP_NAME === "Up" ? " is " : " ") + w + (t && running(t) ? ". " + tLbl(t) + " needs a dealer" : ""), [[d, cap(w) + (t ? " (off table " + t + ")" : "")]]);
   setDoc(D(ALERTS_DOC), { ["dclr_" + name(d)]: now }, { merge: true }).catch(fail);   // off the table: the tray is dropped, their cash starts over
 }
@@ -109,6 +110,10 @@ export function sendHome(d) {
   const t = dT(d); if (!confirm("Send " + name(d) + " home?" + (hereTxt(d) ? " (here " + hereTxt(d) + ")" : ""))) return;
   commit(rot.filter(x => x !== d), { [d]: recOut(d, Date.now()) }, first(d) + " sent home" + (t && running(t) ? ". " + tLbl(t) + " needs a dealer" : ""), [[d, "Off (sent home by the floor)" + (hereTxt(d) ? ", here " + hereTxt(d) : "")]]);
 }
+/* The floor's standing rule: a table breaks, and its dealer (d) picks up the one who's going home (g), wherever they are. */
+export function pickUp(g, d) { const now = Date.now(), s = spotNow(g) || "B", here = hereTxt(g) ? ", here " + hereTxt(g) : "", out = [g, "Off (sent home by the floor)" + here]; setDoc(D(ALERTS_DOC), { ["dclr_" + name(g)]: now }, { merge: true }).catch(fail);
+  if (!d || g === d) return commit(rot.filter(x => x !== g), { [g]: recOut(g, now) }, first(g) + " sent home", [out]);
+  commit(rot.filter(x => x !== d).map(x => x === g ? d : x), { [d]: recAt(d, s, now), [g]: recOut(g, now) }, first(d) + " picked up " + first(g), [out, [d, (offT(s) ? cap(onW(s)) : "Dealing table " + s.slice(1)) + " (picked up " + name(g) + ")"]]); }
 /* On the schedule but not coming, and never put on: goes with the sent-home dealers. Never here, so nothing goes on their hours. */
 export function clearOff(d) { if (!rot.includes(d)) commit(rot.slice(), { [d]: recOut(d, Date.now()) }, first(d) + " is off the list", []); }
 /* A dealer who isn't on the staff list yet, by name. Gives back their number, ready to check in. */
@@ -152,10 +157,10 @@ export const shortBrk = () => { const S = rot.map(spotNow).filter(Boolean), r = 
 export function spaceBreaks() { const live = rot.filter(spotNow); commit([...spaceOut(live.map(d => [d, spotNow(d)])).map(x => x[0]), ...rot.filter(d => !spotNow(d))], {}, "Breaks spread out", []); }
 
 /* ---- the push: everybody moves one spot (the same move Floor Control makes) ---- */
-export function doPush() {
+export function doPush(now = Date.now()) {   // now: when that push was (the standalone app makes up the ones it slept through)
   const spot = d => dT(d) ? (isOpen(dT(d)) ? "T" + dT(d) : "B") : onBrk(d) && !red(d) && !host(d) ? (brush(d) ? "BR" : "B") : "";
   const idx = rot.map((d, i) => spot(d) ? i : -1).filter(i => i >= 0); if (idx.length < 2) return false;
-  const spots = idx.map(i => spot(rot[i])), ds = idx.map(i => rot[i]), now = Date.now(), upd = {}, clr = {}, order = rot.slice(); if (up) ds.push(ds.shift()); else ds.unshift(ds.pop());
+  const spots = idx.map(i => spot(rot[i])), ds = idx.map(i => rot[i]), upd = {}, clr = {}, order = rot.slice(); if (up) ds.push(ds.shift()); else ds.unshift(ds.pop());
   idx.forEach((i, k) => { const d = ds[k], s = spots[k]; order[i] = d; if (s === spot(d)) return; upd[d] = recAt(d, s, now); log(d, isRest(s) ? cap(onW(s)) + " (rotation)" : "Dealing table " + s.slice(1) + " (rotation)"); if (isRest(s)) clr["dclr_" + name(d)] = now; });
   Object.assign(state, upd); rot = order; last = null; setDoc(ROTREF, { order }, { merge: true }).catch(fail);
   if (Object.keys(upd).length) setDoc(REF, upd, { merge: true }).catch(fail); if (Object.keys(clr).length) setDoc(D(ALERTS_DOC), clr, { merge: true }).catch(fail);
@@ -171,9 +176,10 @@ let pushes = true;   // false: only moves dealers (the Floor Plan), the push is 
 setInterval(async () => { if (!ready() || ui.dragging || !pushes) return;
   try { if (await claimPush(runTransaction, db, ROTREF, ROT_MIN)) doPush(); } catch (e) {} }, 15000);
 /* The daily downs report (Floor Control's Downs grid): where everybody is right after each push. */
+export const spotsNow = () => { const snap = {}; rot.forEach(d => { const t = dT(d); if (t) snap[d] = (tlist[t] || {}).label || "T" + t; else if (host(d)) snap[d] = "HOST"; else if (onBrk(d) && !red(d)) snap[d] = brush(d) ? "BR" : "B"; }); return snap; };
 const done = new Set();
 setInterval(() => { if (!ready() || !pushes) return; const slot = lastPushAt(ROT_MIN), k = String(Math.round(slot / MIN) * MIN), age = Date.now() - slot; if (age < MIN || age > 30 * MIN || done.has(k)) return;
-  const snap = {}; rot.forEach(d => { const t = dT(d); if (t) snap[d] = (tlist[t] || {}).label || "T" + t; else if (host(d)) snap[d] = "HOST"; else if (onBrk(d) && !red(d)) snap[d] = brush(d) ? "BR" : "B"; }); if (!Object.keys(snap).length) return;
+  const snap = spotsNow(); if (!Object.keys(snap).length) return;
   done.add(k); setDoc(D("downs_" + isoDay(+k)), { [k]: snap }, { merge: true }).catch(() => done.delete(k)); }, 30000);
 /* The floor managers on the schedule: every floor shift that starts on a day. key = that shift, so somebody else can be put on it (rotation doc, fm). */
 export function floorOn(day) { const [y, m, dd] = day.split("-").map(Number), wd = (new Date(y, m - 1, dd).getDay() + 6) % 7, mon = isoDay(new Date(y, m - 1, dd - wd, 12)), out = [], at = (hm, x) => { const [h, mi] = hm.split(":").map(Number); return new Date(y, m - 1, dd + x, h, mi).getTime(); };
@@ -184,10 +190,10 @@ export const openTable = (n, on) => { tables[n] = { ...(tables[n] || {}), open: 
    a copy is kept so the Floor Plan can restore it, and the simulation leaves it closed. */
 export const playersAt = n => Object.keys(state).filter(c => { const p = state[c]; return p && p.status === "seated" && !DEALERS[c] && +(p.table || 1) === +n; });
 export const guestsAt = async n => { const s = await getDoc(D("guests")).catch(() => null), G = s && s.exists() ? s.data() : {}; return Object.fromEntries(Object.entries(G).filter(([, g]) => g && !g.end && +g.t === +n)); };
-export async function closeTable(n) {
+export async function closeTable(n, how) {   // how: where its dealer goes, like toBreak (nothing = a break in the rotation)
   const now = Date.now(), d = dealerAt(n), G = await guestsAt(n), P = Object.fromEntries(playersAt(n).map(c => [c, { ...state[c] }])), upd = {};
   setDoc(D("closeSnaps"), { [n]: { at: now, players: { ...P, ...(d ? { [d]: { ...state[d] } } : {}) }, guests: G } }, { merge: true }).catch(() => {});
-  tables[n] = { ...(tables[n] || {}), open: false, handShut: true }; setDoc(D("tables"), { [n]: { open: false, openAt: deleteField(), handShut: true } }, { merge: true }).catch(fail); if (d) toBreak(d);
+  tables[n] = { ...(tables[n] || {}), open: false, handShut: true }; setDoc(D("tables"), { [n]: { open: false, openAt: deleteField(), handShut: true } }, { merge: true }).catch(fail); if (d) toBreak(d, how);
   for (const [c, p] of Object.entries(P)) { state[c] = upd[c] = { ...p, status: "out", seat: null, chair: null, breakAt: null, waitAt: null, since: null, totalMs: bank(p, now), sessionMs: 0 }; log(c, "Logged out (table " + n + " closed)"); }
   if (Object.keys(upd).length) setDoc(REF, upd, { merge: true }).catch(fail);
   if (Object.keys(G).length) setDoc(D("guests"), Object.fromEntries(Object.entries(G).map(([id, g]) => [id, { ...g, end: now }])), { merge: true }).catch(() => toast(tLbl(n) + " closed, but its guests are still on the clock. End their time on the Floor Plan", { bad: true }));

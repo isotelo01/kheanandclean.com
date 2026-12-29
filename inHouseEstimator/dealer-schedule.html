@@ -395,9 +395,10 @@ function drawScan() {
   X.querySelector("img").src = scanPic; X.hidden = false; markScan();
 }
 function markScan() { const bad = new Set(scanBad().map(x => x.join())), here = new Set(Object.values({ ...FLOOR, ...DEALERS }).map(norm)), on = new Set(SC.rows.map(r => norm(r.name)));
-  $("scanBox").querySelectorAll("input[data-r]").forEach(e => { const k = e.dataset.r + "," + e.dataset.c; e.classList.toggle("no", bad.has(k)); if (e.dataset.c === "-1") e.nextElementSibling.textContent = data.repeat && !here.has(norm(e.value)) ? "NEW PERSON" : ""; else e.classList.toggle("of", !(cellOf(e.value) || { id: 1 }).id); });
-  const miss = data.repeat ? Object.values({ ...FLOOR, ...DEALERS }).filter(n => !on.has(norm(n))) : [], p = scanDates();
+  $("scanBox").querySelectorAll("input[data-r]").forEach(e => { const k = e.dataset.r + "," + e.dataset.c; e.classList.toggle("no", bad.has(k)); if (e.dataset.c === "-1") e.nextElementSibling.textContent = data.repeat && here.size && !here.has(norm(e.value)) ? "NEW PERSON" : ""; else e.classList.toggle("of", !(cellOf(e.value) || { id: 1 }).id); });
+  const miss = data.repeat ? Object.entries({ ...FLOOR, ...DEALERS }).filter(([id, n]) => onSheet(id) && !on.has(norm(n))).map(x => x[1]) : [], p = scanDates();
   $("scMsg").innerHTML = `<b style="color:#fff">${SC.rows.length} people.</b> ` + (p ? `<span class="warnline">${esc(p)}</span>` : bad.size ? `<span class="warnline">Fix the ${bad.size} red ${bad.size === 1 ? "box" : "boxes"}.</span>` : "Fix anything that's wrong, then tap Load.") + (miss.length ? " Not on this sheet, so off that week: " + esc(miss.join(", ")) + "." : ""); }
+const onSheet = id => id in FLOOR ? SC.rows.some(r => r.floor) : SC.rows.some(r => !r.floor);   // a sheet with only dealers says nothing about the floor, and the other way around
 function scanDates() { const m = iso(mondayOf(new Date())), s = SC.start; return !/^\d{4}-\d\d-\d\d$/.test(s) ? "Pick the first day on the sheet." : addD(s, 6) < iso(new Date()) ? "That week is already over. Check the first day." : s > addD(m, 27) ? "That's more than 4 weeks ahead. Check the first day." : ""; }
 $("scanBox").addEventListener("input", e => { const d = e.target.dataset; if (e.target.id === "scDay") { SC.start = e.target.value; if (!scanDates()) drawScan(); else markScan(); return; } if (d.r === undefined) return; if (d.c === "-1") SC.rows[d.r].name = e.target.value.slice(0, 40); else SC.rows[d.r].cells[d.c] = e.target.value.slice(0, 20); markScan(); });
 $("scanBox").addEventListener("click", async e => { const x = e.target.closest("[data-rx]"); if (x) { SC.rows.splice(+x.dataset.rx, 1); drawScan(); return; }
@@ -406,7 +407,8 @@ $("scanBox").addEventListener("click", async e => { const x = e.target.closest("
   if (e.target.id === "scGo") { const bad = scanBad(); if (scanDates() || bad.length || !SC.rows.length) { markScan(); if (bad.length) { const el = $("scanBox").querySelector(`[data-r="${bad[0][0]}"][data-c="${bad[0][1]}"]`); el.scrollIntoView({ block: "center", inline: "center" }); el.focus(); } return; }
     e.target.disabled = true; const ok = await loadScan().catch(() => { fail(); return false; }); e.target.disabled = false; if (ok) $("scanBox").hidden = true; } });
 async function loadScan() {
-  const start = SC.start, shifts = {}, lost = [], P = SC.rows.map(r => { const c = r.cells.map(x => cellOf(x)), pat = Array(7).fill(""), late = [], own = [];
+  const start = SC.start, shifts = {}, lost = [], plain = !SC.rows.some(r => r.cells.some(c => /^\s*fsr/i.test(c))), P = SC.rows.map(r => { const c = r.cells.map(x => cellOf(x, r.floor && plain)),   // no FSR written anywhere: the floor people's times are floor shifts
+    pat = Array(7).fill(""), late = [], own = [];
     c.forEach((x, i) => { if (x.id) { shifts[x.id] = x.s; if (!(x.fl && x.st === 0)) { pat[i] = x.id; own[i] = 1; } } });
     c.forEach((x, i) => { if (x.id && x.fl && x.st === 0) { const j = (i + 1) % 7; if (own[j]) { lost.push(r.name.trim()); return; } pat[j] = x.id; if (i === 6) late[0] = 1; } });   // midnight FSR: the next morning (the last day's lands on the next sheet's first day)
     const fl = c.some(x => x.id && x.fl), dl = c.some(x => x.id && !x.fl); return { name: r.name.trim(), floor: r.floor, fl, dl, pat, late: !!late[0] }; });
@@ -422,7 +424,7 @@ async function loadScan() {
   const weeks = data.weeks = data.weeks || {}, patch = {}, put = (d, id, v) => { const k = iso(mondayOf(new Date(d + "T12:00"))), i = dow(d), W = weeks[k] = weeks[k] || {}; (W[id] = W[id] || {}); if (v) W[id][i] = v; else delete W[id][i]; ((patch[k] = patch[k] || {})[id] = patch[k][id] || {})[i] = v || deleteField(); };
   const get = (d, id) => ((weeks[iso(mondayOf(new Date(d + "T12:00")))] || {})[id] || {})[dow(d)] || "";
   for (const [a, b] of Object.entries(moved)) for (const [k, W] of Object.entries(weeks)) if (W[a]) { W[b] = { ...W[a] }; delete W[a]; (patch[k] = patch[k] || {})[a] = deleteField(); patch[k][b] = { ...W[b] }; }   // new number: their other days come along
-  const who = new Set([...Object.keys(old).filter(id => !moved[id]), ...Object.keys(ids)]);
+  const who = new Set([...Object.keys(old).filter(id => !moved[id] && onSheet(id)), ...Object.keys(ids)]);
   for (let d = start, n = 0; d <= end; d = addD(d, 1), n++) for (const id of who) { const p = ids[id]; let v = p ? p.pat[n % 7] : ""; if (n === 0) { const e = get(d, id); if (p && p.late) v = ""; if (!v && e.startsWith("xf0000")) v = e; } put(d, id, v); }
   if (next) for (const [id, p] of Object.entries(ids)) if (p.late && !get(next, id)) put(next, id, p.pat[0]);
   Object.assign(data.shifts, sh); data.scans = { ...scans, [start]: now };

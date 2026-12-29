@@ -1,0 +1,34 @@
+/* The lock. Each profile's data is kept in this phone's own storage, encrypted with a random key; that key is itself locked with the
+   password (PBKDF2 + AES-256-GCM). The password isn't saved anywhere, so nobody can look it up or reset it, the makers of the app included.
+   users: { id, name, salt, iv, key (locked) }   docs: { "<user>|<doc>": { iv, data } }   session: who's signed in, with a key the page can use but not read out. */
+const ROUNDS = 600000, enc = new TextEncoder(), dec = new TextDecoder(), rnd = n => crypto.getRandomValues(new Uint8Array(n));
+let dbp = null;
+const open = () => dbp || (dbp = new Promise((ok, no) => { const r = indexedDB.open("dealerRotation", 1); r.onupgradeneeded = () => { for (const s of ["users", "docs", "session"]) r.result.createObjectStore(s); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }));
+const run = async (store, mode, fn) => { const t = (await open()).transaction(store, mode), q = fn(t.objectStore(store)); return new Promise((ok, no) => { t.oncomplete = () => ok(q && q.result); t.onerror = t.onabort = () => no(t.error || new Error("Couldn't save")); }); };
+const all = async (store, range) => { const k = await run(store, "readonly", o => o.getAllKeys(range)), v = await run(store, "readonly", o => o.getAll(range)); return k.map((x, i) => [x, v[i]]); };
+const mine = u => IDBKeyRange.bound(u + "|", u + "|\uffff");
+const idOf = n => String(n).trim().toLowerCase().replace(/\s+/g, " ");
+const pwKey = async (pw, salt) => crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: ROUNDS }, await crypto.subtle.importKey("raw", enc.encode(pw.normalize("NFKC")), "PBKDF2", false, ["deriveKey"]), { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+const lockKey = async (raw, pw) => { const salt = rnd(16), iv = rnd(12); return { salt, iv, key: new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await pwKey(pw, salt), raw)) }; };
+const openKey = async (u, pw) => { try { return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: u.iv }, await pwKey(pw, u.salt), u.key)); } catch (e) { throw new Error("Wrong password. Capital letters count."); } };
+const use = async (id, raw) => { const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]); await run("session", "readwrite", o => o.put({ id, key }, "now")); };
+
+export const names = async () => (await all("users")).map(([, u]) => u.name);
+export async function make(name, pw) { const id = idOf(name); if (!id || id.includes("|")) throw new Error("Pick a username."); if (pw.length < 6) throw new Error("Make the password at least 6 letters or numbers."); if (await run("users", "readonly", o => o.get(id))) throw new Error("That username is already on this phone."); const raw = rnd(32), u = { id, name: String(name).trim(), at: Date.now(), ...(await lockKey(raw, pw)) }; await run("users", "readwrite", o => o.put(u, id)); await use(id, raw); }
+export async function enter(name, pw) { const u = await run("users", "readonly", o => o.get(idOf(name))); if (!u) throw new Error("That username isn't on this phone."); await use(u.id, await openKey(u, pw)); }
+export async function newPass(old, pw) { if (pw.length < 6) throw new Error("Make the password at least 6 letters or numbers."); const s = await session(), u = await run("users", "readonly", o => o.get(s.id)), lk = await lockKey(await openKey(u, old), pw); await run("users", "readwrite", o => o.put({ ...u, ...lk }, u.id)); }
+export const session = () => run("session", "readonly", o => o.get("now"));
+export const who = async () => { const s = await session(), u = s && await run("users", "readonly", o => o.get(s.id)); return u ? u.name : ""; };
+export const leave = () => run("session", "readwrite", o => o.delete("now"));
+export async function erase(pw) { const s = await session(), u = await run("users", "readonly", o => o.get(s.id)); await openKey(u, pw); await run("docs", "readwrite", o => o.delete(mine(u.id))); await run("users", "readwrite", o => o.delete(u.id)); await leave(); }
+
+export async function readAll(s) { const out = {}; for (const [k, v] of await all("docs", mine(s.id))) out[k.slice(s.id.length + 1)] = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: v.iv }, s.key, v.data))); return out; }
+export async function readOne(s, n) { const v = await run("docs", "readonly", o => o.get(s.id + "|" + n)); return v ? JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: v.iv }, s.key, v.data))) : undefined; }
+export async function writeOne(s, n, d) { const iv = rnd(12), v = { iv, data: new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, s.key, enc.encode(JSON.stringify(d)))) }; await run("docs", "readwrite", o => o.put(v, s.id + "|" + n)); }
+
+/* The backup file is the same locked data: no use to anybody without the password it had when it was made. */
+const b64 = a => { let s = ""; for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode(...a.subarray(i, i + 8192)); return btoa(s); }, un = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+export async function backup() { const s = await session(), u = await run("users", "readonly", o => o.get(s.id)), D = {}; for (const [k, v] of await all("docs", mine(s.id))) D[k.slice(s.id.length + 1)] = [b64(v.iv), b64(v.data)]; return JSON.stringify({ app: "dealer-rotation", v: 1, name: u.name, at: u.at, salt: b64(u.salt), iv: b64(u.iv), key: b64(u.key), docs: D }); }
+export async function restore(text, pw) { let B; try { B = JSON.parse(text); if (B.app !== "dealer-rotation" || B.v !== 1) throw 0; } catch (e) { throw new Error("That isn't a backup from this app."); }
+  const u = { id: idOf(B.name), name: B.name, at: B.at, salt: un(B.salt), iv: un(B.iv), key: un(B.key) }, raw = await openKey(u, pw);
+  await run("docs", "readwrite", o => o.delete(mine(u.id))); await run("docs", "readwrite", o => { for (const [k, [iv, d]] of Object.entries(B.docs)) o.put({ iv: un(iv), data: un(d) }, u.id + "|" + k); }); await run("users", "readwrite", o => o.put(u, u.id)); await use(u.id, raw); }
