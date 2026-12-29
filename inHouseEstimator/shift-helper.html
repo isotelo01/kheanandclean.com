@@ -15,7 +15,7 @@
    Saved on this phone (localStorage kcShifts). The clock itself (times and breaks) is also backed up to meta/shiftHelper_<his login>, so
    it carries on if the phone forgets the page or it's opened in another browser. Tips, notes and pay stay on the phone only.
    My schedule: calendarBlocks (EDH and Cordova shifts from the Calendar page) and meta/gcalPersonal (Homebase shifts from Google Calendar), read only.
-   { set: { edh: { end, brk }, cordova: {...} }, on: <the shift going now>, list: [ { id, at, in, out, end, brk, wage, br: [[from, to, "b" break or "l" lunch]], tips, note } ] }  times in ms.
+   { set: { edh: { end, brk }, cordova: {...} }, on: <the shift going now>, list: [ { id, at, in, out, end, brk, wage, br: [[from, to, "b" clock-out break, "l" lunch or "d" the B button]], tips, note } ] }  times in ms.
    Alerts: a web page can't wake a phone up once it's closed, so "Phone alerts" makes calendar events with alarms. */
 :root{--navy:#172239;--gold:#E3B64A;--ok:#4ade80;--bad:#f87171}
 *{box-sizing:border-box}
@@ -126,10 +126,12 @@ const took = s => { const n = k => s.br.filter(x => kindOf(x) === k).length, b =
 const onBreak = s => s.br.length && !s.br[s.br.length - 1][1], brk = (s, to) => s.br.reduce((a, [x, y]) => a + ((y || to) - x), 0);
 /* Pay so far, before taxes. California rules: lunch is off the clock, 10-minute breaks are paid; time and a half
    past 8 hours in a day, double past 12. */
-/* Downs dealt: every stretch from clock in (or back from a break) to the next break, lunch or clock out, in downs of 40 minutes
-   (changeable). He only taps when he goes on break, so he's counted back 10 minutes later. A stretch still going counts full downs only. */
+/* Downs dealt: every stretch from clock in (or back from a break) to the next B, lunch or clock out, in downs of 40 minutes
+   (changeable). He only taps B when he leaves the table, so he's counted back 10 minutes later. A stretch still going counts full downs only.
+   The clock-out break doesn't touch the downs (he sometimes deals through it). Shifts from before the B button still count by it. */
+const B_FROM = +new Date("2026-12-28T12:00"), offTable = s => s.in >= B_FROM ? s.br.filter(x => kindOf(x) !== "b") : s.br;
 const dnOf = s => +(s.dn || (S.set[s.at] || {}).dn) || 40;
-const downs = (s, to) => { let t = s.in, n = 0; const live = !s.out; for (const x of s.br) { n += Math.round(Math.max(0, x[0] - t) / MIN / dnOf(s)); if (!x[1]) return n; t = x[1] > x[0] ? x[1] : x[0] + LEN.b * MIN; }
+const downs = (s, to) => { let t = s.in, n = 0; const live = !s.out; for (const x of offTable(s)) { n += Math.round(Math.max(0, x[0] - t) / MIN / dnOf(s)); if (!x[1]) return n; t = x[1] > x[0] ? x[1] : x[0] + LEN.b * MIN; }
   const last = Math.max(0, to - t) / MIN / dnOf(s); return n + (live ? Math.floor(last) : Math.round(last)); };
 const dns = (s, to) => { const n = downs(s, to); return n + (n === 1 ? " down" : " downs"); };
 const wageOf = s => +(s.wage ?? Math.max(+(S.set[s.at] || {}).wage || 0, minWage(s.in))) || 0;
@@ -164,7 +166,7 @@ const planNow = k => (plan || []).find(x => x.at === k && x.s - 2 * HR <= Date.n
 /* Breaks: "b" = his 10-minute break, paid: one tap says he took it, no timer and nothing to come back from. "l" = lunch, 30 minutes, off the clock. What's coming up: lunch so many hours in (s.brk), and a
    10 about every 2 hours between, not right before lunch or in the last hour. next(s) = [{ t, k }], soonest first. */
 const LEN = { b: 10, l: 30 }, kindOf = x => x[2] || (x[1] && x[1] - x[0] >= 30 * MIN ? "l" : "b");
-const next = s => { const now = Date.now(), L = s.br, o = onBreak(s) ? L[L.length - 1] : null; let last = L.length ? (L[L.length - 1][1] || Math.max(now, o[0] + LEN[kindOf(o)] * MIN)) : s.in, ate = L.some(x => kindOf(x) === "l"); const out = [];
+const next = s => { const now = Date.now(), L = s.br.filter(x => kindOf(x) !== "d"), o = onBreak(s) ? L[L.length - 1] : null; let last = L.length ? (L[L.length - 1][1] || Math.max(now, o[0] + LEN[kindOf(o)] * MIN)) : s.in, ate = L.some(x => kindOf(x) === "l"); const out = [];
   for (let n = 0; n < 8; n++) { const lun = ate ? 0 : Math.max(s.in + s.brk * HR, o ? last : 0), t = last + 2 * HR;
     if (lun && t > lun - HR) { if (lun < s.end - HR) out.push({ t: lun, k: "l" }); ate = true; last = Math.max(lun, now) + 30 * MIN; continue; }
     if (t >= s.end - HR) break; out.push({ t, k: "b" }); last = Math.max(t, now) + 10 * MIN; } return out; };
@@ -186,6 +188,9 @@ function backOn(lunch) { const x = lastOut(); if (!x) return false; const o = S.
   if (lunch) br.push([out, to < now ? to : 0, "l"]);
   S.list = S.list.filter(y => y !== x); S.del.push(x.id); S.on = { ...r, id: "s" + now.toString(36), br: o ? br.concat(o.br) : br, end: o ? Math.max(o.end, x.end) : x.end }; tipFor = null; form = ""; return true; }
 
+/* What he tapped: clock-out breaks and lunch a line each, all the B's on one line. Undo sits on the line with the newest tap and takes off only that one. */
+const brLines = s => { const z = s.br[s.br.length - 1], u = on => on ? ' <button class="btn sm ghost" data-a="undo">Undo</button>' : "", B = s.br.filter(x => kindOf(x) === "d");
+  return s.br.filter(x => kindOf(x) !== "d").map(x => `<div class="mut">${kindOf(x) === "l" ? "Lunch " + clock(x[0]) + (x[1] ? " to " + clock(x[1]) : "") : "Clock-out break " + clock(x[0])}${u(x === z)}</div>`).join("") + (B.length ? `<div class="mut">B at ${B.map(x => clock(x[0])).join(", ")}${u(B.includes(z))}</div>` : ""); };
 function draw() {
   const now = Date.now(), s = S.on, M = $("main");
   if (tipFor) { const t = S.list.find(x => x.id === tipFor);
@@ -206,8 +211,8 @@ function draw() {
     <div class="big" id="run">${b ? run(Math.abs(left)) : run(now - s.in)}</div>${b ? `<div class="mut" id="lefty">${left >= 0 ? "left" : "over"}</div>` : ""}
     <div class="earn" id="earn">${cents(pay(s, now))}</div><div class="mut">earned so far at ${cents(wageOf(s))} an hour, before taxes and tips</div>
     ${late ? `<div class="due now">Clock out! Your shift ended at ${clock(s.end)}.</div>` : b && left <= 0 ? `<div class="due now">Lunch is over. Clock back in!</div>` : due && now >= due.t ? `<div class="due now">Take your ${due.k === "l" ? "lunch" : "10-minute break"}.</div>` : ""}
-    <div class="due"><b>${dns(s, now)} so far</b> <span class="mut">${took(s)}</span>${s.br.map((x, i) => `<div class="mut">${kindOf(x) === "l" ? "Lunch " + clock(x[0]) + (x[1] ? " to " + clock(x[1]) : "") : "Break taken " + clock(x[0])}${i === s.br.length - 1 ? ' <button class="btn sm ghost" data-a="undo">Undo</button>' : ""}</div>`).join("")}</div>
-    ${b ? '<button class="btn" data-a="back">' + (ok === "l" ? "Clock back in" : "Back from break") + "</button>" : `<div class="two"><button class="btn${late ? " ghost" : ""}" data-a="brk">I'm going on break<br><small>10 min</small></button>${ate ? `<button class="btn lun" data-a="lun" style="opacity:.45">Lunch taken<br><small>${clock(ate[0])} to ${clock(ate[1])}</small></button>` : `<button class="btn lun" data-a="lun">Clock out for lunch<br><small>30 min, then clock back in</small></button>`}</div>`}
+    <div class="due"><b>${dns(s, now)} so far</b> <span class="mut">${took(s)}</span>${brLines(s)}</div>
+    ${b ? '<button class="btn" data-a="back">' + (ok === "l" ? "Clock back in" : "Back from break") + "</button>" : `<button class="btn" data-a="bee" style="background:var(--ok);font-size:34px;line-height:1.15">B<br><small>On break from the table, counts my downs</small></button><div class="two"><button class="btn${late ? " ghost" : ""}" data-a="brk">Clock out for break<br><small>10 min</small></button>${ate ? `<button class="btn lun" data-a="lun" style="opacity:.45">Lunch taken<br><small>${clock(ate[0])} to ${clock(ate[1])}</small></button>` : `<button class="btn lun" data-a="lun">Clock out for lunch<br><small>30 min, then clock back in</small></button>`}</div>`}
     <button class="btn out" data-a="out" style="margin-top:22px">Clock out for shift<br><small>Done for the day</small></button><button class="btn ghost" data-a="cal">${b ? "Put a lunch alarm on my phone" : "Put alerts on my phone"}</button><button class="btn ghost" data-a="edit">Fix my times or pay</button>
     <p class="mut" style="margin:8px 0 0">Alerts go in your iPhone calendar, so they go off even with this page closed.</p></div>${saveBad ? '<div class="due now">This phone isn\'t saving. Turn off private browsing.</div>' : ""}${s.br.length ? "" : undoOut()}`;
   past();
@@ -244,6 +249,7 @@ document.addEventListener("click", e => {
     const w = Math.max(0, parseFloat($("fPay").value.replace(/[$,\s]/g, "")) || 0); S.set[at] = { ...(S.set[at] || {}), end: en, brk: h, wage: w }; S.on = { dn: dnOf({ at }), id: "s" + now.toString(36), at, in: st, end: after(en, st), brk: h, wage: w, br: [] }; }
   else if (a === "unout" || a === "unlun") { if (!backOn(a === "unlun")) return; }
   else if (!s && a !== "tipSave" && a !== "tipLater") return;
+  else if (a === "bee") { const z = s.br[s.br.length - 1]; if (z && kindOf(z) === "d" && now - z[0] < MIN) return; s.br.push([now, now, "d"]); }   // left the table. A double tap counts once
   else if (a === "brk") s.br.push([now, now, "b"]);   // took it
   else if (a === "lun") { const L = lunches(s)[0]; if (L && !confirm("You already had lunch, " + clock(L[0]) + " to " + clock(L[1]) + ". Clock out for a second lunch?")) return; if (L) s.two = true; s.br.push([now, 0, "l"]); }
   else if (a === "undo") { const x = s.br[s.br.length - 1]; if (!x) return; if (kindOf(x) === "l" && x[1]) { x[2] = "l"; x[1] = 0; } else s.br.pop(); }   // a break or a lunch just started: takes it away. Lunch already ended: back on lunch
