@@ -15,7 +15,7 @@
    Saved on this phone (localStorage kcShifts). The clock itself (times and breaks) is also backed up to meta/shiftHelper_<his login>, so
    it carries on if the phone forgets the page or it's opened in another browser. Tips, notes and pay stay on the phone only.
    My schedule: calendarBlocks (EDH and Cordova shifts from the Calendar page) and meta/gcalPersonal (Homebase shifts from Google Calendar), read only.
-   { set: { edh: { end, brk }, cordova: {...} }, on: <the shift going now>, list: [ { id, at, in, out, end, brk, wage, br: [[from, to, "b" clock-out break, "l" lunch or "d" the B button]], tips, note } ] }  times in ms.
+   { set: { edh: { end, brk }, cordova: {...} }, on: <the shift going now>, list: [ { id, at, in, out, end, brk, wage, br: [[from, to, "b" paid 10-minute break (no clocking out), "l" lunch or "d" the B button]], tips, note } ] }  times in ms.
    Alerts: a web page can't wake a phone up once it's closed, so "Phone alerts" makes calendar events with alarms. */
 :root{--navy:#172239;--gold:#E3B64A;--ok:#4ade80;--bad:#f87171}
 *{box-sizing:border-box}
@@ -128,7 +128,7 @@ const onBreak = s => s.br.length && !s.br[s.br.length - 1][1], brk = (s, to) => 
    past 8 hours in a day, double past 12. */
 /* Downs dealt: every stretch from clock in (or back from a break) to the next B, lunch or clock out, in downs of 40 minutes
    (changeable). He only taps B when he leaves the table, so he's counted back one down later (his table breaks are one down). A stretch still going counts full downs only.
-   The clock-out break doesn't touch the downs (he sometimes deals through it). Shifts from before the B button still count by it. */
+   The paid break doesn't touch the downs (he sometimes deals through it). Shifts from before the B button still count by it. */
 const B_FROM = +new Date("2026-12-28T12:00"), offTable = s => s.in >= B_FROM ? s.br.filter(x => kindOf(x) !== "b") : s.br;
 const dnOf = s => +(s.dn || (S.set[s.at] || {}).dn) || 40;
 const downs = (s, to) => { let t = s.in, n = 0; const live = !s.out; for (const x of offTable(s)) { n += Math.round(Math.max(0, x[0] - t) / MIN / dnOf(s)); if (!x[1]) return n; t = x[1] > x[0] ? x[1] : x[0] + (kindOf(x) === "d" ? dnOf(s) : LEN.b) * MIN; }
@@ -188,9 +188,9 @@ function backOn(lunch) { const x = lastOut(); if (!x) return false; const o = S.
   if (lunch) br.push([out, to < now ? to : 0, "l"]);
   S.list = S.list.filter(y => y !== x); S.del.push(x.id); S.on = { ...r, id: "s" + now.toString(36), br: o ? br.concat(o.br) : br, end: o ? Math.max(o.end, x.end) : x.end }; tipFor = null; form = ""; return true; }
 
-/* What he tapped: clock-out breaks and lunch a line each, all the B's on one line. Undo sits on the line with the newest tap and takes off only that one. */
+/* What he tapped: paid breaks and lunch a line each, all the B's on one line. Undo sits on the line with the newest tap and takes off only that one. */
 const brLines = s => { const z = s.br[s.br.length - 1], u = on => on ? ' <button class="btn sm ghost" data-a="undo">Undo</button>' : "", B = s.br.filter(x => kindOf(x) === "d");
-  return s.br.filter(x => kindOf(x) !== "d").map(x => `<div class="mut">${kindOf(x) === "l" ? "Lunch " + clock(x[0]) + (x[1] ? " to " + clock(x[1]) : "") : "Clock-out break " + clock(x[0])}${u(x === z)}</div>`).join("") + (B.length ? `<div class="mut">B at ${B.map(x => clock(x[0])).join(", ")}${u(B.includes(z))}</div>` : ""); };
+  return s.br.filter(x => kindOf(x) !== "d").map(x => `<div class="mut">${kindOf(x) === "l" ? "Lunch " + clock(x[0]) + (x[1] ? " to " + clock(x[1]) : "") : "Paid break " + clock(x[0])}${u(x === z)}</div>`).join("") + (B.length ? `<div class="mut">B at ${B.map(x => clock(x[0])).join(", ")}${u(B.includes(z))}</div>` : ""); };
 function draw() {
   const now = Date.now(), s = S.on, M = $("main");
   if (tipFor) { const t = S.list.find(x => x.id === tipFor);
@@ -212,7 +212,7 @@ function draw() {
     <div class="earn" id="earn">${cents(pay(s, now))}</div><div class="mut">earned so far at ${cents(wageOf(s))} an hour, before taxes and tips</div>
     ${late ? `<div class="due now">Clock out! Your shift ended at ${clock(s.end)}.</div>` : b && left <= 0 ? `<div class="due now">Lunch is over. Clock back in!</div>` : due && now >= due.t ? `<div class="due now">Take your ${due.k === "l" ? "lunch" : "10-minute break"}.</div>` : ""}
     <div class="due"><b>${dns(s, now)} so far</b> <span class="mut">${took(s)}</span>${brLines(s)}</div>
-    ${b ? '<button class="btn" data-a="back">' + (ok === "l" ? "Clock back in" : "Back from break") + "</button>" : `<button class="btn" data-a="bee" style="background:var(--ok);font-size:34px;line-height:1.15">B<br><small>On break from the table, counts my downs</small></button><div class="two"><button class="btn${late ? " ghost" : ""}" data-a="brk">Clock out for break<br><small>10 min</small></button>${ate ? `<button class="btn lun" data-a="lun" style="opacity:.45">Lunch taken<br><small>${clock(ate[0])} to ${clock(ate[1])}</small></button>` : `<button class="btn lun" data-a="lun">Clock out for lunch<br><small>30 min, then clock back in</small></button>`}</div>`}
+    ${b ? '<button class="btn" data-a="back">' + (ok === "l" ? "Clock back in" : "Back from break") + "</button>" : `<button class="btn" data-a="bee" style="background:var(--ok);font-size:34px;line-height:1.15">B<br><small>On break from the table, counts my downs</small></button><div class="two"><button class="btn${late ? " ghost" : ""}" data-a="brk">Paid break<br><small>10 min, stay clocked in</small></button>${ate ? `<button class="btn lun" data-a="lun" style="opacity:.45">Lunch taken<br><small>${clock(ate[0])} to ${clock(ate[1])}</small></button>` : `<button class="btn lun" data-a="lun">Clock out for lunch<br><small>30 min, then clock back in</small></button>`}</div>`}
     <button class="btn out" data-a="out" style="margin-top:22px">Clock out for shift<br><small>Done for the day</small></button><button class="btn ghost" data-a="cal">${b ? "Put a lunch alarm on my phone" : "Put alerts on my phone"}</button><button class="btn ghost" data-a="edit">Fix my times or pay</button>
     <p class="mut" style="margin:8px 0 0">Alerts go in your iPhone calendar, so they go off even with this page closed.</p></div>${saveBad ? '<div class="due now">This phone isn\'t saving. Turn off private browsing.</div>' : ""}${s.br.length ? "" : undoOut()}`;
   past();
