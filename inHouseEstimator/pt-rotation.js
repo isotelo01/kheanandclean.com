@@ -9,8 +9,8 @@ import { toast } from "./pt-soon.js";
 import { pushLen, nextPushAt, lastPushAt, claimPush, isBrush, isHost, isRest, longString, spaceOut, leftShift, STRING_MAX } from "./pt-push.js";
 const doc = casinoDoc(fsDoc), D = n => doc(db, "playerTracker", n);
 const REF = D("poc"), ROTREF = D("rotation"), LOGREF = D("log");
-/* The page fills these in: draw = something changed, moved = a move was saved (let go of who was tapped), fail = not saving, dragging = hold still. */
-export const ui = { draw() {}, moved() {}, fail() {}, dragging: false };
+/* The page fills these in: draw = something changed, moved = a move was saved (let go of who was tapped), fail = not saving, dragging = hold still, quiet = no "saved, Undo" bar after a move. */
+export const ui = { draw() {}, moved() {}, fail() {}, dragging: false, quiet: false };
 const fail = () => ui.fail(), draw = () => ui.draw();
 export let state = {}, rot = [], up = false, tables = {}, tlist = {}, sched = {}, cash = {}, trayRed = 2000, ROT_MIN = 40;
 const loaded = new Set();
@@ -71,7 +71,7 @@ function commit(order, recs, msg, notes) {
   if (Object.keys(recs).length) setDoc(REF, recs, { merge: true }).catch(fail);
   (notes || []).forEach(([d, a]) => log(d, a));
   last = { before, after: { order: rot.slice(), recs } }; ui.moved(); draw();
-  if (msg) toast(msg, { undo });
+  if (msg && !ui.quiet) toast(msg, { undo });
 }
 export function undo() {
   if (!last) return; const { before, after } = last; last = null;
