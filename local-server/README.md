@@ -49,8 +49,8 @@ The demo version is Big Blind: it holds the test casinos, runs their simulation,
 
 - `door.mjs`: the way in from the website, through Tailscale Funnel (free). Checks who everybody is and gives the same access as the
   database rules (firestore.rules). Change one, change the other. Website side: `inHouseEstimator/pt-store.js` and `pt-live.js`.
-- `launch.mjs`, `update.mjs`: updates itself every hour from this repo's master branch (the repo has to stay public). Pushing is enough: no
-  new installer is needed for an update to reach the server.
+- Updates are by hand, in every version: make the installers again (above) and push them, then download from the Install page and install over
+  the old one. Pushing the code alone doesn't reach a server. Nothing reads this repo from outside any more, so it can be private.
 - Connect or go back to the website's own database: the Big Blind page (`inHouseEstimator/big-blind.html`).
 
 ## Pit Boss and Big Blind's report

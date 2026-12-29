@@ -18,7 +18,7 @@ for (const p of PAGES) add(path.join(SRC, p + ".html"), "app/" + p + ".html"); a
 for (const f of fs.readdirSync(SRC)) if (/^(power-box|parts-).*\.stl$/.test(f)) add(path.join(SRC, f), "app/" + f);
 for (const f of TOP) add(path.join(WEB, f), f);
 add(path.join(SRC, "img/dino-chip.svg"), "app/img/dino-chip.svg"); add(path.join(SRC, "sim-bg.js"), "app/sim-bg.js");
-for (const [f, b] of files) if (typeof b === "string") b.split("\n").forEach((l, i) => { if (/khean|carpet clean|steam clean|AIza|firebaseapp|gstatic|googleapis\.com\/css|cdnjs|unpkg|jsdelivr(?!\.net\/npm\/@mediapipe)|personal\.html/i.test(l)) left.push(f + ":" + (i + 1) + ": " + l.trim().slice(0, 170)); });
+for (const [f, b] of files) if (typeof b === "string") b.split("\n").forEach((l, i) => { if (/khean(?!andclean\.com\/inHouseEstimator\/player-tracker\.html\?join)|carpet clean|steam clean|AIza|firebaseapp|gstatic|googleapis\.com\/css|cdnjs|unpkg|jsdelivr(?!\.net\/npm\/@mediapipe)|personal\.html/i.test(l)) left.push(f + ":" + (i + 1) + ": " + l.trim().slice(0, 170)); });
 if (missing.size) console.log("Not found:\n  " + [...missing].join("\n  ")); if (left.length) { console.log("Still pointing at the website or the internet:\n  " + left.join("\n  ")); process.exit(1); }
 const MADE = arg("made", new Date().toISOString().slice(0, 16).replace("T", " "));   // shown on the title page, and how a new copy knows an old one is still running
 const cp = (a, b) => { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.cpSync(a, b, { recursive: true }); };

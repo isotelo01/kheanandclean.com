@@ -1,5 +1,5 @@
-/* Starts Big Blind. It runs the newest copy there is: the one that was installed, or a newer one it downloaded by itself since (update.mjs,
-   kept in the data folder). A downloaded copy that fails to start three times in a row is skipped, and the installed one runs instead. */
+/* Starts Big Blind. It runs the newest copy there is: the one that was installed, or a newer one it downloaded by itself back when it did
+   that (update.mjs, kept in the data folder). A downloaded copy that fails to start three times in a row is skipped, and the installed one runs instead. */
 import fs from "node:fs"; import path from "node:path"; import { fileURLToPath, pathToFileURL } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url)), at = process.argv.indexOf("--data"), DATA = path.resolve(at > 0 ? process.argv[at + 1] : path.join(HERE, "../data")), read = f => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { return null; } };
 if (at < 0) process.argv.push("--data", DATA);

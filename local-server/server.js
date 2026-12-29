@@ -17,7 +17,7 @@ import { register } from "node:module";
 import { openStore, moveUp } from "./store.mjs";
 import { accept } from "./ws.mjs";
 import { openDoor, look, turnOn, tunnel } from "./door.mjs";
-import { updates } from "./update.mjs";
+import { settle } from "./update.mjs";
 import { transform, PAGES, TOP } from "./transform.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), has = k => process.argv.includes("--" + k), arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
@@ -108,7 +108,7 @@ seatIn = (k, m, at) => { const n = (v, a, z) => Math.max(a, Math.min(z, +v || 0)
 /* ---- the web server ---- */
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", mjs: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", json: "application/json", webmanifest: "application/json", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
   svg: "image/svg+xml", ico: "image/x-icon", webp: "image/webp", gif: "image/gif", mp3: "audio/mpeg", pdf: "application/pdf", stl: "model/stl", woff2: "font/woff2", txt: "text/plain; charset=utf-8" };
-let PORT = +arg("port", 8080), door = null, up = null;
+let PORT = +arg("port", 8080), door = null;
 function address() {   // this computer's address on the Wi-Fi or cable (not a virtual one)
   const A = Object.entries(os.networkInterfaces()).flatMap(([n, L]) => (L || []).filter(i => i.family === "IPv4" && !i.internal && !i.address.startsWith("169.254.")).map(i => ({ n, a: i.address })));
   const bad = x => /docker|veth|virbr|vethernet|vmware|virtualbox|vbox|wsl|tailscale|zerotier|tun|tap/i.test(x.n) ? 2 : /^(192\.168|10\.)/.test(x.a) ? 0 : 1;
@@ -140,7 +140,7 @@ const answer = async (req, res) => {
     if (p.includes("\0")) return send(res, 400, TYPES.txt, "Bad address");
     if (p === "/local.js") { const M = mine(); return send(res, 200, TYPES.js, "window.PT_LOCAL=" + JSON.stringify({ casinos: { ...BUILT, ...Object.fromEntries(Object.entries(M).map(([k, v]) => [k, v.name])) }, staff: Object.fromEntries(Object.entries(M).map(([k, v]) => [k, v.staff])) }).replace(/</g, "\\u003c") + (DEMO ? ";window.PT_SITE=" + JSON.stringify(SITE_URL) : "") + ";window.PT_ORIGIN=" + JSON.stringify(origin()) + ";\n" + localJs); }
     if (p === "/api/info") { const M = mine(), busy = id => { const P = PT + (id === "edh" ? "" : id + "_"), x = Object.values(S.read(P + "poc") || {}); return { tables: Object.values(S.read(P + "tables") || {}).filter(t => t && t.open).length, players: x.filter(v => v && v.status === "seated" && v.seat).length }; };
-      return json(res, { app: "Player Tracker", ver: VER, secure: secureUrl(), authority: CA ? CA.title : "", secureWhy: secureUrl() ? "" : !address() ? "The computer that runs Player Tracker isn't on a network. Connect it to the router first." : !isPrivate(address()) ? "This only works on a private network, like your own router." : "The secure address didn't start. Restart Player Tracker on the computer.", demo: DEMO, here: here(req), url: address() ? origin() : "", note: web, sim: Object.fromEntries(sims.map(s => [s.id, s.seen])), off: sims.filter(s => (S.read(PT + (s.id === "edh" ? "" : s.id + "_") + "simlock") || {}).off).map(s => s.id), ...(here(req) ? { tunnel, visitors: door ? door.count() : 0, update: up ? up.st : null } : {}), casinos: [...Object.entries(BUILT).map(([id, name]) => ({ id, name, test: true, ...busy(id) })), ...Object.entries(M).sort((a, b) => a[1].at - b[1].at).map(([id, v]) => ({ id, name: v.name, staff: here(req) ? v.staff : undefined, ...busy(id) }))] }); }
+      return json(res, { app: "Player Tracker", ver: VER, secure: secureUrl(), authority: CA ? CA.title : "", secureWhy: secureUrl() ? "" : !address() ? "The computer that runs Player Tracker isn't on a network. Connect it to the router first." : !isPrivate(address()) ? "This only works on a private network, like your own router." : "The secure address didn't start. Restart Player Tracker on the computer.", demo: DEMO, here: here(req), url: address() ? origin() : "", note: web, sim: Object.fromEntries(sims.map(s => [s.id, s.seen])), off: sims.filter(s => (S.read(PT + (s.id === "edh" ? "" : s.id + "_") + "simlock") || {}).off).map(s => s.id), ...(here(req) ? { tunnel, visitors: door ? door.count() : 0 } : {}), casinos: [...Object.entries(BUILT).map(([id, name]) => ({ id, name, test: true, ...busy(id) })), ...Object.entries(M).sort((a, b) => a[1].at - b[1].at).map(([id, v]) => ({ id, name: v.name, staff: here(req) ? v.staff : undefined, ...busy(id) }))] }); }
     if (p === "/api/ping") return send(res, 200, "application/json", '{"ok":true}', { "Access-Control-Allow-Origin": "*" });   // the camera page's check
     if (p === "/player-tracker.mobileconfig" && CA) return send(res, 200, "application/x-apple-aspen-config", CA.profile());
     if (p === "/player-tracker.crt" && CA) return send(res, 200, "application/x-x509-ca-cert", CA.der, { "Content-Disposition": 'attachment; filename="player-tracker.crt"' });
@@ -159,7 +159,6 @@ const answer = async (req, res) => {
       try { const m = b ? JSON.parse(b) : {};
         if (p === "/api/sim" && BUILT[m.id]) { S.write(PT + (m.id === "edh" ? "" : m.id + "_") + "simlock", { off: m.off === true }, true); return json(res, {}); }
         if (p === "/api/anywhere" && door) return json(res, await turnOn(door.port));
-        if (p === "/api/update" && up) return json(res, await up.check(true));
         if (p === "/api/casino") return json(res, setUp(m)); if (p === "/api/network") { S.write(NET, Object.fromEntries(NETF.map(k => [k, SECRET.includes(k) ? String(m[k] || "").slice(0, 80) : txt(m[k], 300)]))); return json(res, {}); }
         if (p === "/api/remove") { takeDown(m.id); return json(res, {}); }
         if (p === "/api/reset" && DEMO) { const s = seed(); if (!s) throw new Error("There's no starting copy to go back to."); putIn(s); return json(res, {}); }
@@ -211,10 +210,10 @@ if (DEMO && !has("no-sim")) {
   } catch (e) { console.error("The " + BUILT[id] + " test casino didn't start:", e); } }
 }
 
-/* ---- the way in from the website (door.mjs), and updates from it (update.mjs) ---- */
+/* ---- the way in from the website (door.mjs). Updates are by hand (update.mjs) ---- */
 if (DEMO && !has("trial") && !has("no-door")) { door = openDoor(S, () => ({ app: "Big Blind", ver: VER, casinos: Object.entries(BUILT).map(([id, name]) => { const P = PT + (id === "edh" ? "" : id + "_"), x = Object.values(S.read(P + "poc") || {}); return { id, name, off: !!(S.read(P + "simlock") || {}).off, seen: (sims.find(s => s.id === id) || {}).seen || 0, tables: Object.values(S.read(P + "tables") || {}).filter(t => t && t.open).length, players: x.filter(v => v && v.status === "seated" && v.seat).length }; }) }), +arg("door-port", 8090));
   look(door.port).catch(() => {}); setInterval(() => look(door.port).catch(() => {}), 60000); }
-if (DEMO && PACKED && globalThis.PT_LAUNCHED && !has("trial") && !has("no-update")) up = updates({ DATA, version: VERSION, quiet: () => online.size === 0, restart: () => { S.saveNow(); process.exit(75); } });   // 75: start again (start-linux.sh, the service, start-windows.bat)
+if (PACKED && globalThis.PT_LAUNCHED && !has("trial")) settle({ DATA, version: VERSION });
 
 /* ---- start ---- */
 const bye = () => { S.saveNow(); process.exit(0); }; for (const s of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) { try { process.on(s, bye); } catch (e) {} }
