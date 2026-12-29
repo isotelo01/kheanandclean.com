@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Seat QR Codes</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Seat QR Codes (Player Tracker): one square sticker for every seat at every table in this casino, on sheets the Cricut can print and cut.
+   Each code holds the same link as the seat's NFC dot on Dealer Control: the player signs in and the dealer okays the seat.
+   The link carries the table's number, not its label, so relabeling a table doesn't change its codes. Tables come from the Floor Plan. */
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+#tabs,#size{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}
+.ch{font:700 16px system-ui,sans-serif;padding:10px 14px;border-radius:10px;border:1px solid var(--gold);background:none;color:var(--gold);cursor:pointer}
+.ch.on{background:var(--gold);color:#000}
+.sh{margin:18px 0 26px}.sh h2{font-size:18px;margin:0 0 8px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.sh img{display:block;width:100%;max-width:560px;background:#8d99ae;border-radius:8px;cursor:pointer}
+#say{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1f9d55;color:#fff;font-weight:700;padding:10px 18px;border-radius:10px;max-width:90vw;text-align:center}
+[hidden]{display:none!important}
+@media print{ @page{margin:.5in} body{background:#fff!important;padding:0!important} body>*:not(.wrap),.wrap>*:not(#out),.sh h2,#say{display:none!important} .wrap{max-width:none!important;padding:0!important;margin:0!important;zoom:1!important} .sh{margin:0;break-after:page}.sh:last-child{break-after:auto} .sh img{width:var(--w);max-width:none;background:none;border-radius:0} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" id="back" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a>
+  <div class="top"><h1>Seat QR Codes</h1></div>
+  <div class="lbl">Tables</div><div id="tabs"></div>
+  <div class="lbl">Sticker size</div><div id="size"></div>
+  <div id="acts" hidden><button class="btn" id="all">Save for Cricut</button> <button class="btn ghost" id="print">Print</button>
+  <p class="hint" id="how"></p></div>
+  <p class="hint" id="msg">Loading tables&hellip;</p>
+  <div id="out"></div>
+</div>
+<div id="say" role="status" hidden></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script type="module">
+import { CASINO, CASINO_NAME, casinoDoc, withCasino } from "./pt-people.js";
+import { doc as fsDoc } from "./pt-store.js";
+import { db, sub, $, esc } from "./tourney.js";
+$("back").href = withCasino("./player-tracker-hub.html");
+const BASE = CASINO !== "edh" ? {} : {   // EDH's starter tables, same as the Floor Plan
+  1: { game: "Blackjack", seats: [1, 2, 3, 4, 5, 6, 7] }, 2: { game: "Baccarat", seats: [1, 2, 3, 5, 6, 7, 8] }, 3: { game: "Poker", seats: [1, 2, 3, 4, 5, 6, 7, 8, 9] },
+  4: { game: "Three Card Poker", seats: [1, 2, 3, 4, 5, 6, 7] }, 5: { game: "Ultimate Texas Hold'em", seats: [1, 2, 3, 4, 5, 6, 7] } };
+/* Always the website's address: the stickers have to work on a player's phone, even when made on the computer version. */
+const link = (t, s) => "https://kheanandclean.com/inHouseEstimator/player-tracker.html?join&t=" + t + "&s=" + s + "&casino=" + CASINO;
+const DPI = 300, GAP = 0.15, SIZES = { 1.5: [4, 5], 2: [3, 4] };   // inches; [across, down]. Kept inside 6.75 x 9.25 in, what every Cricut can print then cut
+let T = [], off = new Set(), size = 1.5, sheets = [], run = 0, key = "";
+
+function build(list) {   // the Floor Plan's tables: starters, changed by the floor's edits, plus added, minus deleted
+  const L = { ...BASE };
+  for (const [n, t] of Object.entries(list)) { if (!t) continue; if (t.deleted) { delete L[n]; continue; }
+    const b = BASE[n] || {}, game = t.game || b.game, seats = Array.isArray(t.seats) ? t.seats : b.seats; if (game && seats) L[n] = { game, seats, label: t.label || "" }; }
+  T = Object.entries(L).map(([n, t]) => ({ n, name: t.label || "Table " + n, seats: t.seats })).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
+function modules(text) { const h = document.createElement("div"), q = new QRCode(h, { text, width: 64, height: 64, correctLevel: QRCode.CorrectLevel.M })._oQRCode; return { n: q.getModuleCount(), dark: (r, c) => q.isDark(r, c) }; }
+function sticker(g, x, y, W, st) {
+  g.fillStyle = "#fff"; g.beginPath(); g.roundRect(x, y, W, W, W * .07); g.fill();
+  const q = modules(link(st.t, st.s)), m = Math.floor(W * .75 / q.n), w = m * q.n, qx = x + Math.round((W - w) / 2), qy = y + m * 4;   // whole pixels, with the 4-square white edge a scanner needs
+  g.fillStyle = "#000"; for (let r = 0; r < q.n; r++) for (let c = 0; c < q.n; c++) if (q.dark(r, c)) g.fillRect(qx + c * m, qy + r * m, m, m);
+  const txt = st.name + " \u00b7 Seat " + st.s, top = qy + w + m * 3, room = y + W - top; let f = Math.round(W * .11);
+  do g.font = `700 ${f}px system-ui,Arial,sans-serif`; while (g.measureText(txt).width > W * .88 && --f > 10);
+  g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(txt, x + W / 2, top + room * .42);
+}
+/* Mark the picture as 300 dots an inch, so it opens at its real size. */
+const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+async function realSize(blob) { const a = new Uint8Array(await blob.arrayBuffer()), c = new Uint8Array(21), v = new DataView(c.buffer), ppm = Math.round(DPI / .0254);
+  v.setUint32(0, 9); c.set([112, 72, 89, 115], 4); v.setUint32(8, ppm); v.setUint32(12, ppm); c[16] = 1;
+  let k = 0xffffffff; for (let i = 4; i < 17; i++) k = CRC[(k ^ c[i]) & 255] ^ (k >>> 8); v.setUint32(17, (k ^ 0xffffffff) >>> 0);
+  return new Blob([a.slice(0, 33), c, a.slice(33)], { type: "image/png" }); }
+
+async function make() {
+  const me = ++run, L = T.filter(t => !off.has(t.n)).flatMap(t => t.seats.map(s => ({ t: t.n, s, name: t.name }))), [A, D] = SIZES[size], per = A * D, W = size * DPI, step = (size + GAP) * DPI, made = [];
+  $("acts").hidden = true; $("msg").hidden = false; $("msg").textContent = !T.length ? "No tables yet. Add them on the Floor Plan and their codes show up here." : !L.length ? "Tap a table to make its codes." : "Making " + L.length + " codes\u2026";
+  for (let i = 0; i < L.length; i += per) { const part = L.slice(i, i + per), across = Math.min(A, part.length), down = Math.ceil(part.length / A), cv = document.createElement("canvas");
+    cv.width = Math.round(across * step - GAP * DPI); cv.height = Math.round(down * step - GAP * DPI); const g = cv.getContext("2d");
+    part.forEach((st, k) => sticker(g, Math.round(k % A * step), Math.round(Math.floor(k / A) * step), W, st));
+    const blob = await realSize(await new Promise(r => cv.toBlob(r, "image/png"))); if (me !== run) return;
+    made.push({ part, w: cv.width / DPI, pw: cv.width, ph: cv.height, step, W, file: new File([blob], `${CASINO_NAME} seat QR sheet ${made.length + 1}.png`, { type: "image/png" }) }); cv.width = cv.height = 0; }
+  sheets.forEach(s => URL.revokeObjectURL(s.url)); sheets = made; sheets.forEach(s => s.url = URL.createObjectURL(s.file));
+  $("out").innerHTML = sheets.map((s, i) => `<div class="sh"><h2>Sheet ${i + 1} of ${sheets.length} <button class="btn ghost" data-save="${i}">Save</button><span class="hint" style="margin:0">Width ${+s.w.toFixed(2)} in</span></h2><img data-i="${i}" src="${s.url}" alt="${esc(s.part[0].name)} to ${esc(s.part[s.part.length - 1].name)}" style="--w:${s.w}in"></div>`).join("");
+  $("msg").hidden = !!L.length; $("acts").hidden = !L.length;
+  $("how").textContent = L.length + " seats. In Cricut Design Space, upload each sheet as Print Then Cut and set its width to the number shown. Tap a square here to copy its link for the NFC chip.";
+}
+function picks() {
+  $("tabs").innerHTML = T.map(t => `<button class="ch${off.has(t.n) ? "" : " on"}" data-t="${esc(t.n)}" aria-pressed="${!off.has(t.n)}">${esc(t.name)}</button>`).join("") + (T.length > 1 ? `<button class="ch" data-t="*">${off.size ? "All" : "None"}</button>` : "");
+  $("size").innerHTML = Object.keys(SIZES).sort().map(s => `<button class="ch${+s === size ? " on" : ""}" data-z="${s}" aria-pressed="${+s === size}">${s} inch</button>`).join("");
+}
+let sayT; const say = t => { $("say").textContent = t; $("say").hidden = false; clearTimeout(sayT); sayT = setTimeout(() => $("say").hidden = true, 2200); };
+async function save(F) {   // iPhone / iPad: the share sheet (Save Image). Computer: downloads.
+  if (matchMedia("(pointer:coarse)").matches && navigator.canShare && navigator.canShare({ files: F })) { try { await navigator.share({ files: F }); return; } catch (e) { if (e.name === "AbortError") return; } }
+  for (const f of F) { const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); await new Promise(r => setTimeout(r, 300)); }
+}
+$("tabs").onclick = e => { const b = e.target.closest("[data-t]"); if (!b) return; const n = b.dataset.t; if (n === "*") off = off.size ? new Set() : new Set(T.map(t => t.n)); else off.has(n) ? off.delete(n) : off.add(n); picks(); make(); };
+$("size").onclick = e => { const b = e.target.closest("[data-z]"); if (b) { size = +b.dataset.z; picks(); make(); } };
+$("all").onclick = () => save(sheets.map(s => s.file)); $("print").onclick = () => print();
+$("out").onclick = e => { const b = e.target.closest("[data-save]"); if (b) return save([sheets[+b.dataset.save].file]);
+  const im = e.target.closest("img"); if (!im) return; const s = sheets[+im.dataset.i], r = im.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * s.pw, y = (e.clientY - r.top) / r.height * s.ph;
+  if (x % s.step > s.W || y % s.step > s.W) return; const st = s.part[Math.floor(y / s.step) * SIZES[size][0] + Math.floor(x / s.step)]; if (!st) return;
+  const u = link(st.t, st.s), who = st.name + ", seat " + st.s; navigator.clipboard ? navigator.clipboard.writeText(u).then(() => say("Copied: " + who), () => prompt(who, u)) : prompt(who, u); };
+sub(casinoDoc(fsDoc)(db, "playerTracker", "tablelist"), v => { build(v || {}); const k = JSON.stringify(T); if (k === key) return; key = k; picks(); make(); }, () => { $("msg").textContent = "Can't reach the casino's tables right now."; });
+</script>
+<script src="pt-logo.js"></script>
+<script type="module" src="./pt-gate.js"></script>   <!-- staff sign-in lock (off until switched on on the hub) -->
+</body>
+</html>
