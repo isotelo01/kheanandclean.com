@@ -58,7 +58,10 @@ export function mesh(geo, mat, cast = true) { const m = new THREE.Mesh(geo, mat)
 // convert the 2D drawing's coordinates (SVG) to 3D units
 export const P = (x, y) => new THREE.Vector2((x - 126) / 60, (100 - y) / 60);
 
+let texScale = 1;   // the picker's little trucks (a 200-point picture) get small pictures on them: smallPics(true) while they're being built
+export const smallPics = on => { texScale = on ? .3 : 1; };
 export function svgTexture(svg, w, h) {
+  w = Math.round(w * texScale); h = Math.round(h * texScale);
   const img = new Image(), cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;

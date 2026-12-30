@@ -410,6 +410,35 @@ const NEWER = {
     [-1, 1].forEach(sd => { const r = new THREE.Mesh(new THREE.BoxGeometry(.12, .62, .03), mat('#ffffff')); r.position.set(sd * .2 + .06, -.3, -.12); r.rotation.set(-.35, 0, sd * .35); g.add(r); bow.add(r); });
     return g;
   },
+  tevy() {   // Tevy, a cartoon little girl: long dark wavy hair swept to one side, dark eyes, big smile, a shirt with a heart in lots of colors, jeans, sneakers with hearts
+    const g = new THREE.Group(), SK = '#edb98f', H = mat('#241813', { roughness: .45 }), J = '#4a78c2', RAIN = ['#ff4f6d', '#ff9a3c', '#ffd93d', '#4fcf70', '#3fa9f5', '#a05ce0'];
+    const hs = new THREE.Shape(); hs.moveTo(0, -.7); hs.bezierCurveTo(-1.1, .15, -.85, .8, -.42, .8); hs.bezierCurveTo(-.15, .8, 0, .6, 0, .42); hs.bezierCurveTo(0, .6, .15, .8, .42, .8); hs.bezierCurveTo(.85, .8, 1.1, .15, 0, -.7);
+    const hg = new THREE.ExtrudeGeometry(hs, { depth: .06, bevelEnabled: false, curveSegments: 14 }), heart = (p, c, s, pos, rot = [0, 0, 0]) => { const m = new THREE.Mesh(hg, mat(c)); m.scale.set(s, s, .5); m.position.set(...pos); m.rotation.set(...rot); p.add(m); return m; };
+    ball(g, .56, '#fff7fb', [0, 1.12, 0], [1, .96, .86]); ball(g, .47, J, [0, .74, 0], [1.06, .62, .9]);                 // shirt, jeans
+    RAIN.forEach((c, i) => heart(g, c, .27 - i * .042, [0, 1.12 + i * .004, .475 + i * .012], [-.05, 0, 0]));               // the big heart, a color inside a color
+    [[-.33, 1.32, 4], [.33, 1.32, 3], [-.36, .98, 2], [.36, .98, 1]].forEach(([x, y, i]) => heart(g, RAIN[i], .07, [x, y, .375], [0, x * 1.7, 0]));
+    [-1, 1].forEach(sd => {
+      ball(g, .19, '#fff7fb', [sd * .57, 1.14, .08], [.8, 1.35, .85], [0, 0, sd * .55]); ball(g, .11, SK, [sd * .73, .88, .14]);
+      stick(g, .15, .4, J, [sd * .22, .38, .03]); ball(g, .19, '#fff0f7', [sd * .23, .14, .14], [1, .72, 1.45]); ball(g, .195, '#ffffff', [sd * .23, .06, .14], [1.04, .34, 1.48]); heart(g, '#ff3f7f', .1, [sd * .23, .27, .24], [-1.05, 0, 0]);   // sneakers with hearts
+      ball(g, .17, '#ffffff', [sd * .38, 2.28, .905], [1.15, 1.02, .42], [0, sd * .36, 0]); ball(g, .125, '#2f1c14', [sd * .385, 2.27, .955], [1, 1.08, .42], [0, sd * .36, 0]); ball(g, .04, '#ffffff', [sd * .385 + .04, 2.33, 1.01]);
+      const lid = new THREE.Mesh(new THREE.TorusGeometry(.18, .02, 8, 20, Math.PI * .84), mat('#2a170d')); lid.position.set(sd * .38, 2.27, .945); lid.rotation.set(0, sd * .36, Math.PI * .08); g.add(lid);
+      const br = new THREE.Mesh(new THREE.TorusGeometry(.2, .032, 8, 16, Math.PI * .6), H); br.position.set(sd * .38, 2.41, .9); br.rotation.set(-.15, sd * .36, Math.PI * .2); g.add(br);
+      ball(g, .15, '#f0957f', [sd * .6, 2.02, .8], [1, .6, .25], [0, sd * .6, 0]);
+    });
+    ball(g, 1, SK, [0, 2.25, 0], [1.04, .98, .96]); ball(g, .07, '#cf8f63', [0, 2.12, .97], [1.1, .8, .7]);
+    const sm = new THREE.Shape(); sm.moveTo(-.25, .08); sm.quadraticCurveTo(0, -.02, .25, .08); sm.quadraticCurveTo(.2, -.18, 0, -.18); sm.quadraticCurveTo(-.2, -.18, -.25, .08);
+    const mo = new THREE.Mesh(new THREE.ExtrudeGeometry(sm, { depth: .03, bevelEnabled: false }), mat('#8c3036')); mo.position.set(0, 1.93, .9); mo.rotation.x = .28; g.add(mo);
+    const tt = new THREE.Shape(); tt.moveTo(-.21, .065); tt.quadraticCurveTo(0, -.03, .21, .065); tt.quadraticCurveTo(.17, -.05, 0, -.065); tt.quadraticCurveTo(-.17, -.05, -.21, .065);
+    const te = new THREE.Mesh(new THREE.ExtrudeGeometry(tt, { depth: .03, bevelEnabled: false }), mat('#ffffff', { roughness: .3 })); te.position.set(0, 1.93, .92); te.rotation.x = .28; g.add(te);   // big smile
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(1.07, 40, 28, 0, Math.PI * 2, 0, Math.PI * .56), H); cap.scale.set(1.05, 1.02, 1.02); cap.position.set(0, 2.26, -.05); cap.rotation.set(-.6, 0, .1); cap.castShadow = true; g.add(cap);
+    const wave = (L, r, flat = 1) => { const c = new THREE.CatmullRomCurve3(L.map(p => new THREE.Vector3(...p))), n = 40, t = new THREE.TubeGeometry(c, n, r, 14), P = t.attributes.position;   // one long wavy lock, thinner at the end
+      for (let i = 0; i <= n; i++) { const m = c.getPointAt(i / n), u = i / n, k = u < .18 ? Math.sqrt(1 - (1 - u / .18) ** 2) : u < .6 ? 1 : Math.sqrt(Math.max(0, 1 - ((u - .6) / .4) ** 2)); for (let j = 0; j <= 14; j++) { const q = i * 15 + j; P.setXYZ(q, m.x + (P.getX(q) - m.x) * k, m.y + (P.getY(q) - m.y) * k, m.z + (P.getZ(q) - m.z) * k * flat); } }
+      t.computeVertexNormals(); const o = new THREE.Mesh(t, H); o.castShadow = true; g.add(o); };
+    wave([[.1, 3.12, .42], [.62, 3.0, .5], [.98, 2.6, .42], [1.04, 2.2, .36], [.94, 1.8, .4], [1.06, 1.4, .36], [.94, .95, .34]], .3, .8);          // swept over to one side
+    wave([[-.5, 3.02, .2], [-.98, 2.7, .16], [-1.08, 2.25, .06], [-.98, 1.85, .1], [-1.08, 1.42, .06], [-.96, 1.0, .1]], .27, .8);
+    [-.82, -.42, 0, .42, .82].forEach((x, i) => { const w = i % 2 ? .1 : -.1; wave([[x * .7, 3.0, -.55], [x, 2.4, -.82], [x * 1.05 + w, 1.9, -.76], [x - w, 1.45, -.7], [x + w, .92, -.6]], .4, .75); });
+    return g;
+  },
   star() {   // Star, by Tevy: white, green hair on one side and blue on the other, cloud wings, big lash eyes, star wand
     const f = friend({ fur: '#ffffff', hrx: 86, hry: 66 }), g = f.g; fluffyHair(f, '#5fd068', '#3fc1c9', '#5fd068'); wings(f, cloudWing); cheeks(f, '#ffb3d0');
     eyePair(f, .27, (h, sd) => {
@@ -516,10 +545,14 @@ const NEWER = {
   },
   sparklestar() {   // Sparkle Star, by Isabel: purple, night-sky hair full of twinkling stars, gold star on her forehead, gold eyes and horn, glittery wings
     const f = friend({ fur: '#a77bf0', belly: '#d9c2f7', hrx: 80, hry: 70, earIn: '#d9c2f7' }), g = f.g; fluffyHair(f, '#3b2a8c', '#3b2a8c'); wings(f, featherWing('#f6f0ff', '#dcc8fa', '#ffd23f'));
+    const hair = mat('#3b2a8c', { roughness: .8 }); [[100, 74, .27], [84, 76, .28], [116, 76, .28], [69, 82, .28], [131, 82, .28], [55, 92, .27], [145, 92, .27], [44, 105, .25], [156, 105, .25], [36, 120, .23], [164, 120, .23], [92, 63, .27], [108, 63, .27], [76, 67, .27], [124, 67, .27], [60, 77, .27], [140, 77, .27], [45, 90, .27], [155, 90, .27], [35, 106, .26], [165, 106, .26]]
+      .forEach(([x, y, r]) => ball(f.on(x, y, -.04), r, hair, [0, 0, 0], [1, 1, .75]));   // fluffy bangs low on her forehead, joined to her mane all the way around
+    [-1, 1].forEach(sd => [[.28, .15], [.28, .5], [.0, .32], [.52, .3], [.5, .62], [.8, .62]].forEach(([v, z]) =>   // and full down the sides, so no bare patch shows when she turns
+      ball(g, .27, hair, [sd * f.rx * Math.cos(v) * Math.sqrt(1 - (z / f.rz) ** 2 * .9), 2.25 + f.ry * Math.sin(v), z])));
     let i = 0; maneSpots(f, (x, y, z) => { if (i++ % 2) return; const c = i % 4 === 1 ? '#ffe27a' : '#ffffff', m = mat(c, { emissive: c, emissiveIntensity: .6 }), n = new THREE.Vector3(x, y - 2.25, z > -.3 ? .6 : z).normalize();   // stars twinkling in her hair
       const s = flat(g, STAR4, m, .2, [x + n.x * .3, y + n.y * .3, z + n.z * .32], .06), ph = i; s.lookAt(s.position.clone().add(n)); s.onBeforeRender = () => { m.emissiveIntensity = .4 + .6 * Math.abs(Math.sin(performance.now() / 600 + ph)); }; });
-    eyePair(f, .26, h => { ball(h, .17, '#ffc21a', [0, -.06, .07], [1, 1, .3]); ball(h, .085, DARK, [0, -.06, .11], [1, 1, .3]); flat(h, STAR4, '#ffffff', .2, [.09, .12, .11], .05); ball(h, .035, '#ffffff', [-.1, -.14, .12]); });
-    cheeks(f, '#ff8fd0'); tinySmile(f, 150, .14); flat(f.on(100, 88, .03), STAR4, GOLD(), .32, [0, 0, 0], .1); horn(f, GOLD());
+    eyePair(f, .26, h => { ball(h, .205, '#e09a1c', [0, -.03, .055], [1, 1.08, .3]); ball(h, .15, DARK, [0, -.01, .085], [1, 1.1, .3]); ball(h, .062, '#ffffff', [.075, .09, .125], [1, 1, .5]); ball(h, .032, '#ffffff', [-.07, -.1, .125], [1, 1, .5]); });   // big soft pupils with a warm gold rim
+    cheeks(f, '#ff8fd0'); tinySmile(f, 150, .14); flat(f.on(100, 103, .03), STAR4, GOLD(), .26, [0, 0, 0], .1); horn(f, GOLD());
     const t = flat(g, STAR4, '#ff4fb0', .3, [.38, .62, .5], .06); t.rotation.y = .6;   // star on her hip
     return g;
   },

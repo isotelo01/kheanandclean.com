@@ -78,6 +78,7 @@
   .phone .bk { display: none; } .phone.flip .bk { display: block; transform: scaleX(-1); } .phone.flip .scr, .phone.flip .fr0 { display: none; }
   .scr { position: absolute; left: 9%; right: 9%; top: 9%; bottom: 13%; background: linear-gradient(#fff4fc, #e9dcff); border-radius: 14px; overflow-x: hidden; overflow-y: auto; padding: 8px; box-sizing: border-box; text-align: center; color: #7b2cbf; font-weight: 900; }
   .scr .cts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .scr .cts button { font: inherit; font-size: 13px; background: #fff; border-radius: 14px; padding: 5px 2px; box-shadow: 0 2px 0 #dcc6f2; overflow: hidden; } .scr .cts svg { display: block; width: 76%; height: 54px; margin: 0 auto 2px; }
+  .scr .cts .busy { position: relative; } .scr .cts .busy svg { opacity: .45; } .scr .cts .busy::after { content: attr(data-b); position: absolute; right: 4px; top: 2px; font-size: 22px; }
   .scr .face { width: 52%; margin: 4px auto; } .scr .face svg { width: 100%; height: auto; max-height: 24vh; display: block; } .scr .face.ringing { animation: hring .5s ease-in-out infinite; } @keyframes hring { 25% { transform: rotate(-5deg); } 75% { transform: rotate(5deg); } }
   .scr .said { background: #fff; border-radius: 14px; padding: 8px; font-size: 16px; min-height: 2.4em; display: grid; place-items: center; margin: 4px 0; } .scr .says { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; } .scr .says button { font: inherit; font-size: 15px; background: #b77dff; color: #fff; border-radius: 12px; padding: 8px 11px; } .scr .says .bye { background: #ff5a6e; }
   .phoneX { position: absolute; bottom: max(10px, env(safe-area-inset-bottom)); display: flex; gap: 12px; } .phoneX button { font: inherit; font-size: 18px; font-weight: 900; background: #fff; color: #a24bd1; border-radius: 16px; padding: 10px 18px; box-shadow: 0 4px 0 #d9b8f2; }
@@ -176,7 +177,7 @@
         if (k < 1) requestAnimationFrame(f); else res(true);
       })();
     });
-    P.walk = (tx, ty) => { const el = P.scene(), d = Math.hypot((tx - P.x) * el.clientWidth / 100, (ty - P.y) * el.clientHeight / 100); return P.move(tx, ty, clamp(200, 2600, d / 190 * 1000), true); };
+    P.walk = (tx, ty) => { const el = P.scene(), d = Math.hypot((tx - P.x) * el.clientWidth / 100, (ty - P.y) * el.clientHeight / 100); return P.move(tx, ty, clamp(200, 2600, d / 190 * 1000 / (window.skating ? skating() : 1)), true); };
     P.say = (txt, n) => { const r = (n || P.el).getBoundingClientRect(), b = P.scene().getBoundingClientRect(), w = document.createElement('div'); w.className = 'whee'; w.style.whiteSpace = 'nowrap'; w.textContent = txt; P.scene().appendChild(w); w.style.left = clamp(6, Math.max(6, b.width - w.offsetWidth - 6), r.left - b.left + r.width / 2 - w.offsetWidth / 2) + 'px'; w.style.top = Math.max(6, r.top - b.top - 30) + 'px'; setTimeout(() => w.remove(), 1500); };
     P.pop = (n, c, list) => { const r = n.getBoundingClientRect(), b = P.scene().getBoundingClientRect(); burst(P.scene(), r.left - b.left + r.width / 2, r.top - b.top + r.height / 2, c, list); };
     P.prop = (cls, px, py, w, html, onTap) => {
@@ -517,7 +518,7 @@
   ['pointerdown', 'pointermove'].forEach(t => $('#flyingScene').addEventListener(t, ev => { const r = $('#flyingScene').getBoundingClientRect(); FLY.tx = clamp(6, 94, (ev.clientX - r.left) / r.width * 100); FLY.ty = clamp(12, 92, (ev.clientY - r.top) / r.height * 100); }));
 
   /* ---------- phones: everybody has one. Molly's is purple with bunny ears and a bunny on the back; Pippi's is yellow and orange ---------- */
-  const PHONE = { molly: ['#9a4fe0', '#c79bff'], pippi: ['#ff9330', '#ffdc3a'], zayzay: ['#35c46a', '#f4561d'], izzy: ['#2b3a69', '#ff9ec7'], kitty: ['#ff8fc8', '#ffd1ea'], puppy: ['#c98a55', '#ffe2b8'], panda: ['#3a3344', '#ffffff'], duck: ['#ffc21a', '#fff2a8'], lamb: ['#8fd3ff', '#ffffff'] };
+  const PHONE = { molly: ['#9a4fe0', '#c79bff'], pippi: ['#ff9330', '#ffdc3a'], zayzay: ['#35c46a', '#f4561d'], izzy: ['#2b3a69', '#ff9ec7'], tevy: ['#ff5a8f', '#ffd93d'], kitty: ['#ff8fc8', '#ffd1ea'], puppy: ['#c98a55', '#ffe2b8'], panda: ['#3a3344', '#ffffff'], duck: ['#ffc21a', '#fff2a8'], lamb: ['#8fd3ff', '#ffffff'] };
   const BUNNY = '<path d="M78 128 Q66 76 82 74 Q96 76 94 126Z M122 128 Q134 76 118 74 Q104 76 106 126Z" fill="#fff"/><path d="M82 122 Q74 86 83 84 Q91 86 90 120Z M118 122 Q126 86 117 84 Q109 86 110 120Z" fill="#ffb3d9"/><circle cx="100" cy="160" r="42" fill="#fff"/><circle cx="85" cy="156" r="5.5" fill="#2b1d22"/><circle cx="115" cy="156" r="5.5" fill="#2b1d22"/><circle cx="87" cy="154" r="1.8" fill="#fff"/><circle cx="117" cy="154" r="1.8" fill="#fff"/><path d="M95 166 h10 l-5 6z" fill="#ff6fb1"/><path d="M100 172 q-6 8 -12 2 M100 172 q6 8 12 2" fill="none" stroke="#2b1d22" stroke-width="2.5" stroke-linecap="round"/><ellipse cx="73" cy="170" rx="7" ry="4.5" fill="#ffc2de"/><ellipse cx="127" cy="170" rx="7" ry="4.5" fill="#ffc2de"/>';
   const backPic = k => k === 'molly' ? BUNNY : '<svg x="45" y="70" width="110" height="150">' + charArt(k) + '</svg>';
   function phoneSvg(k, back, cls) {
@@ -531,6 +532,48 @@
     joke: ['Why did the bunny cross the road? To get to the hop shop!', 'What do you call a sleepy dinosaur? A dino-snore!', 'What is a cat\'s favorite color? Purrrple!', 'What do unicorns call their dad? Pop-corn!'],
     play: ['Yes! Meet me at the beach!', 'Yes! Let\'s go to the playground!', 'Let\'s go to flying class!', 'Yay! Theme park!'], love: ['Aww, I love you too!', 'You are my best friend!'], bye: ['Bye bye! Call me again!']
   };
+  /* Ten more hellos for each friend, in their own way (after BIO in molly-wonderland.html), mixed in with the ones everybody says. */
+  const HELLO = {
+    tevy: ['Hi! It\'s Tevy!', 'Hello! I\'m drawing you a picture!', 'Hi! Do you like my heart shirt?', 'Yay! You called me!', 'Hello! I made a new pet!', 'Hi! I\'m picking out my clothes!', 'Hello! My shoes have hearts on them!', 'Hi hi! I was going to call you!', 'Hello! Guess what I made today!', 'Hi! Here\'s a big smile for you!'],
+    molly: ['Hello from the castle! It\'s Princess Molly!', 'Hee hee! Hi, sweet friend!', 'Hello! I\'m twirling in my new dress!', 'Hi! I just poured you some tea!', 'Oh goody, it\'s you! Big bunny hug!', 'Hello, lovely! My ears went up when you called!', 'Hi! I saved you a cookie!', 'Hee hee, you called me! Hop hop hooray!', 'Good day, my dear friend!', 'Hello! Pippi and I say hi!'],
+    pippi: ['Tweet tweet! Hello!', 'La la la, hello to you!', 'Hi! It\'s me, little Pippi!', 'Chirp chirp! I sang you a hello song!', 'Hello! I\'m tiny, but my hi is big!', 'Good morning, good morning, tweet tweet!', 'Hi hi! I flew to the phone so fast!', 'Hello! I was brave today!', 'Peep! Is that you? Yay!', 'Do re mi, hello from me!'],
+    zayzay: ['Hi-ya! Hello!', 'Yeah! What\'s up, buddy!', 'Vroom vroom! Hi!', 'Roar! That\'s Dino saying hi!', 'Woohoo! You called me!', 'Hey hey hey! Zay Zay here!', 'Hi! I did a karate chop to answer the phone!', 'Yes! My best buddy!', 'Hello! Can you hear the monster trucks?', 'Three, two, one, hi!'],
+    izzy: ['Hee hee! Hi, it\'s Izzy!', 'Hello! I\'m making a silly face right now!', 'Zoom! Hi from my Super Mega Jet!', 'Hi! I saved you a seat!', 'Hello, hello! My bow is extra big today!', 'Hee hee hee! You called!', 'Hi! Guess who\'s sparkly? Me!', 'Hello from up in the sky!', 'Oh, hi! I like your voice!', 'Bloop! That was my silly hello!'],
+    kitty: ['Meow! Hello!', 'Shh, hi! I\'m hiding!', 'Boo! Hee hee, hi!', 'Purr, purr, it\'s you!', 'Hello! How did you find me?', 'Psst! Hi! I have a secret!', 'Meow meow! I smelled a flower and then you called!', 'Hi! I was napping in the sun.', 'Ooh, who is it? It\'s you!', 'Surprise! Peaches is here!'],
+    puppy: ['Woof woof! Hi!', 'Hi! Hi! Hi! Hi! Hi!', 'You called! My tail is wagging!', 'Hello! I found a sock!', 'Woof! Is it time to play fetch?', 'Hi, best friend!', 'Boing, boing! Hello!', 'Hello! I dug a hole! It\'s a good one!', 'Arf arf! I knew it was you!', 'Hi! I ran in a circle because you called!'],
+    panda: ['Hello, my friend. It\'s nice to hear you.', 'Hi there. Big soft hug.', 'Mmm, hello. I\'m munching bamboo.', 'Hello. Are you having a good day?', 'Hi. I was just thinking of a cozy story.', 'Oh, hello. Come and sit with me.', 'Hi, friend. Take a deep breath with me. Ahh.', 'Hello, hello. Nice and slow.', 'Hi. You make me smile.', 'Hello! I have one more hug, just for you.'],
+    duck: ['Quack quack! Hello!', 'Splish splash! Hi!', 'Quack! Let\'s go!', 'Hi! Is it raining? I hope so!', 'Ahoy! Captain Puddles here!', 'Hello! I\'m all wet!', 'Quack! I swam super fast to get the phone!', 'Hi! My paper boat says hi too!', 'Hello! Jump in a puddle with me!', 'Quackity quack! It\'s you!'],
+    lamb: ['Baa. Hello, sleepy head.', 'Yawn. Oh, hi!', 'Hello from my fluffy cloud.', 'Hi. I made a wish that you would call.', 'Baa baa! It\'s you!', 'Hello. I was counting stars. One, two, you!', 'Mmm, hi. I had the nicest dream.', 'Hi, friend. You sound soft and cozy.', 'Hello! I\'m fluffy today.', 'Oh, hello. Is it bedtime yet?'],
+    alicorn: ['Hello from the top of the rainbow!', 'Flap flap flap! Hi!', 'Hi! Do you want a strawberry?', 'Sparkle sparkle! It\'s Rainbow!', 'Hello! I just did a loop in the sky!', 'Hi! My horn is glowing because you called!', 'Yay! Hello! My wings won\'t stop flapping!', 'Hi, friend! Look up! I\'m waving!', 'Hello! I\'m red, orange, yellow, and happy!', 'Yum, strawberries! Oh, hi!'],
+    star: ['Hi! It\'s Star! Sparkle is here too!', 'Hello! Want to decorate with me?', 'Yay! Hi! Tag, you\'re it!', 'Hello! My hair is green and blue today, like always!', 'Hi! I just hung up a pretty star!', 'Hello, hello! My sister says hi!', 'Hi! We\'re playing a game!', 'Ooh, hi! I love when the phone rings!', 'Hello! I put glitter on everything!', 'Hi, playful friend!'],
+    sparkle: ['Hello! I counted one hundred stars!', 'Hi! It\'s Sparkle! Star is here too!', 'Twinkle twinkle, hello!', 'Hi! There are stars in my eyes!', 'One star, two stars, hello!', 'Hello! I\'m hanging up pretty lights!', 'Hi! I saw a star just like you!', 'Hello, twinkly friend!', 'Hi! My sister made me laugh!', 'Ooh, hello! You sparkle too!'],
+    lavender: ['Um, hi. It\'s me, Lavender.', 'Oh! Hello. I\'m a little shy.', 'Hello. Would you like some tea?', 'Hi. My necklace is glowing for you.', 'Hello, sweet friend. I\'m glad it\'s you.', 'Hi. I put on my fancy hat.', 'Oh, hello. I have a soft hug for you.', 'Hello from the purple meadow.', 'Hi. I was hoping you would call.', 'Hello. You make me feel brave.'],
+    sparklestar: ['Hello! Make a wish!', 'Hi! It\'s Sparkle Star!', 'Hello from the night sky!', 'Hi! I wished for you to call, and you did!', 'Purple, purple, hello!', 'Hello! My mane is twinkling!', 'Hi! I see the moon! Do you?', 'Hello, starry friend!', 'Hi! Little stars are dancing all around me!', 'Hello! I have one wish left. It\'s for you!'],
+    shootingstar: ['Zoom! Hi!', 'Whoosh! Hello! Did you see me go by?', 'Hello! Quick, make a wish!', 'Hi! I flew around the moon and came right back!', 'Zip! Zap! Hello!', 'Hi! I\'m so fast, I said hi before you called!', 'Hello! My rainbow mane is sparkling!', 'Whee! Hi, friend!', 'Hello from way up high!', 'Hi! Blink, and I\'m there!'],
+    puffy: ['Woof! Hi! I\'m so puffy!', 'Roll, roll, roll, hello!', 'Hi! I rolled all the way to the phone!', 'Hello! Snuggle time!', 'Hi! My puffy tail is wagging!', 'Boop! It\'s Puffy!', 'Hello! I\'m as round as a ball!', 'Hi! My feet are too short to run, but I came!', 'Woof! Soft hugs for you!', 'Oops, I rolled over! Hi!'],
+    buttons: ['Hello! My coat is all buttoned up!', 'Hi! There\'s a surprise in my pocket!', 'Hello, friend. Are you nice and cozy?', 'One button, two buttons, hello!', 'Hi! I just shined my gold buttons!', 'Hello! Everything is neat and tidy here.', 'Hi! It\'s Buttons, in my purple coat!', 'Hello! I\'m munching a carrot!', 'Hi! Guess what\'s in my pocket today!', 'Hop hop, hello!'],
+    rosie: ['Hi! Hi! I said hi first!', 'Hello! I\'m twirling in my heart skirt!', 'Hi, new best friend!', 'Hello! Here\'s a heart for you!', 'Yay! I\'m so happy it\'s you!', 'Hi! What are you wearing today?', 'Hello, sunshine!', 'Hi! Spin with me! Whee!', 'Hello! I love, love, love that you called!', 'Hi! It\'s Rosie! Hooray!'],
+    chompers: ['Chomp chomp! Hello!', 'Slap! That was my tail saying hi!', 'Hi! I\'m building a bridge!', 'Hello! See my big teeth? Cheese!', 'Hey there! Got any sticks?', 'Hi! I chomped a whole log!', 'Hello! My dam is this big!', 'Hee hee! Chompers here!', 'Hi! Wood you like to play? Get it? Wood!', 'Hello from the pond!']
+  };
+  /* Pretend busy: a few friends can't talk right now. A new few every couple of minutes, never the same ones twice in a row. [picture, what they say] */
+  const BUSY = {
+    tevy: ['🎨', 'Sorry, I\'m drawing a new friend! Call me back soon!'],
+    molly: ['🫖', 'Sorry, I\'m having a tea party. Call me back soon!'], pippi: ['🎵', 'Sorry, I\'m singing a song! Try again soon!'], zayzay: ['🥋', 'Sorry, I\'m at karate! Hi-ya! Call me later!'],
+    izzy: ['✈️', 'Sorry, I\'m flying my jet! Call me when I land!'], kitty: ['🙈', 'Shh! I\'m playing hide and seek. Call me later!'], puppy: ['🦴', 'Sorry, I\'m digging for treasure! Call me later!'],
+    panda: ['🎋', 'Sorry, I\'m eating my snack. Talk to you soon.'], duck: ['💦', 'Sorry, I\'m swimming! Quack! Call me later!'], lamb: ['💤', 'Shh. I\'m taking a nap. Call me later.'],
+    alicorn: ['🍓', 'Sorry, I\'m picking strawberries! Try again soon!'], star: ['🎨', 'Sorry, I\'m decorating with my sister! Call me later!'], sparkle: ['⭐', 'Sorry, I\'m counting stars. I don\'t want to lose my spot!'],
+    lavender: ['👗', 'Sorry, I\'m playing dress-up. Please call again.'], sparklestar: ['🌙', 'Sorry, I\'m making wishes! Call me later!'], shootingstar: ['🌠', 'Sorry, I\'m zooming across the sky! Call me later!'],
+    puffy: ['🛁', 'Sorry, I\'m in the bubble bath! Call me later!'], buttons: ['🧺', 'Sorry, I\'m washing my coat. Call me soon!'], rosie: ['💃', 'Sorry, I\'m at dance class! Call me later!'], chompers: ['🪵', 'Sorry, I\'m building a dam! Chomp! Call me later!']
+  };
+  const BUSY_MS = 150000; let busy = [], busyAt = 0;
+  function busyNow(list) {
+    if (Date.now() - busyAt < BUSY_MS) return busy;
+    const last = busy, L = list.filter(k => BUSY[k] && !last.includes(k)); busy = []; busyAt = Date.now();
+    while (busy.length < 5 && L.length) busy.push(L.splice(Math.floor(Math.random() * L.length), 1)[0]);
+    return busy;
+  }
+  const bags = {};   // each friend goes through all their hellos before one comes around again
+  function hello(k) { if (!bags[k] || !bags[k].length) bags[k] = LINES.hi.concat(HELLO[k] || [], window.MP && MP.PHONE[k] ? MP.PHONE[k].hi : []); return bags[k].splice(Math.floor(Math.random() * bags[k].length), 1)[0]; }
   const SAYS = [['hi', '👋 Hi!'], ['doing', '🤔 What are you doing?'], ['play', '🎈 Want to play?'], ['joke', '😂 Tell a joke'], ['love', '💖 I love you!'], ['bye', '📞 Bye']];
   const pp = document.createElement('div'); pp.id = 'phonePop'; document.body.appendChild(pp);
   let call = 0;
@@ -542,8 +585,8 @@
     pp.classList.add('on'); contacts(); snd.pop();
   }
   function contacts() {
-    const list = ['molly', 'pippi', 'zayzay', 'izzy', 'kitty', 'puppy', 'panda', 'duck', 'lamb', 'alicorn', 'star', 'sparkle', 'lavender', 'sparklestar', 'shootingstar', 'puffy', 'buttons', 'rosie', 'chompers'].filter(k => k !== mineK());
-    pp.querySelector('.scr').innerHTML = '<div style="margin:2px 0 8px">Who do you want to call?</div><div class="cts">' + list.map(k => '<button data-call="' + k + '">' + charArt(k) + charName(k) + '</button>').join('') + '</div>';
+    const list = ['molly', 'pippi', 'tevy', 'zayzay', 'izzy', 'kitty', 'puppy', 'panda', 'duck', 'lamb', 'alicorn', 'star', 'sparkle', 'lavender', 'sparklestar', 'shootingstar', 'puffy', 'buttons', 'rosie', 'chompers'].filter(k => k !== mineK()), off = busyNow(list);
+    pp.querySelector('.scr').innerHTML = '<div style="margin:2px 0 8px">Who do you want to call?</div><div class="cts">' + list.map(k => '<button data-call="' + k + '"' + (off.includes(k) ? ' class="busy" data-b="' + BUSY[k][0] + '"' : '') + '>' + charArt(k) + charName(k) + '</button>').join('') + '</div>';
   }
   function dial(k) {
     const id = ++call, live = () => id === call && pp.classList.contains('on'), scr = pp.querySelector('.scr');
@@ -551,12 +594,18 @@
     scr.innerHTML = '<div>' + charName(k) + '</div><div class="face ringing" style="width:34%">' + phoneSvg(k, true) + '</div><div class="said">Ring ring…</div><div class="says"><button class="bye" data-say="end">📞 Hang up</button></div>';
     [0, 1].forEach(n => setTimeout(() => { if (live()) for (let i = 0; i < 6; i++) tone(i % 2 ? 880 : 1100, i * .08, .08, 'sine', .1); }, n * 1100));
     setTimeout(() => {
-      if (!live()) return; snd.sparkle();
+      if (!live()) return;
+      if (busy.includes(k)) {   // pretend busy: beep beep, they say what they're doing, and back to the friends
+        [0, 1, 2].forEach(n => tone(480, n * .4, .22, 'sine', .1));
+        scr.innerHTML = '<div>' + charName(k) + ' is busy ' + BUSY[k][0] + '</div><div class="face">' + charArt(k) + '</div><div class="said">' + BUSY[k][1] + '</div><div class="says"><button class="bye" data-say="end">📞 Call somebody else</button></div>';
+        setTimeout(() => { if (live()) speakLine(BUSY[k][1], k); }, 1300); return;
+      }
+      snd.sparkle();
       scr.innerHTML = '<div>' + charName(k) + '</div><div class="face">' + charArt(k) + '</div><div class="said"></div><div class="says">' + SAYS.map(s => '<button data-say="' + s[0] + '" data-k="' + k + '"' + (s[0] === 'bye' ? ' class="bye"' : '') + '>' + s[1] + '</button>').join('') + '</div>'; answer(k, 'hi');
     }, 2300);
   }
   function answer(k, what) {
-    const id = call, t = pick(LINES[what]), box = pp.querySelector('.said'); box.textContent = t; try { speechSynthesis.cancel(); } catch (e) {}
+    const id = call, t = what === 'hi' ? hello(k) : window.MP && MP.phone(k, what) || pick(LINES[what]), box = pp.querySelector('.said'); box.textContent = t; try { speechSynthesis.cancel(); } catch (e) {}
     speakLine(t, k).then(() => { if (what === 'bye' && id === call && pp.classList.contains('on')) { hangUp(); snd.boop(); contacts(); } });
   }
   pp.addEventListener('click', ev => {

@@ -89,6 +89,29 @@
   };
   var smile = '<path d="M90 150 Q95 157 100 150 Q105 157 110 150" stroke="#2b1d22" stroke-width="3" fill="none" stroke-linecap="round"/>';
 
+  /* ---- Tevy's clothes (see CHARS.tevy) ---- each one is the whole outfit: top, bottoms and shoes. */
+  var TEVY_SK = "#e2a97f", TEVY_SL = "#bf7f55", RAIN = ["#ff4f6d", "#ff9a3c", "#ffd93d", "#4fcf70", "#3fa9f5", "#a05ce0"];
+  var TEVY_LOCKS = '<path d="M150 82 C172 100 174 128 167 150 C161 170 173 184 164 204 C159 219 149 226 140 222 C150 206 141 190 148 171 C157 148 158 114 150 82Z" fill="#211713" stroke="#120b08" stroke-width="2" stroke-linejoin="round"/><path d="M160 112 Q164 140 156 162 Q150 182 156 202" stroke="#5a4238" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".8"/>' +
+    '<path d="M36 112 C27 130 33 146 27 164 C22 182 33 194 29 212 C35 223 47 222 51 211 C46 196 54 184 47 166 C40 148 43 130 36 112Z" fill="#211713" stroke="#120b08" stroke-width="2" stroke-linejoin="round"/><path d="M35 140 Q38 156 36 170 Q35 188 41 204" stroke="#5a4238" stroke-width="2.2" fill="none" stroke-linecap="round" opacity=".8"/>';
+  function tHeart(x, y, s, c) { return '<path transform="translate(' + x + ' ' + y + ') scale(' + s + ')" d="M0 7 C-10 -1 -8 -8 -4 -8 C-2 -8 0 -6 0 -4 C0 -6 2 -8 4 -8 C8 -8 10 -1 0 7Z" fill="' + c + '"/>'; }
+  function tShoes(c, e, h) { return [82, 118].map(function (x) { return '<path d="M' + (x - 16) + ' 264 Q' + (x - 17) + ' 249 ' + (x - 4) + ' 248 L' + (x + 4) + ' 248 Q' + (x + 17) + ' 249 ' + (x + 16) + ' 264Z" fill="' + c + '" stroke="' + e + '" stroke-width="2"/><rect x="' + (x - 17) + '" y="262" width="34" height="5" rx="2" fill="#fff" stroke="' + e + '" stroke-width="1.5"/>' + (h || tHeart(x, 256, .78, "#ff3f7f")); }).join(""); }
+  function tPants(c, e) { return '<path d="M69 230 Q100 242 131 230 L128 251 Q116 255 104 251 L100 243 L96 251 Q84 255 72 251Z" fill="' + c + '" stroke="' + e + '" stroke-width="2.5" stroke-linejoin="round"/>'; }
+  function tTop(c, e) {
+    return '<circle cx="53" cy="235" r="7.5" fill="' + TEVY_SK + '" stroke="' + TEVY_SL + '" stroke-width="2"/><circle cx="147" cy="235" r="7.5" fill="' + TEVY_SK + '" stroke="' + TEVY_SL + '" stroke-width="2"/><ellipse cx="61" cy="213" rx="11" ry="21" fill="' + c + '" stroke="' + e + '" stroke-width="2.5" transform="rotate(20 61 213)"/><ellipse cx="139" cy="213" rx="11" ry="21" fill="' + c + '" stroke="' + e + '" stroke-width="2.5" transform="rotate(-20 139 213)"/>' +
+      '<path d="M71 195 Q100 185 129 195 L135 236 Q100 248 65 236Z" fill="' + c + '" stroke="' + e + '" stroke-width="2.5" stroke-linejoin="round"/><path d="M87 192 Q100 200 113 192" fill="none" stroke="' + e + '" stroke-width="3" stroke-linecap="round"/>'; }
+  function tevyWear(k) {
+    var jeans = tPants("#4a78c2", "#2c4f8c"), out = "";
+    if (k === "overalls") return jeans + tTop("#ffe27a", "#d9a92c") + '<path d="M80 212 H120 L134 236 Q100 248 66 236Z" fill="#4a78c2" stroke="#2c4f8c" stroke-width="2.5" stroke-linejoin="round"/><path d="M83 213 L77 194 M117 213 L123 194" stroke="#4a78c2" stroke-width="7"/><rect x="89" y="219" width="22" height="14" rx="3" fill="#6d97dc" stroke="#2c4f8c" stroke-width="1.5"/><circle cx="83" cy="214" r="3.5" fill="#ffd34d"/><circle cx="117" cy="214" r="3.5" fill="#ffd34d"/>' + tShoes("#ff7ab8", "#c94f8c", " ");
+    if (k === "hoodie") return jeans + tTop("#7fd6c2", "#3f9c88") + '<path d="M82 192 Q100 212 118 192" fill="none" stroke="#3f9c88" stroke-width="6" stroke-linecap="round"/><path d="M94 202 V214 M106 202 V214" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M82 226 H118 L122 240 Q100 245 78 240Z" fill="#62bfab" stroke="#3f9c88" stroke-width="1.5"/>' + tShoes("#ffffff", "#8a93a6");
+    if (k === "dress") { out = tPants("#5b3fa8", "#3f2a7d") + tTop("#ff8fc0", "#d65a94") + '<path d="M70 214 Q100 222 130 214 L148 246 Q100 260 52 246Z" fill="#fff" stroke="#d65a94" stroke-width="2.5"/>';
+      RAIN.forEach(function (c, i) { var y = 219 + i * 5, w = 31 + i * 2.7; out += '<path d="M' + (100 - w) + ' ' + y + ' Q100 ' + (y + 9) + ' ' + (100 + w) + ' ' + y + '" fill="none" stroke="' + c + '" stroke-width="5"/>'; }); return out + tShoes("#a05ce0", "#6d35a8", " "); }
+    if (k === "stripes") { out = tPants("#2b3a69", "#1a2547") + tTop("#ffffff", "#c9b8d8"); [203, 212, 221, 230].forEach(function (y, i) { out += '<path d="M' + (71 - i * 1.3) + ' ' + y + ' Q100 ' + (y + 8) + ' ' + (129 + i * 1.3) + ' ' + y + '" fill="none" stroke="' + RAIN[[0, 2, 3, 4][i]] + '" stroke-width="4.5"/>'; }); return out + tShoes("#ffd93d", "#c99a10", " "); }
+    if (k === "sporty") return tPants("#26303f", "#111823") + tTop("#a05ce0", "#6d35a8") + '<path d="M55 200 L48 226 M145 200 L152 226" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M100 206 l4 9 10 1 -7 7 2 10 -9 -5 -9 5 2 -10 -7 -7 10 -1z" fill="#ffd93d" stroke="#d99a00" stroke-width="1.5"/>' + tShoes("#3fa9f5", "#1f6fb0", " ");
+    out = jeans + tTop("#fff7fb", "#e59cc0");   // "hearts": the one she picked
+    RAIN.forEach(function (c, i) { out += tHeart(100, 218 - i * .35, 2.15 - i * .34, c); });
+    [[76, 206, RAIN[4]], [124, 206, RAIN[3]], [75, 230, RAIN[2]], [125, 230, RAIN[1]], [57, 214, RAIN[5]], [143, 214, RAIN[0]]].forEach(function (h) { out += tHeart(h[0], h[1], .55, h[2]); });
+    return out + tShoes("#fff0f7", "#e0608f");
+  }
   var CHARS = {
     kitty: { name: "Peaches", animal: "kitty", art: function () {
       return base({ fur: "#ffd7b5", line: "#f0b88a", belly: "#fff1e4",
@@ -273,8 +296,8 @@
         wingExtra: '<g fill="#ffd23f" stroke="none"><circle cx="30" cy="-12" r="2.2"/><circle cx="48" cy="-22" r="1.8"/><circle cx="58" cy="-4" r="2"/><circle cx="20" cy="2" r="1.6"/><circle cx="40" cy="0" r="1.4"/></g>',
         bangs: night([[80, 60, 13], [94, 52, 13], [108, 52, 13], [122, 60, 13]]) + st(88, 54, 3.5, "#fff") + st(114, 56, 3, "#ffe27a"),
         horn: "#ffd23f",
-        eyes: '<circle cx="70" cy="126" r="17" fill="#2b1d22"/><circle cx="130" cy="126" r="17" fill="#2b1d22"/><circle cx="70" cy="131" r="10" fill="#ffc21a"/><circle cx="130" cy="131" r="10" fill="#ffc21a"/>' +
-          '<circle cx="70" cy="131" r="5" fill="#2b1d22"/><circle cx="130" cy="131" r="5" fill="#2b1d22"/>' + st(76, 118, 6, "#fff") + st(136, 118, 6, "#fff") + '<circle cx="63" cy="136" r="2.5" fill="#fff"/><circle cx="123" cy="136" r="2.5" fill="#fff"/>',
+        eyes: '<circle cx="70" cy="126" r="17" fill="#2b1d22"/><circle cx="130" cy="126" r="17" fill="#2b1d22"/><circle cx="70" cy="128" r="13" fill="#e09a1c"/><circle cx="130" cy="128" r="13" fill="#e09a1c"/>' +
+          '<circle cx="70" cy="127" r="9.5" fill="#2b1d22"/><circle cx="130" cy="127" r="9.5" fill="#2b1d22"/>' + st(76, 118, 6, "#fff") + st(136, 118, 6, "#fff") + '<circle cx="63" cy="136" r="2.5" fill="#fff"/><circle cx="123" cy="136" r="2.5" fill="#fff"/>',
         cheeks: '<ellipse cx="50" cy="150" rx="12" ry="7" fill="#ff8fd0" opacity=".7"/><ellipse cx="150" cy="150" rx="12" ry="7" fill="#ff8fd0" opacity=".7"/>',
         mouth: '<path d="M90 150 Q100 162 110 150" stroke="#2b1d22" stroke-width="3" fill="none" stroke-linecap="round"/>',
         prop: st(100, 84, 9, "#ffd23f") +   // gold star on her forehead
@@ -442,6 +465,31 @@
         // white ribbon and pink bow
         '<path d="M140 50 l16 30 l5 -8 l8 5 l-14 -30Z" fill="#fff" stroke="#ddd3df" stroke-width="1.8"/><g transform="translate(136 44) rotate(18)"><path d="M0 0 C-10 -18 -28 -16 -26 0 C-28 16 -10 18 0 0 C10 -18 28 -16 26 0 C28 16 10 18 0 0Z" fill="#ff9ec7" stroke="#e0608f" stroke-width="2.5" stroke-linejoin="round"/><circle r="6.5" fill="#ff6fa8" stroke="#e0608f" stroke-width="2"/></g></svg>';
     } },
+    /* Tevy: a little girl (a cartoon, drawn by hand): long dark wavy hair swept to one side, dark brown eyes, a big smile. She wears a shirt with
+       a heart in lots of colors, jeans, and sneakers with hearts. Her other clothes are in tevyWear (Dress Up in Molly's Wonderland). */
+    tevy: { name: "Tevy", animal: "girl", art: function () {
+      var SK = "#e2a97f", SL = "#bf7f55", H = "#211713", HL = "#5a4238";
+      var eye = function (cx, sd) {
+        return '<ellipse cx="' + cx + '" cy="124" rx="13.5" ry="12.5" fill="#fff"/><circle cx="' + cx + '" cy="125" r="10" fill="#3a2217"/><circle cx="' + cx + '" cy="125" r="5.5" fill="#120a06"/><circle cx="' + (cx + 3.5) + '" cy="120.5" r="3.4" fill="#fff"/><circle cx="' + (cx - 3.5) + '" cy="129" r="1.6" fill="#fff"/>' +
+          '<path d="M' + (cx - 15) + ' 122 Q' + cx + ' 105 ' + (cx + 15) + ' 122" fill="none" stroke="#2a170d" stroke-width="3.2" stroke-linecap="round"/><path d="M' + (cx + sd * 13) + ' 117 l' + sd * 6 + ' -4" stroke="#2a170d" stroke-width="2.6" stroke-linecap="round"/>' +
+          '<path d="M' + (cx - 14) + ' 101 Q' + (cx + sd * 2) + ' 92 ' + (cx + 14) + ' 100" fill="none" stroke="' + H + '" stroke-width="4" stroke-linecap="round" opacity=".85"/>'; };
+      return '<svg viewBox="-6 0 218 270" xmlns="http://www.w3.org/2000/svg">' +
+        // long wavy hair behind her
+        '<path d="M100 28 C50 28 22 66 25 116 C26 144 12 156 18 182 C22 200 14 212 28 226 C44 236 60 226 62 204 L138 204 C140 230 160 240 174 226 C188 212 176 200 183 180 C189 158 174 144 176 116 C178 66 150 28 100 28Z" fill="' + H + '" stroke="#120b08" stroke-width="2.5" stroke-linejoin="round"/>' +
+        '<rect x="91" y="178" width="18" height="20" rx="6" fill="' + SK + '" stroke="' + SL + '" stroke-width="2"/>' + tevyWear("hearts") +
+        // ear, face, cheeks
+        '<circle cx="35" cy="130" r="10" fill="' + SK + '" stroke="' + SL + '" stroke-width="2.5"/>' +
+        '<path d="M36 120 C36 82 66 64 100 64 C134 64 164 82 164 120 C164 162 136 188 100 188 C64 188 36 162 36 120Z" fill="' + SK + '" stroke="' + SL + '" stroke-width="2.5"/>' +
+        '<ellipse cx="55" cy="148" rx="11" ry="6.5" fill="#f0807a" opacity=".42"/><ellipse cx="145" cy="148" rx="11" ry="6.5" fill="#f0807a" opacity=".42"/>' +
+        // hair over the top, parted on one side
+        '<path d="M34 124 C30 72 58 40 98 38 C142 36 170 70 166 128 C162 100 148 84 124 74 C100 65 78 70 62 86 C48 100 40 110 34 124Z" fill="' + H + '" stroke="#120b08" stroke-width="2"/>' +
+        '<g stroke="' + HL + '" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".8"><path d="M46 92 Q62 62 92 54"/><path d="M80 66 Q112 50 142 76"/><path d="M96 48 Q136 48 156 88"/></g>' +
+        eye(72, -1) + eye(128, 1) +
+        // nose, big smile
+        '<path d="M94 143 Q100 148 106 143" stroke="' + SL + '" stroke-width="3" fill="none" stroke-linecap="round"/>' +
+        '<path d="M76 154 Q100 163 124 154 Q119 179 100 179 Q81 179 76 154Z" fill="#8c3036" stroke="#a5493f" stroke-width="2.6" stroke-linejoin="round"/><path d="M80 157 Q100 165 120 157 Q118 166 100 168 Q82 166 80 157Z" fill="#fff"/>' +
+        TEVY_LOCKS + '</svg>';
+    } },
     zayzay: { name: "Zay Zay", animal: "boy", art: function () {
       var SKIN = "#e2a36d", SKL = "#c98755", HAIR = "#2c1c12", BLUE = "#2a3fc7", BLL = "#1c2a8f", GREEN = "#b6d1a5", GRL = "#8fb07c";
       var eye = function (cx) {
@@ -483,6 +531,7 @@
     } }
   };
   window.KawaiiFriends = {
+    tevyClothes: function (k, only) { return tevyWear(k) + (only ? "" : TEVY_LOCKS); },   // over her picture, with her hair in front again (only: just the clothes)
     CHARS: CHARS,
     ids: Object.keys(CHARS),
     art: function (id) { return CHARS[id] ? CHARS[id].art() : ""; },
