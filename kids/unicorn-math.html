@@ -747,6 +747,7 @@
       var cDay = f.paidDay && f.paidDay.stringValue, cGames = +((f.paidGames && f.paidGames.integerValue) || 0);
       if (cDay === todayStr() && cGames > paidToday()) { save.paidDay = cDay; save.paidGames = cGames; keep(); }
       var spent = +((f.starsSpent && f.starsSpent.integerValue) || 0); if (spent > (save.starsSpent || 0)) { save.starsSpent = spent; keep(); drawStars(); }   // stars used on the wheel, from every iPad
+      gotChars(id, ((f.chars && f.chars.arrayValue && f.chars.arrayValue.values) || []).map(function (v) { return v.stringValue; }));
       var balls = +((f.ballGames && f.ballGames.integerValue) || 0); if (balls > (save.ballGames || 0)) { save.ballGames = balls; keep(); drawChoices(); }
       if (stars > (save.stars || 0) || friends.length > (save.friends || []).length) {
         save.stars = Math.max(stars, save.stars || 0);
@@ -1363,6 +1364,18 @@
       return KawaiiFriends.art(id);
     } catch (e) { return "🦄"; }
   }
+  // friends bought in Molly's Wonderland, maybe on another iPad: bring them here too
+  function gotChars(id, list) {
+    var mine = avOwned(id), all = mine.concat(list.filter(function (c) { return mine.indexOf(c) < 0; }));
+    if (all.length > mine.length) { try { localStorage.setItem("mollyChars:" + id, JSON.stringify(all)); } catch (e) {} drawAvatar(); if (!mine.length) $("avPick").hidden = true; }
+    all.forEach(function (c) { if (list.indexOf(c) < 0) addChar(id, c); });
+  }
+  // add one friend to the website's list without touching the others there
+  function addChar(id, who) {
+    var base = KID_URL.replace(/^.*?\/v1\//, "").replace(/\/$/, "");
+    fetch("https://firestore.googleapis.com/v1/" + base.replace(/\/kidVoices$/, "") + ":commit", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ writes: [{ transform: { document: base + "/" + id, fieldTransforms: [{ fieldPath: "chars", appendMissingElements: { values: [{ stringValue: who }] } }] } }] }) }).catch(function () {});
+  }
   function avOwned(pid) { try { return JSON.parse(localStorage.getItem("mollyChars:" + pid) || "[]"); } catch (e) { return []; } }
   function myAvatar() {
     var p = window.KidVoice && KidVoice.active(); if (!p) return null;
@@ -1404,8 +1417,7 @@
     if (!own.length) {                     // the free first friend
       own = [avSel];
       try { localStorage.setItem("mollyChars:" + p.id, JSON.stringify(own)); } catch (e) {}
-      fetch("https://firestore.googleapis.com/v1/projects/khean-estimator-78f3e/databases/(default)/documents/kidVoices/" + encodeURIComponent(p.id) + "?updateMask.fieldPaths=chars",
-        { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fields: { chars: { arrayValue: { values: [{ stringValue: avSel }] } } } }) }).catch(function () {});
+      addChar(p.id, avSel);
     }
     if (own.indexOf(avSel) < 0) return;
     try { localStorage.setItem("mollyMe:" + p.id, avSel); } catch (e) {}
@@ -1425,7 +1437,7 @@
       if (who === "bun") { try { localStorage.setItem("shopOwned:" + p.id, JSON.stringify(shopHas(p.id).concat("gear:bun"))); } catch (e) {} return; }
       var own = avOwned(p.id); if (own.indexOf(who) < 0) own.push(who);
       try { localStorage.setItem("mollyChars:" + p.id, JSON.stringify(own)); } catch (e) {}
-      fetch(KID_URL + encodeURIComponent(p.id) + "?updateMask.fieldPaths=chars", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fields: { chars: { arrayValue: { values: own.map(function (v) { return { stringValue: v }; }) } } } }) }).catch(function () {}); } });
+      addChar(p.id, who); } });
   $("wheelBtn").querySelector("span").innerHTML = StarWheel.mini();
   $("wheelBtn").onclick = function () { if (!KidVoice.active()) { openProfile(); return; } if (!myAvatar()) { openAvatar(); return; } StarWheel.open(); };
   function needAvatar() { var p = window.KidVoice && KidVoice.active(); if (p && !myAvatar()) openAvatar(); }
