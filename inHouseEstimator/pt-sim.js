@@ -3,7 +3,7 @@
    that last checked in within 45 s). It fills the REAL pages: open tables, seated test players, dealers on the
    tables, wait lists. Everything it does is marked sim: true, and it only ever moves people/tables it put there.
 
-   How busy: a target number of players for this hour and weekday (busier evenings and weekends).
+   How busy: a target number of players for this hour and weekday (busier evenings and weekends; Cordova goes by how many dealers its schedule has on).
    Tables: table games open as needed (at least one always open, the casino never closes); a poker game opens when
    9 are waiting for it, and breaks when it's down to 3 players (they go back on the list).
    Players: picked by player type (pt-people.js PLAYER_TYPES): whales/high rollers rare, grinders often, weekend
@@ -28,6 +28,7 @@ const BASE = CASINO !== "edh" ? {} : {
   3: { game: "Poker", seats: [1, 2, 3, 4, 5, 6, 7, 8, 9] }, 4: { game: "Three Card Poker", seats: [1, 2, 3, 4, 5, 6, 7] },
   5: { game: "Ultimate Texas Hold'em", seats: [1, 2, 3, 4, 5, 6, 7] } };
 const HOUR_W = [1.25, .4, .2, .1, .05, .05, .05, .1, .2, .3, .45, .6, .75, .8, .8, .8, .9, 1.05, 1.5, 1.65, 1.7, 1.7, 1.6, 1.5];   // busiest 6 PM-1 AM, really slow overnight
+const BIG_SCHED = CASINO === "parkwest";   // Cordova: the dealer schedule is the casino's real one
 const DAY_W = [1.25, .7, .75, .85, 1, 1.45, 1.6];
 /* Which poker game a test player signs up for: most play the casino's popular games; the rest is spread over other games.
    EDH: just 2/3 No-Limit (most players) and 1/2 No-Limit. */
@@ -36,7 +37,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026122816;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2026123001;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -534,6 +535,13 @@ export function startSim(dbIn, onStatus) {
     let closeNext = 0, downsK = "", runs = null, runsBusy = false;   // runs: tables dealt in a row since the last break, by dealer
     const hereNow = () => { const s = onShift(); return [...s].filter(dn => (rot.order || []).includes(dn) || !leftShift(state[dn], s.times[dn].st)).length; };
     const tableCap = () => sched.repeat ? Math.max(1, Math.floor(hereNow() * STRING_MAX / (STRING_MAX + 1))) : Infinity;
+    /* A real casino stacks its dealers where it's busy, so on its own schedule the schedule says how busy it is: how many dealers are
+       there at that time (8 hours from the start if a shift has no end), against the most there ever are that week. -> { on, top }, or null */
+    let staffC = null; function staffAt(t) { if (!BIG_SCHED || !sched.repeat || !sched.weeks || !sched.shifts) return null; const mon = new Date(t); mon.setHours(0, 0, 0, 0); mon.setDate(mon.getDate() - (mon.getDay() + 6) % 7);
+      const k = isoOf(mon), row = sched.weeks[k]; if (!row) return null; if (!staffC || staffC.k !== k || staffC.row !== row || staffC.sh !== sched.shifts) { const H = Array(336).fill(0), m = x => +x.slice(0, 2) * 60 + +x.slice(3, 5);
+        for (const [dn, r] of Object.entries(row)) if (DEALERS[dn]) for (const [i, id] of Object.entries(r || {})) { const x = sched.shifts[id]; if (!x || !x.start || (x.role || "dealer") !== "dealer") continue; const a = +i * 1440 + m(x.start), len = x.end ? (m(x.end) - m(x.start) + 1440) % 1440 || 480 : 480; for (let q = Math.ceil((a - 15) / 30); q * 30 + 15 < a + len; q++) H[(q + 336) % 336]++; }
+        staffC = { k, row, sh: sched.shifts, H, top: Math.max(...H) }; }
+      if (staffC.top < 5) return null; const q = (((t.getDay() + 6) % 7) * 1440 + t.getHours() * 60 + t.getMinutes()) / 30 - .5, i = Math.floor(q), f = q - i, h = n => staffC.H[(n + 336) % 336]; return { on: (h(i - 1) + 2 * h(i) + h(i + 1)) / 4 * (1 - f) + (h(i) + 2 * h(i + 1) + h(i + 2)) / 4 * f, top: staffC.top }; }   // eased over an hour, so nobody floods in at 10:45 on the dot
     const openAll = () => Object.keys(open).filter(n => open[n] && open[n].open).length;
     const roomFor = () => !atMax() && openAll() < tableCap();
     /* The schedule repeats: next week and the two after it are copies of the week before, for everybody on it. */
@@ -582,8 +590,8 @@ export function startSim(dbIn, onStatus) {
       const pDays = profPokerDays(simProf.games || (CASINO === "parkwest" ? "Poker runs Friday through Sunday" : "")), gDow = (d.getDay() + (hf0 < 6 ? 6 : 0)) % 7, pokerOffDay = !!pDays && !pDays.has(gDow);
       /* How many table-game players on a normal busy hour. EDH is a small room; Cordova is staffed for 12 tables and has a lot
          of table-game players every night (12 full tables at most). Its poker fills on its own (4b below). */
-      const BIG = CASINO === "parkwest", CROWD = BIG ? 38 : 4;
-      const target = profClosed ? 0 : Math.max(2, Math.min(54, Math.round(CROWD * DAY_W[d.getDay()] * HOUR_W[d.getHours()] * dayMood * drift)));
+      const BIG = CASINO === "parkwest", CROWD = BIG ? 38 : 4, staff = staffAt(d);
+      const target = profClosed ? 0 : Math.max(2, Math.min(54, Math.round((staff ? staff.on * 3.1 : CROWD * DAY_W[d.getDay()] * HOUR_W[d.getHours()]) * dayMood * drift)));   // 3 of every 4 dealers are on a table, about 4 players each
       /* EDH poker: a smooth evening taper (no steps) that starts at a different time each day (about 5 to 8 PM) and fades
          toward a quarter of the daytime crowd; plus its own busy/slow day on a bell curve, so no two days look the same. */
       const hf = d.getHours() + d.getMinutes() / 60, hx = hf < 6 ? hf + 24 : hf, taperAt = 17 + rr(7) * 3;
@@ -891,7 +899,7 @@ export function startSim(dbIn, onStatus) {
 
       /* 4b. Busy hours: poker games stay full with a list. Extra poker players come in for each poker game until it has
          every seat filled and about 3 on the list; a game that isn't running gets people on its list so it opens. */
-      const busy = !pokerShut && (HOUR_W[hr] * DAY_W[d.getDay()] >= .95 || marathon && (hr >= 22 || hr < 4) || tRunning);   // the tournament fills the cash games too
+      const busy = !pokerShut && ((staff ? staff.on / staff.top >= .6 : HOUR_W[hr] * DAY_W[d.getDay()] >= .95) || marathon && (hr >= 22 || hr < 4) || tRunning);   // the tournament fills the cash games too
       if (pokerShut) for (const [n, t] of Object.entries(T)) if (t.poker && !t.tourney) {   // poker room closed for the night: everyone goes home, lists clear
         players(n).forEach(([c, p]) => { if (p.sim) leave(c, "poker room closed for the night"); });
         delWait(listOf(gidFor(t.gname)).filter(([, v]) => v.sim).map(([id]) => id));
