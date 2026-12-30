@@ -3,6 +3,14 @@ import { doc, setDoc, peek, deleteField } from "./store.js";
 import { FLOOR, DUAL, DEALERS, mergeStaff, nextStaffId, setLabels } from "./people.js";
 const put = (n, d) => setDoc(doc({}, "x", n), d, { merge: true }), iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"), mon = w => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7 + 7 * w); return iso(d); };
 const t12 = t => { const [h, m] = t.split(":").map(Number); return (h % 12 || 12) + (m ? ":" + String(m).padStart(2, "0") : "") + (h < 12 ? " AM" : " PM"); };
+/* When the day starts: the grid and the reports run from there to the same time the next day. It's the first dealers coming in on the schedule (the
+   earliest shift anybody has that starts between 4 AM and noon), or the time put in Settings. 6:45 until there's a schedule. */
+const mins = t => { const m = /^(\d\d?):(\d\d)$/.exec(t || ""); return m ? +m[1] * 60 + +m[2] : -1; }, hm = n => String(Math.floor(n / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
+export const schedStart = () => { const S = peek("dealerSched"), sh = S.shifts || {}, used = new Set(Object.entries(S.weeks || {}).filter(([k]) => k >= mon(-1)).flatMap(([, w]) => Object.entries(w || {}).filter(([id]) => DEALERS[id]).flatMap(([, r]) => Object.values(r || {})))); const L = [...used].map(id => sh[id]).filter(s => s && (s.role || "dealer") === "dealer").map(s => mins(s.start)).filter(n => n >= 240 && n < 720); return L.length ? hm(Math.min(...L)) : ""; };
+export const dayMin = () => { const n = mins(peek("room").dayStart); return n >= 0 ? n : mins(schedStart() || "06:45"); };
+/* The first push of the day, as a time ("07:00"). Saved as the moment it last came around, which is what every push counts from. */
+export const pushStart = () => { const f = +peek("dealerSched").rotationFrom; return f ? hm(new Date(f).getHours() * 60 + new Date(f).getMinutes()) : "07:00"; };
+export const pushFromAt = t => { const d = new Date(); d.setHours(0, mins(t), 0, 0); if (+d > Date.now()) d.setDate(d.getDate() - 1); return +d; };
 export const room = () => peek("room"), saveRoom = d => put("room", d), me = () => { const m = room().me || {}; return { ...m, id: m.id && (FLOOR[m.id] || DEALERS[m.id]) ? m.id : Object.keys({ ...FLOOR, ...Object.fromEntries(DUAL.map(d => [d, DEALERS[d]])) }).find(id => m.name && (FLOOR[id] || DEALERS[id]).toLowerCase() === m.name.toLowerCase()) || "" }; };
 /* Schedules repeat: a week with nobody on it yet is the week before it again. */
 export async function roll() { const S = peek("dealerSched"), W = S.weeks || {}, P = {}; let src = null; if (S.repeat) for (let w = -10; w < 4; w++) { const k = mon(w); if (W[k] && Object.values(W[k]).some(r => r && Object.keys(r).length)) src = W[k]; else if (src && w >= 0) P[k] = src; } if (Object.keys(P).length) await put("dealerSched", { weeks: P }); await mine(); }

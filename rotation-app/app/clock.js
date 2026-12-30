@@ -4,7 +4,7 @@
 import { doc, setDoc, peek } from "./store.js";
 import { rot, state, ROT_MIN, up, ready, doPush, spotsNow, isoDay, dealerAt, HR, MIN, sched } from "./pt-rotation.js";
 import { nextPushAt, lastPushAt } from "./pt-push.js";
-import { DEALERS } from "./people.js";
+import { DEALERS } from "./people.js"; import { dayMin } from "./my.js";
 const put = (n, d) => setDoc(doc({}, "x", n), d, { merge: true }); let asking = false, was = "";
 const write = (k, s) => { if (Object.keys(s).length) put("downs_" + isoDay(k), { [Math.round(k / MIN) * MIN]: s }); };
 export const LONG = 6 * HR;
@@ -13,7 +13,7 @@ export async function tick(ask, dragging) {
   if (!c.at || c.tag !== tag) { put("clock", { at: now, tag, open: now }); return hours(now); }   // first time, or the push time was changed: the clock starts over, nobody moves until its first push
   if (rot.length && now - (c.open || c.at) > LONG) { asking = true; const fresh = await ask(now - (c.open || c.at)); asking = false; const t = Date.now(); if (fresh) startOver(); return put("clock", { at: t, tag, open: t }); }
   let at = c.at, n = 0; for (let p = nextPushAt(ROT_MIN, at); p <= now && n < 400; p = nextPushAt(ROT_MIN, p + 1000)) { doPush(p); write(p, spotsNow()); at = p; n++; }
-  const last = lastPushAt(ROT_MIN, now), k = Math.round(last / MIN) * MIN; if (!n && last && now - last >= MIN && now - last <= 30 * MIN && !(peek("downs_" + isoDay(k))[k])) write(last, spotsNow());   // put on after the push: this down still counts
+  const ds = new Date(now); ds.setHours(0, dayMin(), 0, 0); const push = lastPushAt(ROT_MIN, now), last = push && +ds <= now ? Math.max(push, +ds) : push, k = Math.round(last / MIN) * MIN; if (!n && last && now - last >= MIN && now - last <= 30 * MIN && !(peek("downs_" + isoDay(k))[k])) write(last, spotsNow());   // put on after the push: this down still counts. The day starting between two pushes gets its own column, so the day shift isn't put on yesterday's grid
   if (n || now - (c.open || 0) > 30000) put("clock", { at: n ? at : c.at, tag, open: now }); hours(now);
 }
 function startOver() { const t = Date.now(), H = {}, R = {}; for (const d of rot) { const p = state[d] || {}; R[d] = { ...p, status: "out", since: null, breakAt: null, offAt: t, offDay: isoDay(t) }; if (p.inAt) (H[isoDay(p.inAt)] = H[isoDay(p.inAt)] || {})[d] = { in: p.inAt, out: null, forgot: 1 }; } put("hours", H); put("poc", R); put("rotation", { order: [], line: [] }); }
