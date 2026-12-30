@@ -20,7 +20,7 @@ const say = m => { if (open) ws.send(JSON.stringify(m)); };
 const errs = () => { for (const L of subs.values()) for (const s of L) if (s.error) { try { s.error(new Error("offline")); } catch (e) {} } };
 /* a plain notice while this screen can't reach the Player Tracker computer */
 let bar = null; const lost = on => { if (!globalThis.document) return; if (!on) { if (bar) { bar.remove(); bar = null; } return; }
-  if (bar || !document.body) return; bar = document.createElement("div"); bar.textContent = who ? "Can't reach the server. Is it on? Trying again\u2026" : "Can't reach the Player Tracker computer. Trying again\u2026"; bar.setAttribute("role", "status");
+  if (bar || !document.body) return; bar = document.createElement("div"); bar.textContent = who ? "Can't reach the server. Is it on? Trying again\u2026" : globalThis.PT_FAR ? "Can't reach Big Blind. Is it on? Trying again\u2026" : "Can't reach the Player Tracker computer. Trying again\u2026"; bar.setAttribute("role", "status");
   bar.style.cssText = "position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:2147483647;background:#b3261e;color:#fff;font:700 16px system-ui,sans-serif;padding:12px 20px;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.5);pointer-events:none;text-align:center"; document.body.append(bar); };
 let down = Date.now();
 const unzip = async b => new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text(), canZip = typeof DecompressionStream === "function";
@@ -31,7 +31,7 @@ function heard(s) {
   const q = queue.get(m.id); if (!q) return; queue.delete(m.id); m.err ? q.no(new Error(m.err)) : q.ok(m); }
 function ready() { open = true; tries = 0; lost(false); if (subs.size) say({ k: "sub", p: [...subs.keys()] }); for (const q of queue.values()) say(q.m); }
 function connect() {
-  const w = ws = new WebSocket((addr || (location.protocol === "https:" ? "wss://" : "ws://") + location.host) + "/live?me=" + me); w.binaryType = "arraybuffer";
+  const w = ws = new WebSocket((addr || (location.protocol === "https:" ? "wss://" : "ws://") + location.host) + "/live?me=" + me + (globalThis.PT_FAR ? "&far=1" : "")); w.binaryType = "arraybuffer";
   let warn = setTimeout(errs, 4000), line = Promise.resolve(), busy = 0;
   w.onopen = async () => { clearTimeout(warn); if (!who) return ready(); let t = ""; try { t = await who(); } catch (e) {} if (w === ws && w.readyState === 1) w.send(JSON.stringify({ k: "hello", t, z: canZip })); };   // the website says who's signed in, and waits for "hi"
   w.onmessage = e => { if (w !== ws) return; if (typeof e.data === "string" && !busy) return heard(e.data);   // squeezed messages take a moment: everything behind one waits its turn

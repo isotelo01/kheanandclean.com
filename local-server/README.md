@@ -5,8 +5,10 @@ Phones, tablets and TVs on the same Wi-Fi open the pages from that computer.
 
 Two versions come out of the same code:
 
-- **Demo**: EDH, Capitol and Park West Cordova, with the test room already running.
-- **Blank**: no casinos. The title page goes to a setup screen (name, tables, staff).
+- **Big Blind** (`demo` in the code): EDH, Capitol and Park West Cordova, running by themselves. Port 8080 (the seat sensors and the website use it).
+- **Player Tracker** (`blank` in the code): runs nothing. Its Connect to Big Blind button finds Big Blind on this computer or the same network
+  (`far.mjs`), and pages on Big Blind's casinos talk straight through to it, so the only copy of that data is Big Blind's. A casino can
+  also be set up in it (name, tables, staff); that one stays in Player Tracker. Port 8070, so both fit on one computer.
 
 The website (Player Tracker on the cloud) keeps working on its own. This doesn't replace it.
 
@@ -25,8 +27,8 @@ so the big pieces don't change.
 
 ## Run it from here
 
-    node server.js --open        demo
-    node server.js --blank       no casinos
+    node server.js --open        Big Blind
+    node server.js --blank       Player Tracker
 
 Other options: `--port 8080`, `--data <folder>`, `--no-sim` (no test room), `--cloud` (also link up with the website's data).
 

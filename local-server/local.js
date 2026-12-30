@@ -2,9 +2,14 @@
 (function () {
   var q = new URLSearchParams(location.search).get("casino"), C = PT_LOCAL.casinos, ids = Object.keys(C), id = C[q] ? q : null;
   try { if (!id) id = localStorage.getItem("playerTracker.casino"); } catch (e) {}
+  window.PT_FAR = false;
   if (location.pathname.indexOf("/app/") === 0) {
     if (!ids.length || (q && !C[q])) { location.replace("/"); return; }   // no casino (or it was removed): back to the title page
     if (!C[id]) id = ids[0];
+    if ((PT_LOCAL.far || []).indexOf(id) >= 0) {   // one of Big Blind's casinos, seen from Player Tracker: everything on this page comes from Big Blind (far.mjs), and running it is done there
+      window.PT_FAR = true; document.documentElement.classList.add("pt-far");
+      var f = document.createElement("style"); f.textContent = '.pt-far :is([data-p^="casino-sim"],[data-p^="sim-players"],[href*="casino-sim.html"],[href*="sim-players.html"]),.pt-far section:has(#simSw){display:none!important}'; document.head.appendChild(f);
+    }
     if (PT_LOCAL.staff[id]) {   // a casino somebody set up: the test-casino tools don't apply
       document.documentElement.classList.add("pt-fresh");
       var s = document.createElement("style"); s.textContent = '.pt-fresh :is([data-p^="casino-sim"],[data-p^="test-logins"],[data-p^="sim-players"],[data-p^="demo-script"]),.pt-fresh section:has(#simSw),.pt-fresh section.be{display:none!important}'; document.head.appendChild(s);

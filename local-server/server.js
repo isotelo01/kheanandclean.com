@@ -1,8 +1,8 @@
-/* Player Tracker, on one computer: no internet, no accounts, nothing to install.
+/* Big Blind and Player Tracker, on one computer: no internet, no accounts, nothing to install. Same program, two versions:
    - Serves the pages to every tablet, phone and TV on the same Wi-Fi.
    - Keeps all the data on this computer (data/data.json, see store.mjs).
-   - Demo version: comes with the three test casinos and keeps all of them running, whether or not a screen is open.
-   - Blank version: starts at the title page with no casino; setting one up makes its tables and staff.
+   - Big Blind (demo): the three test casinos. It runs them, whether or not a screen is open.
+   - Player Tracker (blank): runs nothing. It connects to Big Blind and shows what happens there (far.mjs), and a casino can be set up in it too.
    The packages are made by build.mjs. It also runs straight from the website folder:  node local-server/server.js
    Options:  --port 8080   --open (open the browser)   --data <folder>   --blank   --no-sim
              --cloud (website folder only: stay in step with the online copy, see cloud-sync.js) */
@@ -18,6 +18,7 @@ import { openStore, moveUp } from "./store.mjs";
 import { accept } from "./ws.mjs";
 import { openDoor, look, turnOn, tunnel } from "./door.mjs";
 import { settle } from "./update.mjs";
+import { openFar } from "./far.mjs";
 import { transform, PAGES, TOP } from "./transform.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), has = k => process.argv.includes("--" + k), arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
@@ -66,6 +67,8 @@ let seatIn = null; if (DEMO && !has("trial")) { const { pullDoc } = await import
 let cloud = null;
 if (has("cloud") && !PACKED) { const { startCloudSync } = await import("./cloud-sync.js"), ears = []; const w = S.write; S.write = (p, ...a) => { w(p, ...a); ears.forEach(f => f(p)); };
   cloud = startCloudSync({ read: S.read, write: S.write, watch: f => ears.push(f) }); console.log("Checking the cloud for the latest data..."); await cloud.ready; }
+const far = DEMO ? null : openFar(S);   // Player Tracker's line to Big Blind
+const FARC = () => far ? far.casinos() : {};
 globalThis.__localStore = { read: S.read, write: S.write, listen: S.listen };
 
 /* ---- setting up a casino ---- */
@@ -79,7 +82,7 @@ function staffFrom(lists, old = {}) {   // names -> { number: name }. Somebody w
 }
 function setUp(m) {
   const name = txt(m.name, 40); if (!name) throw new Error("The casino needs a name.");
-  const all = { ...BUILT, ...Object.fromEntries(Object.entries(mine()).map(([k, v]) => [k, v.name])) };
+  const all = { ...BUILT, ...FARC(), ...Object.fromEntries(Object.entries(mine()).map(([k, v]) => [k, v.name])) };
   if (Object.entries(all).some(([k, n]) => k !== m.id && n.toLowerCase() === name.toLowerCase())) throw new Error("There's already a casino called " + name + ".");
   if (m.id) { const c = mine()[m.id]; if (!c) throw new Error("That casino isn't here anymore."); const all2 = { ...mine(), [m.id]: { ...c, name, staff: staffFrom(m.staff, c.staff) } }; S.write(REG, all2); return { id: m.id, staff: all2[m.id].staff }; }
   const id = "c" + Date.now().toString(36), P = PT + id + "_", list = {}, plan = {}; let n = 0;
@@ -108,11 +111,12 @@ seatIn = (k, m, at) => { const n = (v, a, z) => Math.max(a, Math.min(z, +v || 0)
 /* ---- the web server ---- */
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", mjs: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", json: "application/json", webmanifest: "application/json", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
   svg: "image/svg+xml", ico: "image/x-icon", webp: "image/webp", gif: "image/gif", mp3: "audio/mpeg", pdf: "application/pdf", stl: "model/stl", woff2: "font/woff2", txt: "text/plain; charset=utf-8" };
-let PORT = +arg("port", 8080), door = null;
+let PORT = +arg("port", DEMO ? 8080 : 8070), door = null;   // each has its own, so both can be on one computer
 function address() {   // this computer's address on the Wi-Fi or cable (not a virtual one)
   const A = Object.entries(os.networkInterfaces()).flatMap(([n, L]) => (L || []).filter(i => i.family === "IPv4" && !i.internal && !i.address.startsWith("169.254.")).map(i => ({ n, a: i.address })));
   const bad = x => /docker|veth|virbr|vethernet|vmware|virtualbox|vbox|wsl|tailscale|zerotier|tun|tap/i.test(x.n) ? 2 : /^(192\.168|10\.)/.test(x.a) ? 0 : 1;
   return (A.sort((x, y) => bad(x) - bad(y))[0] || {}).a || ""; }
+openFar.address = address;
 const origin = () => { const a = address(); return "http://" + (a || "localhost") + ":" + PORT; };
 const here = req => { const a = (req.socket.remoteAddress || "").replace(/^::ffff:/, ""); return /^(::1$|127\.)/.test(a) || (a !== "" && a === address()); };   // asked from this computer itself (by localhost or by its own address)
 const sameSite = req => { const o = req.headers.origin; if (!o) return true; try { return new URL(o).host === req.headers.host; } catch (e) { return false; } };   // not some other website open in the same browser
@@ -133,14 +137,14 @@ const SITE_URL = process.env.PT_SITE || "https://kheanandclean.com/inHouseEstima
 const localJs = fs.readFileSync(path.join(HERE, "local.js"), "utf8");
 /* The secure address, for tablets' cameras (https.mjs): the same pages, next to the regular one. */
 const isPrivate = a => /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a || "");
-let CA = null, starting = false, SPORT = +arg("https-port", 8443), secureOn = false, certFor = ""; const secureUrl = () => { const a = address(); return CA && secureOn && isPrivate(a) ? "https://" + a + ":" + SPORT : ""; };
+let CA = null, starting = false, SPORT = +arg("https-port", DEMO ? 8443 : 8453), secureOn = false, certFor = ""; const secureUrl = () => { const a = address(); return CA && secureOn && isPrivate(a) ? "https://" + a + ":" + SPORT : ""; };
 const answer = async (req, res) => {
   try {
     const u = new URL(req.url, "http://x"); let p; try { p = decodeURIComponent(u.pathname); } catch (e) { return send(res, 400, TYPES.txt, "Bad address"); }
     if (p.includes("\0")) return send(res, 400, TYPES.txt, "Bad address");
-    if (p === "/local.js") { const M = mine(); return send(res, 200, TYPES.js, "window.PT_LOCAL=" + JSON.stringify({ casinos: { ...BUILT, ...Object.fromEntries(Object.entries(M).map(([k, v]) => [k, v.name])) }, staff: Object.fromEntries(Object.entries(M).map(([k, v]) => [k, v.staff])) }).replace(/</g, "\\u003c") + (DEMO ? ";window.PT_SITE=" + JSON.stringify(SITE_URL) : "") + ";window.PT_ORIGIN=" + JSON.stringify(origin()) + ";\n" + localJs); }
+    if (p === "/local.js") { const M = mine(); return send(res, 200, TYPES.js, "window.PT_LOCAL=" + JSON.stringify({ far: Object.keys(FARC()), casinos: { ...BUILT, ...FARC(), ...Object.fromEntries(Object.entries(M).map(([k, v]) => [k, v.name])) }, staff: Object.fromEntries(Object.entries(M).map(([k, v]) => [k, v.staff])) }).replace(/</g, "\\u003c") + (DEMO ? ";window.PT_SITE=" + JSON.stringify(SITE_URL) : "") + ";window.PT_ORIGIN=" + JSON.stringify(origin()) + ";\n" + localJs); }
     if (p === "/api/info") { const M = mine(), busy = id => { const P = PT + (id === "edh" ? "" : id + "_"), x = Object.values(S.read(P + "poc") || {}); return { tables: Object.values(S.read(P + "tables") || {}).filter(t => t && t.open).length, players: x.filter(v => v && v.status === "seated" && v.seat).length }; };
-      return json(res, { app: "Player Tracker", ver: VER, secure: secureUrl(), authority: CA ? CA.title : "", secureWhy: secureUrl() ? "" : !address() ? "The computer that runs Player Tracker isn't on a network. Connect it to the router first." : !isPrivate(address()) ? "This only works on a private network, like your own router." : "The secure address didn't start. Restart Player Tracker on the computer.", demo: DEMO, here: here(req), url: address() ? origin() : "", note: web, sim: Object.fromEntries(sims.map(s => [s.id, s.seen])), off: sims.filter(s => (S.read(PT + (s.id === "edh" ? "" : s.id + "_") + "simlock") || {}).off).map(s => s.id), ...(here(req) ? { tunnel, visitors: door ? door.count() : 0 } : {}), casinos: [...Object.entries(BUILT).map(([id, name]) => ({ id, name, test: true, ...busy(id) })), ...Object.entries(M).sort((a, b) => a[1].at - b[1].at).map(([id, v]) => ({ id, name: v.name, staff: here(req) ? v.staff : undefined, ...busy(id) }))] }); }
+      return json(res, { app: "Player Tracker", ver: VER, secure: secureUrl(), authority: CA ? CA.title : "", secureWhy: secureUrl() ? "" : !address() ? "The computer that runs Player Tracker isn't on a network. Connect it to the router first." : !isPrivate(address()) ? "This only works on a private network, like your own router." : "The secure address didn't start. Restart Player Tracker on the computer.", demo: DEMO, here: here(req), url: address() ? origin() : "", note: web, far: far ? far.info() : null, sim: Object.fromEntries(sims.map(s => [s.id, s.seen])), off: sims.filter(s => (S.read(PT + (s.id === "edh" ? "" : s.id + "_") + "simlock") || {}).off).map(s => s.id), ...(here(req) ? { tunnel, visitors: door ? door.count() : 0 } : {}), casinos: [...(far ? far.list() : []), ...Object.entries(BUILT).map(([id, name]) => ({ id, name, test: true, ...busy(id) })), ...Object.entries(M).sort((a, b) => a[1].at - b[1].at).map(([id, v]) => ({ id, name: v.name, staff: here(req) ? v.staff : undefined, ...busy(id) }))] }); }
     if (p === "/api/ping") return send(res, 200, "application/json", '{"ok":true}', { "Access-Control-Allow-Origin": "*" });   // the camera page's check
     if (p === "/player-tracker.mobileconfig" && CA) return send(res, 200, "application/x-apple-aspen-config", CA.profile());
     if (p === "/player-tracker.crt" && CA) return send(res, 200, "application/x-x509-ca-cert", CA.der, { "Content-Disposition": 'attachment; filename="player-tracker.crt"' });
@@ -159,6 +163,7 @@ const answer = async (req, res) => {
       try { const m = b ? JSON.parse(b) : {};
         if (p === "/api/sim" && BUILT[m.id]) { S.write(PT + (m.id === "edh" ? "" : m.id + "_") + "simlock", { off: m.off === true }, true); return json(res, {}); }
         if (p === "/api/anywhere" && door) return json(res, await turnOn(door.port));
+        if (p === "/api/far" && far) return json(res, await far.connect(m, address()));
         if (p === "/api/casino") return json(res, setUp(m)); if (p === "/api/network") { S.write(NET, Object.fromEntries(NETF.map(k => [k, SECRET.includes(k) ? String(m[k] || "").slice(0, 80) : txt(m[k], 300)]))); return json(res, {}); }
         if (p === "/api/remove") { takeDown(m.id); return json(res, {}); }
         if (p === "/api/reset" && DEMO) { const s = seed(); if (!s) throw new Error("There's no starting copy to go back to."); putIn(s); return json(res, {}); }
@@ -179,6 +184,7 @@ const lately = new Map();   // saves already done, so one that's sent again afte
 const okPath = p => typeof p === "string" && p.startsWith(PT) && p.length < 200;
 const live = (req, socket, head) => {
   if (!req.url.startsWith("/live") || !sameSite(req)) return socket.destroy();
+  if (far && /[?&]far=1/.test(req.url)) { if (!here(req)) { online.set(socket, { ip: (req.socket.remoteAddress || "").replace(/^::ffff:/, ""), kind: kindOf(req.headers["user-agent"] || "") }); socket.on("close", () => online.delete(socket)); } return far.pass(req, socket, head); }   // a page on one of Big Blind's casinos
   const ip = (req.socket.remoteAddress || "").replace(/^::ffff:/, ""), offs = new Map(), c = accept(req, socket, head, {
     close: () => { online.delete(socket); offs.forEach(f => f()); offs.clear(); },
     message: s => { const m = JSON.parse(s), done = v => { const a = JSON.stringify({ id: m.id, ...v }); if (m.k !== "get" && m.k !== "list") { lately.set(m.id, a); if (lately.size > 5000) lately.delete(lately.keys().next().value); } c.send(a); };
@@ -218,11 +224,12 @@ if (PACKED && globalThis.PT_LAUNCHED && !has("trial")) settle({ DATA, version: V
 /* ---- start ---- */
 const bye = () => { S.saveNow(); process.exit(0); }; for (const s of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) { try { process.on(s, bye); } catch (e) {} }
 function browse(url) { const [c, a] = process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]]; try { spawn(c, a, { detached: true, stdio: "ignore" }).on("error", () => {}).unref(); } catch (e) {} }
-let tries = 0;
+let tries = 0; const kindAt = pid => { try { return JSON.parse(fs.readFileSync(path.join(fs.readlinkSync("/proc/" + pid + "/cwd"), "app/version.json"), "utf8")).demo; } catch (e) { return null; } };   // which of the two a running copy is
 server.on("error", async e => { if (e.code !== "EADDRINUSE") { console.error("Couldn't start:", e.message); process.exit(2); }
   const other = await fetch("http://localhost:" + PORT + "/api/info", { signal: AbortSignal.timeout(1500) }).then(r => r.json()).catch(() => null);
+  if (other && other.demo !== DEMO) { if (++tries > 20) process.exit(2); PORT++; return void server.listen(PORT, "0.0.0.0"); }   // the other program has this spot: take the next one
   if (other && other.app === "Player Tracker" && !has("port") && (other.ver || "") < VER && process.platform === "linux" && tries < 3) {   // an older copy is still running: turn it off and take its place
-    console.log("Turning off the older copy that's still running."); tries++; try { for (const p of execFileSync("pgrep", ["-f", "app/(server.js|launch.mjs)"]).toString().split("\n")) if (+p && +p !== process.pid) try { process.kill(+p, "SIGTERM"); } catch (x) {} } catch (x) {}
+    console.log("Turning off the older copy that's still running."); tries++; try { for (const p of execFileSync("pgrep", ["-f", "app/(server.js|launch.mjs)"]).toString().split("\n")) if (+p && +p !== process.pid && kindAt(+p) !== !DEMO) try { process.kill(+p, "SIGTERM"); } catch (x) {} } catch (x) {}
     return void setTimeout(() => server.listen(PORT, "0.0.0.0"), 2500); }
   if (other && other.app === "Player Tracker" && !has("port")) { console.log("Player Tracker is already running."); if (has("open")) browse("http://localhost:" + PORT + "/"); setTimeout(() => process.exit(3), 800); return; }   // started twice: just show it
   if (++tries > 20) { console.error("No free spot to run on."); process.exit(2); } PORT++; server.listen(PORT, "0.0.0.0"); });
@@ -233,6 +240,6 @@ async function startSecure() { if (starting) return; starting = true; try { cons
     setInterval(() => { const a = address(); if (a && a !== certFor) { certFor = a; try { s.setSecureContext(CA.serverCert(a)); } catch (e) { console.error(e); } } }, 20000);   // a new address needs its own certificate
   } catch (e) { CA = null; console.error("The secure address didn't start:", e); } }
 server.on("listening", () => { setTimeout(startSecure, 1500);
-  console.log("\n  " + (DEMO ? "Big Blind" : "Player Tracker") + " is running." + "\n\n  On this computer:      http://localhost:" + PORT + (address() ? "\n  On tablets and phones:  " + origin() : "\n  Not on a network yet, so only this computer can open it.") + "\n\n  Leave this window open. Closing it turns Player Tracker off.\n  Everything is saved in " + DATA + "\n");
+  console.log("\n  " + (DEMO ? "Big Blind" : "Player Tracker") + " is running." + "\n\n  On this computer:      http://localhost:" + PORT + (address() ? "\n  On tablets and phones:  " + origin() : "\n  Not on a network yet, so only this computer can open it.") + "\n\n  Leave this window open. Closing it turns " + (DEMO ? "Big Blind" : "Player Tracker") + " off.\n  Everything is saved in " + DATA + "\n");
   if (has("open")) browse("http://localhost:" + PORT + "/"); });
 server.listen(PORT, "0.0.0.0");

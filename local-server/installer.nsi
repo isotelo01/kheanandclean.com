@@ -9,7 +9,7 @@ InstallDir "$LOCALAPPDATA\Programs\${DIR}"   ; (Big Blind keeps the folder it ha
 !include MUI2.nsh
 !define MUI_ICON "${ICO}"
 !define MUI_UNICON "${ICO}"
-!define MUI_WELCOMEPAGE_TEXT "This puts ${TITLE} on this computer, with an icon on the desktop.$\r$\n$\r$\nIf Player Tracker is running, close it first.$\r$\n$\r$\nWhen it starts, Windows may ask about the network. Pick Private networks and Allow, so tablets can connect."
+!define MUI_WELCOMEPAGE_TEXT "This puts ${TITLE} on this computer, with an icon on the desktop.$\r$\n$\r$\nIf ${TITLE} is running, close it first.$\r$\n$\r$\nWhen it starts, Windows may ask about the network. Pick Private networks and Allow, so tablets can connect."
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Start ${TITLE}"
 !define MUI_FINISHPAGE_RUN_FUNCTION start

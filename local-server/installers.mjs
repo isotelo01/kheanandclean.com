@@ -1,7 +1,7 @@
 /* Makes the installers for the Install page (inHouseEstimator/install.html):
      node local-server/build.mjs --linux <node> --windows <node.exe> --out <dist>      first
      node local-server/installers.mjs --dist <dist>                                    then this (needs makensis for Windows)
-   Four of them: Linux Mint (.deb) and Windows (.exe), each with the three test casinos or blank.
+   Four of them: Linux Mint (.deb) and Windows (.exe), each for Big Blind and for Player Tracker.
    They go in inHouseEstimator/install/ in pieces, listed in files.json; the page puts the pieces back together. Pieces because
    the website can't hold a file over 25 MB, and because the big one (Node, which runs the server) is the same in every version
    and every update, so it's only stored once. */
@@ -70,9 +70,9 @@ function deb(D, id, title, demo) {
   const walk = (from, to) => { b.push(dir(to)); for (const e of fs.readdirSync(from, { withFileTypes: true }).sort((x, y) => x.name < y.name ? -1 : 1)) e.isDirectory() ? walk(path.join(from, e.name), to + "/" + e.name) : b.push(...file(to + "/" + e.name, fs.readFileSync(path.join(from, e.name)))); };
   walk(path.join(D, "app"), at + "/app"); b.push(...file(at + "/start-linux.sh", fs.readFileSync(path.join(D, "start-linux.sh")), 0o755));
   for (const d of ["./usr", "./usr/share", "./usr/share/applications"]) b.push(dir(d));
-  b.push(...file("./usr/share/applications/" + id + ".desktop", Buffer.from(`[Desktop Entry]\nType=Application\nName=${title}\nComment=Runs Player Tracker on this computer\nPath=/opt/${id}\nExec=bash /opt/${id}/start-linux.sh\nIcon=/opt/${id}/app/icon.svg\nTerminal=false\nCategories=Office;\n`))); b.push(Buffer.alloc(1024));
+  b.push(...file("./usr/share/applications/" + id + ".desktop", Buffer.from(`[Desktop Entry]\nType=Application\nName=${title}\nComment=${demo ? "The casino, running by itself" : "Shows what happens in the casino"}\nPath=/opt/${id}\nExec=bash /opt/${id}/start-linux.sh\nIcon=/opt/${id}/app/icon.svg\nTerminal=false\nCategories=Office;\n`))); b.push(Buffer.alloc(1024));
   const kb = Math.ceil((node.length + b.reduce((n, x) => n + x.length, 0)) / 1024);
-  const control = gz(Buffer.concat([...file("./control", Buffer.from(`Package: ${id}\nVersion: ${version}\nArchitecture: amd64\nMaintainer: Player Tracker <none@localhost>\nInstalled-Size: ${kb}\nDepends: libc6 (>= 2.28), libstdc++6\nSection: misc\nPriority: optional\n${demo ? "Conflicts: big-blind\nReplaces: big-blind\n" : ""}Description: ${title}\n Runs Player Tracker on this computer for the tablets on the same Wi-Fi.\n`)), ...file("./postinst", Buffer.from(postinst(id, title)), 0o755), ...file("./prerm", Buffer.from(prerm(id)), 0o755), Buffer.alloc(1024)]));
+  const control = gz(Buffer.concat([...file("./control", Buffer.from(`Package: ${id}\nVersion: ${version}\nArchitecture: amd64\nMaintainer: Player Tracker <none@localhost>\nInstalled-Size: ${kb}\nDepends: libc6 (>= 2.28), libstdc++6\nSection: misc\nPriority: optional\n${demo ? "Conflicts: big-blind\nReplaces: big-blind\n" : ""}Description: ${title}\n ${demo ? "Runs the casinos by itself." : "Shows what happens in Big Blind, for the tablets on the same Wi-Fi."}\n`)), ...file("./postinst", Buffer.from(postinst(id, title)), 0o755), ...file("./prerm", Buffer.from(prerm(id)), 0o755), Buffer.alloc(1024)]));
   const ar = (name, size) => Buffer.from(name.padEnd(16) + String(Math.floor(now / 1000)).padEnd(12) + "0".padEnd(6) + "0".padEnd(6) + "100644".padEnd(8) + String(size).padEnd(10) + "`\n"), odd = n => Buffer.alloc(n % 2, "\n");
   engine ||= gz(node); const A = gz(Buffer.concat(a)), B = gz(Buffer.concat(b)), n = A.length + engine.length + B.length;
   return entry((demo ? "big-blind" : id) + ".deb", "linux", demo, [Buffer.concat([Buffer.from("!<arch>\n"), ar("debian-binary", 4), Buffer.from("2.0\n"), ar("control.tar.gz", control.length), control, odd(control.length), ar("data.tar.gz", n), A]), engine, Buffer.concat([B, odd(n)])]);

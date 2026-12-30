@@ -1,6 +1,6 @@
 /* Makes the two downloads:  node local-server/build.mjs --linux <node> --windows <node.exe> [--out <folder>]
-     Player Tracker Demo    the three test casinos, running
-     Player Tracker Blank   no casino: opens on the title page, set one up
+     Player Tracker Demo    this is Big Blind: the three test casinos, running
+     Player Tracker Blank   this is Player Tracker: shows what happens in Big Blind, or set up a casino
    Same program in both. Takes only the Player Tracker pages from the website, turns every internet link into a local one
    (transform.mjs), and stops if anything from the website or the internet is left in them. */
 import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url"; import { execFileSync } from "node:child_process";
@@ -25,7 +25,7 @@ const cp = (a, b) => { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.cp
 /* The program itself: one app folder. */
 function makeApp(A, demo) { fs.mkdirSync(A, { recursive: true });
   for (const [f, b] of files) { const t = path.join(A, "site", f); fs.mkdirSync(path.dirname(t), { recursive: true }); fs.writeFileSync(t, b); }
-  for (const f of ["launch.mjs", "server.js", "store.mjs", "ws.mjs", "https.mjs", "door.mjs", "update.mjs", "vendor", "local.js", "fb", "pages", ...(demo ? ["sim-loader.js", "sim-fb", "cloud-sync.js", "seed.json"] : [])]) cp(path.join(HERE, f), path.join(A, f));
+  for (const f of ["launch.mjs", "server.js", "store.mjs", "ws.mjs", "https.mjs", "door.mjs", "update.mjs", "far.mjs", "vendor", "local.js", "fb", "pages", ...(demo ? ["sim-loader.js", "sim-fb", "cloud-sync.js", "seed.json"] : [])]) cp(path.join(HERE, f), path.join(A, f));
   fs.writeFileSync(path.join(A, "transform.mjs"), `/* The pages in site/ are ready as they are. */\nexport const PAGES = ${JSON.stringify(PAGES)}, TOP = ${JSON.stringify(TOP)}, transform = (name, s) => s;\n`);
   cp(path.join(HERE, "lib"), path.join(A, "site/lib")); cp(path.join(SRC, "img/dino-chip.svg"), path.join(A, "icon.svg"));
   fs.writeFileSync(path.join(A, "package.json"), '{ "name": "player-tracker", "private": true, "type": "module" }\n'); fs.writeFileSync(path.join(A, "version.json"), JSON.stringify({ demo, made: MADE, digest: arg("digest", ""), dir: arg("app") ? path.basename(A) : "" })); }
@@ -33,7 +33,7 @@ if (arg("app")) { makeApp(path.resolve(arg("app")), process.argv.includes("--dem
 for (const demo of [true, false]) {
   const name = "Player Tracker " + (demo ? "Demo" : "Blank"), D = path.join(OUT, name), A = path.join(D, "app"); fs.rmSync(D, { recursive: true, force: true }); makeApp(A, demo);
   for (const [k, f] of [["linux", "node"], ["windows", "node.exe"]]) if (arg(k)) { cp(arg(k), path.join(D, "runtime", k, f)); fs.chmodSync(path.join(D, "runtime", k, f), 0o755); }
-  cp(path.join(HERE, "start-linux.sh"), path.join(D, "start-linux.sh")); fs.chmodSync(path.join(D, "start-linux.sh"), 0o755); cp(path.join(HERE, "start-windows.bat"), path.join(D, "Start Player Tracker.bat"));
+  cp(path.join(HERE, "start-linux.sh"), path.join(D, "start-linux.sh")); fs.chmodSync(path.join(D, "start-linux.sh"), 0o755); fs.writeFileSync(path.join(D, "Start Player Tracker.bat"), fs.readFileSync(path.join(HERE, "start-windows.bat"), "utf8").replace(/Player Tracker/g, demo ? "Big Blind" : "Player Tracker"));
   fs.writeFileSync(path.join(D, "READ ME FIRST.txt"), fs.readFileSync(path.join(HERE, "read-me.txt"), "utf8").replace(/\{demo\}([\s\S]*?)\{\/demo\}\n?/g, demo ? "$1" : "").replace(/\{blank\}([\s\S]*?)\{\/blank\}\n?/g, demo ? "" : "$1").replace(/\n/g, "\r\n"));
   const zip = path.join(OUT, name + ".zip"); fs.rmSync(zip, { force: true }); execFileSync("zip", ["-q", "-9", "-X", "-r", zip, name], { cwd: OUT });
   console.log(name + ": " + files.size + " pages and pictures, " + (fs.statSync(zip).size / 1e6).toFixed(1) + " MB");
