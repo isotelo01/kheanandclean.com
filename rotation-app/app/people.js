@@ -1,7 +1,7 @@
 /* Who works here: only the people this floor man put in (or snapped). Same names as pt-people.js, without any of its casinos or test people. */
 import { peek } from "./store.js";
 const R = peek("room"), clean = s => String(s || "").trim();
-export const CASINO = "room", CASINO_NAME = clean(R.name) || "Dealer rotation", CASINOS = { room: CASINO_NAME }, UP_NAME = clean(R.up) || "Brush", HOSTS = !!R.hosts, FRESH = true;
+export const CASINO = "room", CASINO_NAME = clean(R.name) || "Rotation Buddy", CASINOS = { room: CASINO_NAME }, UP_NAME = clean(R.up) || "Brush", HOSTS = !!R.hosts, FRESH = true;
 export const DEALERS = {}, FLOOR = {}, DUAL = [], RUNNERS = {}, SHIFTMGR = {}, SERVERS = {}, TDS = {}, CAGE = {}, GM = {}, ROSTER = {};
 const L = { floor: FLOOR, dealer: DEALERS, dual: DEALERS }, NUM = { floor: ["F", 201], dealer: ["", 3001], dual: ["", 3001] };
 export let staffAdded = {};

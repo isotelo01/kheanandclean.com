@@ -28,7 +28,7 @@ async function spare(t) { const get = async () => { const r = await web(at(t, "/
 /* -> null when they're in, or the login that still has to be confirmed */
 export async function signUp(email, pw) { if (!isMail(email)) throw new Error("That email doesn't look right."); if (pw.length < 6) throw new Error(SAY.WEAK_PASSWORD); const t = await ask("signUp", { email: email.trim(), password: pw, returnSecureToken: true }); await ask("update", { idToken: t.idToken, displayName: MADE }).catch(() => {}); await sendLink(t); return t; }
 export async function signIn(name, pw) { const here = await V.has(name);
-  if (here) try { await V.enter(name, pw); if (isMail(name)) try { const t = await login(name, pw); if (await confirmed(t)) { await C.link(t); await C.soon(10000); } } catch (e) {} return null; } catch (e) { if (!isMail(name)) throw e; }
+  if (here) try { await V.enter(name, pw); if (isMail(name)) try { const t = await login(name, pw); if (await confirmed(t)) { if (await V.rekey(name, pw, await spare(t))) await C.fresh(); await C.link(t); await C.soon(10000); } } catch (e) {} return null; } catch (e) { if (!isMail(name)) throw e; }
   if (!isMail(name)) throw new Error("Sign in with your email.");
   let t; try { t = await login(name, pw); } catch (e) { throw here && e.net ? new Error("Wrong password. If you just reset it, get online and try again.") : e; }
   if (!await confirmed(t)) return t; const raw = await spare(t); here ? await V.relock(name, raw, pw) : await V.make(name, pw, raw); await C.link(t); if (here) await C.soon(10000); else try { await C.sync(); } catch (e) { await V.leave(); throw new Error("Couldn't load your setup. Check your internet and try again."); } return null; }

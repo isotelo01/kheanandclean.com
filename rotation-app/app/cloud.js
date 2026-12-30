@@ -17,6 +17,8 @@ const step = d => d && d.step !== undefined ? +d.step : -1;
 /* This phone's login, once it's confirmed. */
 export async function link(t) { const s = await V.session(); if (s && t.refreshToken) { tok = null; await V.syncSet(s.id, x => ({ ...x, rt: t.refreshToken })); } }
 export const linked = async () => { const s = await V.session(); return !!s && !!(await V.syncOf(s.id)).rt; };
+/* Everything here just went under the account's key: match it all up again from the start. */
+export const fresh = async () => { const s = await V.session(); if (s) await V.syncSet(s.id, x => ({ ...x, base: undefined, dirty: {} })); };
 /* Something changed here. */
 export const touch = (id, n) => V.syncSet(id, x => ({ ...x, dirty: { ...x.dirty, [n]: Math.max(Date.now(), ((x.base || {})[n] || 0) + 1) } }));
 
@@ -27,7 +29,7 @@ const run = async () => { const s = await V.session(); if (!s) return null; cons
     if (here) { for (const n of Object.keys(R)) if (!L.includes(n)) { await call(k, docs(k, "/" + encodeURIComponent(n)), { method: "DELETE" }); delete R[n]; } const now = Math.max(Date.now(), ...Object.values(R).map(v => v + 1)); await V.syncSet(id, y => ({ ...y, force: undefined, base: { ...R }, dirty: Object.fromEntries(L.map(n => [n, now])) })); }
     else { await V.dropDocs(id); await V.syncSet(id, y => ({ ...y, base: {}, dirty: {} })); } x = await V.syncOf(id); }
   const base = x.base || {}, dirty = x.dirty || {}; for (const n of new Set([...Object.keys(R), ...Object.keys(dirty)])) { const r = R[n] || 0, d = dirty[n] || 0;
-    if (r > (base[n] || 0) && r > d) { await V.putRaw(id, n, await get(k, n)); await V.syncSet(id, y => { const q = { ...y.dirty }; if (q[n] === dirty[n]) delete q[n]; return { ...y, dirty: q, base: { ...y.base, [n]: r } }; }); got.push(n); }
+    if (r > (base[n] || 0) && r > d) { const v = await get(k, n), fits = await V.openRaw(s, v).then(() => true, () => false); if (fits) await V.putRaw(id, n, v); /* a piece that won't open never replaces what's here */ await V.syncSet(id, y => { const q = { ...y.dirty }; if (q[n] === dirty[n]) delete q[n]; return { ...y, dirty: q, base: { ...y.base, [n]: r } }; }); if (fits) got.push(n); }
     else if (d) { const v = await V.rawDoc(id, n); if (!v || v.data.length > 990000) continue; await call(k, docs(k, "/" + encodeURIComponent(n)), { method: "PATCH", body: JSON.stringify({ fields: { iv: { bytesValue: b64(v.iv) }, data: { bytesValue: b64(v.data) }, at: { integerValue: String(d) } } }) }); await V.syncSet(id, y => { const q = { ...y.dirty }; if (q[n] === d) delete q[n]; return { ...y, dirty: q, base: { ...y.base, [n]: d } }; }); } }
   return { got, first }; };
 export const sync = () => navigator.locks ? navigator.locks.request("rb-sync", run) : run();
