@@ -14,6 +14,11 @@ export const confirmed = async t => !!(await look(t)).emailVerified;
 export const sendLink = t => ask("sendOobCode", { requestType: "VERIFY_EMAIL", idToken: t.idToken });
 export const forgot = email => ask("sendOobCode", { requestType: "PASSWORD_RESET", email: email.trim() }).catch(e => { if (e.code !== "EMAIL_NOT_FOUND") throw e; });
 
+/* The links in the emails (confirm.js). With a password it's a reset, without one it confirms the email. */
+const dead = e => { throw /^(EXPIRED|INVALID)_OOB_CODE$/.test(e.code) ? Object.assign(e, { dead: true }) : e; };
+export const useCode = (oobCode, newPassword) => (newPassword ? ask("resetPassword", { oobCode, newPassword }) : ask("update", { oobCode })).catch(dead);
+export const checkCode = oobCode => ask("resetPassword", { oobCode }).catch(dead);
+
 /* The account's spare key: made the first time, the same one after that. */
 const at = (t, more = "") => `${DB}rotationKeys${more}`, auth = t => ({ Authorization: "Bearer " + t.idToken });
 async function spare(t) { const get = async () => { const r = await web(at(t, "/" + t.localId), { headers: auth(t) }); if (r.status === 404) return null; if (!r.ok) throw new Error("Couldn't get your key. Try again in a minute."); return un((await r.json()).fields.key.stringValue); };

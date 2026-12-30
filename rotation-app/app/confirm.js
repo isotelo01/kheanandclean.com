@@ -1,0 +1,13 @@
+/* Where the links in the emails land: confirm an email, or make a new password. (Google's own page needs a key that its emails left out for this project.)
+   Nothing happens until they tap the button, so a mail program that opens links to check them can't use the link up. */
+import { useCode, checkCode } from "./account.js";
+import { eyes } from "./box.js";
+const M = document.getElementById("m"), $ = q => M.querySelector(q), esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";"), q = new URLSearchParams(location.search.replace(/&amp;/g, "&")), mode = q.get("mode"), code = q.get("oobCode") || "";
+document.body.className = "home";
+const show = (h, t, more = "") => { M.innerHTML = `<div class="logo"><img src="./icon-180.png" alt=""><h1>Rotation Buddy</h1></div><div class="f"><h2 class="q">${h}</h2><p>${t}</p>${more}</div>`; };
+const open = `<a class="btn" href="./" style="display:grid;place-items:center;text-decoration:none">Open Rotation Buddy</a>`, old = () => show("That link is used up", "It was already used, or it's too old. If you already tapped it once, you're fine: go back and sign in. If not, ask for a new email in Rotation Buddy.", open);
+const run = async fn => { const b = $(".btn"), e = $(".err"); b.disabled = true; e.textContent = ""; try { await fn(); } catch (x) { if (x.dead) return old(); e.textContent = x.message; b.disabled = false; } };
+if (code && (mode === "verifyEmail" || mode === "verifyAndChangeEmail")) { show("Confirm your email", "One tap and you're done.", `<p class="err" role="alert"></p><button class="btn">Confirm my email</button>`); $(".btn").onclick = () => run(async () => { await useCode(code); show("You're confirmed", "Go back to Rotation Buddy. If it's on your Home Screen, open it from there.", open); }); }
+else if (code && mode === "resetPassword") { show("Make a new password", "At least 6 letters or numbers.", `<form class="f" novalidate><label>New password<input name="p" type="password" maxlength="200" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false"></label><p class="err" role="alert"></p><button class="btn">Save it</button></form>`); eyes(M);
+  $("form").onsubmit = e => { e.preventDefault(); const p = $("input").value; run(async () => { if (p.length < 6) throw new Error("Make it at least 6 letters or numbers."); await useCode(code, p); show("Password changed", "Go back to Rotation Buddy and sign in with the new one.", open); }); }; checkCode(code).catch(x => { if (x.dead) old(); }); }
+else show("This link isn't complete", "Ask for a new email in Rotation Buddy, then tap the whole link.", open);
