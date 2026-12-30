@@ -1,0 +1,36 @@
+/* Keeps a copy with the login, so signing in on another phone brings everything back. What goes up is the same locked data that's kept on the phone
+   (vault.js): each piece of it at rotationData/<uid>/docs/<name> { iv, data, at }. The key that opens it is the account's spare key (account.js).
+   On the phone, for each login: rt (stays signed in), base (what was last seen online), dirty (changed here, not sent yet). The newest change wins. */
+import * as V from "./vault.js";
+export const K = "AIzaSyCZutaFYh44HYThW82yB83_D_yqgzAyByA", DB = "https://firestore.googleapis.com/v1/projects/rotation-buddy/databases/(default)/documents/";
+const b64 = a => { let s = ""; for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode(...a.subarray(i, i + 8192)); return btoa(s); }, un = t => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+let tok = null;
+async function token(id) { if (tok && tok.id === id && tok.till > Date.now()) return tok; const s = await V.syncOf(id); if (!s.rt) return null;
+  const r = await fetch("https://securetoken.googleapis.com/v1/token?key=" + K, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "grant_type=refresh_token&refresh_token=" + encodeURIComponent(s.rt), cache: "no-store" });
+  if (!r.ok) { if (r.status === 400) await V.syncSet(id, x => ({ ...x, rt: null })); throw new Error("Not signed in online"); }   // the password was changed somewhere else: sign in again
+  const j = await r.json(); return tok = { id, uid: j.user_id, t: j.id_token, till: Date.now() + (+j.expires_in - 120) * 1000 }; }
+const docs = (k, more = "") => `${DB}rotationData/${k.uid}/docs${more}`, call = async (k, u, o = {}) => { const r = await fetch(u, { ...o, cache: "no-store", headers: { Authorization: "Bearer " + k.t, ...(o.body ? { "Content-Type": "application/json" } : {}) } }); if (!r.ok && !(o.method === "DELETE" && r.status === 404)) throw new Error("Couldn't reach the saved copy"); return r.json().catch(() => ({})); };
+const list = async k => { const R = {}; let p = ""; do { const j = await call(k, docs(k, "?pageSize=300&mask.fieldPaths=at" + (p ? "&pageToken=" + encodeURIComponent(p) : ""))); for (const d of j.documents || []) R[decodeURIComponent(d.name.split("/").pop())] = +d.fields.at.integerValue; p = j.nextPageToken; } while (p); return R; };
+const get = async (k, n) => { const f = (await call(k, docs(k, "/" + encodeURIComponent(n)))).fields; return { iv: un(f.iv.bytesValue), data: un(f.data.bytesValue) }; };
+const step = d => d && d.step !== undefined ? +d.step : -1;
+
+/* This phone's login, once it's confirmed. */
+export async function link(t) { const s = await V.session(); if (s && t.refreshToken) { tok = null; await V.syncSet(s.id, x => ({ ...x, rt: t.refreshToken })); } }
+export const linked = async () => { const s = await V.session(); return !!s && !!(await V.syncOf(s.id)).rt; };
+/* Something changed here. */
+export const touch = (id, n) => V.syncSet(id, x => ({ ...x, dirty: { ...x.dirty, [n]: Math.max(Date.now(), ((x.base || {})[n] || 0) + 1) } }));
+
+/* -> { got: [what came down], first } */
+const run = async () => { const s = await V.session(); if (!s) return null; const id = s.id, k = await token(id); if (!k) return null; const R = await list(k), got = []; let x = await V.syncOf(id), first = !x.base;
+  if (first) { const L = await V.rawNames(id), up = Object.keys(R).length > 0; let here = !up || !!x.force;   // never matched up before: whichever setup got further, and the saved one if they're even
+    if (up && L.length && !here) here = step(await V.readOne(s, "room").catch(() => null)) > step(R.room ? await V.openRaw(s, await get(k, "room")).catch(() => null) : null);
+    if (here) { for (const n of Object.keys(R)) if (!L.includes(n)) { await call(k, docs(k, "/" + encodeURIComponent(n)), { method: "DELETE" }); delete R[n]; } const now = Math.max(Date.now(), ...Object.values(R).map(v => v + 1)); await V.syncSet(id, y => ({ ...y, force: undefined, base: { ...R }, dirty: Object.fromEntries(L.map(n => [n, now])) })); }
+    else { await V.dropDocs(id); await V.syncSet(id, y => ({ ...y, base: {}, dirty: {} })); } x = await V.syncOf(id); }
+  const base = x.base || {}, dirty = x.dirty || {}; for (const n of new Set([...Object.keys(R), ...Object.keys(dirty)])) { const r = R[n] || 0, d = dirty[n] || 0;
+    if (r > (base[n] || 0) && r >= d) { await V.putRaw(id, n, await get(k, n)); await V.syncSet(id, y => { const q = { ...y.dirty }; if (q[n] === dirty[n]) delete q[n]; return { ...y, dirty: q, base: { ...y.base, [n]: r } }; }); got.push(n); }
+    else if (d) { const v = await V.rawDoc(id, n); if (!v || v.data.length > 990000) continue; await call(k, docs(k, "/" + encodeURIComponent(n)), { method: "PATCH", body: JSON.stringify({ fields: { iv: { bytesValue: b64(v.iv) }, data: { bytesValue: b64(v.data) }, at: { integerValue: String(d) } } }) }); await V.syncSet(id, y => { const q = { ...y.dirty }; if (q[n] === d) delete q[n]; return { ...y, dirty: q, base: { ...y.base, [n]: d } }; }); } }
+  return { got, first }; };
+export const sync = () => navigator.locks ? navigator.locks.request("rb-sync", run) : run();
+export const soon = (ms = 6000) => Promise.race([sync(), new Promise(r => setTimeout(r, ms))]).catch(() => null);
+/* Erasing the profile takes the copy too. */
+export async function wipe(t) { const k = { uid: t.localId, t: t.idToken }; for (const n of Object.keys(await list(k))) await call(k, docs(k, "/" + encodeURIComponent(n)), { method: "DELETE" }); }

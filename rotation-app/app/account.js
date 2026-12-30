@@ -1,8 +1,8 @@
 /* The email login. An email and password account (confirmed by a link, reset by email), and one spare key for each account, so a reset can unlock
-   this phone. The only things that ever leave the phone: the email, the password (straight to the login service) and that key. No schedules, rotations,
-   names or pictures. Once somebody is signed up, signing in works with no signal. */
-import * as V from "./vault.js";
-const K = "AIzaSyCZutaFYh44HYThW82yB83_D_yqgzAyByA", DB = "https://firestore.googleapis.com/v1/projects/rotation-buddy/databases/(default)/documents/", MADE = "Rotation Buddy";
+   what's saved. What leaves the phone: the email, the password (straight to the login service), that key, and the locked copy of what they put in
+   (cloud.js). Never a schedule picture. Once somebody is signed up, signing in works with no signal. */
+import * as V from "./vault.js"; import * as C from "./cloud.js"; const { K, DB } = C;
+const MADE = "Rotation Buddy";
 const SAY = { EMAIL_EXISTS: "That email already has a login. Go to Sign in, or tap Forgot password.", INVALID_LOGIN_CREDENTIALS: "Wrong email or password. Capital letters count.", INVALID_PASSWORD: "Wrong email or password. Capital letters count.", EMAIL_NOT_FOUND: "Wrong email or password. Capital letters count.", INVALID_EMAIL: "That email doesn't look right.", MISSING_EMAIL: "Put your email in first.", WEAK_PASSWORD: "Make the password at least 6 letters or numbers.", TOO_MANY_ATTEMPTS_TRY_LATER: "Too many tries. Wait a few minutes, then try again.", USER_DISABLED: "That login is turned off." };
 const web = async (u, o) => { try { return await fetch(u, { ...o, cache: "no-store" }); } catch (e) { throw Object.assign(new Error("This part needs the internet. Get online and try again."), { net: true }); } };
 const ask = async (what, body) => { const r = await web(`https://identitytoolkit.googleapis.com/v1/accounts:${what}?key=${K}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), j = await r.json().catch(() => ({})); if (r.ok) return j; const c = String((j.error || {}).message || "").split(" ")[0]; throw Object.assign(new Error(SAY[c] || "That didn't work. Try again in a minute."), { code: c }); };
@@ -28,13 +28,15 @@ async function spare(t) { const get = async () => { const r = await web(at(t, "/
 /* -> null when they're in, or the login that still has to be confirmed */
 export async function signUp(email, pw) { if (!isMail(email)) throw new Error("That email doesn't look right."); if (pw.length < 6) throw new Error(SAY.WEAK_PASSWORD); const t = await ask("signUp", { email: email.trim(), password: pw, returnSecureToken: true }); await ask("update", { idToken: t.idToken, displayName: MADE }).catch(() => {}); await sendLink(t); return t; }
 export async function signIn(name, pw) { const here = await V.has(name);
-  if (here) try { await V.enter(name, pw); return null; } catch (e) { if (!isMail(name)) throw e; }
+  if (here) try { await V.enter(name, pw); if (isMail(name)) try { const t = await login(name, pw); if (await confirmed(t)) { await C.link(t); await C.soon(10000); } } catch (e) {} return null; } catch (e) { if (!isMail(name)) throw e; }
   if (!isMail(name)) throw new Error("Sign in with your email.");
   let t; try { t = await login(name, pw); } catch (e) { throw here && e.net ? new Error("Wrong password. If you just reset it, get online and try again.") : e; }
-  if (!await confirmed(t)) return t; const raw = await spare(t); here ? await V.relock(name, raw, pw) : await V.make(name, pw, raw); return null; }
+  if (!await confirmed(t)) return t; const raw = await spare(t); here ? await V.relock(name, raw, pw) : await V.make(name, pw, raw); await C.link(t); if (here) await C.soon(10000); else try { await C.sync(); } catch (e) { await V.leave(); throw new Error("Couldn't load your setup. Check your internet and try again."); } return null; }
 
-export async function newPass(old, pw) { const n = await V.who(); if (isMail(n)) { if (pw.length < 6) throw new Error(SAY.WEAK_PASSWORD); const t = await login(n, old); await ask("update", { idToken: t.idToken, password: pw, returnSecureToken: false }); } await V.newPass(old, pw); }
+export async function newPass(old, pw) { const n = await V.who(); if (isMail(n)) { if (pw.length < 6) throw new Error(SAY.WEAK_PASSWORD); const t = await login(n, old); await C.link(await ask("update", { idToken: t.idToken, password: pw, returnSecureToken: true })); } await V.newPass(old, pw); }
 /* Loads a backup. If the password was reset since it was made, the new one opens it too. */
-export async function restore(text, pw) { try { return await V.restore(text, pw); } catch (e) { let n = ""; try { n = JSON.parse(text).name; } catch (x) {} if (!e.locked || !isMail(n)) throw e; const t = await login(n, pw); if (!await confirmed(t)) throw e; return V.restore(text, pw, await spare(t)); } }
-/* Erasing takes the spare key too, and the login if this app made it (a login that's also used on the website stays). */
-export async function erase(pw) { const n = await V.who(); await V.check(pw); if (isMail(n)) { const t = await login(n, pw), r = await web(at(t, "/" + t.localId), { method: "DELETE", headers: auth(t) }); if (!r.ok && r.status !== 404) throw new Error("Couldn't erase it all. Try again in a minute."); const p = await web(DB + "partners/" + t.localId, { headers: auth(t) }); if ((await look(t)).displayName === MADE && p.status === 404) await ask("delete", { idToken: t.idToken }); } await V.erase(pw); }
+export async function restore(text, pw) { let n = "", t = null; try { n = JSON.parse(text).name; } catch (x) {}
+  try { await V.restore(text, pw); } catch (e) { if (!e.locked || !isMail(n)) throw e; t = await login(n, pw); if (!await confirmed(t)) throw e; await V.restore(text, pw, await spare(t)); }
+  if (isMail(n)) try { t = t || await login(n, pw); if (await confirmed(t)) { await C.link(t); await C.soon(10000); } } catch (e) {} }
+/* Erasing takes the copy online, the spare key and the login too. */
+export async function erase(pw) { const n = await V.who(); await V.check(pw); if (isMail(n)) { const t = await login(n, pw); await C.wipe(t); const r = await web(at(t, "/" + t.localId), { method: "DELETE", headers: auth(t) }); if (!r.ok && r.status !== 404) throw new Error("Couldn't erase it all. Try again in a minute."); await ask("delete", { idToken: t.idToken }); } await V.erase(pw); }

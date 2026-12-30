@@ -26,15 +26,21 @@ export const check = async pw => { const s = await session(); await openKey(awai
 export const session = () => run("session", "readonly", o => o.get("now"));
 export const who = async () => { const s = await session(), u = s && await run("users", "readonly", o => o.get(s.id)); return u ? u.name : ""; };
 export const leave = () => run("session", "readwrite", o => o.delete("now"));
-export async function erase(pw) { const s = await session(), u = await run("users", "readonly", o => o.get(s.id)); await openKey(u, pw); await run("docs", "readwrite", o => o.delete(mine(u.id))); await run("users", "readwrite", o => o.delete(u.id)); await leave(); }
+export async function erase(pw) { const s = await session(), u = await run("users", "readonly", o => o.get(s.id)); await openKey(u, pw); await run("docs", "readwrite", o => o.delete(mine(u.id))); await run("users", "readwrite", o => o.delete(u.id)); await run("session", "readwrite", o => o.delete("sync|" + u.id)); await leave(); }
 
 export async function readAll(s) { const out = {}; for (const [k, v] of await all("docs", mine(s.id))) out[k.slice(s.id.length + 1)] = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: v.iv }, s.key, v.data))); return out; }
 export async function readOne(s, n) { const v = await run("docs", "readonly", o => o.get(s.id + "|" + n)); return v ? JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: v.iv }, s.key, v.data))) : undefined; }
 export async function writeOne(s, n, d) { const iv = rnd(12), v = { iv, data: new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, s.key, enc.encode(JSON.stringify(d)))) }; await run("docs", "readwrite", o => o.put(v, s.id + "|" + n)); }
+
+/* For the copy that's kept with the login (cloud.js): the locked pieces as they are, and what's been matched up. */
+export const rawNames = async id => (await all("docs", mine(id))).map(([k]) => k.slice(id.length + 1)), rawDoc = (id, n) => run("docs", "readonly", o => o.get(id + "|" + n)), putRaw = (id, n, v) => run("docs", "readwrite", o => o.put(v, id + "|" + n)), dropDocs = id => run("docs", "readwrite", o => o.delete(mine(id)));
+export const openRaw = async (s, v) => JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: v.iv }, s.key, v.data)));
+export const syncOf = async id => (await run("session", "readonly", o => o.get("sync|" + id))) || {};
+export const syncSet = (id, fn) => run("session", "readwrite", o => { const q = o.get("sync|" + id); q.onsuccess = () => o.put(fn(q.result || {}), "sync|" + id); return q; });
 
 /* The backup file is the same locked data: no use to anybody without the password it had when it was made. */
 const b64 = a => { let s = ""; for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode(...a.subarray(i, i + 8192)); return btoa(s); }, un = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
 export async function backup() { const s = await session(), u = await run("users", "readonly", o => o.get(s.id)), D = {}; for (const [k, v] of await all("docs", mine(s.id))) D[k.slice(s.id.length + 1)] = [b64(v.iv), b64(v.data)]; return JSON.stringify({ app: "dealer-rotation", v: 1, name: u.name, at: u.at, salt: b64(u.salt), iv: b64(u.iv), key: b64(u.key), docs: D }); }
 export async function restore(text, pw, spare) { let B; try { B = JSON.parse(text); if (B.app !== "dealer-rotation" || B.v !== 1) throw 0; } catch (e) { throw new Error("That isn't a backup from this app."); }
   const u = { id: idOf(B.name), name: B.name, at: B.at, salt: un(B.salt), iv: un(B.iv), key: un(B.key) }, raw = spare || await openKey(u, pw); if (spare) { await fits(raw, Object.values(B.docs).map(([iv, d]) => ({ iv: un(iv), data: un(d) }))); Object.assign(u, await lockKey(raw, pw)); }
-  await run("docs", "readwrite", o => o.delete(mine(u.id))); await run("docs", "readwrite", o => { for (const [k, [iv, d]] of Object.entries(B.docs)) o.put({ iv: un(iv), data: un(d) }, u.id + "|" + k); }); await run("users", "readwrite", o => o.put(u, u.id)); await use(u.id, raw); }
+  await run("docs", "readwrite", o => o.delete(mine(u.id))); await run("docs", "readwrite", o => { for (const [k, [iv, d]] of Object.entries(B.docs)) o.put({ iv: un(iv), data: un(d) }, u.id + "|" + k); }); await run("users", "readwrite", o => o.put(u, u.id)); await syncSet(u.id, x => ({ rt: x.rt, force: true })); await use(u.id, raw); }
