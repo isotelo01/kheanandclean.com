@@ -40,7 +40,20 @@
     const rows = Math.max(Math.ceil(n / cols), Math.round((grid.clientHeight - 10) / h)), dense = n < cols * 2;
     for (let i = n; i < rows * cols; i++) { const d = document.createElement('div'); d.className = 'shDeco'; d.style.minHeight = (h - 34) + 'px'; if (dense || i % 2 === 0 || i < Math.ceil(n / cols) * cols) d.innerHTML = DECO[(i * 3 + Math.floor(i / cols)) % DECO.length]; grid.appendChild(d); }
   };
-  const draw = shopDraw; shopDraw = function () { const y = grid.scrollTop; draw(); if (!cnt.firstChild) counter(); fill(); grid.scrollTop = y; };
+  /* tap a friend: she turns around in 3D (like the avatar picker in Unicorn Math), with her price and a Buy button */
+  document.head.insertAdjacentHTML('beforeend', `<style>#shop .sitem .pic[data-see] { cursor: pointer; position: relative; } #shop .sitem .pic[data-see]::before { content: '3D'; position: absolute; right: -6px; top: 0; z-index: 2; font: 900 13px system-ui, sans-serif; color: #fff; background: #a24bd1; border-radius: 9px; padding: 2px 7px; }
+  .see3 { position: fixed; inset: 0; z-index: 60; background: rgba(70,20,100,.55); display: flex; align-items: center; justify-content: center; } .see3 .card { background: #fff; border-radius: 26px; padding: 14px 18px 18px; width: min(92vw, 440px); max-height: 94vh; overflow: auto; box-sizing: border-box; text-align: center; color: #7b3fb5; }
+  .see3 iframe { width: 100%; height: min(48vh, 360px); border: 0; border-radius: 18px; background: #fde2ff; display: block; } .see3 h3 { margin: 10px 0 2px; font-size: 28px; color: #a24bd1; } .see3 p { margin: 0 0 12px; font-size: 17px; font-weight: 800; }
+  .see3 button { font: inherit; font-size: 20px; font-weight: 900; border: 0; border-radius: 16px; padding: 11px 22px; margin: 0 4px; color: #fff; background: #2fbf71; } .see3 button.x { background: #b9a9d4; } .see3 button:disabled { background: #cfd6d2; }</style>`);
+  const see = i => {
+    const it = shopDraw.items[i]; if (!it) return; const id = it.k.slice(5), enc = x => encodeURIComponent(JSON.stringify(x || {})), o = document.createElement('div'); o.className = 'see3';
+    o.innerHTML = '<div class="card"><iframe title="' + it.name + ' in 3D" src="molly-3d.html#solo=1&who=' + id + '&m=' + enc(S.outfit) + '&p=' + enc(S.pippiOutfit) + '"></iframe><h3>' + it.name + '</h3><p>' + ((BIO[id] || {}).like || '') + '</p>' +
+      (it.have ? '<button disabled>Yours! 💖</button>' : '<button class="buy"' + (KID.money < it.price ? ' disabled' : '') + '>' + (!it.price ? 'Pick' : KID.money < it.price ? 'Save $' + (it.price - KID.money) + ' more' : 'Buy for $' + it.price) + '</button>') + '<button class="x">Close</button></div>';
+    document.body.appendChild(o); id === 'pippi' ? snd.chirp() : snd.pop();
+    o.onclick = ev => { const b = ev.target.closest('button'); if (ev.target !== o && !b) return; if (b && b.disabled) return; o.remove(); if (b && b.className === 'buy') grid.querySelector('button[data-i="' + i + '"]').click(); };
+  };
+  grid.addEventListener('click', ev => { const p = ev.target.closest('.pic[data-see]'); if (p) see(+p.dataset.see); });
+  const draw = shopDraw; shopDraw = function () { const y = grid.scrollTop; draw(); if (shopTab === 'friends') [...grid.children].forEach((c, i) => { c.querySelector('.pic').dataset.see = i; }); if (!cnt.firstChild) counter(); fill(); grid.scrollTop = y; };
   $1('#shopTabs').addEventListener('click', () => { grid.scrollTop = 0; });
   addEventListener('resize', () => { if (shop.classList.contains('on')) fill(); });
 })();

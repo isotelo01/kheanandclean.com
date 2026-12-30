@@ -425,7 +425,9 @@
         '<g fill="#ff5a9a"><path d="M68 236 c-3 -4 -9 -1 -5 4 l5 4 l5 -4 c4 -5 -2 -8 -5 -4z"/><path d="M90 239 c-3 -4 -9 -1 -5 4 l5 4 l5 -4 c4 -5 -2 -8 -5 -4z"/><path d="M112 239 c-3 -4 -9 -1 -5 4 l5 4 l5 -4 c4 -5 -2 -8 -5 -4z"/><path d="M134 236 c-3 -4 -9 -1 -5 4 l5 4 l5 -4 c4 -5 -2 -8 -5 -4z"/></g>' +
         // round face
         '<circle cx="100" cy="118" r="70" fill="' + S + '" stroke="' + SL + '" stroke-width="2.5"/>' +
-        '<ellipse cx="74" cy="80" rx="22" ry="10" fill="#fff" opacity=".35" transform="rotate(-20 74 80)"/>' +
+        // her hair in front: thick bangs swept to both sides, and long locks past her cheeks
+        '<path d="M100 38 C52 34 22 74 27 122 C24 150 26 170 40 180 C48 166 40 146 42 126 C46 112 54 104 60 94 C66 102 78 100 86 88 C92 100 110 100 116 87 C124 100 136 102 141 94 C147 104 155 112 158 126 C160 146 152 166 160 180 C174 170 176 150 173 122 C178 74 148 34 100 38Z" fill="' + H + '" stroke="#5a3f30" stroke-width="2.5" stroke-linejoin="round"/>' +
+        '<g stroke="#a5806a" stroke-width="3" stroke-linecap="round" fill="none" opacity=".8"><path d="M58 66 Q74 50 96 50"/><path d="M146 66 Q136 54 122 51"/></g><g stroke="#5a3f30" stroke-width="2" stroke-linecap="round" fill="none" opacity=".7"><path d="M86 88 Q92 74 90 62"/><path d="M116 87 Q112 74 114 62"/><path d="M60 94 Q60 82 66 72"/><path d="M141 94 Q142 82 136 72"/></g>' +
         // sparkly lash eyes, cheeks, cat smile
         '<ellipse cx="74" cy="126" rx="10" ry="12" fill="#2b1d22"/><ellipse cx="126" cy="126" rx="10" ry="12" fill="#2b1d22"/>' +
         '<circle cx="77" cy="121" r="3.5" fill="#fff"/><circle cx="129" cy="121" r="3.5" fill="#fff"/><circle cx="71" cy="131" r="1.6" fill="#fff"/><circle cx="123" cy="131" r="1.6" fill="#fff"/>' +

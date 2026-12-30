@@ -89,7 +89,10 @@ const BUILD = {
     const head = ball(g, 1.0, SK, [0, 2.3, 0], [1.08, 1, 1]); head.receiveShadow = true;
     ball(g, 1.12, '#7a5a48', [0, 2.45, -.28], [1.3, 1.12, .85]);                                  // big brown hair behind
     ball(g, .5, '#7a5a48', [-.95, 1.75, -.25], [1, 1.2, .8]); ball(g, .5, '#7a5a48', [.95, 1.75, -.25], [1, 1.2, .8]);
-    ball(g, .7, '#7a5a48', [0, 3.05, -.05], [1.35, .55, 1]);                                       // top of the hair
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(1.13, 40, 24, 0, Math.PI * 2, 0, Math.PI * .5), mat('#7a5a48'));      // hair all over the top, down to her forehead
+    cap.position.set(0, 2.42, -.04); cap.scale.set(1.1, 1.04, 1.03); cap.rotation.x = -.34; cap.castShadow = true; g.add(cap);
+    [[-.78, 2.76, .72, -.75, .5], [-.42, 2.8, .93, -.4, .3], [0, 2.82, 1.0, 0, .12], [.42, 2.8, .93, .4, -.3], [.78, 2.76, .72, .75, -.5]].forEach(b => ball(g, .3, '#7a5a48', [b[0], b[1], b[2]], [.98, .78, .4], [-.3, b[3], b[4]]));   // bangs
+    [-1, 1].forEach(sd => { ball(g, .3, '#7a5a48', [sd * 1.02, 2.35, .3], [.62, 1.7, .8]); ball(g, .28, '#7a5a48', [sd * 1.02, 1.72, .2], [.75, 1.3, .8]); });   // long hair down both sides
     smile(g, 2.0, 1.0);
     return g;
   },
