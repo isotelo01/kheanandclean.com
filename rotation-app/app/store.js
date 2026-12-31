@@ -11,7 +11,7 @@ const busy = {}; let bad = null;   // one write at a time for each document, the
 const keep = n => busy[n] ? (busy[n].again = true, busy[n].p) : (busy[n] = {}, busy[n].p = (async () => { try { do { busy[n].again = false; await C.touch(S.id, n); await writeOne(S, n, D[n]); await C.touch(S.id, n); } while (busy[n].again); later(); if (chan) chan.postMessage(n); } catch (e) { bad = e; throw e; } finally { delete busy[n]; } })());
 if (chan) chan.onmessage = async e => { const v = await readOne(S, e.data); if (v !== undefined && !busy[e.data]) { D[e.data] = v; tell(e.data); } };
 /* Sent up a few seconds after a change, and matched up whenever the app is opened, left or come back to. */
-let sT = 0; const later = () => { clearTimeout(sT); sT = setTimeout(match, 3000); }, match = async () => { clearTimeout(sT); try { const r = await C.sync(); if (!r || !r.got.length) return; for (const n of r.got) if (!busy[n]) { D[n] = await readOne(S, n); tell(n); if (chan) chan.postMessage(n); } dispatchEvent(new Event("rbPulled")); } catch (e) {} };
+let sT = 0; const later = () => { clearTimeout(sT); sT = setTimeout(match, 3000); }, match = async () => { clearTimeout(sT); try { const r = await C.sync(); dispatchEvent(new Event("rbSaved")); if (!r || !r.got.length) return; for (const n of r.got) if (!busy[n]) { D[n] = await readOne(S, n); tell(n); if (chan) chan.postMessage(n); } dispatchEvent(new Event("rbPulled")); } catch (e) { dispatchEvent(new Event("rbNot")); } };
 setTimeout(match, 1500); document.addEventListener("visibilitychange", () => match()); addEventListener("online", () => match());
 export const flush = () => Promise.all(Object.values(busy).map(b => b.p));
 /* A link to another page of the app waits until everything is saved. */

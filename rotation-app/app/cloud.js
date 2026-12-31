@@ -12,7 +12,10 @@ async function token(id) { if (tok && tok.id === id && tok.till > Date.now()) re
 const docs = (k, more = "") => `${DB}rotationData/${k.uid}/docs${more}`, call = async (k, u, o = {}) => { const r = await fetch(u, { ...o, cache: "no-store", headers: { Authorization: "Bearer " + k.t, ...(o.body ? { "Content-Type": "application/json" } : {}) } }); if (!r.ok && !(o.method === "DELETE" && r.status === 404)) throw new Error("Couldn't reach the saved copy"); return r.json().catch(() => ({})); };
 const list = async k => { const R = {}; let p = ""; do { const j = await call(k, docs(k, "?pageSize=300&mask.fieldPaths=at" + (p ? "&pageToken=" + encodeURIComponent(p) : ""))); for (const d of j.documents || []) R[decodeURIComponent(d.name.split("/").pop())] = +d.fields.at.integerValue; p = j.nextPageToken; } while (p); return R; };
 const get = async (k, n) => { const f = (await call(k, docs(k, "/" + encodeURIComponent(n)))).fields; return { iv: un(f.iv.bytesValue), data: un(f.data.bytesValue) }; };
-const step = d => d && d.step !== undefined ? +d.step : -1;
+/* How far a setup got: the step, then whether there's a name in it, then how many pieces it has. */
+const far = (d, n) => (d && d.step !== undefined ? +d.step : -1) * 1000 + (d && d.me && d.me.name ? 100 : 0) + Math.min(99, n);
+/* The room (name, tables, settings) changed on two phones: both changes stay. This phone's win where they're the same thing, but a blank never wipes out something. */
+const isO = v => v && typeof v === "object" && !Array.isArray(v), both = (a, b) => { const o = isO(a) ? { ...a } : {}; for (const [k, v] of Object.entries(b || {})) { if (isO(v)) o[k] = both(o[k], v); else if (!(v === "" || v === undefined) || o[k] === undefined) o[k] = v; } if (isO(a) && +a.step > +(b || {}).step) o.step = a.step; return o; };
 
 /* This phone's login, once it's confirmed. */
 export async function link(t) { const s = await V.session(); if (s && t.refreshToken) { tok = null; await V.syncSet(s.id, x => ({ ...x, rt: t.refreshToken })); } }
@@ -24,14 +27,17 @@ export const touch = (id, n) => V.syncSet(id, x => ({ ...x, dirty: { ...x.dirty,
 
 /* -> { got: [what came down], first } */
 const run = async () => { const s = await V.session(); if (!s) return null; const id = s.id, k = await token(id); if (!k) return null; const R = await list(k), got = []; let x = await V.syncOf(id), first = !x.base;
-  if (first) { const L = await V.rawNames(id), up = Object.keys(R).length > 0; let here = !up || !!x.force;   // never matched up before: whichever setup got further, and the saved one if they're even
-    if (up && L.length && !here) here = step(await V.readOne(s, "room").catch(() => null)) > step(R.room ? await V.openRaw(s, await get(k, "room")).catch(() => null) : null);
+  if (first) { const L = await V.rawNames(id), up = Object.keys(R).length > 0; let here = !up || !!x.force;   // never matched up before: whichever setup has more in it, and the saved one if they're even
+    if (up && L.length && !here) here = far(await V.readOne(s, "room").catch(() => null), L.length) > far(R.room ? await V.openRaw(s, await get(k, "room")).catch(() => null) : null, Object.keys(R).length);
     if (here) { for (const n of Object.keys(R)) if (!L.includes(n)) { await call(k, docs(k, "/" + encodeURIComponent(n)), { method: "DELETE" }); delete R[n]; } const now = Math.max(Date.now(), ...Object.values(R).map(v => v + 1)); await V.syncSet(id, y => ({ ...y, force: undefined, base: { ...R }, dirty: Object.fromEntries(L.map(n => [n, now])) })); }
     else { await V.dropDocs(id); await V.syncSet(id, y => ({ ...y, base: {}, dirty: {} })); } x = await V.syncOf(id); }
   const base = x.base || {}, dirty = x.dirty || {}; for (const n of new Set([...Object.keys(R), ...Object.keys(dirty)])) { const r = R[n] || 0, d = dirty[n] || 0;
     if (r > (base[n] || 0) && r > d) { const v = await get(k, n), fits = await V.openRaw(s, v).then(() => true, () => false); if (fits) await V.putRaw(id, n, v); /* a piece that won't open never replaces what's here */ await V.syncSet(id, y => { const q = { ...y.dirty }; if (q[n] === dirty[n]) delete q[n]; return { ...y, dirty: q, base: { ...y.base, [n]: r } }; }); if (fits) got.push(n); }
-    else if (d) { const v = await V.rawDoc(id, n); if (!v || v.data.length > 990000) continue; await call(k, docs(k, "/" + encodeURIComponent(n)), { method: "PATCH", body: JSON.stringify({ fields: { iv: { bytesValue: b64(v.iv) }, data: { bytesValue: b64(v.data) }, at: { integerValue: String(d) } } }) }); await V.syncSet(id, y => { const q = { ...y.dirty }; if (q[n] === d) delete q[n]; return { ...y, dirty: q, base: { ...y.base, [n]: d } }; }); } }
-  return { got, first }; };
+    else if (d) { if (n === "room" && r > (base[n] || 0)) try { const a = await V.openRaw(s, await get(k, n)), b = await V.readOne(s, n); if (b) { await V.writeOne(s, n, both(a, b)); got.push(n); } } catch (e) {}
+      const v = await V.rawDoc(id, n); if (!v || v.data.length > 990000) continue; await call(k, docs(k, "/" + encodeURIComponent(n)), { method: "PATCH", body: JSON.stringify({ fields: { iv: { bytesValue: b64(v.iv) }, data: { bytesValue: b64(v.data) }, at: { integerValue: String(d) } } }) }); await V.syncSet(id, y => { const q = { ...y.dirty }; if (q[n] === d) delete q[n]; return { ...y, dirty: q, base: { ...y.base, [n]: d } }; }); } }
+  await V.syncSet(id, y => ({ ...y, ready: true })); return { got, first }; };
+/* This phone has the login but never got all of what's saved with it. Nothing should be asked, or saved, until it does. */
+export const missing = async () => { const s = await V.session(); if (!s) return false; const x = await V.syncOf(s.id); return !!x.rt && !x.ready && !(await V.rawNames(s.id)).includes("room"); };
 export const sync = () => navigator.locks ? navigator.locks.request("rb-sync", run) : run();
 export const soon = (ms = 6000) => Promise.race([sync(), new Promise(r => setTimeout(r, ms))]).catch(() => null);
 /* Erasing the profile takes the copy too. */
