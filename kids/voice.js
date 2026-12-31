@@ -282,7 +282,7 @@
         Object.keys(timesF).forEach(function (k) { tm[k] = +(timesF[k].integerValue || timesF[k].doubleValue || 0); });
         var fr = ((f.friends && f.friends.arrayValue && f.friends.arrayValue.values) || []).map(function (v) { return v.stringValue; });
         return { id: d.name.split("/").pop(), name: (f.name && f.name.stringValue) || d.name.split("/").pop(), clips: c, times: tm,
-                 stars: +((f.stars && f.stars.integerValue) || 0), friends: fr,
+                 stars: +((f.stars && f.stars.integerValue) || 0), friends: fr, sameAs: (f.sameAs && f.sameAs.stringValue) || "",
                  password: (f.password && f.password.stringValue) || "", pwHash: (f.pwHash && f.pwHash.stringValue) || "" };
       });
   }
@@ -327,7 +327,9 @@
   }
   function findKid(kids, name) {
     var n = String(name).trim().toLowerCase();
-    return kids.filter(function (k) { return String(k.name).trim().toLowerCase() === n; })[0];
+    var bare = function (t) { return String(t).toLowerCase().replace(/[^a-z0-9]+/g, ""); }, b = bare(n);
+    return kids.filter(function (k) { return String(k.name).trim().toLowerCase() === n; })[0] ||
+      (b.length > 2 && kids.filter(function (k) { return !k.sameAs && bare(k.name) === b; })[0]) || undefined;   // "tevymolang" finds "Tevy molang": a missing space never makes a second kid
   }
   function remember(id, name) {
     var list = getProfiles().filter(function (p) { return p.id !== id; });
@@ -357,7 +359,7 @@
     if (!name) return Promise.reject(new Error("Type a username"));
     if (!String(pw || "").trim()) return Promise.reject(new Error("Make a password too!"));
     return listKids().then(function (kids) {
-      if (findKid(kids, name)) throw new Error("That name is taken. Try another, or log in.");
+      if (findKid(kids, name)) throw new Error("There's already a " + findKid(kids, name).name + ". If that's you, tap Log in!");
       var id = slug(name), base = id, n = 2;
       while (kids.some(function (k) { return k.id === id; })) id = base + "-" + n++;
       if (opt && opt.friend) return hashPw(pw).then(function (h) {
@@ -371,6 +373,7 @@
     if (!String(name || "").trim()) return Promise.reject(new Error("Type your username"));
     return listKids().then(function (kids) {
       var k = findKid(kids, name);
+      if (k && k.sameAs) { var real = kids.filter(function (q) { return q.id === k.sameAs; })[0]; if (real) return remember(real.id, real.name); }   // a second profile made by accident
       if (!k) throw new Error("No one has that username yet. Tap Sign up.");
       if (isFriend(k)) {   // a friend's profile: the password box is only for show for now
         if (!CHECK_FRIEND_PW || k.pwHash.indexOf("pbkdf2$") !== 0) return remember(k.id, k.name);
@@ -382,6 +385,19 @@
       return done.then(function () { return remember(k.id, k.name); });
     });
   }
+  // A second profile made by accident has sameAs on it (the id of the kid's real one): a device that's in it goes back to the real one by itself.
+  function backToReal() {
+    var p = active(); if (!p) return;
+    fetch(FS + "kidVoices/" + encodeURIComponent(p.id) + "?mask.fieldPaths=sameAs").then(function (r) { return r.ok ? r.json() : {}; }).then(function (j) {
+      var to = j.fields && j.fields.sameAs && j.fields.sameAs.stringValue, now = active(); if (!to || to === p.id || !now || now.id !== p.id) return;
+      return fetch(FS + "kidVoices/" + encodeURIComponent(to) + "?mask.fieldPaths=name").then(function (r) { return r.ok ? r.json() : null; }).then(function (k) {
+        if (!k || !k.fields || !k.fields.name) return;
+        setProfiles(getProfiles().filter(function (q) { return q.id !== p.id; }));
+        return Promise.resolve(remember(to, k.fields.name.stringValue)).catch(function () {}).then(function () { location.reload(); });
+      });
+    }).catch(function () {});
+  }
+  setTimeout(backToReal, 0);
   function logOut() {
     try { localStorage.removeItem(ACTIVE_KEY); } catch (e) {}
     clips = {}; owner = {};
