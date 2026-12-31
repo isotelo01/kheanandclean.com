@@ -316,16 +316,38 @@
   setTimeout(function () { if (document.body.classList.contains('ready') || document.hidden) return; try { if (Date.now() - (+sessionStorage.getItem('wmt_retry') || 0) < 120000) return; sessionStorage.setItem('wmt_retry', Date.now()); } catch (e) { return; } location.reload(); }, 40000);
 })();
 </script>
+<style>
+  /* iPad and computers: a clear view of the truck. Every action in one row at the bottom, Race in the middle; the trucks are in a pop-up with their pictures */
+  #pickBtn { display: none; }
+  @media (min-width: 561px) and (min-height: 501px) {
+    body.wide #pickBtn { display: block; position: fixed; top: 74px; left: 50%; transform: translateX(-50%); font: inherit; font-size: 19px; font-weight: 900; padding: 9px 22px; border: none; border-radius: 22px; background: rgba(255,255,255,.94); color: #1a1a1a; box-shadow: 0 4px 0 rgba(0,0,0,.3); cursor: pointer; }
+    body.wide.racing #pickBtn, body.wide.stunting #pickBtn, body.wide #hint { visibility: hidden; }
+    body.wide #rec { display: none; }
+    body.wide #jump, body.wide #crush, body.wide #race, body.wide #flip, body.wide #flip2 { top: auto; bottom: calc(20px + env(safe-area-inset-bottom)); width: 88px; height: 88px; padding: 0; border-radius: 50%; font-size: 34px; line-height: 1; box-shadow: 0 5px 0 rgba(0,0,0,.45); }
+    body.wide #jump small, body.wide #crush small, body.wide #race small, body.wide #flip small, body.wide #flip2 small { display: block; font-size: 14px; font-weight: 900; margin-top: 4px; }
+    body.wide #jump { left: calc(50% - 222px); } body.wide #crush { left: calc(50% - 116px); } body.wide #flip { left: calc(50% + 116px); } body.wide #flip2 { left: calc(50% + 222px); }
+    body.wide #race { left: 50%; width: 112px; height: 112px; font-size: 44px; } body.wide #race small { font-size: 17px; }
+    body.wide #flip2 small { font-size: 12px; }
+    body.wide #pick { display: none; }
+    body.wide.picking #pick { display: grid; z-index: 25; bottom: auto; top: 50%; transform: translate(-50%,-50%); width: min(94vw, 860px); max-height: 92vh; overflow: auto; grid-template-columns: repeat(6, 1fr); gap: 10px; padding: 18px; background: #fff; border-radius: 26px; box-shadow: 0 0 0 200vmax rgba(0,0,0,.5), 0 8px 0 #1a1a1a; }
+    body.wide.picking #pick button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 6px 4px 8px; font-size: 14px; line-height: 1.1; white-space: normal; box-shadow: none; }
+    body.wide.picking #pick button.sel { transform: none; }
+    body.wide #pick img { display: block; width: 100%; height: auto; pointer-events: none; }
+  }
+  @media (min-width: 561px) and (max-width: 760px) and (min-height: 501px) { body.wide.picking #pick { grid-template-columns: repeat(4, 1fr); } }
+</style>
 <script>if (/[?&]embed=/.test(location.search)) document.body.classList.add('embed');
 // iPhone only: the race picker carousel, 👥 players and random start spots. iPad and computers keep the old picker (grid of trucks).
 const IS_PHONE = (() => { try { return matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600; } catch (e) { return false; } })();
-if (IS_PHONE) document.body.classList.add('phone');</script>
+if (IS_PHONE) document.body.classList.add('phone');
+else if (!document.body.classList.contains('embed')) document.body.classList.add('wide');</script>
 <div id="view"></div>
 <div id="top">
   <span id="homeRow" style="display:flex;gap:8px"><a class="round" href="./whistler-trucks.html" aria-label="Back to the game">🏠</a><button class="round" id="shareGame" aria-label="Share the game"><svg viewBox="0 0 24 24" width="55%" height="55%" fill="none" stroke="#1565c0" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7.5 7.5L12 3l4.5 4.5M7 11H5v10h14V11h-2"/></svg></button></span>
   <span id="nameRow"><button class="arw" id="prevT" aria-label="Last truck">◀</button><div id="name"></div><button class="arw" id="nextT" aria-label="Next truck">▶</button></span>
   <span style="display:flex;gap:8px"><button class="round" id="wheelie" aria-label="Wheelie">🛞</button><button class="round" id="spin" aria-label="Spin on or off">🔄</button></span>
 </div>
+<button id="pickBtn">🛻 Pick a truck</button>
 <div id="pick"></div>
 <button id="jump">🚀 Jump!</button>
 <button id="crush">💥 Crush!</button>
@@ -450,9 +472,16 @@ const pick = document.getElementById('pick');
 ALL.forEach((t, i) => {
   const b = document.createElement('button');
   b.textContent = t.name; b.style.background = t.btn || t.body;
-  b.onclick = () => show(i);
+  b.onclick = () => { show(i); pickOpen(false); };
   pick.appendChild(b);
 });
+// the pop-up with every truck's picture (iPad and computers). The pictures are only there while it's open
+function pickOpen(on) {
+  document.body.classList.toggle('picking', on);
+  [...pick.children].forEach((b, i) => { const im = b.querySelector('img'); if (!on) { if (im) im.remove(); return; } if (im) return; const n = new Image(); n.alt = ''; n.src = 'truck-pics/' + ALL[i].name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.png?v=10'; n.onerror = () => n.remove(); b.prepend(n); });
+}
+document.getElementById('pickBtn').onclick = e => { e.stopPropagation(); pickOpen(true); };
+document.addEventListener('pointerdown', e => { if (document.body.classList.contains('picking') && !pick.contains(e.target)) { e.preventDefault(); e.stopPropagation(); pickOpen(false); } }, true);   // tap outside to close
 let curIdx = 0;
 // arrows next to the name: flip between the trucks (Big Tow stays off the list)
 const stepTruck = k => show((curIdx + k + ALL.length) % ALL.length);
@@ -569,7 +598,7 @@ show(towView ? trucks.length - 1 : Math.min(ALL.length - 1, Math.max(0, parseInt
 // iPhone (either way): the action buttons turn into round buttons with a little word under the picture
 {
   const PH = [['jump', '🚀', 'Jump'], ['crush', '💥', 'Crush'], ['race', '🏁', 'Race'], ['flip', '🔄', 'Flip'], ['flip2', '⚙️', 'Real Flip']], orig = {};
-  const mq = matchMedia("(max-width: 500px) and (min-height: 501px), (max-height: 500px)");
+  const mq = matchMedia("(max-width: 500px) and (min-height: 501px), (max-height: 500px), (min-width: 561px) and (min-height: 501px)");
   const fit = () => { if (qs.has('embed')) return; PH.forEach(([id, e, w]) => { const b = document.getElementById(id); if (!(id in orig)) orig[id] = b.textContent; if (mq.matches) b.innerHTML = e + '<small>' + w + '</small>'; else b.textContent = orig[id]; }); };
   fit(); try { mq.addEventListener('change', fit); } catch (e) { mq.addListener(fit); }
 }
