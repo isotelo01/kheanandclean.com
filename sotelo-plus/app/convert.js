@@ -48,6 +48,6 @@ module.exports = X => {
     if (!ok || !J.includes(j)) { fs.unlink(tmp, () => {}); if (J.includes(j)) { j.st = "wait"; j.pc = 0; save(); } if (!res.headersSent && !req.destroyed) json(req, res, { error: "It stopped partway." }, 409); return; }
     const p = place(d, j.n + ".mp4"), old = meta[it.p] || {}; await fsp.rename(tmp, p); await add(p); const o = await learn(p) || {};
     if (!o.v || plays(p, o) !== "yes" || (j.t > 60 && Math.abs((o.t || 0) - j.t) > Math.max(20, j.t * .03))) { await fsp.unlink(p).catch(() => {}); delete meta[p]; X.items.delete(X.idOf(p)); j.st = "bad"; save(); saveMeta(); return json(req, res, { error: "The new movie didn't come out right." }, 409); }   // too short, or it doesn't play: not kept
-    o.from = it.p; if (old.kids) o.kids = 1; if (old.lv) o.lv = old.lv; if (old.hid) o.hid = 1; if (old.nm) o.nm = old.nm; if (old.pub) o.pub = 1; saveMeta(); j.st = "done"; j.pc = 100; j.made = size; j.end = Date.now(); save(); json(req, res, { ok: 1 }); };
+    o.from = it.p; if (old.kids) o.kids = 1; if (old.lv) o.lv = old.lv; if (old.nm) o.nm = old.nm; if (old.pub) o.pub = 1; saveMeta(); j.st = "done"; j.pc = 100; j.made = size; j.end = Date.now(); save(); json(req, res, { ok: 1 }); };
   return { OWNER, helper, pc, made };
 };
