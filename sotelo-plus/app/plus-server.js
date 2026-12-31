@@ -18,10 +18,10 @@ const meta = readJ("index.json", {}); let metaT = null; const saveMeta = () => {
 if (!cfg.folders) cfg.folders = ["Videos", "Pictures", "Music"].map(x => path.join(HOME, x)).filter(d => fs.existsSync(d)); saveCfg();
 
 /* ---- what's in here ---- */
-const EXT = { photo: "jpg jpeg png gif webp heic heif avif bmp tif tiff", video: "mp4 m4v mov webm mkv avi wmv mpg mpeg ts m2ts flv 3gp vob ogv divx", music: "mp3 m4a aac flac wav ogg opus wma" }, KIND = {}; for (const k in EXT) for (const x of EXT[k].split(" ")) KIND[x] = k;
+const EXT = { photo: "jpg jpeg png gif webp heic heif avif bmp tif tiff", video: "mp4 m4v mov webm mkv avi wmv mpg mpeg ts m2ts flv 3gp vob ogv divx", music: "mp3 m4a aac flac wav ogg opus wma m4b m4r m4p aif aiff aifc caf mka mp2 ac3 amr ape wv" }, KIND = {}; for (const k in EXT) for (const x of EXT[k].split(" ")) KIND[x] = k;
 const ext = p => path.extname(p).slice(1).toLowerCase(), idOf = p => crypto.createHash("sha1").update(p).digest("hex").slice(0, 16), inside = (p, d) => p === d || p.startsWith(d + path.sep), mineP = p => inside(p, ROOT);
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"], dated = t => { const d = new Date(t); return path.join(String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, "0") + " " + MONTHS[d.getMonth()]); };
-const kindOf = p => { const k = KIND[ext(p)] || "file"; if (mineP(p)) { const L = path.relative(ROOT, p).split(path.sep); return L[0] === "Movies" && k === "video" ? "movie" : L[0] === "People" && L[2] === "Files" ? "file" : k; } return k === "video" ? "movie" : k; };
+const kindOf = p => { const k = KIND[ext(p)] || "file"; if (mineP(p)) { const L = path.relative(ROOT, p).split(path.sep); return L[0] === "Movies" && k === "video" ? "movie" : L[0] === "People" && L[2] === "Files" && k !== "music" ? "file" : k; } return k === "video" ? "movie" : k; };
 /* Whose it is, and who can see it. pub: shared with everybody in here. kids: a movie a grown-up said the kids can watch. */
 const ownerOf = p => { const L = inside(p, PEOPLE) ? path.relative(PEOPLE, p).split(path.sep) : [], d = L.length > 1 ? L[0] : ""; return d ? Object.keys(cfg.people).find(i => cfg.people[i].folder === d) || "?" : ""; };
 /* Khean & Clean jobs: each job's full-quality photos and videos, in "Khean and Clean/<customer, quote number>". The owner's only, never shared,
@@ -54,12 +54,13 @@ async function exif(p) {   // when a photo was taken and which way is up
     else if (tag === 0x9003 || (tag === 0x0132 && !out.date)) { const s = t + u4(e + 8), m = /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(b.toString("latin1", s, s + 19)); if (m && +m[1] > 1970) out.date = new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime(); } } };
   dir(t + u4(t + 4)); return out;
 }
-async function learn(p) { const o = meta[p]; if (!o || o.k) return o; const k = KIND[ext(p)];
+const ODD = /^(m4b|m4r|m4p|aif|aiff|aifc|caf|mka|mp2|ac3|amr|ape|wv)$/;   // songs a phone mostly can't play as they are. They used to count as files, so they get looked at again
+async function learn(p) { const o = meta[p], k = KIND[ext(p)]; if (!o || (o.k && !(o.k === 1 && ODD.test(ext(p))))) return o;
   try { if (k === "photo") { const x = await exif(p); if (x.date) o.d = x.date; if (x.ori > 1) o.o = x.ori; }
     else if (k) { const r = JSON.parse(await run("ffprobe", ["-v", "error", "-show_entries", "format=duration:format_tags:stream=codec_type,codec_name,pix_fmt,width,height:stream_disposition=attached_pic", "-of", "json", p]) || "null"); if (r) { const S = r.streams || [], v = S.find(s => s.codec_type === "video" && !(s.disposition && s.disposition.attached_pic)), a = S.find(s => s.codec_type === "audio"), g = (r.format && r.format.tags) || {};
         o.t = Math.round(+(r.format && r.format.duration) || 0); if (v) { o.v = v.codec_name; if (/10|12/.test(v.pix_fmt || "")) o.deep = 1; o.h = v.height; } if (a) o.a = a.codec_name;
         const d = Date.parse(g["com.apple.quicktime.creationdate"] || g.creation_time || ""); if (d > 1e11) o.d = d; } } } catch (e) {}
-  o.k = 1; saveMeta(); return o; }
+  o.k = ODD.test(ext(p)) ? 2 : 1; saveMeta(); return o; }
 let looking = false; async function look() { if (looking) return; looking = true; for (const it of Array.from(items.values())) if (meta[it.p] && !meta[it.p].k) await learn(it.p); looking = false; MUSIC.go(items); }
 const isReady = id => fs.existsSync(path.join(READY, id + ".mp4"));
 /* yes: every browser plays it. apple: only Apple devices do. no: needs converting first. */
@@ -79,13 +80,17 @@ const making = {}; function picture(id, it, big) {
 }
 
 /* ---- songs a phone can't play (WMA, OGG, Opus, odd ones): a copy it can, made the first time somebody taps it. The original stays the same. ---- */
-const songOk = (p, o) => !/^(wma|ogg|opus)$/.test(ext(p)) && (!o.a || /^(mp3|aac|alac|flac|pcm_)/.test(o.a));
+const songOk = (p, o) => !/^(wma|ogg|opus|m4p|aif|aiff|aifc|caf|mka|mp2|ac3|amr|ape|wv)$/.test(ext(p)) && (!o.a || /^(mp3|aac|alac|flac|pcm_)/.test(o.a));
 function song(id, it) { const out = path.join(READY, id + ".m4a"); if (fs.existsSync(out)) return Promise.resolve(out);
   return making[out] || (making[out] = turn(async () => { const tmp = path.join(READY, id + ".part.m4a"); if (await free() < 1e9) return null;
     const r = await run("ffmpeg", ["-y", "-v", "error", "-i", it.p, "-map", "0:a:0", "-vn", "-ac", "2", "-ar", "44100", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", tmp], 9e5);
     try { if (r === null || !(await fsp.stat(tmp)).size) throw 0; await fsp.rename(tmp, out); return out; } catch (e) { fs.unlink(tmp, () => {}); return null; } }).then(r => { delete making[out]; return r; }, () => { delete making[out]; return null; })); }
 
 /* ---- long jobs, one at a time: converting videos a browser can't play (the original stays as it is), and finishing videos from the editor ---- */
+// Which version this is (version.txt, put in by build.mjs), and the newest one on the website. Asked at most every 10 minutes, only when the owner opens his settings
+const VERSION = (() => { try { return fs.readFileSync(path.join(__dirname, "version.txt"), "utf8").trim(); } catch (e) { return ""; } })(); let LATE = { at: 0, v: "" };
+const newer = (a, b) => { const A = a.split(".").map(Number), B = b.split(".").map(Number); for (let i = 0; i < 4; i++) if ((A[i] || 0) !== (B[i] || 0)) return (A[i] || 0) > (B[i] || 0); return false; };
+async function newest() { if (Date.now() - LATE.at < 6e5) return LATE.v; LATE.at = Date.now(); try { const v = String(JSON.parse(String((await web(SITE + "/files/sotelo-plus.json?" + Date.now(), 1e5)).body)).version || ""); LATE.v = /^\d+(\.\d+){3}$/.test(v) ? v : ""; } catch (e) { LATE = { at: Date.now() - 54e4, v: "" }; } return LATE.v; }
 const MUSIC = require("./music.js")({ meta, saveMeta, run, web: (u, m) => web(u, m), DATA, free: () => free(), cfg, API: arg("songs", ""), EAR: arg("ear", "") });   // names, albums and covers for songs
 const jobs = {}, line = []; let working = false, child = null, now = null;
 const ff = (j, len, args, cwd) => new Promise(r => { child = spawn("nice", ["-n", "15", "ffmpeg", "-y", "-v", "error", "-progress", "pipe:1"].concat(args), { stdio: ["ignore", "pipe", "pipe"], cwd }); let err = ""; child.stderr.on("data", b => { err = (err + b).slice(-3000); });
@@ -171,7 +176,7 @@ function place(dir, name) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 async function move(a, b) { try { await fsp.rename(a, b); } catch (e) { if (e.code !== "EXDEV") throw e; await fsp.copyFile(a, b); await fsp.unlink(a); } }
 const add = async p => { const s = await fsp.stat(p); if (!meta[p]) meta[p] = {}; Object.assign(meta[p], { m: Math.round(s.mtimeMs), s: s.size }); items.set(idOf(p), { p, k: kindOf(p) }); saveMeta(); return idOf(p); };
 
-const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css", svg: "image/svg+xml", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", heic: "image/heic", heif: "image/heif", avif: "image/avif", bmp: "image/bmp", mp4: "video/mp4", m4v: "video/mp4", mov: "video/mp4", webm: "video/webm", mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", flac: "audio/flac", wav: "audio/wav", ogg: "audio/ogg", opus: "audio/ogg", pdf: "application/pdf", vtt: "text/vtt; charset=utf-8", webmanifest: "application/manifest+json" };
+const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css", svg: "image/svg+xml", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", heic: "image/heic", heif: "image/heif", avif: "image/avif", bmp: "image/bmp", mp4: "video/mp4", m4v: "video/mp4", mov: "video/mp4", webm: "video/webm", mp3: "audio/mpeg", m4a: "audio/mp4", m4b: "audio/mp4", m4r: "audio/mp4", aac: "audio/aac", flac: "audio/flac", wav: "audio/wav", ogg: "audio/ogg", opus: "audio/ogg", pdf: "application/pdf", vtt: "text/vtt; charset=utf-8", webmanifest: "application/manifest+json" };
 const SAFE = /^(image\/(jpeg|png|gif|webp|heic|heif|avif|bmp)|video\/|audio\/|application\/pdf)/;
 function send(req, res, code, type, body, h) { h = Object.assign({ "Content-Type": type, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }, h); if (body.length > 2000 && /gzip/.test(req.headers["accept-encoding"] || "") && !/^image|^video/.test(type)) { body = zlib.gzipSync(body); h["Content-Encoding"] = "gzip"; } h["Content-Length"] = Buffer.byteLength(body); res.writeHead(code, h); res.end(req.method === "HEAD" ? undefined : body); }
 const json = (req, res, v, code, h) => send(req, res, code || 200, "application/json; charset=utf-8", JSON.stringify(v), h);
@@ -218,6 +223,7 @@ const API = {
   async stop(req, res, b, me) { const j = jobs[String(b.id)]; if (j && j.by === me.id) stopJob(String(b.id)); json(req, res, { jobs: jobList(me) }); },
   async share(req, res, b, me) { let n = 0; for (const [, it] of pick(me, b)) { const o = meta[it.p]; if (!o || jobDir(it.p)) continue; if (b.what === "kids") { if (me.role === "kid" || it.k !== "movie") continue; if (b.on) o.kids = 1; else delete o.kids; } else { if (ownerOf(it.p) !== me.id && !(me.role === "owner" && !ownerOf(it.p))) continue; if (b.on) o.pub = 1; else delete o.pub; } n++; } saveMeta(); json(req, res, { n }); },
   async trash(req, res, b, me) { let n = 0; const T = readJ("trash.json", {}); for (const [id, it] of pick(me, b, true)) { const tid = crypto.randomBytes(8).toString("hex"), o = meta[it.p] || {}; await fsp.rename(it.p, path.join(TRASH, tid)); T[tid] = { p: it.p, at: Date.now(), s: o.s, k: it.k, by: me.id, o }; writeJ("trash.json", T); delete meta[it.p]; items.delete(id); fs.unlink(path.join(READY, id + ".mp4"), () => {}); fs.unlink(path.join(READY, id + ".m4a"), () => {}); n++; } saveMeta(); json(req, res, { n }); },
+  async about(req, res, b, me) { const late = me.role === "owner" ? await newest() : ""; json(req, res, { v: VERSION, late: VERSION && late && newer(late, VERSION) ? late : "", known: !!late }); },
   async trashed(req, res, b, me) { const T = readJ("trash.json", {}); json(req, res, { items: Object.keys(T).filter(id => T[id].by === me.id).map(id => ({ id, n: path.basename(T[id].p), at: T[id].at, s: T[id].s, k: T[id].k })).sort((a, c) => c.at - a.at) }); },
   async restore(req, res, b, me) { const T = readJ("trash.json", {}); let n = 0; for (const id of b.ids || []) { const x = Object.prototype.hasOwnProperty.call(T, id) && T[id]; if (!x || x.by !== me.id || !/^[0-9a-f]{16}$/.test(id)) continue; const p = place(path.dirname(x.p), path.basename(x.p)); await fsp.rename(path.join(TRASH, id), p); meta[p] = x.o || {}; delete T[id]; writeJ("trash.json", T); await add(p); n++; } look(); json(req, res, { n }); },
   async empty(req, res, b, me) { const T = readJ("trash.json", {}); for (const id in T) if (T[id].by === me.id) { if (/^[0-9a-f]{16}$/.test(id)) await fsp.unlink(path.join(TRASH, id)).catch(() => {}); delete T[id]; } writeJ("trash.json", T); json(req, res, { ok: 1 }); },
@@ -261,7 +267,7 @@ const HAND = {}; async function toTV(me, b) { const it = items.get(String(b.item
   for (const k in HAND) if (Date.now() - HAND[k].t > 288e5) delete HAND[k]; const k = crypto.randomBytes(20).toString("hex"), h = HAND[k] = { p, t: Date.now(), type: TYPES[ext(p)] || "video/mp4", got: 0 }; return TV.play(String(b.id), { port: PORT, path: "/tv/" + k + "/video." + ext(p), type: h.type, title: title(it.p), at: num(b.at, 0, 1e6, 0), got: () => h.got }); }
 API.tvs = async (req, res, b, me) => { if (me.role === "kid") return json(req, res, { error: "Ask a grown-up." }, 403); await TV.check(); json(req, res, TV.list()); };
 API.tv = async (req, res, b, me) => { if (me.role === "kid") return json(req, res, { error: "Ask a grown-up." }, 403); let r; try { r = b.op === "play" ? await toTV(me, b) : await TV.op(b); } catch (e) { return json(req, res, { error: /^[A-Z]/.test(e.message) ? e.message : "The TV didn't answer that." }, 400); } json(req, res, r); };
-const GETS = ["list", "jobs", "back", "conv", "trashed", "projects", "tvs"];
+const GETS = ["about", "list", "jobs", "back", "conv", "trashed", "projects", "tvs"];
 
 const server = http.createServer(async (req, res) => { try {
   const u = new URL(req.url, "http://x"), p = u.pathname, q = u.searchParams, get = req.method === "GET" || req.method === "HEAD";
