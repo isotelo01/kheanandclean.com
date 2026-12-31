@@ -29,6 +29,13 @@ U="$SUDO_USER"; [ -z "$U" ] && [ -n "$PKEXEC_UID" ] && U="$(id -nu "$PKEXEC_UID"
 if [ -z "$U" ] || [ "$U" = root ]; then U="$(id -nu 1000 2>/dev/null || true)"; fi
 [ -n "$U" ] || exit 0
 H="$(getent passwd "$U" | cut -d: -f6)"
+# An icon on that person's desktop, the same one start-linux.sh makes.
+DESK="$(runuser -u "$U" -- env HOME="$H" xdg-user-dir DESKTOP 2>/dev/null || true)"; [ -n "$DESK" ] && [ "$DESK" != "$H" ] && [ "$DESK" != "$H/" ] || DESK="$H/Desktop"
+if [ -d "$DESK" ]; then
+  printf '[Desktop Entry]\nType=Application\nName=%s\nPath=%s\nExec=bash "%s/start-linux.sh"\nIcon=%s/app/icon.svg\nTerminal=false\n' "${title}" /opt/${id} /opt/${id} /opt/${id} > "$DESK/${title}.desktop" && chown "$U:" "$DESK/${title}.desktop" && chmod 755 "$DESK/${title}.desktop" || true
+  B="/run/user/$(id -u "$U")/bus"; [ -S "$B" ] && runuser -u "$U" -- env HOME="$H" DBUS_SESSION_BUS_ADDRESS="unix:path=$B" gio set "$DESK/${title}.desktop" metadata::trusted true >/dev/null 2>&1 || true
+  [ -S "$B" ] && runuser -u "$U" -- env HOME="$H" DBUS_SESSION_BUS_ADDRESS="unix:path=$B" gio set -t string "$DESK/${title}.desktop" metadata::xfce-exe-checksum "$(sha256sum "$DESK/${title}.desktop" | cut -d' ' -f1)" >/dev/null 2>&1 || true   # Linux Mint Xfce
+fi
 cat > /etc/systemd/system/${id}.service <<END
 [Unit]
 Description=${title}
@@ -80,7 +87,7 @@ function deb(D, id, title, demo) {
 
 /* ---- Windows: a normal setup program (NSIS). Node goes in first, squeezed on its own, so its stretch of the file never changes. ---- */
 function exe(D, id, title, demo) {
-  const out = path.join(DIST, title + " Setup.exe"); execFileSync("makensis", ["-V2", "-DTITLE=" + title, "-DID=" + id, "-DDIR=" + (demo ? "Player Tracker Demo" : title), "-DFROM=" + D, "-DICO=" + path.join(HERE, "icon.ico"), "-DVER=" + version, "-DOUT=" + out, path.join(HERE, "installer.nsi")], { stdio: "inherit" });
+  const out = path.join(DIST, title + " Setup.exe"); execFileSync("makensis", ["-V2", "-DTITLE=" + title, "-DID=" + id, "-DDIR=" + (demo ? "Player Tracker Demo" : title), "-DFROM=" + D, "-DICO=" + path.join(HERE, demo ? "icon.ico" : "icon-player.ico"), "-DVER=" + version, "-DOUT=" + out, path.join(HERE, "installer.nsi")], { stdio: "inherit" });
   const b = fs.readFileSync(out), m = b.indexOf(Buffer.from("\xef\xbe\xad\xdeNullsoftInst", "latin1")); let p = m + 24, big = [0, 0];   // the squeezed files, one after another: length, then data
   while (p + 4 < b.length - 4) { const n = b.readUInt32LE(p) & 0x7fffffff; if (p + 4 + n > b.length) break; if (n > big[1]) big = [p + 4, n]; p += 4 + n; }
   if (m < 0 || big[1] < 10e6) throw new Error("Couldn't find Node inside the Windows installer.");

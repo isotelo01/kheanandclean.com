@@ -27,7 +27,7 @@ function makeApp(A, demo) { fs.mkdirSync(A, { recursive: true });
   for (const [f, b] of files) { const t = path.join(A, "site", f); fs.mkdirSync(path.dirname(t), { recursive: true }); fs.writeFileSync(t, b); }
   for (const f of ["launch.mjs", "server.js", "store.mjs", "ws.mjs", "https.mjs", "door.mjs", "update.mjs", "far.mjs", "vendor", "local.js", "fb", "pages", ...(demo ? ["sim-loader.js", "sim-fb", "cloud-sync.js", "seed.json"] : [])]) cp(path.join(HERE, f), path.join(A, f));
   fs.writeFileSync(path.join(A, "transform.mjs"), `/* The pages in site/ are ready as they are. */\nexport const PAGES = ${JSON.stringify(PAGES)}, TOP = ${JSON.stringify(TOP)}, transform = (name, s) => s;\n`);
-  cp(path.join(HERE, "lib"), path.join(A, "site/lib")); cp(path.join(SRC, "img/dino-chip.svg"), path.join(A, "icon.svg"));
+  cp(path.join(HERE, "lib"), path.join(A, "site/lib")); cp(demo ? path.join(SRC, "img/dino-chip.svg") : path.join(HERE, "icon-player.svg"), path.join(A, "icon.svg"));   // two looks, so the two are easy to tell apart on a desktop
   fs.writeFileSync(path.join(A, "package.json"), '{ "name": "player-tracker", "private": true, "type": "module" }\n'); fs.writeFileSync(path.join(A, "version.json"), JSON.stringify({ demo, made: MADE, digest: arg("digest", ""), dir: arg("app") ? path.basename(A) : "" })); }
 if (arg("app")) { makeApp(path.resolve(arg("app")), process.argv.includes("--demo")); process.exit(0); }   // only that, for an update (update.mjs)
 for (const demo of [true, false]) {
