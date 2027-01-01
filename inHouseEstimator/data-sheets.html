@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172239">
+<meta name="robots" content="noindex, nofollow">
+<title>Data Sheets</title>
+<link rel="stylesheet" href="./tourney.css">
+<style>
+/* Data Sheets (Player Tracker): every sheet the casino has for one day, in one place. Pick the day on the calendar (a dot = something
+   was saved that day). A box opens the page that already makes that sheet, on that day (?day=). Buy-ins, Dealers and Promotions have no
+   page of their own by day, so they open right here. Only reads. The sheets are only on the casino's server: opened on the website, this
+   page is the way there (the server's address, kept on this device). General and shift managers. */
+.srv{max-width:460px;margin:30px auto;text-align:center;padding:30px 24px}.srv svg{width:64px;height:64px;fill:none;stroke:var(--gold);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.srv h2{margin:12px 0 4px}.srv .btn{display:block;margin:20px 0 22px;padding:16px;font-size:19px;text-align:center;text-decoration:none}.srv input{width:100%;text-align:center;font-size:18px;padding:12px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.3);color:#fff;margin-top:6px}
+.cols{display:grid;grid-template-columns:330px minmax(0,1fr);gap:18px;align-items:start}@media(max-width:860px){.cols{grid-template-columns:1fr}}
+.mh{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.mh b{font-size:19px}.ar{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:none;color:#fff;font-size:22px;cursor:pointer}.ar:disabled{opacity:.25}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.cal i{font-style:normal;text-align:center;font-size:13px;color:var(--muted)}.cal button{aspect-ratio:1;min-width:0;border:1px solid transparent;border-radius:11px;background:none;color:rgba(255,255,255,.4);font:600 16px system-ui,sans-serif;position:relative;cursor:pointer;padding:0}
+.cal button.has{color:#fff;background:rgba(255,255,255,.07)}.cal button.has:after{content:"";position:absolute;left:50%;bottom:5px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--gold)}.cal button.now{border-color:var(--line)}.cal button.sel{background:var(--gold);color:#000}.cal button.sel:after{background:#000}.cal button:disabled{opacity:.3;cursor:default}
+.gr{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}@media(max-width:520px){.gr{grid-template-columns:1fr 1fr;gap:10px}}
+.sh{display:flex;flex-direction:column;gap:8px;min-height:138px;padding:16px;border-radius:16px;background:var(--card);border:1px solid var(--line);color:#fff;text-decoration:none;text-align:left;font:inherit;cursor:pointer}.sh:hover,.sh:focus-visible{border-color:var(--gold)}.sh svg{width:28px;height:28px;fill:none;stroke:var(--gold);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.sh b{font-size:17px}.sh span{margin-top:auto;font-size:15px;color:var(--muted)}.sh span strong{display:block;font-size:22px;line-height:1.2;color:#fff;overflow-wrap:anywhere}.sh.no{opacity:.45}.sh .red{color:#f87171}
+.dt{font-size:22px;margin:0 0 12px}.where{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:15px;color:var(--muted)}.where:before{content:"";width:10px;height:10px;border-radius:50%;background:var(--ok);flex:none}
+.sc{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:16px}th{text-align:left;font-size:13px;color:var(--gold);padding:6px 12px 8px 0;white-space:nowrap}td{padding:9px 12px 9px 0;border-top:1px solid var(--line);vertical-align:top}.r{text-align:right}td:first-child{white-space:nowrap}.in{color:var(--ok)}.out{color:#f87171}.acts{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}.acts h2{margin:0;flex:1;font-size:22px;min-width:150px}
+@media print{body{background:#fff;color:#000;padding:0}.top,.acts .btn,.cols>.box,.where{display:none}.cols{display:block}.box{border:0;padding:0;background:none}th,td,.in,.out,.hint{color:#000}}
+</style>
+</head>
+<body style="visibility:hidden">
+<div class="wrap">
+  <a class="back" id="back" href="./player-tracker-hub.html">&lsaquo; Player Tracker</a>
+  <div class="top"><h1>Data Sheets</h1><button class="btn ghost" id="today">Today</button></div>
+  <div class="cols">
+    <div class="box"><div class="mh"><button class="ar" id="pm" aria-label="Month before">&lsaquo;</button><b id="mn"></b><button class="ar" id="nm" aria-label="Next month">&rsaquo;</button></div><div class="cal" id="cal"></div><div class="where" id="where"></div></div>
+    <div id="main" aria-live="polite"></div>
+  </div>
+</div>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
+import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
+import { getFirestore, doc as fsDoc, getDoc } from "./pt-store.js";
+import { CASINO, CASINOS, casinoDoc, DEALERS, tLbl, setLabels } from "./pt-people.js";
+import { cashSettings, gameDay, dayBounds, cashDocName, cashTotals, onLog, CTR, usd, dayLabel, timeLabel } from "./pt-cash.js";
+const app = initializeApp({ apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg", authDomain: "khean-estimator-78f3e.firebaseapp.com", projectId: "khean-estimator-78f3e", storageBucket: "khean-estimator-78f3e.firebasestorage.app", messagingSenderId: "581692353222", appId: "1:581692353222:web:21f62f057ac5506bbb45c7" });
+const db = getFirestore(app), doc = casinoDoc(fsDoc), $ = id => document.getElementById(id), esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const many = (n, w) => n.toLocaleString("en-US") + " " + w + (n === 1 ? "" : "s"), pad = n => String(n).padStart(2, "0"), okDay = d => /^\d{4}-\d\d-\d\d$/.test(d || "");
+$("back").href = "./player-tracker-hub.html?casino=" + CASINO; const HERE = !!window.PT_LOCAL;   // the computer version: everything here is on the server
+$("where").textContent = "Saved on this server";
+/* On the website: a button to the same page on the server. It opens on the casino's Wi-Fi. */
+function wayThere() { document.body.style.visibility = "visible"; $("today").hidden = true; let at = "192.168.2.4:8080"; try { at = localStorage.getItem("ptSheetsAt") || at; } catch (e) {}
+  document.querySelector(".cols").outerHTML = `<div class="box srv"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v7H4zM4 13h16v7H4zM7.500 7.500h.01M7.500 16.500h.01M11 7.500h6M11 16.500h6"/></svg><h2>The sheets are on the server</h2><p class="hint">Be on the casino's Wi-Fi.</p><a class="btn" id="goS">Open the sheets</a><label class="hint">Server address<input id="adr" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false"></label></div>`;
+  const put = () => { const a = $("adr").value.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, ""), ok = /^[\w.-]+(:\d+)?$/.test(a); ok ? $("goS").href = `http://${a}/app/data-sheets.html?casino=${CASINO}` : $("goS").removeAttribute("href"); if (ok) try { localStorage.setItem("ptSheetsAt", a); } catch (e) {} }; $("adr").value = at; $("adr").oninput = put; put(); }
+/* One read of each record. What's shared by every day is kept a minute; a day's own record is read again when the day is opened. */
+const kept = new Map(); const read = async (n, fresh) => { const k = kept.get(n); if (k && !fresh && Date.now() - k.at < 6e4) return k.v; const v = getDoc(doc(db, "playerTracker", n)).then(s => s.exists() ? s.data() : {}); kept.set(n, { at: Date.now(), v }); v.catch(() => kept.delete(n)); return v; };
+let S = cashSettings({}), day = "", month = "", open = "", turn = 0, X = null;
+const ICON = { daily: "M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7", buy: "M3 7h18v10H3zM12 14.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM6 12h.01M18 12h.01", sar: "M12 3l9 16H3zM12 10v4M12 17h.01", drop: "M5 8h14v12H5zM9 8V4h6v4M9 12h6", count: "M12 8c4.400 0 8-1.300 8-3s-3.600-3-8-3-8 1.300-8 3 3.600 3 8 3zM4 5v14c0 1.700 3.600 3 8 3s8-1.300 8-3V5M4 12c0 1.700 3.600 3 8 3s8-1.300 8-3", deal: "M4 6h11v14H4zM9 6V3h11v14h-5", wait: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2", promo: "M4 10h16v11H4zM3 6h18v4H3zM12 6v15M12 6c-2 0-5-.5-5-2.500S10.500 1.500 12 6zM12 6c2 0 5-.5 5-2.500S13.500 1.500 12 6z", tour: "M7 4h10v6a5 5 0 0 1-10 0zM7 6H3c0 4 2 5 4 5M17 6h4c0 4-2 5-4 5M12 15v4M8 21h8", sec: "M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z" };
+const sheet = (k, n, big, small, href, no) => `<${href ? `a href="${href}"` : `button data-s="${k}"`} class="sh${no ? " no" : ""}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg><b>${n}</b><span><strong>${big}</strong>${small}</span></${href ? "a" : "button"}>`;
+const go = (p, h) => `./${p}${p.includes("?") ? "&" : "?"}casino=${CASINO}&day=${day}${h ? "#" + h : ""}`;
+
+/* ---- the calendar ---- */
+async function drawCal() { const [y, m] = month.split("-").map(Number), n = new Date(y, m, 0).getDate(), now = gameDay(Date.now(), S.dayStart), mine = month; $("mn").textContent = new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" }); $("nm").disabled = month >= now.slice(0, 7);
+  const put = H => { $("cal").innerHTML = [..."SMTWTFS"].map(x => `<i>${x}</i>`).join("") + "<i></i>".repeat(new Date(y, m - 1, 1).getDay()) + [...Array(n)].map((_, i) => { const d = month + "-" + pad(i + 1); return `<button data-d="${d}" class="${H.has(d) ? "has " : ""}${d === day ? "sel " : ""}${d === now ? "now" : ""}" ${d > now ? "disabled" : ""} aria-label="${dayLabel(d)}${H.has(d) ? ", has sheets" : ""}">${i + 1}</button>`; }).join(""); };
+  put(had[month] || new Set()); const H = new Set(), D = [...Array(n)].map((_, i) => month + "-" + pad(i + 1)).filter(d => d <= now);
+  await Promise.all([read("cageCounts"), read("drop"), ...D.map(d => read(cashDocName(d)).then(v => { if (Object.keys(v.tx || {}).length || Object.keys(v.sar || {}).length) H.add(d); }, () => {})), ...D.map(d => read("downs_" + d).then(v => { if (Object.keys(v).length) H.add(d); }, () => {}))]).then(([c, r]) => { for (const d of D) if (c[d] || r[d]) H.add(d); }, () => {}); had[mine] = H; if (month === mine) put(H); }
+const had = {};
+
+/* ---- one day ---- */
+async function load() { const mine = ++turn; $("main").innerHTML = `<p class="dt">${dayLabel(day)}</p><p class="hint">Getting the sheets...</p>`;
+  try { const [cash, counts, drop, wait, given, tlog, tours, sec, downs] = await Promise.all([read(cashDocName(day), 1), ...["cageCounts", "drop", "waitHistory", "promoGiven", "tLog", "tournaments", "security"].map(n => read(n)), read("downs_" + day, 1)]); if (mine !== turn) return;
+    const [a, b] = dayBounds(day, S.dayStart), inDay = t => t >= a && t < b, tx = Object.values(cash.tx || {}).filter(t => t && !t.void && +t.a > 0).sort((x, y) => x.at - y.at), P = Object.values(cashTotals(cash.tx)), fee = v => typeof v === "object" && v ? (+v.fee || 0) + (+v.jp || 0) : +v || 0;
+    X = { tx, P, sar: Object.values(cash.sar || {}).filter(s => s && s.note && !s.void).length, counts: Object.keys(counts[day] || {}).length, drop: Object.values(drop[day] || {}).flatMap(s => Object.values(s || {})).reduce((t, v) => t + fee(v), 0), wait: Object.values(wait).filter(w => w && inDay(w.removedAt)).length,
+      given: Object.values(given).filter(g => g && (g.day ? g.day === day : inDay(g.at))).sort((x, y) => x.at - y.at), sec: Object.entries(sec).filter(([k, v]) => k.startsWith("i_") && v && inDay(v.t)).length, downs, tour: Object.entries(tours).filter(([id, t]) => t && typeof t === "object" && (((t.runs || {})[day] && Object.keys(t.runs[day].players || {}).length) || tlog[id + "|" + day] || (t.date === day && Object.keys(t.players || {}).length))) }; draw();
+  } catch (e) { if (mine === turn) $("main").innerHTML = `<p class="dt">${dayLabel(day)}</p><div class="box"><b>Couldn't get the sheets.</b><p class="hint">Is the server on?</p></div>`; } }
+const sum = k => X.tx.filter(t => (t.k === "out") === (k === "out")).reduce((a, t) => a + +t.a, 0);
+/* A dealer's day out of the pushes: { time: { dealer: table, "B" on break, "BR" up, "HOST" } }, the same spot joined together. */
+const stops = () => { const K = Object.keys(X.downs).map(Number).sort((a, b) => a - b), D = {}; for (const k of K) for (const [d, v] of Object.entries(X.downs[k] || {})) { const L = D[d] = D[d] || [], l = L[L.length - 1]; if (!l || l.v !== v) L.push({ v, at: k }); } return Object.entries(D).map(([d, L]) => ({ n: DEALERS[d] || d, L })).sort((a, b) => a.L[0].at - b.L[0].at || a.n.localeCompare(b.n)); };
+const spot = v => v === "B" ? "Break" : v === "BR" ? "Up" : v === "HOST" ? "Host" : String(v);
+function draw() { if (open) return drawOne(); const log = X.P.filter(p => onLog(p, S)).length, ctr = X.P.filter(p => p.in > CTR || p.out > CTR).length, D = Object.keys(stops()).length;
+  $("main").innerHTML = `<p class="dt">${dayLabel(day)}</p><div class="gr">`
+    + sheet("daily", "Daily Report", usd(sum("in")), `in, ${usd(sum("out"))} out${log ? `<br>${log} on the log` : ""}${ctr ? `<br><span class="red" style="font-size:15px">${ctr} over $10,000</span>` : ""}`, go("cage.html", "report"), !X.tx.length)
+    + sheet("buy", "Buy-ins", X.tx.length.toLocaleString("en-US"), "buy-ins and cash-outs", "", !X.tx.length)
+    + sheet("drop", "Drop", usd(Math.round(X.drop)), "fees, rake and jackpot", go("cage.html", "drop"), !X.drop)
+    + sheet("count", "Cage Counts", X.counts + " of 3", "shifts counted", go("cage.html", "counts"), !X.counts)
+    + sheet("sar", "Suspicious Activity", X.sar, X.sar === 1 ? "note" : "notes", go("cage.html", "sar"), !X.sar)
+    + sheet("deal", "Dealers", D, "dealers, and where they were", "", !D)
+    + sheet("promo", "Promotions", usd(X.given.reduce((a, g) => a + (+g.amount || 0), 0)), many(X.given.length, "given").replace("givens", "given"), "", !X.given.length)
+    + sheet("wait", "Wait List", X.wait, "came off a list", go("wait-history.html"), !X.wait)
+    + X.tour.map(([id, t]) => sheet("tour", esc(t.name || "Tournament"), "Tournament", "players, payouts, dealers", `./tournament-report.html?casino=${CASINO}&t=${encodeURIComponent(id)}&d=${day}`)).join("")
+    + sheet("sec", "Security", X.sec, X.sec === 1 ? "incident" : "incidents", go("security.html"), !X.sec) + `</div>`; }
+/* ---- the three that open here ---- */
+const ONE = {
+  buy: () => ["Buy-ins", ["Time", "Player", "Card", "In", "Out", "Where", "Taken by"], X.tx.map(t => [timeLabel(t.at), t.n || "", t.c || "", t.k === "out" ? "" : usd(t.a), t.k === "out" ? usd(t.a) : "", t.tb ? tLbl(t.tb) + (t.sn ? ", seat " + t.sn : "") : "Cage", (t.by === "dealer" ? "Dealer " : t.by === "floor" ? "Floor " : "") + (t.who || (t.by === "dealer" ? "not recorded" : "Cage"))]), `${usd(sum("in"))} in, ${usd(sum("out"))} out`],
+  deal: () => ["Dealers", ["Dealer", "First push", "Where they were"], stops().map(d => [d.n, timeLabel(d.L[0].at), d.L.map(x => timeLabel(x.at).replace(/ [AP]M/, "") + " " + spot(x.v)).join(", ")]), "Every change, by push"],
+  promo: () => ["Promotions", ["Time", "Player", "Promotion", "Amount", "Note"], X.given.map(g => [timeLabel(g.at), g.name || "", g.promoName || "", usd(g.amount), g.note || ""]), usd(X.given.reduce((a, g) => a + (+g.amount || 0), 0)) + " given"] };
+function drawOne() { const [n, H, R, t] = ONE[open](); $("main").innerHTML = `<div class="acts"><h2>${n}</h2><button class="btn ghost" data-s="">All sheets</button>${R.length ? `<button class="btn ghost" data-csv>Spreadsheet</button><button class="btn" data-pr>Print</button>` : ""}</div><div class="box"><b>${esc(CASINOS[CASINO])}</b><p class="hint" style="margin:2px 0 12px">${dayLabel(day)}. ${t}</p>${R.length ? `<div class="sc"><table><tr>${H.map(h => `<th class="${/^(In|Out|Amount)$/.test(h) ? "r" : ""}">${h}</th>`).join("")}</tr>${R.map(r => `<tr>${r.map((c, i) => `<td class="${/^(In|Out|Amount)$/.test(H[i]) ? "r " : ""}${H[i] === "In" ? "in" : H[i] === "Out" ? "out" : ""}">${esc(c)}</td>`).join("")}</tr>`).join("")}</table></div>` : `<p class="hint">Nothing that day.</p>`}</div>`; }
+/* A cell that starts like a formula is text, so a spreadsheet never runs it. */
+const cell = c => { c = String(c); if (/^[=+\-@\t\r]/.test(c)) c = "'" + c; return '"' + c.replace(/"/g, '""') + '"'; };
+$("main").addEventListener("click", e => { const b = e.target.closest("[data-s],[data-csv],[data-pr]"); if (!b) return; if ("s" in b.dataset) { open = b.dataset.s; draw(); scrollTo(0, 0); } else if ("pr" in b.dataset) print(); else { const [n, H, R] = ONE[open](), a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + [H, ...R].map(r => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" })); a.download = `${n}-${CASINO}-${day}.csv`.toLowerCase(); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); } });
+function pick(d) { day = d; open = ""; month = d.slice(0, 7); try { const u = new URL(location.href); u.searchParams.set("day", d); history.replaceState(null, "", u); } catch (e) {} drawCal(); load(); }
+$("cal").onclick = e => { const b = e.target.closest("[data-d]"); if (b && !b.disabled) pick(b.dataset.d); }; $("today").onclick = () => pick(gameDay(Date.now(), S.dayStart));
+const by = n => { const [y, m] = month.split("-").map(Number), d = new Date(y, m - 1 + n, 1); month = d.getFullYear() + "-" + pad(d.getMonth() + 1); drawCal(); }; $("pm").onclick = () => by(-1); $("nm").onclick = () => by(1);
+let begun = false; if (!HERE) wayThere(); else onAuthStateChanged(getAuth(app), async () => { document.body.style.visibility = "visible"; kept.clear(); if (begun) return load(); begun = true; try { S = cashSettings(await read("cash")); setLabels(await read("tablelist")); } catch (e) {} const q = new URLSearchParams(location.search).get("day"); pick(okDay(q) ? q : gameDay(Date.now(), S.dayStart)); });
+</script>
+<script src="pt-logo.js"></script>
+<script type="module" src="./pt-gate.js"></script>   <!-- staff sign-in lock (off until switched on on the hub) -->
+</body>
+</html>
