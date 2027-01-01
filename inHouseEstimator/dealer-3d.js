@@ -353,7 +353,7 @@ export async function start3d(o) {
   /* ---- the window ---- */
   /* Where you look from: just behind the dealer, about eye high, far enough back that every seat fits without looking around.
      TIP: how far the table tips toward you (lower = closer to eye level). BACK: your distance from the glass (smaller = wider view). */
-  const TIP = .17, BACK = 2.4; let tip = .17;   // tip: a little more while a hand is being played, so the cards can be read
+  const TIP = .09, PLAY = .15, EYE = .26, BACK = 2.4; let tip = TIP;   // tip: a little more while a hand is being played, so the cards can be read
   const cam = new THREE.PerspectiveCamera(); let HW = 1, HH = 1;
   function size() { const [w, h] = o.size(); ren.setSize(w, h, false); HW = w >= h ? w / h : 1; HH = w >= h ? 1 : h / w; world.scale.setScalar(Math.min(HW / (o.data().shape === "oval" ? 2.55 : 2.15), HH * .72)); }
   const eye = V(0, 0, BACK), aim = V(0, 0, BACK), clock = new THREE.Clock(); let T0 = 0, touching = false, face = 0, gen = 0;
@@ -364,7 +364,7 @@ export async function start3d(o) {
   const cv = ren.domElement, ray = new THREE.Raycaster(); let dn = null;
   const at = e => { const [x, y] = o.toPage(e.clientX, e.clientY), [w, h] = o.size(); return [x / w * 2 - 1, 1 - y / h * 2]; };
   cv.addEventListener("pointerdown", e => { dn = { x: e.clientX, y: e.clientY, far: false }; });
-  cv.addEventListener("pointermove", e => { if (dn && Math.hypot(e.clientX - dn.x, e.clientY - dn.y) > 10) dn.far = true; if (dn ? dn.far : e.pointerType === "mouse") { touching = true; const [x, y] = at(e); if (!face) aim.set(x * HW * .9, .38 + y * HH * .3, BACK); } });
+  cv.addEventListener("pointermove", e => { if (dn && Math.hypot(e.clientX - dn.x, e.clientY - dn.y) > 10) dn.far = true; if (dn ? dn.far : e.pointerType === "mouse") { touching = true; const [x, y] = at(e); if (!face) aim.set(x * HW * .9, EYE + y * HH * .3, BACK); } });
   cv.addEventListener("pointerleave", () => { touching = false; dn = null; }); cv.addEventListener("pointercancel", () => { touching = false; dn = null; });
   cv.addEventListener("pointerup", e => { const d = dn; dn = null; if (e.pointerType !== "mouse") touching = false; if (!d || d.far) return;
     const [x, y] = at(e); ray.ray.origin.copy(cam.position); ray.ray.direction.set(x, y, .5).unproject(cam).sub(cam.position).normalize(); ray.camera = cam;
@@ -388,7 +388,7 @@ export async function start3d(o) {
     lastT = video.currentTime; let f = null; try { f = lm.detectForVideo(video, performance.now()).faceLandmarks[0]; } catch (e) {} if (!f) return;
     const ar = video.videoWidth / video.videoHeight, L = f[33], R = f[263], x = (L.x + R.x) / 2, y = (L.y + R.y) / 2, gap = Math.hypot((L.x - R.x) * ar, L.y - R.y) || .1;
     if (!base) base = { x, y, gap }; const z = THREE.MathUtils.clamp(BACK * base.gap / gap, BACK * .7, BACK * 1.5), k = z * 1.15; let ex = -(x - base.x) * k * ar, ey = -(y - base.y) * k;
-    if (o.turned()) [ex, ey] = [-ey, ex]; aim.set(THREE.MathUtils.clamp(ex, -1.6 * HW, 1.6 * HW), .38 + THREE.MathUtils.clamp(ey * .5, -.25, .45), z); face = now;
+    if (o.turned()) [ex, ey] = [-ey, ex]; aim.set(THREE.MathUtils.clamp(ex, -1.6 * HW, 1.6 * HW), EYE + THREE.MathUtils.clamp(ey * .5, -.25, .45), z); face = now;
   }
 
   /* ---- loop: slows its picture down on weak tablets instead of stuttering ---- */
@@ -398,9 +398,9 @@ export async function start3d(o) {
     if (++frames > 20 && raw < 1) { slow = slow * .95 + raw * .05; if (slow > .034 && pr > .8) { pr = Math.max(.75, pr * .75); ren.setPixelRatio(pr); size(); slow = 0; frames = 0; } }
     if (busy !== camOff) { camOff = busy; busy ? stopEyes() : eyes(); }   // a menu is open: the camera is free for the QR scanner
     if (busy && frames % 6) return;
-    look(now); if (!face && !touching) aim.set(Math.sin(t * .4) * .22, .38 + Math.sin(t * .37) * .03, BACK);
+    look(now); if (!face && !touching) aim.set(Math.sin(t * .4) * .22, EYE + Math.sin(t * .37) * .03, BACK);
     eye.lerp(aim, 1 - Math.pow(face ? .0005 : .04, dt));
-    const u = Math.min(1, t / 1.6), e = u * u * (3 - 2 * u); { const go = cur ? .36 : TIP; if (Math.abs(go - tip) > .002) { tip += (go - tip) * (u < 1 ? 1 : Math.min(1, dt * 2)); settled = false; } } world.rotation.x = Math.PI / 2 + (tip - Math.PI / 2) * e; world.position.set(0, -.14 * e, -.55 + -.25 * e);
+    const u = Math.min(1, t / 1.6), e = u * u * (3 - 2 * u); { const go = cur ? PLAY : TIP; if (Math.abs(go - tip) > .002) { tip += (go - tip) * (u < 1 ? 1 : Math.min(1, dt * 2)); settled = false; } } world.rotation.x = Math.PI / 2 + (tip - Math.PI / 2) * e; world.position.set(0, -.14 * e, -.55 + -.25 * e);
     if (cur ? Date.now() >= cur.start + (cur.ms || 60000) : frames % 120 === 0) newHand(); playFrame(Date.now());
     chars.forEach(c => { c.g.rotation.z = Math.sin(t * .9 + c.p) * .025; c.head.rotation.y = Math.sin(t * .5 + c.p * 2) * .3; c.head.rotation.x = .1 + Math.sin(t * .7 + c.p) * .06; if (c.tick) c.tick(dt); });
     if (u < 1 || !settled) { ren.shadowMap.needsUpdate = true; settled = u >= 1; }   // the light tips up with the table: its shadows follow until it settles

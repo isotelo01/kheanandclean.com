@@ -64,7 +64,8 @@ if (DEMO && !has("cloud")) {
   setInterval(fillWeeks, 6 * 3600000);
 }
 /* The seat sensor sends its readings to the website when it can't find this computer: pick them up there. */
-let seatIn = null; if (DEMO && !has("trial")) { const { pullDoc } = await import("./cloud-sync.js"); const poll = async () => { let ms = 60000; try { const d = await pullDoc("sensors"); for (const [k, m] of Object.entries(d || {})) { if (!/^\d{1,3}_\d{1,2}$/.test(k) || !m || !(m.at > (((S.read(PT + "sensors") || {})[k] || {}).at || 0))) continue; seatIn(k, m, m.at); } if (Object.values(d || {}).some(m => m && Date.now() - m.at < 120000)) ms = 5000; } catch (e) {} setTimeout(poll, ms); }; setTimeout(poll, 8000); }
+let seatIn = null; if (DEMO && !has("trial")) { const { pullDoc } = await import("./cloud-sync.js"); let lively = 0; const poll = async () => { try { const d = await pullDoc("sensors"); for (const [k, m] of Object.entries(d || {})) { if (!/^\d{1,3}_\d{1,2}$/.test(k) || !m || !(m.at > (((S.read(PT + "sensors") || {})[k] || {}).at || 0))) continue; seatIn(k, m, m.at); } if (Object.values(d || {}).some(m => m && Date.now() - m.at < 120000)) lively = Date.now(); } catch (e) {} setTimeout(poll, Date.now() - lively < 600000 ? 5000 : 60000); };   // one missed answer used to mean a whole minute off, and the seat showed Offline
+  setTimeout(poll, 8000); }
 let cloud = null;
 if (has("cloud") && !PACKED) { const { startCloudSync } = await import("./cloud-sync.js"), ears = []; const w = S.write; S.write = (p, ...a) => { w(p, ...a); ears.forEach(f => f(p)); };
   cloud = startCloudSync({ read: S.read, write: S.write, watch: f => ears.push(f) }); console.log("Checking the cloud for the latest data..."); await cloud.ready; }

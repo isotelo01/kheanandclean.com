@@ -62,7 +62,11 @@ input[type=search]{max-width:280px}
 .gr > button .n{color:rgba(255,255,255,.6);font-size:13px;font-weight:500}
 .gr > button .car{color:var(--gold);transition:transform .2s}
 .gr.open > button .car{transform:rotate(180deg)}
-.gr .gb{padding:0 12px 12px}
+.gr .gb{padding:0 12px 12px;grid-column:1/-1}
+/* Stars: a favorite always keeps a wait list, even with nobody on it. One for each stake. */
+.gr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}.sts{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 0 0}@media(max-width:760px){.gr{grid-template-columns:minmax(0,1fr)}.sts{padding:0 14px 12px}}
+.st{display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:0 11px;border:1px solid rgba(255,255,255,.3);border-radius:999px;background:none;color:#fff;font:600 14px system-ui,sans-serif;cursor:pointer}.st i{font-style:normal;font-size:18px;line-height:1;color:rgba(255,255,255,.55)}.st.on{border-color:var(--gold)}.st.on i{color:var(--gold)}
+#tip{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--gold);color:#000;border-radius:999px;padding:10px 18px;font-weight:700;z-index:9;max-width:92vw}
 /* Blinds row: the stakes' blinds, plus any blinds he adds (up to four in all) */
 .bl{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .bl .bb{border:1px solid rgba(227,182,74,.6);color:var(--gold);border-radius:8px;padding:6px 10px;font-weight:700;font-size:15px}
@@ -75,13 +79,13 @@ input[type=search]{max-width:280px}
     <div class="tabs" style="margin-left:auto"><button id="tFav" class="on">Favorites</button><button id="tAll">All games</button></div>
     <input id="q" type="search" placeholder="Search games" autocomplete="off"></div>
   <div class="warn" id="warn">Not syncing with the server.</div>
-  <div class="hint" style="margin-top:8px">Drop: a percent with a cap, or by players (how much at each table size, plus the jackpot drop). Everything saves as you type.</div>
-  <div id="out"></div>
+  <div class="hint" style="margin-top:8px">Drop: a percent with a cap, or by players (how much at each table size, plus the jackpot drop). Everything saves as you type. A star means always keep a wait list for that game, even with nobody on it.</div>
+  <div id="out"></div><div id="tip" role="status" hidden></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
-import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot } from "./pt-store.js";
+import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, onSnapshot, deleteField } from "./pt-store.js";
 import { casinoDoc } from "./pt-people.js";
 import { TABLE_GAMES, tableGames, pg, setPg, pgName, pgAll, stakesFor } from "./pg-menu.js";
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
@@ -95,7 +99,7 @@ const app = initializeApp({
 });
 const getFirestore = a => { try { return initializeFirestore(a, /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ? { experimentalForceLongPolling: true } : {}); } catch (e) { return fsGetFirestore(a); } };
 const db = getFirestore(app);
-const PGREF = doc(db, "playerTracker", "pokergames"), PROFREF = doc(db, "playerTracker", "gameProfiles");
+const PGREF = doc(db, "playerTracker", "pokergames"), PROFREF = doc(db, "playerTracker", "gameProfiles"), GAMESREF = doc(db, "playerTracker", "waitgames");
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const fail = () => { $("warn").style.display = "block"; };
@@ -187,9 +191,16 @@ const open = new Set();
 { const g = new URLSearchParams(location.search).get("game"); if (g) { open.add(g); all = true; $("tAll").classList.add("on"); $("tFav").classList.remove("on"); } }   // from the Floor Plan's table menu: open that game's card
 const catOf = name => /omaha|plo|big o/i.test(name) ? "Omaha" : /hold.?em/i.test(name) ? "Hold'em" : "Other poker";
 const isSet = k => { const p = profs[k] || {}; return !!(p.drop || p.jp || p.minBuy || p.maxBuy || p.minBet || p.maxBet || p.notes || p.dropPct || p.dropTiers || p.actTiers || p.actScheds || p.maxBuyMatch || (p.blinds && p.blinds.length) || p.toGo || p.flatDrop || p.title); };
+/* A game's list is found by its name, stakes first ("1/2 No-Limit Hold'em"). */
+let lists = {}; const listName = k => { const [id, st] = k.split("|"); return st ? st + " " + pgName(id) : tableGames()[id] || ""; }, listOf = k => { const n = listName(k); return Object.keys(lists).find(g => lists[g] && lists[g].name === n); }, kept = k => !!(lists[listOf(k)] || {}).keep;
+const stars = (name, keys) => `<div class="sts">${keys.map(k => { const on = kept(k), st = k.split("|")[1] || ""; return `<button type="button" class="st${on ? " on" : ""}" data-keep="${esc(k)}" aria-pressed="${on}" aria-label="${esc((st ? st + " " : "") + name)}: always keep a list" title="Favorite: always keep a list"><i>${on ? "&#9733;" : "&#9734;"}</i>${esc(st)}</button>`; }).join("")}</div>`;
+document.addEventListener("click", e => { const b = e.target.closest("[data-keep]"); if (!b) return; const k = b.dataset.keep, id = k.split("|")[0], on = !kept(k), g = listOf(k) || "g" + Date.now();
+  lists[g] = { ...(lists[g] || { name: listName(k), at: Date.now(), ...(k.includes("|") ? {} : { table: true }) }), keep: on }; setDoc(GAMESREF, { [g]: lists[g] }, { merge: true }).catch(fail);
+  const any = on || (k.includes("|") ? stakesFor(id).some(s => kept(id + "|" + s)) : false); if (any !== !!pg.fav[id]) { if (any) pg.fav[id] = true; else delete pg.fav[id]; setDoc(PGREF, { fav: { [id]: any ? true : deleteField() } }, { merge: true }).catch(fail); }   // its first star puts the game under Favorites, its last one takes it out
+  const T = $("tip"); T.textContent = listName(k) + (on ? ": always keep a list" : ": list only when it's needed"); T.hidden = false; clearTimeout(T._t); T._t = setTimeout(() => { T.hidden = true; }, 2500); draw(); });
 function gameRow(id, name, keys, inner, q) {
   const op = open.has(id) || !!q, set = keys.some(isSet);
-  return `<div class="gr${op ? " open" : ""}${set ? " set" : ""}"><button type="button" data-gopen="${esc(id)}"><b>${esc(name)}</b>${keys.length > 1 ? `<span class="n">${keys.length} stakes</span>` : ""}<span class="car">&#9662;</span></button>
+  return `<div class="gr${op ? " open" : ""}${set ? " set" : ""}"><button type="button" data-gopen="${esc(id)}"><b>${esc(name)}</b>${keys.length > 1 ? `<span class="n">${keys.length} stakes</span>` : ""}<span class="car">&#9662;</span></button>${stars(name, keys)}
     ${op ? `<div class="gb"><div class="grid">${inner()}</div></div>` : ""}</div>`;
 }
 function draw() {
@@ -202,7 +213,7 @@ function draw() {
     ["Hold'em", "Omaha", "Other poker"].map(c => { const ids = poker.filter(id => catOf(pgName(id)) === c);
       return ids.length ? `<h2>${c}</h2><div class="gl">${ids.map(pokerRow).join("")}</div>` : ""; }).join("") +
     (tg.length ? `<h2>Table games</h2><div class="gl">${tg.map(id => gameRow(id, TGS[id], [id], () => card(id, TGS[id], "", TABLE_F), q)).join("")}</div>` : "") +
-    (!poker.length && !tg.length ? `<p class="hint">${all ? "No games match." : "No favorite games yet. Star games on the Floor or Waitlist games list, or tap All games."}</p>` : "");
+    (!poker.length && !tg.length ? `<p class="hint">${all ? "No games match." : "No favorite games yet. Tap All games, then tap a star."}</p>` : "");
 }
 /* Save as you type (short pause). */
 const timers = {};
@@ -295,6 +306,7 @@ onAuthStateChanged(getAuth(app), u => {
   document.body.style.visibility = "visible";
   draw();
   onSnapshot(PGREF, snap => { $("warn").style.display = "none"; setPg(snap.exists() ? snap.data() : {}); draw(); }, fail);
+  onSnapshot(GAMESREF, snap => { lists = snap.exists() ? snap.data() : {}; draw(); }, fail);
   onSnapshot(PROFREF, snap => { profs = snap.exists() ? snap.data() : {}; draw(); }, fail);
 });
 </script>
