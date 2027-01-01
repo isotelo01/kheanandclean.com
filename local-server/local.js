@@ -3,6 +3,9 @@
   var q = new URLSearchParams(location.search).get("casino"), C = PT_LOCAL.casinos, ids = Object.keys(C), id = C[q] ? q : null;
   try { if (!id) id = localStorage.getItem("playerTracker.casino"); } catch (e) {}
   window.PT_FAR = false;
+  /* The address that goes in a link or a code somebody scans. Customers aren't on the casino's Wi-Fi, so for the casinos that are on the website it's the
+     website's address, never this computer's. A casino set up only here isn't on the website: that one keeps this computer's address. */
+  window.ptHere = function () { var web = ["edh", "capitol", "parkwest"].indexOf(id) >= 0 && !PT_LOCAL.staff[id] && window.PT_WEB; return web ? web + location.pathname.split("/").pop() : (window.PT_ORIGIN || location.origin) + location.pathname; };
   if (location.pathname.indexOf("/app/") === 0) {
     if (!ids.length || (q && !C[q])) { location.replace("/"); return; }   // no casino (or it was removed): back to the title page
     if (!C[id]) id = ids[0];

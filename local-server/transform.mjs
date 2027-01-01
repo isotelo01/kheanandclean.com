@@ -25,7 +25,7 @@ export function transform(name, s) {
     .replace(/@import url\("https:\/\/fonts\.googleapis[^)]*\);?/g, "")
     .replace(/<link rel="icon"[^>]*>/g, '<link rel="icon" href="./img/dino-chip.svg">').replace(/\.\.\/images\/(icon-\d+|favicon[\w-]*)\.png/g, "./img/dino-chip.svg")   // the chip, not the cleaning company's icon
     .replace(/(["']?)apiKey\1\s*:\s*"AIza[\s\S]*?appId\1\s*:\s*"[^"]+"\s*/g, "local: true ")
-    .replace(/location\.origin \+ location\.pathname/g, "(window.PT_ORIGIN || location.origin) + location.pathname")
+    .replace(/location\.origin \+ location\.pathname/g, "(window.ptHere ? ptHere() : location.origin + location.pathname)")   // links and codes people scan (local.js)
     .replace(/Khean (&amp;|&) Clean \/ /g, "")
     .replace(/ (&middot;|·) Khean (&amp;|&) Clean/g, " $1 Player Tracker")
     .replace(/Khean (&amp;|&) Clean app/g, "Player Tracker").replace(/Khean (&amp;|&) Clean/g, "Player Tracker");
