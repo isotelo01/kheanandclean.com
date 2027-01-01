@@ -258,7 +258,7 @@ let guests = {};
 const ROSTREF = doc(db, "playerTracker", "roster");     // { card: { name } } players who signed up themselves (names only)
 const IDXREF = doc(db, "playerTracker", "phoneIndex");
 const REQREF = doc(db, "playerTracker", "requests");    // { card: { t, s, at } } seat requests waiting for the dealer  // { "h_<sha256 of phone>": card, "l4_<last 4>": [cards] } — no phone numbers in it
-let roster = {};
+let roster = {}, rosterIn = false;   // rosterIn: the players' names have come in
 let tables = null;   // playerTracker/tables (open/closed); null = not known here (player phones), clock just starts
 /* Where each chair was dragged to, { seatNumber: { x, y } }, one doc per table (table 1 keeps "layout"). */
 const layRef = () => doc(db, "playerTracker", TT === 1 ? "layout" : "layout_t" + TT);
@@ -815,7 +815,12 @@ function rewardsView() {
 }
 function renderPlayer() {
   if (DEALERS[myCard]) return renderDealer();
-  if (!isPlayer(myCard)) { $("meBox").innerHTML = `<div class="who">Card not found</div><p class="note">Ask the floor for your link.</p>`; return; }
+  if (!isPlayer(myCard)) {
+    if (!rosterIn) { $("meBox").innerHTML = `<div class="who">One moment...</div>`; return; }
+    /* This phone remembers a card that isn't there anymore (the casino's data was moved or started over): forget it and sign in again, still going to the seat that was scanned. */
+    const again = () => { try { localStorage.removeItem("playerTracker.card"); } catch (e) {} const q = new URLSearchParams(location.search); ["card", "dealer", "me"].forEach(k => q.delete(k)); q.set("join", ""); location.replace(location.pathname + "?" + q); };
+    if (!params.get("card") && !params.get("dealer")) return again();
+    $("meBox").innerHTML = `<div class="who">Card not found</div><p class="note">Sign in with your name and phone number instead.</p><button class="btn" id="siAgain">Sign in</button>`; $("siAgain").onclick = again; return; }
   const p = get(myCard), L = pubLists.items || [];
   const mine = L.map(g => ({ g, pos: g.cards.indexOf(myCard) + 1 })).filter(x => x.pos);
   const tb = p.table || 1, tg = TABLES[tb] ? TABLES[tb].gname || TABLES[tb].game : "";
@@ -1318,7 +1323,7 @@ function start() {
   if (myCard) onSnapshot(doc(db, "playerTracker", "layout"), snap => { pubLists = (snap.exists() && snap.data().lists) || {}; render(); }, () => {});
   onSnapshot(LOGREF, snap => { events = (snap.exists() && snap.data().events) || []; render(); }, () => {});
   watchLayout();
-  onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; render(); }, () => {});
+  onSnapshot(ROSTREF, snap => { roster = snap.exists() ? snap.data() : {}; rosterIn = true; render(); }, () => {});
   if (!myCard) onSnapshot(GUESTREF, snap => { guests = snap.exists() ? snap.data() : {}; render(); }, () => {});
   if (!myCard) onSnapshot(HEATREF, snap => { heat = snap.exists() ? snap.data() : {}; render(); }, () => {});   // 1.1 heat sensors
   if (!myCard) onSnapshot(doc(db, "playerTracker", "tables"), snap => { tables = snap.exists() ? snap.data() : {}; }, () => {});   // hours only at an open table

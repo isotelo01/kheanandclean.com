@@ -14,13 +14,14 @@
    Turn it off: Casino Simulator page (playerTracker/simlock { off: true }). */
 import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc, runTransaction, simHere } from "./pt-store.js";
 import { POKER_GAMES } from "./pg-menu.js";
-import { SIM_PERSONA, POKER_MIX, ROSTER, DEALERS, CAGE, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday, FRESH, mergeStaff } from "./pt-people.js";
+import { SIM_PERSONA, POKER_MIX, ROSTER, DEALERS, FLOOR, CAGE, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday, FRESH, mergeStaff } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
 import { handLen, playHand, lineup, gameKind, minNeed, after } from "./pt-hand.js";   // every hand, dealt and played out (the same one the 3D table shows)
 import { dropFor, afterDrop } from "./pt-drop.js";
 import { playOf, planOf, socialOf } from "./pt-stories.js";   // how each player plays, and what sends them home
 import { d100, gameOf, habitsOf, pickGame, stayTimes, switchAt } from "./pt-mood.js";   // their favorite game, and the rolls each visit
-import { pushLen, claimPush, lastPushAt, isBrush, isHost, isRest, leftShift, longString, STRING_MAX } from "./pt-push.js";   // the dealer push clock
+import { dayOf, needs, kindNow, splitDown } from "./pt-breaks.js";   // the dealers' break rules
+import { pushLen, claimPush, lastPushAt, nextPushAt, isBrush, isHost, isRest, leftShift, longString, STRING_MAX } from "./pt-push.js";   // the dealer push clock
 import { cashSettings, gameDay, cashDocName, newId, SAR_MIN, DEALER_MAX } from "./pt-cash.js";
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";   // dealers' trays (est. cash since the last pickup)   // cash record for Title 31 (Cage page)
 
@@ -540,7 +541,7 @@ export function startSim(dbIn, onStatus) {
 
     /* A casino running its own schedule (imported on Dealer Schedule, "repeat"): the tables have to fit the dealers who are here,
        with enough of them left over that nobody deals more than 3 tables in a row (3 tables need 1 dealer on break). */
-    let closeNext = 0, downsK = "", runs = null, runsBusy = false;   // runs: tables dealt in a row since the last break, by dealer
+    let closeNext = 0, downsK = "", runs = null, runsBusy = false, DD = {};   // runs: tables dealt in a row since the last break, by dealer
     const hereNow = () => { const s = onShift(); return [...s].filter(dn => (rot.order || []).includes(dn) || !leftShift(state[dn], s.times[dn].st)).length; };
     const tableCap = () => sched.repeat ? Math.max(1, Math.floor(hereNow() * STRING_MAX / (STRING_MAX + 1))) : Infinity;
     /* A real casino stacks its dealers where it's busy, so on its own schedule the schedule says how busy it is: how many dealers are
@@ -559,10 +560,37 @@ export function startSim(dbIn, onStatus) {
        when nobody has the floor's pages open. */
     function saveDowns() { const len = pushLen(sched), slot = lastPushAt(len), k = String(Math.round(slot / MIN) * MIN), age = Date.now() - slot; if (!schedOn || age < MIN || age > Math.min(30, len) * MIN || downsK === k) return;
       const s = {}; for (const dn of rot.order || []) { const p = state[dn] || {}; if (!DEALERS[dn]) continue; if (p.status === "seated") s[dn] = ((tablelist || {})[p.table || 1] || {}).label || "T" + (p.table || 1); else if (isHost(p)) s[dn] = "HOST"; else if (p.status === "break" && !p.redBrk) s[dn] = isBrush(p) ? "BR" : "B"; }
-      if (!Object.keys(s).length) return; downsK = k; const N = {}; for (const [dn, v] of Object.entries(s)) N[dn] = isRest(v) ? 0 : (runs[dn] || 0) + 1; runs = N; setDoc(R("downs_" + isoOf(new Date(+k))), { [k]: s }, { merge: true }).catch(() => { downsK = ""; }); }
+      if (!Object.keys(s).length) return; downsK = k; const N = {}; for (const [dn, v] of Object.entries(s)) N[dn] = isRest(v) ? 0 : (runs[dn] || 0) + 1; runs = N; DD[k] = s; for (const x of Object.keys(DD)) if (Date.now() - x > 20 * 3600000) delete DD[x]; setDoc(R("downs_" + isoOf(new Date(+k))), { [k]: s }, { merge: true }).catch(() => { downsK = ""; }); }
     /* Taking over mid-shift: the tables in a row so far come from the saved downs. */
-    async function loadRuns() { runsBusy = true; const R1 = {}; try { const now = Date.now(), D1 = {}; for (const t of [now - 864e5, now]) { const q = await getDoc(R("downs_" + isoOf(new Date(t)))); if (q.exists()) Object.assign(D1, q.data()); }
+    async function loadRuns() { runsBusy = true; const R1 = {}; try { const now = Date.now(), D1 = DD; for (const t of [now - 864e5, now]) { const q = await getDoc(R("downs_" + isoOf(new Date(t)))); if (q.exists()) Object.assign(D1, q.data()); }
         for (const k of Object.keys(D1).filter(k => now - k < 4 * 3600000).sort()) { for (const [dn, v] of Object.entries(D1[k])) R1[dn] = isRest(v) ? 0 : (R1[dn] || 0) + 1; downsK = k; } } catch (e) {} runs = R1; }
+    /* ---- The floor man. Whoever has the floor on the Dealer Schedule (or was picked for that shift: rotation fm) runs the rotation. His job:
+       - The push: on time, and he walks the string while it happens.
+       - Breaks: he checks everybody against the break rules (pt-breaks.js). A dealer the rotation won't get to a break in time gets
+         relieved by somebody who's rested: brush first, then whoever's been off the longest. 10 minutes to rest first, 30 when it's their lunch.
+       rotation flr { id, since, slot, push, brk, late, job: { k: "push" | "break", at, t: table, d: who got the break, r: who covers } }. Pit Boss shows him. */
+    function floorOn() { const now = Date.now(), L = []; for (const back of [0, 1]) { const d = new Date(now); d.setDate(d.getDate() - back); const wd = (d.getDay() + 6) % 7, mon = new Date(d); mon.setDate(d.getDate() - wd); const wk = (sched.weeks || {})[isoOf(mon)] || {};
+        for (const [id, row] of Object.entries(wk)) { const x = (sched.shifts || {})[row && row[wd]]; if (!x || x.role !== "floor" || !x.start || !x.end || !(FLOOR[id] || DEALERS[id])) continue; const at = (hm, n) => { const [h, m] = hm.split(":").map(Number); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, h, m).getTime(); }, st = at(x.start, 0), en = at(x.end, x.end <= x.start ? 1 : 0); if (now >= st && now < en) L.push({ id: (rot.fm || {})[id + "_" + st] || id, st }); } }
+      return L.sort((a, b) => b.st - a.st)[0] || null; }
+    let looked = 0; const flrSave = p => { rot = { ...rot, flr: { ...(rot.flr || {}), ...p } }; setDoc(R("rotation"), { flr: p }, { merge: true }).catch(fail); };
+    function floorJob(now, T, times) { const f = floorOn(), had = rot.flr || {}; if (!f) { if (had.id) flrSave({ id: null, job: null }); return; }
+      const len = pushLen(sched), slot = lastPushAt(len), next = nextPushAt(len); if (had.id !== f.id || had.since !== f.st) { flrSave({ id: f.id, since: f.st, slot, push: 0, brk: 0, late: 0, job: null }); return; }
+      const sp = dn => { const q = state[dn] || {}; return q.status === "seated" ? (isOpen(q.table || 1) ? "T" : "") : q.status === "break" && !q.redBrk && !isHost(q) ? (isBrush(q) ? "BR" : "B") : ""; };
+      if (schedOn && slot && slot !== had.slot) { flrSave({ slot, ...(now - slot < 5 * MIN && (rot.order || []).filter(sp).length > 1 ? { push: (had.push || 0) + 1, job: { k: "push", at: now, t: null, d: null, r: null } } : {}) }); return; }
+      if (now - slot < 90000 || now - looked < 30000 || (had.job && now - had.job.at < 2 * MIN)) return; looked = now;
+      const live = (rot.order || []).filter(sp), S = live.map(sp), step = rot.dir === "up" ? -1 : 1, startOf = dn => { const p = state[dn] || {}; return p.inAt && now - p.inAt < 16 * 3600000 ? p.inAt : (times[dn] || {}).st || 0; }, rec = dn => { const st = startOf(dn); return st ? dayOf(DD, dn, len, st - MIN) : null; };
+      const want = live.map((dn, i) => { if (S[i] !== "T" || (T[state[dn].table || 1] || {}).tourney || !startOf(dn)) return null; let k = 1; while (k <= S.length && !isRest(S[(((i + step * k) % S.length) + S.length) % S.length])) k++; const n = needs({ x: rec(dn), start: startOf(dn), end: (times[dn] || {}).en || 0, next: k > S.length ? 0 : next + (k - 1) * len * MIN, onBreak: 0, now });
+        return n && (n.late || n.by - now < len * MIN) ? { dn, ...n } : null; }).filter(Boolean).sort((a, b) => b.late - a.late || a.by - b.by);
+      const late = want.filter(x => x.late).length; if (late !== (had.late || 0)) flrSave({ late });
+      const rested = live.filter((dn, i) => { if (!isRest(S[i])) return false; const p = state[dn], t = now - (p.breakAt || now), st = startOf(dn); return S[i] === "BR" || t >= (kindNow(rec(dn), p.breakAt, st, p.lun) === "l" ? 30 : 10) * MIN; }).sort((a, b) => (sp(b) === "BR") - (sp(a) === "BR") || (state[a].breakAt || 0) - (state[b].breakAt || 0));
+      for (const w of want) { if (next - now < (w.kind === "lunch" ? Math.min(30, len - 3) : 10) * MIN) { if (w.kind === "lunch") runs[w.dn] = Math.max(runs[w.dn] || 0, STRING_MAX + 1); continue; }   // no time for a whole lunch before the push: next in line for the break spot instead
+        const r = rested.find(x => x !== w.dn); if (!r) return;   // nobody to cover: they wait, and it shows
+        const d = w.dn, n = state[d].table || 1, lbl = (tablelist[n] || {}).label || "T" + n, was = sp(r), qd = state[d], qr = state[r], k = Math.round(slot / MIN) * MIN, order = (rot.order || []).map(x => x === d ? r : x === r ? d : x), who = FLOOR[f.id] || DEALERS[f.id] || "the floor";
+        save(d, { ...qd, status: "break", seat: null, since: null, breakAt: now, brush: null, redBrk: null, totalMs: (qd.totalMs || 0) + (qd.since ? now - qd.since : 0) }); log(d, "On break (sent by " + who + ")");
+        save(r, { ...qr, status: "seated", seat: 0, table: n, since: now, breakAt: null, brush: null, redBrk: null, sim: true }); log(r, "Dealing table " + n + " (covering for " + DEALERS[d] + ")", { tb: +n });
+        rot = { ...rot, order }; setDoc(R("rotation"), { order }, { merge: true }).catch(fail); const c = {}, was0 = DD[k] || {}; for (const [x, a, b] of [[d, lbl, "B"], [r, was, lbl]]) { const v = splitDown([[was0[x] || a, k], [b, now]], k, next); c[x] = v || deleteField(); if (DD[k]) { if (v) DD[k][x] = v; else delete DD[k][x]; } } if (DD[k]) setDoc(R("downs_" + isoOf(new Date(k))), { [k]: c }, { merge: true }).catch(fail);
+        runs[d] = 0; runs[r] = 1; flrSave({ brk: (had.brk || 0) + 1, late: late - (w.late ? 1 : 0), job: { k: "break", at: now, t: String(n), d, r } }); return; } }
+
     function tick() {
       if (!simHere()) { onStatus && onStatus({ driving: false, server: true }); return; }   // only the server PC (Big Blind) runs the simulation, never a page on the website: saving every move to Google's database costs money
       if (!runs) { if (!runsBusy) loadRuns(); return; }
@@ -1014,6 +1042,7 @@ export function startSim(dbIn, onStatus) {
             if (isRest(to)) { save(dn, { ...q, status: "break", seat: null, table: q.table, since: null, breakAt: now, brush: to === "BR" ? now : null, redBrk: null, totalMs: (q.totalMs || 0) + (q.since ? now - q.since : 0) }); log(dn, to === "BR" ? "Push: on brush" : "Push: on break"); }
             else { save(dn, { ...q, status: "seated", seat: 0, table: to, since: now, breakAt: null, redBrk: null, sim: true }); log(dn, "Push: to table " + to, { tb: to }); } });
         }).catch(fail).finally(() => { pushing = false; }); } }
+      floorJob(now, T, shift.times || {});
       saveDowns(); if (Math.random() < .02) repeatWeeks();
       /* Rotation (Waitlist page Dealers box): the dealers on the tables in table order, then on-shift dealers on break.
          Only filled in while it's empty or the sim set it, so a rotation built by hand is left alone. */

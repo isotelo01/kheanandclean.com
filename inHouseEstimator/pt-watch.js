@@ -2,9 +2,9 @@
    and writes the casino its report: playerTracker/<casino>pitReport. The casino's "What Happened" page and hub show it (pt-happened.js).
    Runs on the server, once per test casino (local-server/server.js), and inside Pit Boss's practice game. Never on the website.
    { day, at, on, open, wait, came, left, peak: { n, at }, best, worst: { c, n, a }, hours: { 18: 52 }, games: { Blackjack: 31 },
-     ev: [{ k, at, c, n, t, f, g, a, by }] newest last }   k: in, home, move, open, close, up, down (a big swing).  by: "boss" (Pit Boss) or "floor" */
+     ev: [{ k, at, c, n, t, f, g, a, by }] newest last }   k: in, home, move, open, close, up, down (a big swing), floor (came on the floor), brk (the floor man gave a dealer a break: f = him, r = who covered).  by: "boss" (Pit Boss) or "floor" */
 import { doc as fsDoc, setDoc, onSnapshot, simHere } from "./pt-store.js";
-import { ROSTER, DEALERS, casinoDoc } from "./pt-people.js";
+import { ROSTER, DEALERS, FLOOR, casinoDoc } from "./pt-people.js";
 import { gameOf } from "./pt-mood.js";
 import { gameDay, cashSettings } from "./pt-cash.js";
 const KEEP = 150, SWING = 1000, FRESH = { came: 0, left: 0, peak: { n: 0, at: 0 }, best: null, worst: null, hours: {}, games: {}, ev: [] };
@@ -32,7 +32,10 @@ export function startWatch(db, { every = 4000 } = {}) {
     for (const n in now) if (!old[n]) say({ k: "open", t: n, g: game(n), ...by(tables[n]) }); for (const n in old) if (!now[n]) { const x = tables[n] || {}; say({ k: "close", t: n, g: game(n), ...(x.handShut ? { by: "floor" } : {}), ...by(x) }); } dirty = true; }
   function send() { if (!was || !loaded) return; const r = today(), on = Object.keys(was).length, h = new Date().getHours(); r.on = on; r.open = Object.keys(wasOpen || {}).length; r.wait = new Set(Object.values(wait).filter(v => v && !v.call && (v.card || v.name)).map(v => v.card || v.name)).size;
     if (on > r.peak.n) r.peak = { n: on, at: Date.now() }; r.hours[h] = Math.max(r.hours[h] || 0, on); if (!dirty && Date.now() - (r.at || 0) < 60000) return; dirty = false; r.at = Date.now(); setDoc(R("pitReport"), JSON.parse(JSON.stringify(r))).catch(() => {}); }
+  let flr = null; const boss = id => FLOOR[id] || DEALERS[id] || "Floor";   // the floor man at work (pt-sim.js, rotation flr)
+  const floorMan = F => { const old = flr; flr = { id: F.id || "", at: (F.job || {}).at || 0 }; if (!old || !F.id) return; if (old.id !== F.id) { today(); say({ k: "floor", c: "FLR" + F.id, n: boss(F.id) }); dirty = true; }
+    else if (F.job && F.job.k === "break" && F.job.at !== old.at) { today(); say({ k: "brk", c: F.job.d, n: DEALERS[F.job.d] || "Dealer", t: F.job.t, f: boss(F.id), r: DEALERS[F.job.r] || "" }); dirty = true; } };
   const on = (n, f) => onSnapshot(R(n), s => f(s.exists() ? s.data() : null), () => {});
-  on("tablelist", v => list = v || {}); on("waitlist", v => wait = v || {}); on("cash", v => cash = v || {}); on("tables", v => { tables = v || {}; floor(); }); on("guests", v => { guests = v || {}; people(); }); on("poc", v => { poc = v || {}; people(); });
+  on("rotation", v => floorMan((v || {}).flr || {})); on("tablelist", v => list = v || {}); on("waitlist", v => wait = v || {}); on("cash", v => cash = v || {}); on("tables", v => { tables = v || {}; floor(); }); on("guests", v => { guests = v || {}; people(); }); on("poc", v => { poc = v || {}; people(); });
   on("pitReport", v => { if (!loaded) { loaded = true; rep = v && v.ev ? { ...JSON.parse(JSON.stringify(FRESH)), ...v } : null; people(); } else if (!v) { rep = null; was = null; } });   // taken away: the demo started over
   timer = setInterval(send, every); return { stop: () => clearInterval(timer), report: () => rep }; }
