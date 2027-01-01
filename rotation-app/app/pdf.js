@@ -1,6 +1,6 @@
 /* A table on the screen, as a PDF to email. Made on the phone; the share sheet hands it to Mail, Messages or whatever they pick. */
 import { CASINO_NAME } from "./people.js";
-const plain = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\u2010-\u2015]/g, "-").replace(/[\u2018\u2019]/g, "'").replace(/[^\x20-\x7e]/g, " ").replace(/\s+/g, " ").trim();   // the PDF's built-in letters
+const plain = s => String(s).replace(/\u00bd/g, "1/2").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\u2010-\u2015]/g, "-").replace(/[\u2018\u2019]/g, "'").replace(/[^\x20-\x7e]/g, " ").replace(/\s+/g, " ").trim();   // the PDF's built-in letters
 const lib = () => window.jspdf ? Promise.resolve(window.jspdf) : new Promise((ok, no) => { const s = document.createElement("script"); s.src = "./lib/jspdf.umd.min.js"; s.onload = () => ok(window.jspdf); s.onerror = () => no(new Error("no pdf")); document.head.append(s); });
 export async function makePdf({ title, lines = [], table }) {
   const { jsPDF } = await lib(), rows = [...table.querySelectorAll("tr")].map(tr => [...tr.children].filter(c => !c.hidden).map(c => ({ t: [...c.childNodes].map(n => plain(n.textContent)).filter(Boolean).join("\n"), bad: c.classList.contains("ms") || !!c.querySelector(".ms"), rest: /^(Break|Br|B|BR)$/.test(plain(c.textContent)) }))), hd = table.tHead ? table.tHead.rows.length : 1, n = Math.max(...rows.map(r => r.length));

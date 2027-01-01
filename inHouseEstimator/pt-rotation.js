@@ -5,7 +5,7 @@ import { doc as fsDoc, getDoc, arrayUnion, runTransaction, deleteField } from ".
 import { CASINO, DEALERS, casinoDoc, tLbl, setLabels, mergeStaff, nextStaffId, staffAdded, FLOOR, UP_NAME } from "./pt-people.js";
 import { db, setDoc, onSnapshot } from "./tourney.js";
 import { watchAlerts, dealerCash, ALERTS_DOC } from "./pt-alerts.js";
-import { toast } from "./pt-soon.js";
+import { toast } from "./pt-soon.js"; import { splitDown } from "./pt-breaks.js";
 import { pushLen, nextPushAt, lastPushAt, claimPush, isBrush, isHost, isRest, longString, spaceOut, leftShift, STRING_MAX } from "./pt-push.js";
 const doc = casinoDoc(fsDoc), D = n => doc(db, "playerTracker", n);
 const REF = D("poc"), ROTREF = D("rotation"), LOGREF = D("log");
@@ -66,11 +66,11 @@ let last = null;   // the last move, for Undo
 /* ids = the rotation's new order, spots = the spot for each dealer in recs. Saves everything at once. */
 function commit(order, recs, msg, notes) {
   const before = { order: rot.slice(), recs: {} };
-  for (const d of Object.keys(recs)) { before.recs[d] = { ...(state[d] || {}) }; state[d] = recs[d]; }
+  const now = Date.now(); for (const d of Object.keys(recs)) { before.recs[d] = { ...(state[d] || {}) }; recs[d].dn = track(d, recs[d], now); state[d] = recs[d]; }
   if (order.join() !== rot.join()) { rot = order; setDoc(ROTREF, { order }, { merge: true }).catch(fail); }
   if (Object.keys(recs).length) setDoc(REF, recs, { merge: true }).catch(fail);
   (notes || []).forEach(([d, a]) => log(d, a));
-  last = { before, after: { order: rot.slice(), recs } }; ui.moved(); draw();
+  last = { before, after: { order: rot.slice(), recs } }; saveDown(Object.keys(recs), now); ui.moved(); draw();
   if (msg && !ui.quiet) toast(msg, { undo });
 }
 export function undo() {
@@ -79,7 +79,7 @@ export function undo() {
   if (!same) { toast("Not undone: the rotation has moved since then", { bad: true }); return; }
   const back = {}; for (const [d, r] of Object.entries(after.recs)) { back[d] = { ...Object.fromEntries(Object.keys(r).map(k => [k, null])), ...before.recs[d] }; state[d] = back[d]; log(d, "Last move undone by the floor"); }
   rot = before.order.slice(); setDoc(ROTREF, { order: rot }, { merge: true }).catch(fail); if (Object.keys(back).length) setDoc(REF, back, { merge: true }).catch(fail);
-  draw(); toast("Undone");
+  saveDown(Object.keys(back)); draw(); toast("Undone");
 }
 const bank = (p, now) => (p.totalMs || 0) + (p.status === "seated" && p.since ? now - p.since : 0);   // the time dealt so far (their hours)
 const recAt = (d, spot, now) => { const p = state[d] || {}; if (spot === "RB") return { ...p, status: "break", seat: null, since: null, breakAt: now, brush: null, host: null, redBrk: now, totalMs: bank(p, now) };   // red break: off the tables and out of the rotation, till the floor moves them
@@ -161,10 +161,10 @@ export function doPush(now = Date.now()) {   // now: when that push was (the sta
   const spot = d => dT(d) ? (isOpen(dT(d)) ? "T" + dT(d) : "B") : onBrk(d) && !red(d) && !host(d) ? (brush(d) ? "BR" : "B") : "";
   const idx = rot.map((d, i) => spot(d) ? i : -1).filter(i => i >= 0); if (idx.length < 2) return false;
   const spots = idx.map(i => spot(rot[i])), ds = idx.map(i => rot[i]), upd = {}, clr = {}, order = rot.slice(); if (up) ds.push(ds.shift()); else ds.unshift(ds.pop());
-  idx.forEach((i, k) => { const d = ds[k], s = spots[k]; order[i] = d; if (s === spot(d)) return; upd[d] = recAt(d, s, now); log(d, isRest(s) ? cap(onW(s)) + " (rotation)" : "Dealing table " + s.slice(1) + " (rotation)"); if (isRest(s)) clr["dclr_" + name(d)] = now; });
+  idx.forEach((i, k) => { const d = ds[k], s = spots[k]; order[i] = d; if (s === spot(d)) return; upd[d] = recAt(d, s, now); upd[d].dn = track(d, upd[d], now); log(d, isRest(s) ? cap(onW(s)) + " (rotation)" : "Dealing table " + s.slice(1) + " (rotation)"); if (isRest(s)) clr["dclr_" + name(d)] = now; });
   Object.assign(state, upd); rot = order; last = null; setDoc(ROTREF, { order }, { merge: true }).catch(fail);
   if (Object.keys(upd).length) setDoc(REF, upd, { merge: true }).catch(fail); if (Object.keys(clr).length) setDoc(D(ALERTS_DOC), clr, { merge: true }).catch(fail);
-  draw(); return true;
+  if (Object.values(upd).some(r => r.dn)) saveDown(Object.keys(upd), now); draw(); return true;   // pushed by hand in the middle of a down
 }
 export function setDir(v) { up = v; setDoc(ROTREF, { dir: up ? "up" : "down" }, { merge: true }).catch(fail); draw(); }
 export function setLen(v) { ROT_MIN = v; sched.rotation = v; setDoc(D("dealerSched"), { rotation: v }, { merge: true }).catch(fail); draw(); }
@@ -176,11 +176,23 @@ let pushes = true;   // false: only moves dealers (the Floor Plan), the push is 
 setInterval(async () => { if (!ready() || ui.dragging || !pushes) return;
   try { if (await claimPush(runTransaction, db, ROTREF, ROT_MIN)) doPush(); } catch (e) {} }, 15000);
 /* The daily downs report (Floor Control's Downs grid): where everybody is right after each push. */
-export const spotsNow = () => { const snap = {}; rot.forEach(d => { const t = dT(d); if (t) snap[d] = (tlist[t] || {}).label || "T" + t; else if (host(d)) snap[d] = "HOST"; else if (onBrk(d) && !red(d)) snap[d] = brush(d) ? "BR" : "B"; }); return snap; };
+const lblOf = (d, p) => p && p.status === "seated" ? (t => (tlist[t] || {}).label || "T" + t)(+(p.table || 1)) : isHost(p) ? "HOST" : p && p.status === "break" && !p.redBrk ? (isBrush(p) ? "BR" : "B") : "";
+const slotAt = t => { const s = lastPushAt(ROT_MIN, t); return s ? Math.round(s / MIN) * MIN : 0; };
+/* Switched in the middle of a down: where they've been since the push, kept on the dealer (dn) so any page can finish the report. A move in the first
+   minute is the push itself. */
+function track(d, rec, now) { const k = slotAt(now); if (!k || now - k < MIN) return null; const was = lblOf(d, state[d]), to = lblOf(d, rec), o = (state[d] || {}).dn, L = o && o.k === k && o.L.length && o.L[o.L.length - 1].s === was ? o.L.slice() : [{ s: was, t: k }]; if (to !== was) L.push({ s: to, t: now }); return L.length > 1 ? { k, L } : null; }
+const downOf = (d, k) => { const s = lblOf(d, state[d]), o = (state[d] || {}).dn; return o && o.k === k && o.L[o.L.length - 1].s === s ? splitDown(o.L.map(x => [x.s, x.t]), k, nextPushAt(ROT_MIN, k + MIN)) : s; };
+export const spotsNow = (k = slotAt(Date.now())) => { const snap = {}; rot.forEach(d => { const v = downOf(d, k); if (v) snap[d] = v; }); return snap; };
+/* After a move: this down on the report again, for whoever moved (everybody, if this push isn't saved yet). */
+async function saveDown(ids, now = Date.now()) { const k = slotAt(now); if (!k || now - k < MIN) return; const day = "downs_" + isoDay(k);
+  try { const s = await getDoc(D(day)), had = s.exists() && Object.keys(s.data()[k] || {}).length, v = had ? {} : spotsNow(k); for (const d of ids) { const x = downOf(d, k); if (x) v[d] = x; else if (had) v[d] = deleteField(); } if (Object.keys(v).length) await setDoc(D(day), { [k]: v }, { merge: true }); } catch (e) { fail(); } }
+/* The floor fixes the report by hand: what a dealer was doing at one push ("" = not here). */
+export async function editDown(k, d, v) { await setDoc(D("downs_" + isoDay(+k)), { [k]: { [d]: v || deleteField() } }, { merge: true }); log(d, "Report fixed by the floor: " + tm(+k) + " is now " + (v || "empty")); }
 const done = new Set();
-setInterval(() => { if (!ready() || !pushes) return; const slot = lastPushAt(ROT_MIN), k = String(Math.round(slot / MIN) * MIN), age = Date.now() - slot; if (age < MIN || age > 30 * MIN || done.has(k)) return;
-  const snap = spotsNow(); if (!Object.keys(snap).length) return;
-  done.add(k); setDoc(D("downs_" + isoDay(+k)), { [k]: snap }, { merge: true }).catch(() => done.delete(k)); }, 30000);
+setInterval(async () => { if (!ready() || !pushes) return; const slot = lastPushAt(ROT_MIN), k = String(Math.round(slot / MIN) * MIN), age = Date.now() - slot; if (age < MIN || age > 30 * MIN || done.has(k)) return;
+  const snap = spotsNow(+k); if (!Object.keys(snap).length) return;
+  done.add(k); try { const s = await getDoc(D("downs_" + isoDay(+k))); if (s.exists() && Object.keys(s.data()[k] || {}).length) return; } catch (e) { done.delete(k); return; }   // already saved: a half down or a fix stays
+  setDoc(D("downs_" + isoDay(+k)), { [k]: snap }, { merge: true }).catch(() => done.delete(k)); }, 30000);
 /* The floor managers on the schedule: every floor shift that starts on a day. key = that shift, so somebody else can be put on it (rotation doc, fm). */
 export function floorOn(day) { const [y, m, dd] = day.split("-").map(Number), wd = (new Date(y, m - 1, dd).getDay() + 6) % 7, mon = isoDay(new Date(y, m - 1, dd - wd, 12)), out = [], at = (hm, x) => { const [h, mi] = hm.split(":").map(Number); return new Date(y, m - 1, dd + x, h, mi).getTime(); };
   for (const [id, row] of Object.entries((sched.weeks || {})[mon] || {})) { const s = (sched.shifts || {})[row && row[wd]]; if (!s || s.role !== "floor" || !s.start || !s.end || !(FLOOR[id] || DEALERS[id])) continue; const st = at(s.start, 0); out.push({ id, st, en: at(s.end, s.end <= s.start ? 1 : 0), key: id + "_" + st }); }
