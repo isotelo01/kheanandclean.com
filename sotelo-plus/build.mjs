@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 /* Packs Sotelo Plus into one installer for Linux Mint: files/sotelo-plus.deb (the download on inHouseEstimator/sotelo-plus.html).
      node sotelo-plus/build.mjs --work <empty folder>
    Takes along the kids' games and the 3D code they load, so they play without the internet. Node and ffmpeg come from Linux Mint's own store. */
@@ -57,4 +58,4 @@ systemctl daemon-reload || true
 exit 0
 `, true);
 const chmod = p => { for (const e of fs.readdirSync(p, { withFileTypes: true })) { const f = path.join(p, e.name); fs.chmodSync(f, e.isDirectory() ? 0o755 : f.includes("DEBIAN/p") ? 0o755 : 0o644); if (e.isDirectory()) chmod(f); } }; fs.chmodSync(R, 0o755); chmod(R);
-const OUT = path.join(WEB, "files/sotelo-plus.deb"); run("dpkg-deb", ["--root-owner-group", "-Zxz", "--build", R, OUT]); fs.writeFileSync(path.join(WEB, "files/sotelo-plus.json"), JSON.stringify({ version, size: fs.statSync(OUT).size }) + "\n"); console.log(OUT, version, (fs.statSync(OUT).size / 1e6).toFixed(1) + " MB");
+const OUT = path.join(WEB, "files/sotelo-plus.deb"); run("dpkg-deb", ["--root-owner-group", "-Zxz", "--build", R, OUT]); fs.writeFileSync(path.join(WEB, "files/sotelo-plus.json"), JSON.stringify({ version, size: fs.statSync(OUT).size, sha256: createHash("sha256").update(fs.readFileSync(OUT)).digest("hex") }) + "\n"); console.log(OUT, version, (fs.statSync(OUT).size / 1e6).toFixed(1) + " MB");
