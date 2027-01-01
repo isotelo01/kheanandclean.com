@@ -14,12 +14,12 @@
    Turn it off: Casino Simulator page (playerTracker/simlock { off: true }). */
 import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc, runTransaction, simHere } from "./pt-store.js";
 import { POKER_GAMES } from "./pg-menu.js";
-import { SIM_PERSONA, POKER_MIX, ROSTER, DEALERS, FLOOR, TDS, CAGE, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday, FRESH, mergeStaff } from "./pt-people.js";
+import { SIM_PERSONA, POKER_MIX, ROSTER, DEALERS, FLOOR, TDS, CAGE, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, asleep, bedtime, casinoToday, FRESH, mergeStaff } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
 import { handLen, playHand, lineup, gameKind, minNeed, after } from "./pt-hand.js";   // every hand, dealt and played out (the same one the 3D table shows)
 import { dropFor, afterDrop } from "./pt-drop.js";
 import { playOf, planOf, socialOf } from "./pt-stories.js";   // how each player plays, and what sends them home
-import { d100, gameOf, habitsOf, pickGame, stayTimes, switchAt } from "./pt-mood.js";   // their favorite game, and the rolls each visit
+import { d100, gameOf, habitsOf, pickGame, stayTimes, switchAt, careOf, feelOf, learn, withLikes } from "./pt-mood.js";   // their favorite game, and the rolls each visit
 import { dayOf, needs, kindNow, splitDown } from "./pt-breaks.js";   // the dealers' break rules
 import { pushLen, claimPush, lastPushAt, nextPushAt, isBrush, isHost, isRest, leftShift, longString, STRING_MAX } from "./pt-push.js";   // the dealer push clock
 import { cashSettings, gameDay, cashDocName, newId, SAR_MIN, DEALER_MAX } from "./pt-cash.js";
@@ -39,7 +39,7 @@ const POKER_PICK = CASINO === "edh" ? [["2/3", "No-Limit Hold'em", 2], ["1/2", "
 const pickPoker = () => { let r = Math.random() * POKER_PICK.reduce((a, g) => a + g[2], 0); const g = POKER_PICK.find(x => (r -= x[2]) < 0) || POKER_PICK[0]; return { stakes: g[0], variant: g[1], gname: g[0] + " " + g[1] }; };
 const POKER_OPEN = 7, POKER_BREAK = 5;           // open a poker game at 7 waiting (walked in); it breaks when it gets down to 4 players
 const TICK = 15000, LOCK_MS = 45000, MIN = 60000;
-const SIM_VER = 2026123001;   // bump with every simulation change: the newest open page takes over driving
+const SIM_VER = 2027010101;   // bump with every simulation change: the newest open page takes over driving
 let reloading = false;
 const me = Math.random().toString(36).slice(2);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -51,7 +51,10 @@ const typeOf = c => { const b = PLAYER_TYPES[TEST_TYPE[c]] || PLAYER_TYPES.casua
     games: [...(+P.poker > 0 ? ["Poker"] : []), ...(P.games || [])], poker: +P.poker || 0, night: !!P.night }; };
 /* Their personality changes how they act at the table (traits and kind from their profile). */
 const personaOf = c => ({ ...(SIM_PERSONA[c] || {}), ...(personaEdits[c] || {}) });
-const habits = c => { const T = typeOf(c), P = personaOf(c); return habitsOf(c, { ...P, games: T.games.filter(g => g !== "Poker"), poker: SIM_PERSONA[c] ? +P.poker || 0 : T.games.includes("Poker") ? .35 : 0 }); };
+/* When they sleep (pt-people.js sleepOf). Asleep, they don't come in; at the table, they head home by bedtime. The everyday regulars keep their own shift. */
+const nightOwl = c => !!typeOf(c).night, awakeFree = (c, d) => jobFree(c, d) * (!personaOf(c).lifer && asleep(c, d, nightOwl(c)) ? .01 : 1);
+const headHome = (c, d) => Math.min(jobCurfew(c, d), personaOf(c).lifer ? Infinity : bedtime(c, d, nightOwl(c)));
+const habitsBase = c => { const T = typeOf(c), P = personaOf(c); return habitsOf(c, { ...P, games: T.games.filter(g => g !== "Poker"), poker: SIM_PERSONA[c] ? +P.poker || 0 : T.games.includes("Poker") ? .35 : 0 }); };
 const has = (c, re) => (personaOf(c).traits || []).some(t => re.test(t));
 function stayHours(c, T) {   // how long this visit lasts
   const P = personaOf(c); let h = rnd(T.hrs[0], T.hrs[1]); if (P.lifer) return h;   // here for a shift, whatever happens
@@ -176,6 +179,8 @@ export function startSim(dbIn, onStatus) {
     let fset = {};   // floorSettings: maxOpen = the most tables open at once
     let simProf = {};   // this casino's profile (hours, poker days...)
     const atMax = () => +fset.maxOpen > 0 && Object.keys(open).filter(n => open[n] && open[n].open).length >= +fset.maxOpen;
+    /* What a person changed (Pit Boss or the floor) stays that way for at least 30 minutes: x.boss / x.hand = when. */
+    const held = x => !!x && Date.now() - Math.max(x.boss || 0, x.hand || 0) < 30 * MIN;
     const handShut = n => !!(open[n] && !open[n].open && open[n].handShut);   // the floor closed it by hand: the simulation doesn't reopen it
     const seated = (n, s) => Object.entries(state).find(([c, p]) => p && p.status === "seated" && (p.table || 1) === +n && p.seat === s);
     const players = n => Object.entries(state).filter(([c, p]) => p && p.status === "seated" && (p.table || 1) === +n && p.seat && !DEALERS[c]);
@@ -194,7 +199,7 @@ export function startSim(dbIn, onStatus) {
     /* A blank (null) is taken off the record instead of saved: Firestore counts every field, blank or not, and refuses all saves to a
        document past 40,000 index entries (2 per field). Cordova's poc hit that on Dec 27 2026 and nobody's moves saved. An undefined
        (a dealer on break who hasn't had a table yet) is left out: one of those makes Firestore throw out the whole save. */
-    const save = (c, p) => { state[c] = p; put1(R("poc"), { [c]: Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined).map(([k, v]) => [k, v === null ? deleteField() : v])) }); };
+    const save = (c, p) => { if (p.simLike === undefined && state[c] && state[c].simLike) p = { ...p, simLike: state[c].simLike }; state[c] = p; put1(R("poc"), { [c]: Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined).map(([k, v]) => [k, v === null ? deleteField() : v])) }); };
     /* Blanks already saved (by other pages, or from before) come off people who aren't here, 150 at a time. */
     const tidy = () => { let n = 0; for (const [c, p] of Object.entries(state)) { if (n >= 150) break; if (!p || p.status !== "out") continue; const b = Object.keys(p).filter(k => p[k] === null); if (!b.length) continue; n++;
       state[c] = Object.fromEntries(Object.entries(p).filter(([, v]) => v !== null)); put1(R("poc"), { [c]: Object.fromEntries(b.map(k => [k, deleteField()])) }); } };
@@ -249,7 +254,7 @@ export function startSim(dbIn, onStatus) {
         if (nl) { const st = (CASINO === "edh" ? ["1/2", "2/3"] : ["1/2", "1/3", "2/5"]).filter(x => !gname.startsWith(x + " ")); other = [gidFor(st[Math.floor(Math.random() * st.length)] + " No-Limit Hold'em")].filter(g => g !== gid && !onList(c).some(([, w]) => w.game === g)); }
         const g2 = other.length ? other[Math.floor(Math.random() * other.length)] : ""; if (g2 && listOf(g2).length < 4) { const id2 = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
           wait[id2] = { name: ROSTER[c], card: c, game: g2, at: Date.now(), sim: true, simGiveUp: Date.now() + rnd(30, 120) * MIN }; setDoc(R("waitlist"), { [id2]: wait[id2] }, { merge: true }).catch(fail); } }
-      const v = { name: ROSTER[c], card: c, game: gid, at: Date.now(), sim: true, simGiveUp: Date.now() + rnd(30, 120) * MIN, simRoam: !call && Math.random() < .45 ? Date.now() + rnd(4, 15) * MIN : 0, ...(call ? { call: true, simArrive: Date.now() + rnd(5, 25) * MIN, simNoShow: Math.random() < .1 } : {}), ...(front ? { ord: front } : {}) };
+      const v = { name: ROSTER[c], card: c, game: gid, at: Date.now(), sim: true, simGiveUp: Date.now() + rnd(30, 120) * MIN, simRoam: !call && Math.random() < .45 ? Date.now() + rnd(4, 15) * MIN : 0, ...(call ? { call: true, simArrive: Date.now() + rnd(5, 25) * MIN, simNoShow: Math.random() < .12 } : {}), ...(front ? { ord: front } : {}) };
       wait[id] = v; setDoc(R("waitlist"), { [id]: v }, { merge: true }).catch(fail); };
     const home = c => !state[c] || !state[c].status || state[c].status === "out";
     /* Waiting for poker doesn't mean standing there: some play a table game until they're called (simRoam: when they get restless), and keep their
@@ -339,44 +344,67 @@ export function startSim(dbIn, onStatus) {
     /* Partway through a visit they feel like something else (pt-mood.js rolled it): another table game, or the poker list. Same chips, new table.
        From poker they cash out first and buy in again. Nowhere they'd rather be: they stay where they are. Gives back true if they went. */
     let pkShut = true;   // is the poker room closed right now (each tick says)
-    function wanderOff(c, p) {
-      const from = TABLES()[p.table || 1], h = habits(c), now = Date.now(), hr = new Date().getHours(), T = TABLES(); if (!from) return false;
+    /* Players ask for a game that's full or not open (asked), and the floor opens a table of it (step 2). asked: { game: { card: when } }. */
+    const habits = c => withLikes(habitsBase(c), (state[c] || {}).simLike);   // who they are, plus how each game has treated them lately
+    const liked = (c, p) => { const t = TABLES()[p.table || 1]; if (!t || t.poker || !p.simBuy) return p.simLike; const re = p.simRebought || 0, was = p.simFrom == null ? p.simBuy : p.simFrom, inn = was + re - (p.simFromRe || 0); return learn(p.simLike, gameOf(t.game), (p.simBank || 0) - inn, inn, careOf(c, personaOf(c))); };   // leaving a game: won or lost at it
+    const asked = {}, askFor = (c, g) => { (asked[g] = asked[g] || {})[c] = Date.now(); }, askers = g => { const a = asked[g] || {}; for (const c of Object.keys(a)) if (Date.now() - a[c] > 30 * MIN) delete a[c]; return Object.keys(a); };
+    const houseGames = () => Object.entries(TABLES()).filter(([n, t]) => !t.poker && !t.tourney && !handShut(n)).map(([, t]) => t.game);   // everything they could ask for
+    /* The friends somebody brought in: guests with "by" = their card. */
+    const friendsOf = c => Object.entries(guests).filter(([, g]) => g && !g.end && g.by === c);
+    function guestIn(n, s, by = "") {   // a guest sits down; by: the player who brought them
+      n = +n; const now = Date.now(), id = "g" + now + "s" + n + "_" + s, nm = by ? "Friend of " + (ROSTER[by] || "a player").split(" ")[0] : "", end = by && state[by] && state[by].simEnd ? state[by].simEnd + rnd(0, 20) * MIN : now + rnd(30, 150) * MIN;
+      guests[id] = { t: n, s, chair: n === 1 ? s : n * 100 + s, start: now, end: null, to: null, sim: true, simEnd: end, ...(by ? { by, n: nm } : {}) };
+      setDoc(R("guests"), { [id]: guests[id] }, { merge: true }).catch(fail);
+      log("guest", (nm ? nm + " (guest)" : "Guest") + " sat down at table " + n + ", seat " + s, { tb: n, sn: s });   // guests' play goes in the log under "Guest"
+      if (Math.random() < .4) { const a = Math.round(rnd(1, 4)) * 500, who = dealerName(n); if (who && trayHeld(who) + a > cashSettings(cashSet).trayMax) trayPickup(who, n);
+        setDoc(cashRef(), { tx: { [newId()]: { c: "guest_" + id, n: "Guest (table " + n + ", seat " + s + ")", k: "in", a, at: now, by: "dealer", sim: true, tb: n, sn: s, ...(who ? { who } : {}) } } }, { merge: true }).catch(fail);
+        guests[id].simIn = a; setDoc(R("guests"), { [id]: { simIn: a } }, { merge: true }).catch(fail);
+        log("guest", "Guest bought in $" + a + " (table " + n + ", seat " + s + ")", { tb: n, sn: s }); }
+    }
+    /* Some players bring a friend or two (people who like company, more often). They sit down together where there's room, as guests. */
+    function bringFriends(c, n, t) { const so = socialOf(c, personaEdits[c]); if (personaOf(c).lifer || so < 0 || Math.random() > (so > 0 ? .22 : .1)) return;
+      for (let k = Math.random() < .7 ? 1 : 2; k--;) { const s = freeSeats(n, t)[0]; if (s) guestIn(n, s, c); } }
+    function friendsFollow(c, n) { for (const [id, g] of friendsOf(c)) { const s = Math.random() < .7 && freeSeats(n, TABLES()[n])[0]; if (!s) continue; heatSet(g.t, g.s, false); const v = { t: +n, s, chair: +n === 1 ? s : n * 100 + s, wager: null }; guests[id] = { ...g, ...v }; setDoc(R("guests"), { [id]: v }, { merge: true }).catch(fail); heatSet(n, s, true); log("guest", (g.n || "Guest") + " went along to table " + n + ", seat " + s, { tb: +n, sn: s }); } }
+    function wanderOff(c, p, why = "") {
+      const from = TABLES()[p.table || 1], h = habits(c), now = Date.now(), hr = new Date().getHours(), T = TABLES(); if (!from || held(p)) return false;
       const spots = Object.entries(T).filter(([n, t]) => !t.poker && !t.tourney && gameOf(t.game) !== gameOf(from.game) && dealt(n) && freeSeats(n, t).length && (from.poker || (p.simBank || 0) >= (minNeed(gameKind(t)) || 5)));
       const L = spots.map(([, t]) => t.game); if (!from.poker && h.poker && Math.random() < .4 && !pkShut && !(hr >= 2 && hr < 9)) L.push("Poker");
-      const g = pickGame(h, L); if (!g) return false;
+      const g = p.simWant && L.some(x => gameOf(x) === p.simWant) ? p.simWant : pickGame(h, L); if (!g) return false;
       if (g === "Poker") { const want = pickPoker(); leave(c, "going to play " + want.gname); addWait(c, gidFor(want.gname), false); return true; }
       const O = spots.filter(([, t]) => gameOf(t.game) === g), [n, t] = O[Math.floor(Math.random() * O.length)], fs = freeSeats(n, t), s = fs[Math.floor(Math.random() * fs.length)];
       if (from.poker) { leave(c, "done with poker, going to play " + g); sit(c, n, s, t, .5); return true; }
-      const mins = stayHours(c, typeOf(c)) * 60 * .6 * stayTimes(h, g, d100()), end = Math.min(now + Math.max(20, mins) * MIN, Math.max(now + 20 * MIN, jobCurfew(c, new Date(now)))), sw = (p.simMoved || 0) < 2 ? switchAt(h, d100()) : 0;   // three games in a night at most
+      const mins = stayHours(c, typeOf(c)) * 60 * .6 * stayTimes(h, g, d100()), end = Math.min(now + Math.max(20, mins) * MIN, Math.max(now + 20 * MIN, headHome(c, new Date(now)))), sw = (p.simMoved || 0) < 2 ? switchAt(h, d100()) : 0;   // three games in a night at most
       heatSet(p.table, p.seat, false);
-      save(c, { ...p, table: +n, seat: s, chair: null, totalMs: liveMs(p), sessionMs: 0, since: null, breakAt: now, simSit: now, simNext: null, simPlayed: now, simSeatAt: now, simEnd: end, simMove: sw ? now + (end - now) * sw : null, simMoved: (p.simMoved || 0) + 1, wager: null, simAvg: null, simWg: null, simWgAt: null });
-      log(c, "Changed games: " + gameOf(from.game) + " to " + g + ", table " + n + " seat " + s, { tb: +n, sn: s }); return true;
+      save(c, { ...p, table: +n, seat: s, chair: null, totalMs: liveMs(p), sessionMs: 0, since: null, breakAt: now, simSit: now, simNext: null, simPlayed: now, simSeatAt: now, simEnd: end, simMove: sw ? now + (end - now) * sw : null, simMoved: (p.simMoved || 0) + 1, simWant: null, simTilt: null, simLike: liked(c, p) || null, simFrom: p.simBank || 0, simFromRe: p.simRebought || 0, wager: null, simAvg: null, simWg: null, simWgAt: null });
+      log(c, "Changed games: " + gameOf(from.game) + " to " + g + ", table " + n + " seat " + s + (why ? " (" + why + ")" : ""), { tb: +n, sn: s }); friendsFollow(c, n); return true;
     }
     function sit(c, n, s, t, part = 1) {   // part: how much of a full visit (they already played something else)
       const p = state[c] || { status: "out", totalMs: 0 }, T = typeOf(c), now = Date.now();
       const money = moneyIn(c, T, t);
       if (!t.poker && money.simBuy >= SAR_MIN && Math.random() < .12) { money.simQuickMin = Math.round(rnd(6, 14)); money.simQuick = now + money.simQuickMin * MIN; }   // buys in big, leaves after a few minutes
-      const h = habits(c), g = t.poker ? "Poker" : t.game, roll = d100(), stay = personaOf(c).lifer ? stayHours(c, T) * part * 60 * MIN : (t.poker ? pokerStay(roll / 100) : Math.min(now + stayHours(c, T) * stayTimes(h, g, roll) * part * 60 * MIN, Math.max(now + 30 * MIN, jobCurfew(c, new Date(now)))) - now), sw = t.poker || part < 1 ? 0 : switchAt(h, d100());
+      const h = habits(c), g = t.poker ? "Poker" : t.game, roll = d100(), stay = personaOf(c).lifer ? stayHours(c, T) * part * 60 * MIN : (t.poker ? pokerStay(roll / 100) : Math.min(now + stayHours(c, T) * stayTimes(h, g, roll) * part * 60 * MIN, Math.max(now + 30 * MIN, headHome(c, new Date(now)))) - now), sw = t.poker || part < 1 ? 0 : switchAt(h, d100());
       const need = money.simBuy - (p.simKeep || 0); let window = "";   // "cage": they stop at the cage window for chips on the way in
       if (isHolder(c) && need > 0 && acctBal(c) >= need && Math.random() < .6) { acctMove(c, "wd", need, { tb: +n }); window = "cage"; }   // account holder: the buy-in comes out of their account
       else window = cash(c, "in", need, { tb: +n, sn: s });   // chips they kept when their last table closed aren't new cash
       save(c, { ...p, ...money, simAvg: null, wager: null, simWg: null, simWgAt: null, simKeep: null, simPlayed: now, status: "seated", seat: s, table: +n, since: null, waitAt: null, breakAt: now, sessionMs: 0, chair: null, sim: true,
-        simCage: window ? now : null, simSit: window ? now + rnd(1, 2) * MIN : now,   /* sits down right after logging in (next tick), or after the cage */ simEnd: now + Math.max(stay, 15 * MIN), simMove: sw ? now + Math.max(20 * MIN, stay * sw) : null, simMoved: part < 1 ? 1 : null, simNext: null, simSeatAt: now, simSoc: 0, simSocMin: 0, simSocAt: null });   // work in the morning: they head home by their usual time
+        simCage: window ? now : null, simSit: window ? now + rnd(1, 2) * MIN : now,   /* sits down right after logging in (next tick), or after the cage */ simEnd: now + Math.max(stay, 15 * MIN), simMove: sw ? now + Math.max(20 * MIN, stay * sw) : null, simMoved: part < 1 ? 1 : null, simWant: null, simTilt: null, simFeel: null, simFrom: null, simFromRe: null, simNext: null, simSeatAt: now, simSoc: 0, simSocMin: 0, simSocAt: null });   // work in the morning: they head home by their usual time
       log(c, "Logged in at seat " + s + ", walking to the seat", { tb: +n, sn: s });
       log(c, (t.poker ? "Bought in $" : "Brought $") + money.simBank + (t.poker ? "" : ", betting about $" + money.simBet + " a hand"), { tb: +n, sn: s });
     }
     function leave(c, why) { const p = state[c]; if (!p || p.status !== "seated") return;
+      if (held(p) && !p.bossOut && !/^(table closed|table taken|game broke|closing time|busted)/.test(why || "")) return;   // put there by hand: they play at least 30 minutes
       const keep = /^(game broke|table closed|table taken)/.test(why || "");   // the table went away: they keep their chips, no cash changes hands
       if (p.simBuy) { if (!keep) { const b = Math.max(0, p.simBank || 0); if (isHolder(c) && b >= 1000 && Math.random() < .4) acctMove(c, "dep", b, { tb: p.table }); else cash(c, "out", b); }   // account holders sometimes bank their chips
         if (p.simQuick && !keep && (p.simBank || 0) >= SAR_MIN) sarNote(c, p.simBank, "Bought in $" + p.simBuy.toLocaleString("en-US") + " at table " + (p.table || 1) + ", played about " + (p.simQuickMin || 10) + " minutes with very little action, then cashed out $" + Math.round(p.simBank).toLocaleString("en-US") + ".");
         const net = (p.simBank || 0) - p.simBuy - (p.simRebought || 0); log(c, "Cashed out $" + Math.max(0, p.simBank || 0) + " (" + (net >= 0 ? "up $" + net : "down $" + -net) + ")", { net, tb: p.table }); }
       if (!DEALERS[c]) heatSet(p.table || 1, p.seat, false);   // they get up and go: the seat's sensor goes cold
-      save(c, { status: "out", totalMs: liveMs(p), seat: null, since: null, waitAt: null, wager: null, simAvg: null, simWg: null, simWgAt: null, breakAt: null, chair: null, sim: null, simHand: null, simEnd: null, simSit: null, simQuick: null, simQuickMin: null, simMove: null, simMoved: null, simLuck: null, simKeep: keep && p.simBuy ? Math.max(0, p.simBank || 0) : null });
-      log(c, "Logged out" + (why ? " (" + why + ")" : "")); }
+      save(c, { status: "out", totalMs: liveMs(p), seat: null, since: null, waitAt: null, wager: null, simAvg: null, simWg: null, simWgAt: null, breakAt: null, chair: null, sim: null, simHand: null, simEnd: null, simSit: null, simQuick: null, simQuickMin: null, simMove: null, simMoved: null, simWant: null, simTilt: null, simFeel: null, simFrom: null, simFromRe: null, simLike: liked(c, p) || null, simLeft: keep ? null : Date.now(), simLuck: null, simKeep: keep && p.simBuy ? Math.max(0, p.simBank || 0) : null });
+      log(c, "Logged out" + (why ? " (" + why + ")" : ""));
+      for (const [id, g] of friendsOf(c)) if (Math.random() < .8) { const v = { simEnd: Math.min(g.simEnd || Infinity, Date.now() + rnd(1, 5) * MIN) }; guests[id] = { ...g, ...v }; setDoc(R("guests"), { [id]: v }, { merge: true }).catch(fail); } }   // they came together, most leave together
 
     /* Dealers on shift right now (Dealer Schedule weeks: Monday's date -> dealer -> 0..6 (Mon..Sun) -> shift id). */
-    function onShift() {
-      const now = new Date(), out = new Set(), iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+    function onShift(when = Date.now()) {
+      const now = new Date(when), out = new Set(), iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
       for (const back of [0, 1]) {   // today's shifts, and yesterday's that run past midnight
         const d = new Date(now); d.setDate(d.getDate() - back); const wd = (d.getDay() + 6) % 7, mon = new Date(d); mon.setDate(d.getDate() - wd);
         const wk = (sched.weeks || {})[iso(mon)] || {};
@@ -562,9 +590,9 @@ export function startSim(dbIn, onStatus) {
 
     /* A casino running its own schedule (imported on Dealer Schedule, "repeat"): the tables have to fit the dealers who are here,
        with enough of them left over that nobody deals more than 3 tables in a row (3 tables need 1 dealer on break). */
-    let closeNext = 0, downsK = "", runs = null, runsBusy = false, DD = {};   // runs: tables dealt in a row since the last break, by dealer
-    const hereNow = () => { const s = onShift(); return [...s].filter(dn => (rot.order || []).includes(dn) || !leftShift(state[dn], s.times[dn].st)).length; };
-    const tableCap = () => sched.repeat ? Math.max(1, Math.floor(hereNow() * STRING_MAX / (STRING_MAX + 1))) : Infinity;
+    let closeNext = 0, openNext = 0, overAt = 0, downsK = "", runs = null, runsBusy = false, DD = {};   // runs: tables dealt in a row since the last break, by dealer
+    const hereNow = when => { const s = onShift(when); return [...s].filter(dn => (rot.order || []).includes(dn) || !leftShift(state[dn], s.times[dn].st)).length; };
+    const tableCap = when => sched.repeat ? Math.max(1, Math.floor(hereNow(when) * STRING_MAX / (STRING_MAX + 1))) : Infinity;
     /* A real casino stacks its dealers where it's busy, so on its own schedule the schedule says how busy it is: how many dealers are
        there at that time (8 hours from the start if a shift has no end), against the most there ever are that week. -> { on, top }, or null */
     let staffC = null; function staffAt(t) { if (!BIG_SCHED || !sched.repeat || !sched.weeks || !sched.shifts) return null; const mon = new Date(t); mon.setHours(0, 0, 0, 0); mon.setDate(mon.getDate() - (mon.getDay() + 6) % 7);
@@ -573,7 +601,7 @@ export function startSim(dbIn, onStatus) {
         staffC = { k, row, sh: sched.shifts, H, top: Math.max(...H) }; }
       if (staffC.top < 5) return null; const q = (((t.getDay() + 6) % 7) * 1440 + t.getHours() * 60 + t.getMinutes()) / 30 - .5, i = Math.floor(q), f = q - i, h = n => staffC.H[(n + 336) % 336]; return { on: (h(i - 1) + 2 * h(i) + h(i + 1)) / 4 * (1 - f) + (h(i) + 2 * h(i + 1) + h(i + 2)) / 4 * f, top: staffC.top }; }   // eased over an hour, so nobody floods in at 10:45 on the dot
     const openAll = () => Object.keys(open).filter(n => open[n] && open[n].open).length;
-    const roomFor = () => !atMax() && openAll() < tableCap();
+    const roomFor = () => !atMax() && openAll() < Math.min(tableCap(), tableCap(Date.now() + 60 * MIN));   // there's a dealer for it now, and still one in an hour: at the change of shift both shifts are here for a few minutes
     /* The schedule repeats: next week and the two after it are copies of the week before, for everybody on it. */
     function repeatWeeks() { if (!sched.repeat || !sched.weeks) return; const iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), m = new Date(); m.setHours(12, 0, 0, 0); m.setDate(m.getDate() - (m.getDay() + 6) % 7);
       let src = null; for (let w = -4; w < 4; w++) { const x = new Date(m); x.setDate(m.getDate() + 7 * w); const k = iso(x), wk = sched.weeks[k]; if (wk && Object.keys(wk).length) src = wk; else if (src && w >= 0) { sched.weeks[k] = src; setDoc(R("dealerSched"), { weeks: { [k]: src } }, { merge: true }).catch(fail); } } }
@@ -600,10 +628,10 @@ export function startSim(dbIn, onStatus) {
       if (schedOn && slot && slot !== had.slot) { flrSave({ slot, ...(now - slot < 5 * MIN && (rot.order || []).filter(sp).length > 1 ? { push: (had.push || 0) + 1, job: { k: "push", at: now, t: null, d: null, r: null } } : {}) }); return; }
       if (now - slot < 90000 || now - looked < 30000 || (had.job && now - had.job.at < 2 * MIN)) return; looked = now;
       const live = (rot.order || []).filter(sp), S = live.map(sp), step = rot.dir === "up" ? -1 : 1, startOf = dn => { const p = state[dn] || {}; return p.inAt && now - p.inAt < 16 * 3600000 ? p.inAt : (times[dn] || {}).st || 0; }, rec = dn => { const st = startOf(dn); return st ? dayOf(DD, dn, len, st - MIN) : null; };
-      const want = live.map((dn, i) => { if (S[i] !== "T" || (T[state[dn].table || 1] || {}).tourney || !startOf(dn)) return null; let k = 1; while (k <= S.length && !isRest(S[(((i + step * k) % S.length) + S.length) % S.length])) k++; const n = needs({ x: rec(dn), start: startOf(dn), end: (times[dn] || {}).en || 0, next: k > S.length ? 0 : next + (k - 1) * len * MIN, onBreak: 0, now });
+      const want = live.map((dn, i) => { if (S[i] !== "T" || held(state[dn]) || (T[state[dn].table || 1] || {}).tourney || !startOf(dn)) return null; let k = 1; while (k <= S.length && !isRest(S[(((i + step * k) % S.length) + S.length) % S.length])) k++; const n = needs({ x: rec(dn), start: startOf(dn), end: (times[dn] || {}).en || 0, next: k > S.length ? 0 : next + (k - 1) * len * MIN, onBreak: 0, now });
         return n && (n.late || n.by - now < len * MIN) ? { dn, ...n } : null; }).filter(Boolean).sort((a, b) => b.late - a.late || a.by - b.by);
       const late = want.filter(x => x.late).length; if (late !== (had.late || 0)) flrSave({ late });
-      const rested = live.filter((dn, i) => { if (!isRest(S[i])) return false; const p = state[dn], t = now - (p.breakAt || now), st = startOf(dn); return S[i] === "BR" || t >= (kindNow(rec(dn), p.breakAt, st, p.lun) === "l" ? 30 : 10) * MIN; }).sort((a, b) => (sp(b) === "BR") - (sp(a) === "BR") || (state[a].breakAt || 0) - (state[b].breakAt || 0));
+      const rested = live.filter((dn, i) => { if (!isRest(S[i]) || held(state[dn])) return false; const p = state[dn], t = now - (p.breakAt || now), st = startOf(dn); return S[i] === "BR" || t >= (kindNow(rec(dn), p.breakAt, st, p.lun) === "l" ? 30 : 10) * MIN; }).sort((a, b) => (sp(b) === "BR") - (sp(a) === "BR") || (state[a].breakAt || 0) - (state[b].breakAt || 0));
       for (const w of want) { if (next - now < (w.kind === "lunch" ? Math.min(30, len - 3) : 10) * MIN) { if (w.kind === "lunch") runs[w.dn] = Math.max(runs[w.dn] || 0, STRING_MAX + 1); continue; }   // no time for a whole lunch before the push: next in line for the break spot instead
         const r = rested.find(x => x !== w.dn); if (!r) return;   // nobody to cover: they wait, and it shows
         const d = w.dn, n = state[d].table || 1, lbl = (tablelist[n] || {}).label || "T" + n, was = sp(r), qd = state[d], qr = state[r], k = Math.round(slot / MIN) * MIN, order = (rot.order || []).map(x => x === d ? r : x === r ? d : x), who = FLOOR[f.id] || DEALERS[f.id] || "the floor";
@@ -703,16 +731,7 @@ export function startSim(dbIn, onStatus) {
         if (live < Math.round(seatedNow / 3) && Math.random() < .5) {   // guests ÷ (guests + players) ≈ 25%
           const spots = []; const listWaiting = nm => { const g = Object.keys(games).find(k => games[k] && games[k].name === nm); return !!g && listOf(g).some(([, v]) => !v.call); };
           for (const [n, t] of Object.entries(T)) if (dealt(n) && !t.tourney && !(t.poker && listWaiting(t.gname))) freeSeats(n, t).forEach(s => spots.push([+n, s, t]));   // never take a poker seat the list is waiting for
-          if (spots.length) {
-            const [n, s, t] = spots[Math.floor(Math.random() * spots.length)], id = "g" + now + "s" + n + "_" + s;
-            guests[id] = { t: n, s, chair: n === 1 ? s : n * 100 + s, start: now, end: null, to: null, sim: true, simEnd: now + rnd(30, 150) * MIN };
-            setDoc(R("guests"), { [id]: guests[id] }, { merge: true }).catch(fail);
-            log("guest", "Guest sat down at table " + n + ", seat " + s, { tb: n, sn: s });   // guests' play goes in the log under "Guest"
-            if (Math.random() < .4) { const a = Math.round(rnd(1, 4)) * 500, who = dealerName(n); if (who && trayHeld(who) + a > cashSettings(cashSet).trayMax) trayPickup(who, n);
-              setDoc(cashRef(), { tx: { [newId()]: { c: "guest_" + id, n: "Guest (table " + n + ", seat " + s + ")", k: "in", a, at: now, by: "dealer", sim: true, tb: n, sn: s, ...(who ? { who } : {}) } } }, { merge: true }).catch(fail);
-              guests[id].simIn = a; setDoc(R("guests"), { [id]: { simIn: a } }, { merge: true }).catch(fail);
-              log("guest", "Guest bought in $" + a + " (table " + n + ", seat " + s + ")", { tb: n, sn: s }); }
-          }
+          if (spots.length) { const [n, s] = spots[Math.floor(Math.random() * spots.length)]; guestIn(n, s); }
         }
       }
 
@@ -775,7 +794,7 @@ export function startSim(dbIn, onStatus) {
           if (now >= (p.simEnd || 0)) { leave(c); continue; }
           if (p.simNext && now >= p.simNext && now < p.simEnd - 15 * MIN) { heatSet(p.table, p.seat, false); save(c, { ...p, totalMs: liveMs(p), sessionMs: (p.sessionMs || 0) + (p.since ? now - p.since : 0), since: null, breakAt: now, simBack: now + rnd(4, 7) * MIN, simNext: null }); log(c, "Heat sensor: left seat " + p.seat + " (bathroom), seat held"); }
           continue; }
-        if (now >= (p.simEnd || 0)) { if (T[p.table] && T[p.table].poker && !p.simMoved && jobCurfew(c, new Date(now)) > now + 45 * MIN && switchAt(habits(c), d100()) && wanderOff(c, p)) continue;   // had enough poker: some try a table game on the way out
+        if (now >= (p.simEnd || 0)) { if (T[p.table] && T[p.table].poker && !p.simMoved && headHome(c, new Date(now)) > now + 45 * MIN && switchAt(habits(c), d100()) && wanderOff(c, p)) continue;   // had enough poker: some try a table game on the way out
           leave(c, onList(c).length ? "back to waiting for poker" : planOf(c, personaEdits[c]).timeWhy); continue; }
         if (p.simMove && now >= p.simMove && !p.simQuick && T[p.table] && !T[p.table].poker) { if (wanderOff(c, p)) continue; save(c, { ...p, simMove: now + rnd(10, 25) * MIN }); continue; }   // no seat anywhere they'd like: look again in a bit
         if (p.simQuick && now >= p.simQuick) { leave(c, "left after a few minutes"); continue; }
@@ -795,7 +814,7 @@ export function startSim(dbIn, onStatus) {
             const up = bank - p.simBuy - (p.simRebought || 0);
             const Pl = planOf(c, personaEdits[c]), inFor = p.simBuy + (p.simRebought || 0), sat = now - (p.simSeatAt || now) > 20 * MIN;
             if (bank < (kind ? minNeed(kind) : 1)) {
-              if (((p.simRebuys || 0) > 0 && Math.random() < (personaOf(c).lifer ? .97 : .6) || pokerNew(c)) && dealerName(p.table || 1)) { extra = { ...extra, simBank: p.simBuy, simRebuys: Math.max(0, (p.simRebuys || 0) - 1), simRebought: (p.simRebought || 0) + p.simBuy };
+              if (((p.simRebuys || 0) > 0 && Math.random() < (personaOf(c).lifer ? .97 : .6) || pokerNew(c) || held(p)) && dealerName(p.table || 1)) { extra = { ...extra, simBank: p.simBuy, simRebuys: Math.max(0, (p.simRebuys || 0) - 1), simRebought: (p.simRebought || 0) + p.simBuy };
                 if (Math.random() < .5) {   // half of them walk to the cage for it and come back; the seat's held
                   heatSet(p.table, p.seat, false); save(c, { ...p, ...extra, totalMs: liveMs(p), sessionMs: (p.sessionMs || 0) + (p.since ? now - p.since : 0), since: null, breakAt: now, simCage: now, simBack: now + rnd(2, 4) * MIN });
                   log(c, "Busted, walked to the cage and bought $" + p.simBuy + " more"); atCage(c, p.simBuy, { tb: p.table, sn: p.seat }); continue; }
@@ -804,8 +823,14 @@ export function startSim(dbIn, onStatus) {
             }
             if (has(c, /quits when up/i) && up >= 200 && !pokerNew(c)) { save(c, { ...p, simBank: bank }); leave(c, "up $" + up + ", quitting while ahead"); continue; }
             /* Their own plan (pt-stories.js): the number that sends them home happy, and how much they'll lose before they quit. Chasers don't have one. */
-            if (sat && !pokerNew(c) && Pl.win && up >= Pl.win * inFor && Math.random() < .35) { save(c, { ...p, simBank: bank }); leave(c, "up $" + up.toLocaleString("en-US") + ", " + Pl.winWhy); continue; }
+            if (sat && !pokerNew(c) && Pl.win && up >= Pl.win * .7 * inFor && Math.random() < .35) { save(c, { ...p, simBank: bank }); leave(c, "up $" + up.toLocaleString("en-US") + ", " + Pl.winWhy); continue; }
             if (sat && !pokerNew(c) && Pl.stop && up <= -Pl.stop * inFor && Math.random() < .35) { save(c, { ...p, simBank: bank }); leave(c, "down $" + (-up).toLocaleString("en-US") + ", " + Pl.stopWhy); continue; }
+            /* How they feel about it (pt-mood.js feelOf): some shrug off a loss, some don't. The moment it changes they roll for what they do:
+               happy, they stay a while longer, or take the money and go; sad, they try another game, or call it a night, or sit there and keep playing. */
+            const feel = feelOf(careOf(c, P), up, inFor); if (sat && !p.tourney && feel !== (p.simFeel || 0)) { extra.simFeel = p.simFeel = feel; const d = d100(), stay = p.simQuick || P.lifer || pokerNew(c);
+              if (feel > 0 && !stay && !p.simHand && d <= 50) { save(c, { ...p, ...extra, simBank: bank }); leave(c, "up $" + up.toLocaleString("en-US") + ", going home a winner"); continue; }
+              if (feel > 0 && p.simEnd && !stay) { extra.simEnd = (extra.simEnd || p.simEnd) + Math.round(d * .5) * MIN; }
+              if (feel < 0 && !stay && !p.simTilt) { extra.simTilt = p.simTilt = 1; const q = { ...p, ...extra, simBank: bank }; if (!tb.poker && (p.simMoved || 0) < 2 && d <= 30 + habits(c).wander * 100) { if (wanderOff(c, q, "was losing")) continue; } else if (d > 88) { save(c, q); leave(c, "had enough, not their night"); continue; } } }
             if (up > p.simBuy * 2 && Math.random() < .08) log(c, "Running hot: up $" + up);
             /* Table games: the dealer enters their average wager a minute or two after they sit (before Dealer Control has to ask), and
                again every half hour or so if it's changed. Nobody dealing: nobody enters it. A wager somebody typed in on Dealer
@@ -840,13 +865,23 @@ export function startSim(dbIn, onStatus) {
       /* 2. Tables: table games open to fit the crowd (one always open) and stay open. */
       const tg = Object.entries(T).filter(([, t]) => !t.poker), openTg = tg.filter(([n]) => isOpen(n));
       const need = Math.max(1, Math.ceil(BIG ? target / 4.5 : target * .7 / 5));
-      if (openTg.length < need) { const nx = roomFor() && tg.find(([n]) => !isOpen(n) && !handShut(n)); if (nx) { open[nx[0]] = { ...(open[nx[0]] || {}), open: true, sim: true }; setDoc(R("tables"), { [nx[0]]: open[nx[0]] }, { merge: true }).catch(fail); } }
+      /* The floor opens for the players: a game two or more asked for, or the tables are about full (three seats in four), or the crowd calls for it.
+         The most asked-for game goes first. One every couple of minutes, while there's a dealer for it. */
+      const openTable = (n, why) => { open[n] = { ...(open[n] || {}), open: true, sim: true }; setDoc(R("tables"), { [n]: open[n] }, { merge: true }).catch(fail); if (why) log("floor", "Opened table " + n + " (" + why + ")", { tb: +n }); };
+      const shutTg = tg.filter(([n]) => !isOpen(n) && !handShut(n)), asks = ([, t]) => askers(gameOf(t.game)).length, most = [...shutTg].sort((x, y) => asks(y) - asks(x))[0];
+      const spare = Number.isFinite(tableCap());   // the dealers on shift need a game to deal: open one for them, even if it's a dead spread for a while
+      if (most && roomFor() && target > 0) { const k = asks(most), sts = openTg.reduce((x, [, t]) => x + t.seats.length, 0), free = openTg.reduce((x, [n, t]) => x + freeSeats(n, t).length, 0), full = sts && free / sts < .25;
+        if (openTg.length < need && !k) openTable(most[0], "");
+        else if ((k >= 2 || k && (full || openTg.length < need) || full || spare) && now >= openNext) { openNext = now + 2 * MIN; const g = gameOf(most[1].game); openTable(most[0], k ? k + (k > 1 ? " players" : " player") + " asking for " + g : full ? "the other tables are full" : "a dealer's free to deal it");
+          for (const c of askers(g).slice(0, most[1].seats.length)) { const p = state[c]; if (p && p.status === "seated" && p.sim && !p.simHand && T[p.table] && !T[p.table].poker && gameOf(T[p.table].game) !== g) save(c, { ...p, simWant: g, simMove: now + rnd(1, 4) * MIN }); } delete asked[g]; } }
       /* Table games it opened stay open (players can walk in and play); only the floor closes them by hand. On its own schedule the
          floor also closes one when there aren't enough dealers here for it: the quietest one, players move to another table. */
-      if (openAll() > tableCap() && openTg.length > 1 && now >= closeNext) { closeNext = now + 2 * MIN;
-        const n = openTg.map(([n]) => n).sort((a, b) => players(a).length - players(b).length)[0];
-        for (const [c, p] of players(n)) { const o = openTg.find(([m, t]) => m !== n && dealt(m) && freeSeats(m, t).length), s = o && freeSeats(o[0], o[1])[0]; if (o) { heatSet(n, p.seat, false); save(c, { ...p, table: +o[0], seat: s }); log(c, "Table " + n + " closed, moved to table " + o[0] + " seat " + s, { tb: +o[0], sn: s }); } else leave(c, "table closed"); }
-        for (const [id, g] of Object.entries(guests)) if (g && !g.end && +g.t === +n) { guests[id] = { ...g, end: now }; setDoc(R("guests"), { [id]: { end: now } }, { merge: true }).catch(fail); }
+      const over = openAll() > Math.max(tableCap(), tableCap(now + 20 * MIN)); if (!over) overAt = 0; else if (!overAt) overAt = now;   // really short, not just between shifts: for 5 minutes straight, and nobody due in
+      if (over && now - overAt >= 5 * MIN && openTg.length > 1 && now >= closeNext) { closeNext = now + 2 * MIN;
+        const n = (L => L.length ? L : openTg)(openTg.filter(([n]) => !held(open[n]))).map(([n]) => n).sort((a, b) => players(a).length - players(b).length)[0];
+        for (const [c, p] of players(n)) { const O = openTg.filter(([m, t]) => m !== n && dealt(m) && freeSeats(m, t).length), same = O.filter(([, t]) => gameOf(t.game) === gameOf(T[n].game)), g = same.length ? "" : pickGame(habits(c), O.map(([, t]) => t.game)), o = same[0] || O.find(([, t]) => gameOf(t.game) === g), s = o && freeSeats(o[0], o[1])[0];   // their own pick: the same game if there is one, or the one they like next
+          if (o) { heatSet(n, p.seat, false); save(c, { ...p, table: +o[0], seat: s }); log(c, "Table " + n + " closed, moved to table " + o[0] + " seat " + s, { tb: +o[0], sn: s }); } else leave(c, "table closed"); }
+        for (const [id, g] of Object.entries(guests)) if (g && !g.end && +g.t === +n) { const o = openTg.find(([m, t]) => m !== n && gameOf(t.game) === gameOf(T[n].game) && dealt(m) && freeSeats(m, t).length) || openTg.find(([m, t]) => m !== n && dealt(m) && freeSeats(m, t).length), s = o && freeSeats(o[0], o[1])[0], v = s ? { t: +o[0], s, chair: +o[0] === 1 ? s : o[0] * 100 + s, wager: null } : { end: now }; heatSet(n, g.s, false); guests[id] = { ...g, ...v }; setDoc(R("guests"), { [id]: v }, { merge: true }).catch(fail); if (s) { heatSet(o[0], s, true); log("guest", (g.n || "Guest") + " moved to table " + o[0] + ", seat " + s + " (table " + n + " closed)", { tb: +o[0], sn: s }); } }
         open[n] = { ...open[n], open: false }; setDoc(R("tables"), { [n]: { open: false } }, { merge: true }).catch(fail); log("floor", "Closed table " + n + " (not enough dealers on shift)", { tb: +n }); }
 
       /* 3. Poker: open at 9 waiting, break under 4 (players back on the list, up front). Poker tables need a game picked. */
@@ -949,13 +984,14 @@ export function startSim(dbIn, onStatus) {
       /* 4. New arrivals until the room hits the target (a few per tick when it's way under). */
       const inRoom = Object.values(state).filter(p => p && p.sim && p.status === "seated" && p.seat && T[p.table || 1] && !T[p.table || 1].poker && !T[p.table || 1].tourney).length;   // the table-game crowd, both casinos
       let arrivals = inRoom < target ? Math.min(BIG ? 5 : 2, Math.ceil((target - inRoom) / 3)) : (target && inRoom < target + 2 && Math.random() < .008 ? 1 : 0);   // a stray walk-in about every half hour
-      const inT = tourneyCards(), pool = Object.keys(ROSTER).filter(c => home(c) && !onList(c).length && !inT.has(c) && casinoToday(c, d) === CASINO);   // players go to different casinos on different days
+      const inT = tourneyCards(), gone = c => now - ((state[c] || {}).simLeft || 0) < 6 * 60 * MIN,   // went home: not back in a few minutes
+        pool = Object.keys(ROSTER).filter(c => home(c) && !gone(c) && !onList(c).length && !inT.has(c) && casinoToday(c, d) === CASINO);   // players go to different casinos on different days
       const inWin = c => { const w = (TEST_STORY[c] || {}).when; if (!w) return true; const h = hr < w[0] && hr + 24 < w[1] ? hr + 24 : hr; return h >= w[0] && h < w[1]; };
       /* Graveyard at the big room: its own everyday people come in between 10 PM and 3 AM, slow night or not, until about eight of them are there. */
       const grave = c => personaOf(c).lifer === "grave"; let owls = 0;
       if (BIG && target > 0 && (hr >= 22 || hr < 3) && Object.entries(state).filter(([c, p]) => p && p.status === "seated" && p.sim && grave(c)).length < 8 && Math.random() < .02) { owls = 1; arrivals = Math.max(arrivals, 1); }
       while (arrivals-- > 0 && pool.length) {
-        const wts = pool.map(c => { const Ty = typeOf(c); return Ty.perWk * (Ty.days && !Ty.days.includes(d.getDay()) ? .2 : 1) * jobFree(c, d) * (Ty.night && (hr >= 23 || hr < 6) ? 4 : 1) * onShift(c, hr) * (owls && !grave(c) ? .001 : 1); }); owls = 0;   // their job decides when they're free (pt-people.js JOBS)   // night owls show up overnight   // they come in at their usual time
+        const wts = pool.map(c => { const Ty = typeOf(c); return Ty.perWk * (Ty.days && !Ty.days.includes(d.getDay()) ? .2 : 1) * awakeFree(c, d) * (Ty.night && (hr >= 23 || hr < 6) ? 4 : 1) * onShift(c, hr) * (owls && !grave(c) ? .001 : 1); }); owls = 0;   // their job decides when they're free (pt-people.js JOBS)   // night owls show up overnight   // they come in at their usual time
         let r = Math.random() * wts.reduce((a, b) => a + b, 0), i = 0; while ((r -= wts[i]) > 0 && i < pool.length - 1) i++;
         const c = pool.splice(i, 1)[0], Ty = typeOf(c), wantsPoker = !(BIG && (pokerShut || Math.random() < .8)) && Ty.games.includes("Poker") && Math.random() < (Ty.poker * POKER_MIX || (Ty.games.length === 1 ? 1 : .35)) * (hr >= 2 && hr < 9 && !Ty.night ? .1 : 1) * (CASINO === "edh" ? pokerEve : 1);   // poker players don't come in overnight; EDH poker tapers off in the evening
         if (wantsPoker) {
@@ -968,9 +1004,10 @@ export function startSim(dbIn, onStatus) {
           continue;
         }
         const opts = Object.entries(T).filter(([n, t]) => !t.poker && dealt(n) && freeSeats(n, t).length);
-        const hb = habits(c), g = pickGame(hb, opts.map(([, t]) => t.game)), go = opts.filter(([, t]) => !g || gameOf(t.game) === g), pick = personaOf(c).lifer ? [...go].sort((a, b) => spot(c, a[0]) - spot(c, b[0]))[0] 
+        const hb = habits(c), wish = personaOf(c).lifer ? "" : pickGame(hb, houseGames()), no = wish && !opts.some(([, t]) => gameOf(t.game) === wish); if (no) { askFor(c, wish); log(c, "Asked for " + wish + " (no seat open)"); }
+        const g = no || !wish ? pickGame(hb, opts.map(([, t]) => t.game)) : wish, go = opts.filter(([, t]) => !g || gameOf(t.game) === g), pick = personaOf(c).lifer ? [...go].sort((a, b) => spot(c, a[0]) - spot(c, b[0]))[0] 
           : (so => so && Math.random() < .8 ? [...go].sort((a, b) => so * (players(b[0]).length - players(a[0]).length))[0] : go[Math.floor(Math.random() * go.length)])(socialOf(c, personaEdits[c]));   // people who like company take the fuller table; the others look for an empty one   // their favorite most of the time; a big roll for another game and they play that
-        if (pick) { if (g && hb.top && g !== hb.top) log(c, "In the mood for " + g + " (usually " + hb.top + ")"); const fs = freeSeats(pick[0], pick[1]); sit(c, pick[0], mySeat(c, pick[0], fs), pick[1]); }
+        if (pick) { if (g && hb.top && g !== hb.top) log(c, "In the mood for " + g + " (usually " + hb.top + ")"); const fs = freeSeats(pick[0], pick[1]); sit(c, pick[0], mySeat(c, pick[0], fs), pick[1]); bringFriends(c, pick[0], pick[1]); }
       }
 
       /* 4b. Busy hours: poker games stay full with a list. Extra poker players come in for each poker game until it has
@@ -986,7 +1023,7 @@ export function startSim(dbIn, onStatus) {
         if (!isOpen(n) && L.length >= POKER_OPEN) continue;
         if (fs.length && L.length) continue;   // a seat is open and somebody's already being called for it: nobody extra signs up
         const pk = pool.filter(c => typeOf(c).games.includes("Poker")); if (!pk.length) continue;
-        const wts = pk.map(c => typeOf(c).perWk * (typeOf(c).poker || .35) * jobFree(c, d) * onShift(c, hr));
+        const wts = pk.map(c => typeOf(c).perWk * (typeOf(c).poker || .35) * awakeFree(c, d) * onShift(c, hr));
         let r2 = Math.random() * wts.reduce((a, b) => a + b, 0), j = 0; while ((r2 -= wts[j]) > 0 && j < pk.length - 1) j++;
         const c = pk[j]; pool.splice(pool.indexOf(c), 1);
         if (fs.length && !L.length && dealt(n)) sit(c, n, fs[0], t); else addWait(c, gid, Math.random() < .3);   // some call ahead; no dealer yet: on the list
@@ -1015,12 +1052,12 @@ export function startSim(dbIn, onStatus) {
          - Coming in: when a dealer's shift starts on the Dealer Schedule, they're added to the rotation.
          - Going off: only the floor takes a dealer off. At the end of a shift the floor sends them home on time to keep
            off overtime; if it's busy (not enough dealers for the open tables) they're held up to 30 minutes.
-         - EO (early out): when it's slow and there are extra dealers, the floor sends one home early, the one who's
-           worked longest (closest to overtime) first. At most one every 20 minutes. */
+         - EO (early out): everybody works at least six hours. After that, once in a while, when it's slow (extra dealers or a couple of
+           dead spreads), somebody asks for it and the floor lets them go, whoever's been here longest first. */
       { const order = [...(rot.order || [])], today = isoOf(new Date()), times = shift.times || {}, ended = shift.ended || {};
         const openN = Object.keys(T).filter(n => isOpen(n)).length, need = openN + Math.max(1, Math.ceil(openN / 3));
         const offD = (dn, why) => { const p = state[dn] || {}; save(dn, { ...p, status: "out", seat: null, since: null, breakAt: null, offAt: now, offDay: today, ...(why === "EO" ? { eoDay: today } : {}) });
-          const i = order.indexOf(dn); if (i >= 0) order.splice(i, 1); log(dn, why === "EO" ? "EO (early out: slow, sent home by the floor)" : "Off (shift over, sent home by the floor)"); };
+          const i = order.indexOf(dn); if (i >= 0) order.splice(i, 1); log(dn, why === "EO" ? "EO (early out: asked for it, it's slow, the floor let them go)" : "Off (shift over, sent home by the floor)"); };
         if (now - (rot.preAt || 0) > 90000) for (const dn of shift) if (!order.includes(dn) && !((state[dn] || {}).inDay && (state[dn].inAt || 0) >= times[dn].st - 3 * 60 * MIN)) {   // once a shift: if the floor takes them off the rotation by hand, they stay off. Not while the floor has the pre-shift screen up (rotation preAt): they place them
           order.push(dn); { const p = state[dn] || {}; save(dn, { ...p, inDay: today, inAt: now, ...(p.status === "seated" ? {} : { status: "break", seat: null, since: null, breakAt: now, brush: null, redBrk: null }) }); }   // in line right away: on break till the next push
            log(dn, "Came in (Dealer Schedule): on the rotation"); }
@@ -1038,8 +1075,9 @@ export function startSim(dbIn, onStatus) {
         /* Not on the schedule now at all (their shift ended hours ago, they're off today, or they were on the rotation from
            before the schedule was filled in): the floor sends them home. Dealers the floor added by hand today stay. */
         if (shift.size) for (const dn of [...order]) if (!shift.has(dn) && !ended[dn] && (state[dn] || {}).handAdd !== today && order.length - 1 >= openN) offD(dn, "off");
-        if (order.length > need + 1 && now - (rot.lastEO || 0) > 20 * MIN && !Object.keys(T).some(n => T[n].tourney)) {
-          const pick = order.filter(dn => times[dn] && !(sched.repeat && now - times[dn].st < 4 * 60 * MIN) && !(state[dn] && state[dn].status === "seated" && players(state[dn].table || 1).length && Math.random() < .5)).sort((a, b) => times[a].st - times[b].st || (((state[a] || {}).eo || {}).n || 99) - (((state[b] || {}).eo || {}).n || 99) || Math.random() - .5)[0];   // came in at the same time: the dice cut decides
+        const dead = Object.entries(T).filter(([n, t]) => !t.tourney && isOpen(n) && !players(n).length && !Object.values(guests).some(g => g && !g.end && +g.t === +n)).length;   // dead spreads: a dealer and nobody playing
+        if ((order.length > need + 1 || dead >= 2) && order.length > 2 && now - (rot.lastEO || 0) > 45 * MIN && Math.random() < TICK / (45 * MIN) && !Object.keys(T).some(n => T[n].tourney)) {   // once in a while somebody asks; it's slow, so the floor lets them
+          const pick = order.filter(dn => times[dn] && now - times[dn].st >= 6 * 60 * MIN && !(state[dn] && state[dn].status === "seated" && players(state[dn].table || 1).length)).sort((a, b) => times[a].st - times[b].st || (((state[a] || {}).eo || {}).n || 99) - (((state[b] || {}).eo || {}).n || 99) || Math.random() - .5)[0];   // six hours in at least; came in at the same time: the dice cut decides
           if (pick) { offD(pick, "EO"); rot.lastEO = now; setDoc(R("rotation"), { lastEO: now }, { merge: true }).catch(fail); } }
         /* The floor sets the rotation so dealers get a break every 3 tables: down the list it goes table, table, table,
            break (each push moves everyone one spot down). Only redone when some dealer would deal more than 3 tables
@@ -1053,7 +1091,7 @@ export function startSim(dbIn, onStatus) {
           /* Whoever has dealt the most tables since their last break goes next to a break spot, so nobody really deals more than 3 in a row
              even when people come and go. Only redone when somebody would go over. */
           const step = rot.dir === "up" ? -1 : 1, away = i => { let k = 1; while (k <= S.length && !isRest(S[(((i + step * k) % S.length) + S.length) % S.length])) k++; return k; };   // pushes until their break
-          if (live.length > 2 && R0.length && (R0.length >= needB ? live.some((dn, i) => !isRest(S[i]) && (runs[dn] || 1) + away(i) - 1 > STRING_MAX)
+          if (Date.now() - (rot.hand || 0) > 30 * MIN && live.length > 2 && R0.length && (R0.length >= needB ? live.some((dn, i) => !isRest(S[i]) && (runs[dn] || 1) + away(i) - 1 > STRING_MAX)
               : longString(S) > Math.ceil((live.length - R0.length) / R0.length))) {   // too few on break for 3 tables each: spread out what there is
             const G = R0.map(dn => [dn]); live.filter(dn => !isRest(sp(dn))).sort((a, b) => (runs[b] || 1) - (runs[a] || 1)).forEach((dn, i) => G[i % G.length].unshift(dn));
             const out = G.flat(); if (step < 0) out.reverse(); const rest = order.filter(dn => !sp(dn)); order.length = 0; order.push(...out, ...rest);

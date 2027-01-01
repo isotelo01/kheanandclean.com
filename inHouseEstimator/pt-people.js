@@ -201,6 +201,15 @@ export function casinoToday(c, d = new Date()) {
   const homeC = TEST_HOME[c] || "edh"; if (h < .75) return homeC;   // usually their home casino
   const others = Object.keys(CASINOS).filter(k => k !== homeC); return others[Math.floor((h - .75) / .25 * others.length)] || homeC;
 }
+/* Everybody sleeps. [bed, up] in hours (past 24 = after midnight), their own and the same every day: most go to bed between 11 PM and 2 AM
+   and sleep 7 to 9 hours; people who work or play at night sleep in the day. An hour and a half later on Friday and Saturday night. */
+export function sleepOf(c, d = new Date(), night = false) {
+  const J = JOBS[(TEST_JOB[c] || {}).job], n = k => Math.abs(Math.sin(+c * k) * 43758.5453) % 1, end = J && J.wk ? J.wk[1] : 0, day = J && ["nurse", "warehouse"].includes((TEST_JOB[c] || {}).job);
+  const ev = new Date(d.getTime() - 12 * 3600000).getDay(), late = !day && (ev === 5 || ev === 6) ? 1.5 : 0, bed = day ? end + n(7.31) : Math.max(night ? 29 : 23, end > 24 ? end + .5 : 0) + n(7.31) * (night ? 2 : 3) + late; return [bed, bed + 7 + n(3.77) * 2];
+}
+export function asleep(c, d = new Date(), night = false) { const h = d.getHours() + d.getMinutes() / 60, [b, u] = sleepOf(c, d, night); return [0, 24].some(x => h + x >= b && h + x < u); }
+/* Their next bedtime (ms). */
+export function bedtime(c, d = new Date(), night = false) { const m = new Date(d); m.setHours(0, 0, 0, 0); const b = sleepOf(c, d, night)[0]; for (const x of [-24, 0, 24]) { const t = m.getTime() + (b + x) * 3600000; if (t > d.getTime()) return t; } return Infinity; }
 /* Work in the morning: when this player has to leave by (ms), or Infinity. */
 export function jobCurfew(c, d = new Date()) {
   const tj = TEST_JOB[c]; if (!tj) return Infinity;

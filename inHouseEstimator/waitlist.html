@@ -176,7 +176,8 @@ input{background:#000;color:#fff;border:1px solid rgba(255,255,255,.3);border-ra
 .wlbl{font-size:11px;color:var(--gold);text-transform:uppercase;letter-spacing:.08em}
 /* Rotation header on one tidy line: 13 dealers  Push in 12:34 ........ the buttons. The rotation itself goes across under it. */
 .wlbl.rothd{display:flex;align-items:center;gap:6px;white-space:nowrap;padding:2px 0 4px}.rothd #pushIn{margin-right:auto!important;padding-left:6px}   /* 10 dealers, Push in 37:53 on the left; the buttons on the right */
-.rstrip{display:flex;flex-wrap:wrap;gap:5px}.rstrip span{min-width:36px;padding:3px 7px;border-radius:7px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.05);color:#fff;font:700 13px/1.25 system-ui,sans-serif;text-align:center;white-space:nowrap}.rstrip .b{color:#93c5fd;border-color:rgba(96,165,250,.6)}.rstrip .br{color:#c4b5fd;border-color:rgba(167,139,250,.6)}.rstrip .x{opacity:.45}   /* the rotation across: where each spot is, in order */
+.rstrip{display:flex;flex-wrap:wrap;gap:2px 0;font:700 15px/1.2 system-ui,sans-serif;color:#fff}.rstrip span{position:relative;padding:5px 15px 5px 0;white-space:nowrap;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.rstrip span:last-child{padding-right:0}.rstrip span:not(:last-child)::after{content:"-";position:absolute;right:5px;color:rgba(255,255,255,.55)}.rstrip .b{color:#93c5fd}.rstrip .br{color:#c4b5fd}.rstrip .x{color:rgba(255,255,255,.45)}.rstrip .drag{background:none;color:var(--gold);opacity:1}.rstrip span:last-child{min-width:34px}.rstrip span:active{color:var(--gold)}.rstrip .in{box-shadow:-3px 0 0 var(--gold)}.rstrip .in.aft{box-shadow:3px 0 0 var(--gold)}   /* the rotation across: BJ5 - BJ3 - PK1 - B. Left to right is top to bottom on the list. */
+.cmHd{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;min-height:30px;cursor:pointer;color:var(--gold);font:600 12px system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase}.cmHd:focus-visible{outline:2px solid var(--gold)}.cmHd i{margin-left:auto;font-style:normal;font-size:16px}.cmHd b{color:#f87171}
 #trayBtn{all:unset;cursor:pointer;color:var(--gold);white-space:normal;line-height:1.15}#trayBtn:focus-visible{outline:2px solid var(--gold)}
 .wlbl.rothd a{margin-left:0!important}
 #pushIn{font-variant-numeric:tabular-nums}
@@ -656,7 +657,7 @@ const dFirst = d => { const p = String(dName(d)).trim().split(/\s+/), f = p[0];
   const twin = Object.keys(DEALERS).some(x => x !== d && String(DEALERS[x]).trim().split(/\s+/)[0] === f);
   return twin && p[1] ? f + " " + p[1][0] + "." : f; };
 const dTable = d => { const p = state[d]; return p && p.status === "seated" ? (p.table || 1) : 0; };
-const saveRot = () => setDoc(ROTREF, { order: rot }, { merge: true }).catch(fail);
+const saveRot = () => setDoc(ROTREF, { order: rot, hand: Date.now() }, { merge: true }).catch(fail);
 /* Est. cash: buy-ins each dealer has taken on all their downs since the floor last picked up their cash (pt-alerts.js).
    One tap clears it back to $0 (cash picked up / fill). Red at $2,000 or more. */
 /* A dealer going on break drops their tray: their Est. cash starts over at $0. */
@@ -707,7 +708,7 @@ function drawDealers() {
       ${bBtn(d)}<button class="mini" data-dseat="${esc(d)}" data-tip="Put on a table">Seat</button><button class="mini hrs${d === longest ? " long" : ""}" data-drm="${i}" data-tip="Here ${hereTxt(d)}: tap to send home">${hereTxt(d) || "0:00"}</button></div>`).join("")
     : `<div class="empty">Add dealers below to build the rotation.</div>`;
   /* The rotation across: the table (or break) at each spot, top of the list first. Somebody who isn't in it right now is left out. */
-  setH($("dStrip"), rot.map(d => { const t = dTable(d), p = state[d] || {}; return t ? `<span class="${tables[t] && tables[t].open ? "" : "x"}" title="${esc(nameOf(d))}">${esc(tLbl(t).replace(/^Table /, "T"))}</span>` : brk(d) && !p.redBrk && !isHost(p) ? `<span class="${isBrush(p) ? "br" : "b"}" title="${esc(nameOf(d))}">${isBrush(p) ? UP_NAME : "B"}</span>` : ""; }).join(""));
+  setH($("dStrip"), rot.map(d => { const t = dTable(d), p = state[d] || {}; return t ? `<span data-id="${esc(d)}" class="${tables[t] && tables[t].open ? "" : "x"}" title="${esc(nameOf(d))}">${esc(tLbl(t).replace(/^Table /, "T"))}</span>` : brk(d) && !p.redBrk && !isHost(p) ? `<span data-id="${esc(d)}" class="${isBrush(p) ? "br" : "b"}" title="${esc(nameOf(d))}">${isBrush(p) ? UP_NAME : "B"}</span>` : ""; }).join(""));
   try { drawComing(); } catch (e) {}
   if ($("dRot")._h !== rotH) { $("dRot")._h = rotH; $("dRot").innerHTML = rotH; }   // only redraw when something changed (a redraw under the mouse made the buttons jump)
   fitNames();
@@ -765,6 +766,8 @@ $("dgModal").addEventListener("click", e => { if (e.target === $("dgModal")) $("
 /* Coming on shift: dealers due in the next 1.5 hours who aren't here yet, with a countdown; late ones (shift
    started, not in) in red. Top of the rotation box, from the Dealer Schedule. */
 let dSched = {}, comeSug = {};   // comeSug: coming dealer -> the dealer they're suggested to push out
+let comeShut = false; try { comeShut = localStorage.getItem("ptComeShut") === "1"; } catch (e) {}   // closed stays closed on this device; tap it to open it again
+$("dComing").addEventListener("click", e => { if (!e.target.closest(".cmHd")) return; comeShut = !comeShut; try { localStorage.setItem("ptComeShut", comeShut ? "1" : ""); } catch (x) {} drawComing(); });
 function drawComing() {
   const now = new Date(), wd = (now.getDay() + 6) % 7, mon = new Date(now); mon.setDate(now.getDate() - wd);
   const iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), today = iso(now), out = [];
@@ -782,7 +785,7 @@ function drawComing() {
   comeSug = {}; out.sort((a, b) => a.mins - b.mins).forEach((o, i) => { const d = pushOrder[i]; if (!d) return; comeSug[o.num] = d;
     const t = dTable(d), lbl = t ? (((tlist || {})[t] || {}).label || "T" + t) : "B";   // the suggested table, as a bubble next to the name
     o.h = o.h.replace("</button>", `</button><span class="pp" style="background:#f97316;color:#000;border-color:#f97316;margin:0 auto 0 -2px;font-weight:800;align-self:center">${esc(lbl)}</span>`); });
-  const el = $("dComing"), h = out.length ? `<div style="border:1px solid rgba(250,204,21,.45);border-radius:10px;padding:6px 10px"><div class="wlbl" style="margin:0 0 2px">Coming on shift</div>${out.map(o => o.h).join("")}</div>` : "";
+  const late = out.filter(o => o.mins < 0).length, el = $("dComing"), h = out.length ? `<div style="border:1px solid rgba(250,204,21,.45);border-radius:10px;padding:2px 10px ${comeShut ? 2 : 6}px"><button type="button" class="cmHd" aria-expanded="${!comeShut}" title="${comeShut ? "Open" : "Close"}">Coming on shift (${out.length})${comeShut && late ? `<b>${late} late</b>` : ""}<i>${comeShut ? "&#9662;" : "&times;"}</i></button>${comeShut ? "" : out.map(o => o.h).join("")}</div>` : "";
   if (el._h !== h) { el._h = h; el.innerHTML = h; }
 }
 setInterval(() => { try { drawComing(); } catch (e) {} }, 30000);
@@ -867,20 +870,21 @@ $("dRot").addEventListener("click", e => {
 
 /* ---- Drag to reorder: press a name (or its grip) and slide it up or down its list. done(ids) gets the new order. ---- */
 var dragging = false;   // var: draw() can run before this line
-function dragSort(box, done, pin) {   // pin: selectors of cells that stay on their row while names slide (rotation: table, B)
+function dragSort(box, done, pin, swap) {   // swap: the one dropped on trades places, everybody else stays put   // pin: selectors of cells that stay on their row while names slide (rotation: table, B)
   box.addEventListener("pointerdown", e => {
     const g = e.target.closest(".grip, .nm>b, .drow>b"); if (!g) return;
     const row = g.closest("[data-id]"), list = row && row.parentElement; if (!row || !box.contains(row)) return;
     const x0 = e.clientX, y0 = e.clientY; let live = false;   // a tap (no slide) still opens a name's profile link
     const rows = () => [...list.children].filter(r => r.dataset.id);
     const fixed = pin ? rows().map(r => pin.map(q => { const el = r.querySelector(q); return el ? el.outerHTML : null; })) : null;   // each row's spot, as it was
-    const repin = () => { if (fixed) rows().forEach((r, i) => pin.forEach((q, k) => { const el = r.querySelector(q); if (el && fixed[i][k] != null) el.outerHTML = fixed[i][k]; })); };
+    const R0 = rows(), repin = () => { if (fixed) rows().forEach((r, i) => pin.forEach((q, k) => { const el = r.querySelector(q); if (el && fixed[i][k] != null) el.outerHTML = fixed[i][k]; })); };
     const move = ev => {
       if (!live) { if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 6) return; live = dragging = true; row.classList.add("drag"); }
       ev.preventDefault();
       const t = document.elementFromPoint(ev.clientX, ev.clientY), over = t && t.closest("[data-id]");   // works on the turned page too
       if (!over || over === row || over.parentElement !== list) return;
-      const R = rows(); list.insertBefore(row, R.indexOf(over) > R.indexOf(row) ? over.nextSibling : over); repin();
+      const R = rows(); if (swap) { const k = R.indexOf(over), N = R0.slice(), a = R0.indexOf(row); [N[a], N[k]] = [N[k], N[a]]; N.forEach(r => list.append(r)); repin(); return; }
+      list.insertBefore(row, R.indexOf(over) > R.indexOf(row) ? over.nextSibling : over); repin();
     };
     const up = () => {
       removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
@@ -892,12 +896,19 @@ function dragSort(box, done, pin) {   // pin: selectors of cells that stay on th
     addEventListener("pointermove", move, { passive: false }); addEventListener("pointerup", up); addEventListener("pointercancel", up);
   });
 }
-/* Drag a dealer's name: the spots (table numbers, B, Off) stay where they are on the list; only the names move,
-   so each dealer takes the spot of the row they land on. */
+/* Drag a dealer's name onto another: the two swap spots (table, B, Off). The spots stay where they are on the list and nobody else moves. */
 dragSort($("dRot"), ids => {
   if (ids.join() === rot.join()) return;
   applyDrop(ids);
-}, [".dw", "[data-dbrk]"]);
+}, [".dw", "[data-dbrk]"], true);
+/* Drag a table on the strip across the top: that changes the order of the tables. The dealer on it goes along, so nobody gets up now; the next push
+   goes by the new order. Anybody not on the strip (off, a red break, host) keeps their place in the list. */
+(() => { const box = $("dStrip"); box.addEventListener("pointerdown", e => { const el = e.target.closest("[data-id]"); if (!el) return; e.preventDefault(); const L = [...box.querySelectorAll("[data-id]")], R = L.map(x => x.getBoundingClientRect()), from = L.indexOf(el), x0 = e.clientX, y0 = e.clientY; let live = false, to = from;
+  /* A gold line shows where it will land; the tables only move when it's let go, so they don't jump around under the finger. */
+  const mark = () => L.forEach((x, i) => { x.classList.toggle("drag", i === from); x.classList.toggle("in", to !== from && i === to); x.classList.toggle("aft", to > from && i === to); });
+  const move = ev => { if (!live) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return; live = dragging = true; } ev.preventDefault(); let b = from, bd = 1e9; R.forEach((r, i) => { const dx = Math.max(r.left - ev.clientX, 0, ev.clientX - r.right), dy = Math.max(r.top - ev.clientY, 0, ev.clientY - r.bottom), d = Math.hypot(dx, dy * 2); if (d < bd) { bd = d; b = i; } }); to = bd > 70 ? from : b; mark(); };
+  const up = ev => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); if (!live) return; dragging = false; const ids = L.map(x => x.dataset.id); L.forEach(x => x.classList.remove("drag", "in", "aft")); if (ev.type === "pointerup" && to !== from && ids.every(d => rot.includes(d))) { const [m] = ids.splice(from, 1); ids.splice(to, 0, m); const on = new Set(ids); let i = 0; rot = rot.map(d => on.has(d) ? ids[i++] : d); saveRot(); } draw(); };
+  addEventListener("pointermove", move, { passive: false }); addEventListener("pointerup", up); addEventListener("pointercancel", up); }); })();
 function applyDrop(ids) {
   applySpots(ids, rot.map(rotSpot));
 }
@@ -912,6 +923,7 @@ function applySpots(ids, spots) {
     state[d] = isRest(sp) ? { ...p, status: "break", breakAt: now, brush: sp === "BR" ? now : null, since: null, totalMs: tot }
              : sp ? { ...p, status: "seated", seat: 0, table: +sp.slice(1), since: now, breakAt: null, totalMs: tot }
              : { ...p, status: "out", table: null, seat: null, since: null, breakAt: null, totalMs: tot };
+    state[d].hand = now;
     upd[d] = state[d]; logEvent(d, isRest(sp) ? (sp === "BR" ? (UP_NAME === "Up" ? "Up" : "On brush") + " (swapped)" : "On break (swapped)") : sp ? "Dealing table " + sp.slice(1) + " (swapped)" : "Off (swapped)");
   });
   rot = ids; saveRot(); if (Object.keys(upd).length) setDoc(REF, upd, { merge: true }).catch(fail); draw();
