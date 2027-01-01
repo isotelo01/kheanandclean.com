@@ -29,6 +29,11 @@ const floorHas = (w, n, R) => !!w.floor && n.startsWith(w.floor + "_") && R.test
 export const mayRead = (w, p) => { const n = name(p); if (!n) return ""; if (w.staff || w.bot || floorHas(w, n, FR)) return "all"; const [, b] = cut(n); if (LOOK.test(b)) return "all"; const c = Object.hasOwn(COPY, b) && COPY[b]; return c === true || (c === "own" && w.player) ? "copy" : ""; };
 export const mayWrite = (w, x) => { const n = name(x.p); if (!n) return false; if (w.staff) return true; if (w.bot || x.d === null || typeof x.d !== "object") return false; return floorHas(w, n, FW); };   // (null: taking the whole thing away)
 
+/* The history (log) only ever gets longer at the end, and it's big. A page that knows how (hello a: 1) gets it whole once, then only the new lines:
+   "A<path>\n[new events]". Anything else that changes in it (trimmed, started over): the whole thing again. */
+const LOG = /^playerTracker\/([a-z]+_)?log$/;
+export function newLines(was, d) { const L = d && d.events; if (!was || !Array.isArray(L) || Object.keys(d).length !== 1 || L.length < was.n || !was.n || JSON.stringify(L[0]) !== was.first || JSON.stringify(L[was.n - 1]) !== was.last) return null; return L.slice(was.n); }
+const markOf = d => { const L = d && Array.isArray(d.events) ? d.events : []; return { n: L.length, first: JSON.stringify(L[0]), last: JSON.stringify(L[L.length - 1]) }; };
 const lately = new Map();
 export function openDoor(S, info, port = 8095, people = () => ({})) {   // not 8090: that's Sotelo Plus, on the same computer
   const desk = openDesk(S, people), ips = new Map(), PTP = "playerTracker/";
@@ -41,14 +46,15 @@ export function openDoor(S, info, port = 8095, people = () => ({})) {   // not 8
   const s = http.createServer((q, r) => { r.writeHead(404, { "Content-Type": "text/plain" }); r.end("Nothing to see here."); });
   s.on("upgrade", (req, sock, head) => { if (!req.url.startsWith("/live") || !SITES.has(req.headers.origin || "") || inside.size > 400) return sock.destroy();
     const ip = String(req.headers["x-forwarded-for"] || "").split(",").pop().trim().slice(0, 60); if (ip && (ips.get(ip) || 0) >= 150) return sock.destroy();   // (a whole casino can share one address)
-    let w = null, z = false, asked = false; const offs = new Map(), late = setTimeout(() => c && !w && c.end(), 15000), fast = limiter(60, 10000);
+    let w = null, z = false, adds = false, asked = false; const offs = new Map(), late = setTimeout(() => c && !w && c.end(), 15000), fast = limiter(60, 10000);
     const c = accept(req, sock, head, { close: () => { inside.delete(c); if (ip) { const k = (ips.get(ip) || 1) - 1; k > 0 ? ips.set(ip, k) : ips.delete(ip); } clearTimeout(late); offs.forEach(f => f()); offs.clear(); },
-      message: t => { const m = JSON.parse(t); if (m.k === "hello") { if (asked) return; asked = true; whoIs(m.t).then(x => { w = x; z = !!m.z; if (x.staff || x.floor) c.roomy(); else if (!x.bot && m.p) x.player = desk.who(m.p); c.send(JSON.stringify({ k: "hi", ...(x.player ? { card: x.player } : {}) })); }).catch(() => c.end()); return; } if (w) act(m); } }, 64 * 1024);   // (staff and floor logins: roomy, above)
+      message: t => { const m = JSON.parse(t); if (m.k === "hello") { if (asked) return; asked = true; whoIs(m.t).then(x => { w = x; z = !!m.z; adds = !!m.a; if (x.staff || x.floor) c.roomy(); else if (!x.bot && m.p) x.player = desk.who(m.p); c.send(JSON.stringify({ k: "hi", ...(x.player ? { card: x.player } : {}) })); }).catch(() => c.end()); return; } if (w) act(m); } }, 64 * 1024);   // (staff and floor logins: roomy, above)
     if (!c) return; inside.add(c); if (ip) ips.set(ip, (ips.get(ip) || 0) + 1);
     const act = m => { const plain = !w.staff && !w.floor && !w.bot, me = (w.uid || (w.player ? "p" + w.player : "")) + "|"; if (plain && !fast(1)) return c.end();   // nobody's phone sends this much
       const done = v => { const a = JSON.stringify({ id: m.id, ...v }); if (["set", "tx"].includes(m.k)) { lately.set(me + m.id, a); if (lately.size > 3000) lately.delete(lately.keys().next().value); } if (z && a.length > 4000) c.bin(zlib.deflateRawSync(a, { level: 4 })); else c.send(a); }, no = () => done({ err: "Not allowed" });
       if (m.k === "sub") return (Array.isArray(m.p) ? m.p : []).slice(0, 200).forEach(p => { if (offs.has(p)) return; const how = mayRead(w, p); if (!how) return c.send(JSON.stringify({ k: "no", p: String(p).slice(0, 200) }));
-        if (how === "copy") return offs.set(p, watchCopy(p)); const go = (d, raw) => z && raw.length > 2000 ? c.bin(squeeze(p, raw)) : c.send("D" + p + "\n" + raw); offs.set(p, S.listen(p, go)); go(0, JSON.stringify(S.read(p))); });
+        if (how === "copy") return offs.set(p, watchCopy(p)); const go = (d, raw) => z && raw.length > 2000 ? c.bin(squeeze(p, raw)) : c.send("D" + p + "\n" + raw); if (adds && LOG.test(p)) { let was = null; const go2 = (d, raw) => { const N = newLines(was, d); was = markOf(d); if (!N) return go(d, raw); if (!N.length) return; const s = "A" + p + "\n" + JSON.stringify(N); z && s.length > 2000 ? c.bin(zlib.deflateRawSync(s, { level: 4 })) : c.send(s); }; offs.set(p, S.listen(p, go2)); return go2(S.read(p), JSON.stringify(S.read(p))); }
+        offs.set(p, S.listen(p, go)); go(0, JSON.stringify(S.read(p))); });
       if (m.k === "unsub") return (Array.isArray(m.p) ? m.p : []).forEach(p => { const f = offs.get(p); if (f) { f(); offs.delete(p); } });
       if (lately.has(me + m.id)) return c.send(lately.get(me + m.id));
       if (plain && (m.k === "signin" || m.k === "signup")) return done(desk[m.k === "signin" ? "signIn" : "signUp"](m, ip));
