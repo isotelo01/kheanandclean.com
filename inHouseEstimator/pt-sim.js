@@ -209,7 +209,7 @@ export function startSim(dbIn, onStatus) {
     /* Buy-ins go in on the dealer's tablet like a real dealer would: $500 steps, $5,000 at most per entry (.5 to 5). */
     const atCage = (c, a, w) => setDoc(cashRef(), { tx: { [newId()]: { c, n: ROSTER[c] || c, k: "in", a: Math.round(a), at: Date.now(), by: "cage", sim: true, ...(w || {}) } } }, { merge: true }).catch(fail);   // bought at the cage window
     const cash = (c, k, a, w) => { if (!(a >= 1)) return;   // every buy-in and cash-out, any amount
-      const who = k === "in" && w && w.tb ? dealerName(w.tb) : "", put = amt => put1(cashRef(), { tx: { [newId()]: { c, n: ROSTER[c] || c, k, a: amt, at: Date.now(), by: k === "in" ? "dealer" : "cage", sim: true, ...(who ? { who } : {}), ...(w || {}) } } });
+      const who = k === "in" && w && w.tb ? dealerName(w.tb) : "", put = (amt, by = k === "in" ? "dealer" : "cage") => put1(cashRef(), { tx: { [newId()]: { c, n: ROSTER[c] || c, k, a: amt, at: Date.now(), by, sim: true, ...(who && by === "dealer" ? { who } : {}), ...(w || {}) } } });
       if (k !== "in") { put(Math.round(a)); return; }
       /* Over the dealer's limit ($5,000): the dealer calls the floor (a Floor call on the floor plan) and the buy-in goes through
          the cage, not the table, so it never touches the dealer's tray. */
@@ -219,7 +219,9 @@ export function startSim(dbIn, onStatus) {
          players, about 1 in 5 at table games). That never touches the dealer's tray either. */
       { const tb = w && w.tb ? TABLES()[w.tb] : null;
         if (Math.random() < (tb && tb.poker ? .5 : .2)) { setDoc(cashRef(), { tx: { [newId()]: { c, n: ROSTER[c] || c, k: "in", a: Math.round(a), at: Date.now(), by: "cage", sim: true, ...(w || {}) } } }, { merge: true }).catch(fail); return "cage"; } }
-      let left = Math.round(a);
+      /* The dealer's keypad (Dealer Control) only does $500 steps, so that's all a dealer enters. Smaller cash, and the odd part of a bigger
+         buy-in, still changes hands at the table and counts in the day's totals (by: "table"), but it isn't a dealer's entry and isn't on their tray. */
+      let left = Math.floor(Math.round(a) / 500) * 500; { const odd = Math.round(a) - left; if (odd > 0) put(odd, "table"); }
       /* A tray never goes over the Dealers page's max ($5,000 to start): before it would, the floor picks up the cash. */
       const max = cashSettings(cashSet).trayMax; let held = who ? ((dealerCash(trayTx, trayAl)[who] || {}).amt || 0) : 0;
       while (left > 0) { const step = Math.min(5000, left);
@@ -326,7 +328,7 @@ export function startSim(dbIn, onStatus) {
         chips = Math.max(0, (prev.chipTotal || 0) - inn + out + tn); cashT = (prev.cashTotal || 0) + inn - out - tn;
         /* The safe: the table drop boxes (cash bought in at the tables + the collection fees) come in each shift; the drawer
            keeps about $60,000 and the rest goes to the safe (or the safe tops the drawer up). */
-        let tableCash = 0; for (const t of Object.values(trayTx || {})) if (t && !t.void && t.at >= st && t.at < en && t.k !== "out" && t.by === "dealer") tableCash += +t.a || 0;
+        let tableCash = 0; for (const t of Object.values(trayTx || {})) if (t && !t.void && t.at >= st && t.at < en && t.k !== "out" && (t.by === "dealer" || t.by === "table")) tableCash += +t.a || 0;
         dropIn = Object.values(((dropDoc[pd] || {})[psh]) || {}).reduce((a, b) => a + (typeof b === "object" && b ? (+b.fee || 0) + (+b.jp || 0) : +b || 0), 0);
         safe = (prev.safeTotal ?? 400000) + tableCash + dropIn; const move = cashT - 60000; safe += move; cashT -= move;
       } else { chips += tn; safe -= tn; }
@@ -664,7 +666,7 @@ export function startSim(dbIn, onStatus) {
           simBuy: null, simBank: null, simQuick: null, simQuickMin: null, simRebuys: null, simRebought: null, simPlayed: now });
         log(c, "Seated by hand: stays at least 2 hours, sitting (simulation)", { tb: p.table, sn: p.seat });
       }
-      { const mx = cashSettings(cashSet).trayMax; for (const [who, d] of Object.entries(dealerCash(trayTx, trayAl))) if (d.amt > mx) trayPickup(who); }   // nobody's tray over the total; odd amounts left from before the $500 steps get cleared
+      { const mx = cashSettings(cashSet).trayMax; for (const [who, d] of Object.entries(dealerCash(trayTx, trayAl))) if (d.amt > mx || d.amt % 500) trayPickup(who); }   // nobody's tray over the total; odd amounts left from before the $500 steps get cleared
       /* The third-party player keeps their seat the whole time a table's open. Anybody else in it (seated before it was theirs)
          moves to an open seat at that table, or heads out if it's full. */
       for (const [n, x] of Object.entries(tablelist)) { const cs = x && +x.corpSeat, t = T[n]; if (!cs || !t || t.tourney || !isOpen(n)) continue; const fs = freeSeats(n, t);
