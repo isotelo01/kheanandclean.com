@@ -5,7 +5,7 @@ export const hash = s => { let h = 2166136261; for (const c of String(s)) h = Ma
 const looks = {}, lookOf = c => looks[c] = looks[c] || (h => ({ skin: SKIN[h % 5], hair: HAIR[(h >>> 4) % 6], shirt: SHIRT[(h >>> 8) % 11], pants: ["#1e3a8a", "#374151", "#4b3621", "#111827"][(h >>> 13) % 4], hat: (h >>> 16) % 7 === 0 }))(hash(c));
 export function person(g, x, y, c, kind, step) {   // 7 wide, 9 tall, feet at y
   x = Math.round(x) - 3; y = Math.round(y) - 8; const L = lookOf(c), px = (a, b, w, h, f) => { g.fillStyle = f; g.fillRect(x + a, y + b, w, h); }; px(1, 8, 5, 1, "rgba(0,0,0,.35)");
-  const dl = kind === "dealer", shirt = dl ? "#f8fafc" : L.shirt; px(2, 0, 3, 1, L.hair); px(1, 0, 1, 2, L.hair); px(5, 0, 1, 2, L.hair); px(2, 1, 3, 2, L.skin); if (L.hat && !dl) { px(1, 0, 5, 1, L.shirt); px(0, 1, 7, 0, L.shirt); }
-  px(1, 3, 5, 3, shirt); px(0, 3, 1, 2, shirt); px(6, 3, 1, 2, shirt); px(0, 5, 1, 1, L.skin); px(6, 5, 1, 1, L.skin); if (dl) { px(2, 3, 3, 3, "#111"); px(3, 3, 1, 1, "#E3B64A"); }
-  const p = dl ? "#111" : L.pants; if (step === 1) { px(1, 6, 2, 2, p); px(4, 6, 2, 1, p); } else if (step === 2) { px(1, 6, 2, 1, p); px(4, 6, 2, 2, p); } else px(2, 6, 3, 2, p); }
+  const dl = kind === "dealer", tp = kind === "tpp", shirt = dl ? "#f8fafc" : tp ? "#14b8a6" : L.shirt; px(2, 0, 3, 1, L.hair); px(1, 0, 1, 2, L.hair); px(5, 0, 1, 2, L.hair); px(2, 1, 3, 2, L.skin); if (L.hat && !dl && !tp) { px(1, 0, 5, 1, L.shirt); px(0, 1, 7, 0, L.shirt); }
+  px(1, 3, 5, 3, shirt); px(0, 3, 1, 2, shirt); px(6, 3, 1, 2, shirt); px(0, 5, 1, 1, L.skin); px(6, 5, 1, 1, L.skin); if (dl) { px(2, 3, 3, 3, "#111"); px(3, 3, 1, 1, "#E3B64A"); } if (tp) { px(1, 3, 1, 3, "#0b3b3a"); px(5, 3, 1, 3, "#0b3b3a"); px(3, 3, 1, 2, "#fff"); }   // the third-party prop player: teal, like their seat in Dealer Control
+  const p = dl || tp ? "#111" : L.pants; if (step === 1) { px(1, 6, 2, 2, p); px(4, 6, 2, 1, p); } else if (step === 2) { px(1, 6, 2, 1, p); px(4, 6, 2, 2, p); } else px(2, 6, 3, 2, p); }
 export const icon = (w, h, f) => { const c = document.createElement("canvas"); c.width = w; c.height = h; f(c.getContext("2d")); return c; };

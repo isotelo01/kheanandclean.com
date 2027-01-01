@@ -454,6 +454,14 @@ export let POKER_MIX = 1;
     else if (u(c, 3) < .75) { P.poker = .5; P.style = "Half and half"; } else { P.poker = .25; P.style = "Mostly table games"; }
     now += P.poker * P.perWk; }
   POKER_MIX = now ? was / now : 1;
+  /* The everyday regulars: a few players (about 8 in 100) who are here most days and stay like it's their shift, 8 to 13 hours, same table and
+     seat when it's open. More than half of them are graveyard people. They don't get up because they're ahead or behind; they buy in again, and a few
+     of them go through a lot of money. Only people whose job leaves the time. Some of the poker ones are the room's props: paid to keep a short game going. */
+  for (const [c, P] of Object.entries(SIM_PERSONA)) { const t = TEST_TYPE[c], j = (TEST_JOB[c] || {}).job; if (!["regular", "grinder", "high"].includes(t) || !["retired", "between", "pro", "rideshare", "owner", "dealer", "bartender", undefined].includes(j) || u(c, 11) > .4) continue;
+    P.lifer = u(c, 12) < .58 ? "grave" : u(c, 12) < .8 ? "swing" : "day"; P.night = P.lifer === "grave"; P.perWk = Math.round((5 + u(c, 13) * 1.8) * 10) / 10; P.days = null; P.hrs = [8, 10 + Math.round(u(c, 14) * 6) / 2];
+    if (t !== "high" && P.poker >= .8 && u(c, 15) < .3) { P.prop = 1; P.label = "House prop"; P.hrs = [8, 8.5]; P.traits = ["Paid by the room to keep short games going"]; }
+    else { P.label = t === "high" ? "Big regular" : P.lifer === "grave" ? "Graveyard regular" : "Everyday regular"; if (!/same seat/i.test(P.traits.join())) P.traits = P.traits.slice(0, 1).concat("Superstitious, same seat every time"); }
+    P.traits = P.traits.filter(x => !/quits when up/i.test(x)); }
 }
 
 /* ---- Dealer profiles (test dealers): made-up work history and personality for each dealer, shown on the Dealer

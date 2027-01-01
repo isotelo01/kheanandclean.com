@@ -27,6 +27,8 @@ export function tableBet(s, seed) {
   if (s.bank == null) return Math.max(5, r5(s.bet || 10));
   const P = s.play || {}, buy = s.buy || s.bank, down = s.bank < buy * .85, up = s.bank > buy * 1.25; let b = buy * .05;
   if (P.chase && down) b *= 1.9; if (P.press && up) b *= 1.6; if (P.careful) b *= down ? .5 : .8; if (P.party) b *= .6 + dice(seed, s.n, "party") * 1.4;
+  /* How people really bet: more with every win in a row, a little more right after a loss to get it back, and less once they're down a lot and the money's running out. The pros bet the same either way. */
+  const r = s.run || 0; if ((P.skill ?? .6) < .9) { if (r > 1) b *= 1 + Math.min(.6, .1 * r); else if (r < 0 && r > -4) b *= 1.1; if (!P.chase && s.bank < buy * .5) b *= .75; }
   return Math.min(s.bank, Math.max(5, r5(Math.min(b, s.bank * .3))));
 }
 
@@ -80,12 +82,12 @@ function money(Z, seats) {
 const muckAll = Z => { for (const id of Object.keys(Z.items)) if (Z.items[id].k === "card" && !Z.items[id].end) Z.gone(id, ["muck"], .5); Z.t += .6; };
 const left = (s, nets, M) => (s.bank == null ? 1e9 : s.bank) - (M.B[s.n] || []).reduce((a, b) => a + (b.done ? 0 : b.amt), 0) + Math.min(0, nets[s.n]);
 
-/* ---- Blackjack: six decks, dealer stands on every 17, blackjack pays 3 to 2, double any two cards, split once ---- */
+/* ---- Blackjack: six decks, dealer stands on every 17, blackjack pays 6 to 5 (suited pays 2 to 1), double any two cards, split once ---- */
 const bjv = C => { let v = 0, a = 0; for (const n of C) { const r = rk(n); if (r === 14) { a++; v += 11; } else v += Math.min(10, r); } while (v > 21 && a) { v -= 10; a--; } return [v, a > 0]; };
 export function bjMove(C, up, P, can, d) {   // basic strategy, less of it for people who don't know it. d = a roll of the dice for this decision
   const [v, soft] = bjv(C), u = up === 14 ? 11 : Math.min(10, up), a = Math.min(10, rk(C[0])) , ten = n => rk(n) >= 10 && rk(n) < 14, pair = C.length === 2 && (rk(C[0]) === rk(C[1]) || ten(C[0]) && ten(C[1])), r = rk(C[0]);   // any two tens or faces are a pair
   if (can.split && pair) { if (P.splitTens && a === 10 && r !== 14 && d < .6) return "split"; if (!P.noSplit && (r === 14 || r === 8 || (r === 9 && u !== 7 && u < 10) || (r === 7 && u < 8) || (r === 6 && u < 7) || (r < 4 && u < 8 && u > 3))) return "split"; }
-  if (d > .72 + (P.skill ?? .6) * .28) { if (v >= 12 && v <= 16) return u >= 7 ? "stand" : "hit"; }   // the mistakes everybody makes: standing scared, hitting into a dealer's six
+  if (d > .72 + (P.skill ?? .6) * .28) { if (v >= 12 && v <= 16 && (u >= 7 || d > 1 - (1 - .72 - (P.skill ?? .6) * .28) * .4)) return u >= 7 ? "stand" : "hit"; }   // the mistakes everybody makes: mostly standing scared (about 8 in 10 of them at real tables), now and then hitting into a dealer's six
   if (can.dbl && !P.noSplit) { if (!soft && (v === 11 || (v === 10 && u < 10) || (v === 9 && u > 2 && u < 7))) return "double"; if (soft && v >= 13 && v <= 18 && u > 3 && u < 7 && (v > 16 || u > 4)) return "double"; }
   if (soft) return v >= 19 || (v === 18 && u < 9) ? "stand" : "hit"; return v >= 17 || (v >= 13 && u < 7) || (v === 12 && u > 3 && u < 7) ? "stand" : "hit"; }
 function blackjack({ seats, seed }) {
@@ -96,7 +98,7 @@ function blackjack({ seats, seed }) {
   const up = rk(D[0]), dbj = bjv(D)[0] === 21, bj = h => !h.sp && h.C.length === 2 && bjv(h.C)[0] === 21;
   if (dbj) { if (up === 14 || up >= 10) Z.t += .5; Z.flip("d1"); Z.say("D", "Dealer blackjack"); Z.t += 1.2; }
   else for (const s of seats) { const P = s.play || {};
-    if (bj(H[s.n][0])) { const h = H[s.n][0]; Z.say(s.n, "Blackjack!"); Z.t += .5; M.pay(s, h.b, h.b.amt * 1.5); Z.t += .4; h.out = 1; h.C.forEach((_, i) => Z.gone("c" + s.n + ".0." + i, ["muck"])); continue; }
+    if (bj(H[s.n][0])) { const h = H[s.n][0]; const st = su(h.C[0]) === su(h.C[1]); Z.say(s.n, st ? "Suited blackjack!" : "Blackjack!"); Z.t += .5; M.pay(s, h.b, h.b.amt * (st ? 2 : 1.2)); Z.t += .4; h.out = 1; h.C.forEach((_, i) => Z.gone("c" + s.n + ".0." + i, ["muck"])); continue; }
     let k = 2; for (let q = 0; q < H[s.n].length; q++) { const h = H[s.n][q];
       if (h.sp && h.C.length === 1) { h.C.push(draw(s.n, k++)); put(s, h, 1); Z.t += .3; if (rk(h.C[0]) === 14) continue; }   // split aces: one card each
       for (let g = 0; g < 9; g++) { const [v] = bjv(h.C); if (v >= 21) break; const room = left(s, M.nets, M) >= h.b.amt, m = bjMove(h.C, up, P, { split: !h.sp && room && h.C.length === 2, dbl: room && h.C.length === 2 }, dice(seed, s.n, "m", k, q)); Z.t += .45;
@@ -227,12 +229,14 @@ export function handLen(t, state, guests, isDealer = () => false) { const S = ne
   for (const [c, p] of Object.entries(state || {})) if (p && p.status === "seated" && +(p.table || 1) === +t.n && ok.has(String(p.seat)) && !p.breakAt && !isDealer(c)) S.add(+p.seat);
   for (const g of Object.values(guests || {})) if (g && !g.end && +g.t === +t.n && ok.has(String(g.s))) S.add(+g.s);
   return handMs(gameKind(t), S.size); }
+/* Somebody after a hand: their chips, and how many they've won (+) or lost (-) in a row. */
+export const after = (p, bank, net) => ({ ...p, simBank: bank, simRun: net > 0 ? Math.max(0, p.simRun || 0) + 1 : net < 0 ? Math.min(0, p.simRun || 0) - 1 : p.simRun || 0 });
 export function lineup(t, state, guests, h, play, isDealer = () => false, ms = handLen(t, state, guests, isDealer)) {
   const kind = gameKind(t); if (!kind) return null; const T0 = h * ms, at = {}, poker = kind === "holdem" || kind === "omaha", bb = BB(t.stakes);
   for (const [c, p] of Object.entries(state || {})) if (p && p.status === "seated" && +(p.table || 1) === +t.n && p.seat && !isDealer(c)) at[p.seat] = { c, p };
   for (const [id, g] of Object.entries(guests || {})) if (g && !g.end && +g.t === +t.n && !at[g.s]) at[g.s] = { g: id, p: g };
   const seats = []; for (const s of t.seats) { const x = at[s]; if (!x) continue; const p = x.p; if (p.breakAt || +(x.g ? p.start : p.since) > T0 || (!x.g && !p.since)) continue;
     const has = !x.g && p.simBuy && p.simBank != null, bank = has ? Math.max(0, +p.simBank) : null; if (has && bank < minNeed(kind)) continue;
-    seats.push({ n: +s, who: x.c || x.g, bank: poker && !has ? null : bank, buy: has ? +p.simBuy + (+p.simRebought || 0) : 0, bet: +p.wager || +p.simAvg || [10, 15, 20, 25][hash(String(x.c || x.g)) % 4], play: x.c ? play(x.c) : { skill: .5, loose: .45, aggr: .3 } }); }
+    seats.push({ n: +s, who: x.c || x.g, bank: poker && !has ? null : bank, buy: has ? +p.simBuy + (+p.simRebought || 0) : 0, run: +p.simRun || 0, bet: +p.wager || +p.simAvg || [10, 15, 20, 25][hash(String(x.c || x.g)) % 4], play: x.c ? play(x.c) : { skill: .5, loose: .45, aggr: .3 } }); }
   return { kind, seats, bb, hand: h, ms, table: (t.key || "") + t.n, seed: (t.key || "") + t.n + "#" + h + "." + ms };
 }

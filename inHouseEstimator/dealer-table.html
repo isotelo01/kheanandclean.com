@@ -177,6 +177,7 @@ if (FLOOR) { document.getElementById("floorBar").hidden = false; document.getEle
 import { soon, toast } from "./pt-soon.js";
 import { RAIL_BLACK, tgPath, tgBackPath, tgRailPath } from "./pt-tables.js";   // master table shapes
 import { startSim } from "./pt-sim.js";
+import { dropId, chartNow, dropFor, afterDrop } from "./pt-drop.js";
 import { POKER_GAMES, TABLE_GAMES } from "./pg-menu.js";
 const doc = casinoDoc(fsDoc);   // this casino's Player Tracker documents
 const app = initializeApp({
@@ -428,7 +429,7 @@ function play3() {
   if (TB.tourney) lu = { kind: "holdem", bb: 200, hand: h, ms, table: CASINO + T, seed: CASINO + T + "#" + h, chips: false, seats: TB.seats.map(i => [i, whoIn(i)]).filter(x => x[1]).map(([n, c]) => ({ n: +n, who: c, bank: 8000, buy: 0, play: how(c) })) };
   else {   // chips are settled about once a minute: hands since then aren't in them yet, so play those first
     let st = state; const from = Math.min(...Object.values(state).filter(p => p && p.status === "seated" && (p.table || 1) === T && p.simBuy && p.simPlayed).map(p => +p.simPlayed), h * ms);
-    for (let k = Math.max(h - 6, Math.floor(from / ms)); k < h; k++) { const q = HM.lineup(tb, st, guests, k, how, isD, ms), H = HM.playHand(q); if (H) for (const s of q.seats) { const p = st[s.who]; if (s.bank != null && p && (p.simPlayed || 0) < (k + 1) * ms) st = { ...st, [s.who]: { ...p, simBank: Math.max(0, s.bank + (H.nets[s.n] || 0)) } }; } }
+    for (let k = Math.max(h - 6, Math.floor(from / ms)); k < h; k++) { const q = HM.lineup(tb, st, guests, k, how, isD, ms), H = HM.playHand(q); if (H) for (const s of q.seats) { const p = st[s.who]; if (s.bank != null && p && (p.simPlayed || 0) < (k + 1) * ms) st = { ...st, [s.who]: HM.after(p, TB.variant ? Math.max(0, s.bank + (H.nets[s.n] || 0)) : afterDrop(s.bank, H.nets[s.n] || 0, dropFor(TB.game, (H.items["b" + s.n + ".0"] || {}).amt || 5, { fees: gFees, profs: gProfs, games: gGames }, k * ms)).bank, H.nets[s.n] || 0) }; } }
     lu = HM.lineup(tb, st, guests, h, how, isD, ms); }
   const hand = lu.seats.length ? HM.playHand(lu) : null; if (!hand) return hand3 = null; const pk = lu.kind === "holdem" || lu.kind === "omaha";
   return hand3 = { id, t: T, ms, start: h * ms, kind: lu.kind, oval: TB.shape === "oval", hand, bank: TB.tourney ? {} : Object.fromEntries(lu.seats.map(s => [s.n, s.bank != null ? s.bank : pk ? 100 * lu.bb : 20 * Math.max(5, s.bet)])) };
@@ -719,7 +720,7 @@ function dropGrid(tiers, y) {
 }
 /* The game's drop and buy-ins, live from its Game Profile (poker: by players or percent; table games: flat or by action).
    Poker shows them on the felt under the stakes; table games show the drop in the pill at the top left. */
-let gProfs = {}, gCustom = {};
+let gProfs = {}, gCustom = {}, gGames = {}, gFees = {};   // gGames: this casino's own table games and names ("Blackjack X 2 DK"); the drop itself: pt-drop.js
 const money = v => "$" + (+v % 1 ? (+v).toFixed(2) : +v);
 function gameInfo() {
   const out = { drop: "", buy: "" };
@@ -737,13 +738,10 @@ function gameInfo() {
     const mn = n(p.minBuy), mx = n(p.maxBuy), match = p.maxBuyMatch === "table" ? "match" : p.maxBuyMatch ? "match room" : ""   // short: BI $20 to $200 or match;
     if (mn || mx || match) out.buy = "BI " + (mn ? "$" + mn : "") + (mn && (mx || match) ? " to " : "") + (mx ? "$" + mx : "") + (match ? (mx ? " or " : "") + match : "");
   } else {   // table game: profile key is its table game id
-    const id = Object.keys(TABLE_GAMES).find(k => TABLE_GAMES[k].toLowerCase() === String(TB.game).toLowerCase()) || "";
+    const id = dropId(TB.game, gProfs, gGames);
     const p = gProfs[id] || {};
     /* The drop chart showing now: the one the floor picked, or (Auto) the one whose time window has the time now, else the one with no window. */
-    const S = p.actScheds && p.actScheds.length ? p.actScheds : [{ tiers: p.actTiers || [] }], m = new Date().getHours() * 60 + new Date().getMinutes();
-    const mins = t => { const [h, mm] = String(t).split(":").map(Number); return h * 60 + (mm || 0); };
-    const inWin = c => c.start && c.end && (mins(c.start) <= mins(c.end) ? m >= mins(c.start) && m < mins(c.end) : m >= mins(c.start) || m < mins(c.end));
-    const sc = p.actShow != null && p.actShow !== "auto" && S[+p.actShow] ? S[+p.actShow] : S.find(inWin) || S.find(c => !c.start || !c.end) || S[0], AT = sc.tiers || [];
+    const { S, sc } = chartNow(p), AT = sc.tiers || [];
     if (p.tgMode === "action" && AT.some(x => x.fee !== "" && x.fee != null)) out.drop = (sc.name && S.length > 1 ? sc.name + " drop: " : "Drop: ") + AT.filter(x => x.fee !== "" && x.fee != null).map(x => money(x.from || 0) + (x.upTo ? "–" + money(x.upTo) : "+") + " " + money(x.fee)).join(" · ");
     else if (p.flatDrop) out.drop = "Drop " + money(p.flatDrop) + " per hand";
     if (out.drop) {   // the same thing as rows, for the drop list by the dealer
@@ -1212,7 +1210,7 @@ onAuthStateChanged(getAuth(app), async u => {
   $("ttl").textContent = tName + ": " + lbl;
   $("tnum").textContent = tName;
   onSnapshot(doc(db, "playerTracker", "gameProfiles"), s => { gProfs = s.exists() ? s.data() : {}; showDrop(); }, () => {});
-  onSnapshot(doc(db, "playerTracker", "pokergames"), s => { gCustom = (s.exists() && s.data().custom) || {}; showDrop(); }, () => {});
+  onSnapshot(doc(db, "playerTracker", "pokergames"), s => { gGames = s.exists() ? s.data() : {}; gCustom = gGames.custom || {}; showDrop(); }, () => {});
   document.title = tName + " · " + lbl;
   $("tabs").innerHTML = Object.keys(TABLES).map(n => `<a href="?t=${n}${FLOOR ? "&floor=1" : ""}${location.search.includes("casino=") ? "&casino=" + encodeURIComponent(CASINO) : ""}" class="${+n === T ? "on" : ""}" title="${esc(TABLES[n].game)}">${TABLES[n].label ? esc(TABLES[n].label) : n}</a>`).join("");
   /* First draw waits for who's seated, so the seats don't fill in after the table shows. */
@@ -1240,7 +1238,7 @@ onAuthStateChanged(getAuth(app), async u => {
   onSnapshot(doc(db, "playerTracker", "layout"), snap => { layout = snap.exists() ? snap.data() : {}; }, () => {});   // where table 1's chairs are
   onSnapshot(doc(db, "playerTracker", "tournaments"), snap => { tours = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});   // tournament names for tournament tables
   onSnapshot(GUESTREF, snap => { guests = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
-  onSnapshot(doc(db, "playerTracker", "cash"), snap => { cashSet = cashSettings(snap.exists() ? snap.data() : {}); watchCash(); }, () => {});   // game day hour, log line
+  onSnapshot(doc(db, "playerTracker", "cash"), snap => { gFees = (snap.exists() && snap.data().fees) || {}; cashSet = cashSettings(snap.exists() ? snap.data() : {}); watchCash(); }, () => {});   // game day hour, log line
   watchCash(); setInterval(watchCash, 60000);
   onSnapshot(doc(db, "playerTracker", "heat"), snap => { heat = snap.exists() ? snap.data() : {}; drawSoon(); }, () => {});
   onSnapshot(REQREF, snap => { requests = snap.exists() ? snap.data() : {};
