@@ -1,6 +1,7 @@
 /* Added to the end of the rotation page: this phone runs the push, tables are made here, and Print is a PDF to send. */
-import { tick } from "./clock.js"; import { addTable, roll } from "./my.js"; import { sendPdf } from "./pdf.js"; import { choose } from "./box.js"; import { spotsNow } from "./pt-rotation.js";
+import { tick, endShift } from "./clock.js"; import { addTable, roll } from "./my.js"; import { sendPdf } from "./pdf.js"; import { choose } from "./box.js"; import { spotsNow } from "./pt-rotation.js";
 ui.newTable = v => { const n = addTable(v); if (n) openTable(n, true); return n; };
 const beat = () => tick(ms => choose("Welcome back", [["", "Keep everybody where they are"], ["new", "Start a new rotation", "ghost"]], { text: "The app hasn't been open for " + dur(ms) + ". Is this still the same rotation?" }).then(v => v === "new"), ui.dragging).catch(() => ui.fail());
+async function endMine() { try { if (await endShift()) location.replace("./"); } catch (e) { ui.fail(); } }
 setInterval(beat, 5000); document.addEventListener("visibilitychange", () => { if (!document.hidden) beat(); }); const go1 = setInterval(() => { if (ready()) { clearInterval(go1); beat(); roll().catch(() => {}); } }, 50);
 $("prt").textContent = "Email PDF"; $("prt").onclick = $("pdfG").onclick = async () => { const t = $("m").querySelector("table"); if (!t) return toast("Nothing saved for this one yet", { bad: true }); try { await sendPdf({ title: (view === "grid" ? (by === "t" ? "Tables " : "Rotation ") : "Dealer report ") + title(), lines: view === "grid" ? [floorLine()] : [...$("m").querySelectorAll(".rp div")].map(x => x.textContent), table: t }, m => toast(m)); } catch (e) { toast("The PDF didn't work. Try again", { bad: true }); } };

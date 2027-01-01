@@ -70,8 +70,8 @@ function commit(order, recs, msg, notes) {
   if (order.join() !== rot.join()) { rot = order; setDoc(ROTREF, { order }, { merge: true }).catch(fail); }
   if (Object.keys(recs).length) setDoc(REF, recs, { merge: true }).catch(fail);
   (notes || []).forEach(([d, a]) => log(d, a));
-  last = { before, after: { order: rot.slice(), recs } }; saveDown(Object.keys(recs), now); ui.moved(); draw();
-  if (msg && !ui.quiet) toast(msg, { undo });
+  last = { before, after: { order: rot.slice(), recs } }; const saved = saveDown(Object.keys(recs), now); ui.moved(); draw();
+  if (msg && !ui.quiet) toast(msg, { undo }); return saved;
 }
 export function undo() {
   if (!last) return; const { before, after } = last; last = null;
@@ -110,6 +110,8 @@ export function sendHome(d) {
   const t = dT(d); if (!confirm("Send " + name(d) + " home?" + (hereTxt(d) ? " (here " + hereTxt(d) + ")" : ""))) return;
   commit(rot.filter(x => x !== d), { [d]: recOut(d, Date.now()) }, first(d) + " sent home" + (t && running(t) ? ". " + tLbl(t) + " needs a dealer" : ""), [[d, "Off (sent home by the floor)" + (hereTxt(d) ? ", here " + hereTxt(d) : "")]]);
 }
+/* The floor man's shift is over (Rotation Buddy): everybody still on goes home now, and the rotation is empty. */
+export const endAll = () => { const now = Date.now(); return commit([], Object.fromEntries(rot.map(d => [d, recOut(d, now)])), "", rot.map(d => [d, "Off (shift ended)"])); };
 /* The floor's standing rule: a table breaks, and its dealer (d) picks up the one who's going home (g), wherever they are. */
 export function pickUp(g, d) { const now = Date.now(), s = spotNow(g) || "B", here = hereTxt(g) ? ", here " + hereTxt(g) : "", out = [g, "Off (sent home by the floor)" + here]; setDoc(D(ALERTS_DOC), { ["dclr_" + name(g)]: now }, { merge: true }).catch(fail);
   if (!d || g === d) return commit(rot.filter(x => x !== g), { [g]: recOut(g, now) }, first(g) + " sent home", [out]);
