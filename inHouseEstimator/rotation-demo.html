@@ -363,10 +363,10 @@ $("more").onclick = () => sheet("Menu", [["pre", "Coming in", "Pre-shift: seat t
   else if (v === "push") { if (confirm("Push everybody one spot now?") && doPush()) toast("Pushed"); } else if (v === "len") pushTime(); else post(); });
 
 /* Grid: where everybody was at each push. Dealers = a row for each dealer; Tables = a row for each table. */
-function gridView() {
+function gridView(by2 = by) {
   const D = { ...downs }, ks = Object.keys(D).map(Number).sort((a, b) => a - b); if (!ks.length) return `<div class="empty">Nothing saved for this day yet. It fills in at every push.</div>`;
   const cell = (v, k, d) => `<td class="${v ? cls(v) : "e"}" data-ed="${k}|${esc(d)}">${v ? esc(dnTxt(v, 1)) : "-"}</td>`, hd = f => `<thead><tr><th>${f}</th>${ks.map(k => `<th>${tm(k).replace(":00 ", " ").replace(" AM", "a").replace(" PM", "p")}</th>`).join("")}</tr></thead>`;
-  if (by === "d") { const P = order(D, ks, -1); return `<table>${hd("Dealer")}<tbody>${P.map(d => `<tr><th>${esc(name(d))}${(m => m.length ? `<small class="ms">${esc(m.join(", "))}</small>` : "")(missedBy(d))}</th>${ks.map(k => cell(D[k][d], k, d)).join("")}</tr>`).join("")}</tbody></table>`; }
+  if (by2 === "d") { const P = order(D, ks, view === "rep" ? 1 : -1); return `<table>${hd("Dealer")}<tbody>${P.map(d => `<tr><th>${esc(name(d))}${(m => m.length ? `<small class="ms">${esc(m.join(", "))}</small>` : "")(missedBy(d))}</th>${ks.map(k => cell(D[k][d], k, d)).join("")}</tr>`).join("")}</tbody></table>`; }
   const T = [...new Set(ks.flatMap(k => Object.values(D[k]).flatMap(v => parts(v).map(p => p.s))))].filter(v => !isOff(v)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), who = (k, v) => Object.keys(D[k]).flatMap(d => parts(D[k][d]).filter(p => p.s === v).map(p => `<span data-ed="${k}|${esc(d)}">${p.n < 1 ? HALF : ""}${esc(name(d))}</span>`)).join(", ");
   return `<table>${hd("Table")}<tbody>${T.map(t => `<tr><th>${esc(t)}</th>${ks.map(k => { const w = who(k, t); return `<td class="${w ? "" : "e"}">${w || "-"}</td>`; }).join("")}</tr>`).join("")}</tbody></table>`;
 }
@@ -377,7 +377,7 @@ const dayX = d => dayOf(full, d, ROT_MIN), gone = (d, x) => !rot.includes(d) || 
 const stOf = (d, x) => { const s = (stDay[d] || []).find(t => Math.abs(t - x.from) <= 65 * MIN); return s && s < x.from ? s : 0; };   // when their shift started, if the first push was after it
 const missedBy = d => { const x = dayX(d); return x ? missed(x, stOf(d, x), gone(d, x)).map(m => m.replace(/ \(.*/, "*")) : []; };
 const lunchOf = d => { const x = dayX(d), b = x && x.breaks.find(q => q.e - q.s >= LUNCH); return b ? short(b.s) : ""; };
-/* Report: each dealer's day. First and last push, tables dealt, breaks, brush, and the string of tables. */
+/* Report: the grid (dealers down the side, time of day across the top, the table they were on in each box), then the totals: first and last push, tables dealt, breaks, brush, and the string of tables. */
 function dayLines() { const ks = Object.keys(downs).map(Number).sort((a, b) => a - b); return order(downs, ks).map(d => { const L = ks.filter(k => downs[k][d]), S = L.map(k => downs[k][d]), Q = S.flatMap(parts), n = v => Q.filter(x => x.s === v).length, b = n("B"), br = n("BR"), ho = n("HOST"), t = Q.reduce((a, p) => a + (isOff(p.s) ? 0 : p.n), 0);
     let run = 0, mx = 0; ks.flatMap(k => downs[k][d] ? parts(downs[k][d]) : [{ s: "", n: 0 }]).forEach(p => { run = !p.s || isOff(p.s) ? 0 : run + p.n; mx = Math.max(mx, run); });
     return { d, from: L[0], to: L[L.length - 1], t, b, br, ho, mx, S: S.map(x => dnTxt(x)).join(", ") }; }); }
@@ -391,7 +391,9 @@ const dayName = () => { const [y, m, d] = $("day").value.split("-").map(Number);
 function repView() { const L = dayLines(), top = `<div class="rp"><b>${esc(title())}</b><div>${esc(floorLine())}</div>`; if (!L.length) return top + `</div><div class="empty">Nothing saved for this one yet. It fills in at every push.</div>`;
   const M = Object.fromEntries(L.map(x => [x.d, missedBy(x.d)])), bad = L.filter(x => M[x.d].length).length, wv = Object.values(M).flat().some(m => m.endsWith("*"));
   return top + `<div>${L.length} dealers, ${Object.keys(downs).length} ${Object.keys(downs).length === 1 ? "push" : "pushes"}. ${bad ? `<b class="ms">${bad} missed a lunch or break</b>` : "Everybody got their lunch and breaks"}</div></div>
-    <div class="edl"><span>Tap a dealer to fix their day</span><button data-eda>+ Dealer</button></div>
+    <div class="edl"><span>Tap a box to fix it</span><button data-eda>+ Dealer</button></div>
+    ${gridView("d").replace("<table>", '<table class="rg">')}
+    <div class="rp tot"><b>Totals</b></div>
     <table class="rt"><thead><tr><th>Dealer</th><th>In</th><th>Out</th><th>Tables</th><th>Breaks</th><th>Lunch</th><th>Longest string</th><th>Check</th></tr></thead><tbody>${[...L].sort((a, b) => !!M[b.d].length - !!M[a.d].length).map(x => { const dx = dayX(x.d); return `<tr data-eday="${esc(x.d)}" class="${M[x.d].length ? "fl" : ""}"><th>${esc(name(x.d))}</th><td>${short(stOf(x.d, dx) || dx.from)}</td><td>${gone(x.d, dx) ? short(dx.to) : "Here"}</td><td>${x.t}</td><td class="b">${dx.breaks.length}</td><td class="b">${lunchOf(x.d) || "-"}</td><td class="${x.mx > STRING_MAX ? "ms" : ""}">${x.mx}</td><td class="${M[x.d].length ? "ms" : "e"}">${M[x.d].length ? esc(M[x.d].join(", ")) : "OK"}</td></tr>`; }).join("")}</tbody></table>
     <div class="rp"><div>Break rules: lunch is a 30 minute break in the first 5 hours, plus a break every 4 hours.${wv ? " * Short shift, 6 hours or less." : ""}</div></div>`; }
 /* Fixing the report: tap a dealer (or a square on the grid), pick the down, pick where they really were. Everything else on it is counted again. */

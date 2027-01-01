@@ -14,7 +14,7 @@
    Turn it off: Casino Simulator page (playerTracker/simlock { off: true }). */
 import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc, runTransaction, simHere } from "./pt-store.js";
 import { POKER_GAMES } from "./pg-menu.js";
-import { SIM_PERSONA, POKER_MIX, ROSTER, DEALERS, FLOOR, CAGE, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday, FRESH, mergeStaff } from "./pt-people.js";
+import { SIM_PERSONA, POKER_MIX, ROSTER, DEALERS, FLOOR, TDS, CAGE, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, casinoToday, FRESH, mergeStaff } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
 import { handLen, playHand, lineup, gameKind, minNeed, after } from "./pt-hand.js";   // every hand, dealt and played out (the same one the 3D table shows)
 import { dropFor, afterDrop } from "./pt-drop.js";
@@ -452,6 +452,11 @@ export function startSim(dbIn, onStatus) {
       setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail);
       open[n] = { ...(open[n] || {}), open: false }; setDoc(R("tables"), { [n]: open[n] }, { merge: true }).catch(fail);
     }
+    /* The tournament director: comes in an hour before the start for sign-ups, starts it, and runs it to the end: calls the blinds and the breaks,
+       breaks tables, crowns the winner. Whoever's scheduled as tournament director right now, else one of the casino's own. rotation td
+       { id, since, name, start, lv, blinds, left, job: { k: "start" | "blinds" | "break" | "table" | "out" | "win", at, t: table } }. Pit Boss shows them. */
+    const tdSave = p => { rot = { ...rot, td: { ...(rot.td || {}), ...p } }; setDoc(R("rotation"), { td: p }, { merge: true }).catch(fail); }, tdGone = () => { if ((rot.td || {}).id) { log("floor", (TDS[rot.td.id] || "Tournament director") + " went home"); tdSave({ id: null, job: null }); } }, tdJob = (k, t) => { if ((rot.td || {}).id) tdSave({ job: { k, at: Date.now(), t: t ? String(t) : null } }); };
+    function tdPick(iso) { const d = new Date(), wd = (d.getDay() + 6) % 7, mon = new Date(d); mon.setDate(d.getDate() - wd); const wk = (sched.weeks || {})[isoOf(mon)] || {}, on = Object.keys(TDS).find(id => ((sched.shifts || {})[(wk[id] || {})[wd]] || {}).role === "td"), L = Object.keys(TDS); return on || L[+iso.replace(/-/g, "") % L.length] || ""; }
     function tourneyTick(now, T) {
       /* Each casino runs only the tournaments on its own schedule. The made-up daily test tournament is EDH's only; one that
          got made at another casino is taken off, and any table it took goes back to its game. */
@@ -465,12 +470,16 @@ export function startSim(dbIn, onStatus) {
         tours[id] = t; setDoc(R("tournaments"), { [id]: t }, { merge: true }).catch(fail); k = todayKey();
       }
       const held = Object.keys(T).filter(n => T[n].tourney);
-      if (!k || (lock.tdone || {})[k.join("|")]) { held.forEach(giveBack); return; }
+      if (!k || (lock.tdone || {})[k.join("|")]) { if (now - (((rot.td || {}).job || {}).at || 0) > 5 * MIN) tdGone(); held.forEach(giveBack); return; }
       const [id, iso] = k, t = tours[id], key = id + "|" + iso, st = startOfT(t), P = tPlayers(id, iso);
-      if (now < st - 60 * MIN) { held.forEach(giveBack); return; }
+      if (now < st - 60 * MIN) { tdGone(); held.forEach(giveBack); return; }
+      if ((rot.td || {}).key !== key || !(rot.td || {}).id) { const who = tdPick(iso); if (who) { tdSave({ id: who, key, since: now, name: t.name || "Tournament", start: st, lv: 0, blinds: "", left: 0, job: null }); log("floor", TDS[who] + " is here to run " + (t.name || "the tournament")); } }
+      const blindsAt = i => { const L = (t.levels || [])[i]; return !L ? "" : L.brk ? "Break" : (L.sb ?? L.small ?? "") + "/" + (L.bb ?? L.big ?? ""); };
       const lateEnd = st + 60 * MIN, cash1 = Object.keys(T).find(n => !T[n].poker && !T[n].tourney);   // one table game stays for cash
       const realPoker = n => isPokerName(T[n].game) || (T[n].poker && !T[n].tourney && T[n].variant);   // a real poker table (not one the tournament borrowed)
       const cand = [...Object.keys(T).filter(realPoker)].filter(n => !handShut(n) || T[n].tourney);   // poker tables only (it doesn't borrow table games), not one the floor closed by hand   // poker table(s) first, so the final table is on poker
+      const per = Math.max(2, Math.min(12, Math.round(+t.perTable) || 9)), chairs = Array.from({ length: per }, (_, i) => i + 1);   // players per table: the tournament's own number (Tournament Creator), 9 if it's blank
+      for (const n of cand) T[n].seats = chairs;
       const capacity = [...new Set(cand)].reduce((a, n) => a + T[n].seats.length, 0), cap = Math.min(+t.max || capacity, capacity);
       let x2 = +iso.replace(/-/g, ""); const field = 18 + (x2 * 7919) % 20;   // how many show up today (18-37)
       /* Registration closes after the tournament's "registration through level" (else an hour after the start): no new players after that. */
@@ -487,14 +496,15 @@ export function startSim(dbIn, onStatus) {
       if (now < st) return;
       /* Clock: start it at the start time; move up a level when one runs out. */
       let c = clocks[key];
-      if (!c) { c = { level: 0, running: true, endsAt: st + levelLen(t, 0), left: null, sim: true }; clocks[key] = c; setDoc(R("tclock"), { [key]: c }, { merge: true }).catch(fail); }
-      else if (c.sim && c.running && c.endsAt <= now && c.level < nLevels(t) - 1) { c = { ...c, level: c.level + 1, endsAt: c.endsAt + levelLen(t, c.level + 1) }; clocks[key] = c; setDoc(R("tclock"), { [key]: c }, { merge: true }).catch(fail); }
+      if (!c) { c = { level: 0, running: true, endsAt: st + levelLen(t, 0), left: null, sim: true }; clocks[key] = c; setDoc(R("tclock"), { [key]: c }, { merge: true }).catch(fail); tdJob("start"); }
+      else if (c.sim && c.running && c.endsAt <= now && c.level < nLevels(t) - 1) { c = { ...c, level: c.level + 1, endsAt: c.endsAt + levelLen(t, c.level + 1) }; clocks[key] = c; setDoc(R("tclock"), { [key]: c }, { merge: true }).catch(fail); tdJob(((t.levels || [])[c.level] || {}).brk ? "break" : "blinds"); }
       /* Busts (from 20 minutes in): about half the field an hour. Alternates get the open seats during late reg. */
       const live = Object.entries(tPlayers(id, iso)).filter(([, p]) => !p.out && !p.alt && p.place !== 1);
       if (now > st + 20 * MIN && live.length > 1) {
         const rate = 1 - Math.pow(.5, TICK / (70 * MIN));
         let left = live.length;
         for (const [card] of live) if (left > 1 && Math.random() < rate) {
+          if (now - (((rot.td || {}).job || {}).at || 0) > 20000) tdJob("out", (state[card] || {}).table);
           tPatch(id, iso, card, { out: now, place: left }); log(card, "Busted out of " + t.name + " in " + left + (left === 2 ? "nd" : left === 3 ? "rd" : "th") + " place");
           if (state[card] && state[card].tourney) save(card, { status: "out", totalMs: liveMs(state[card]), seat: null, since: null, breakAt: null, tourney: null });
           if (Math.random() < .55) { const g = pickPoker(); addWait(card, gidFor(g.gname), false); log(card, "Stayed for cash: on the list for " + g.gname); }   // about half stay and play cash
@@ -507,7 +517,7 @@ export function startSim(dbIn, onStatus) {
       const still = Object.entries(tPlayers(id, iso)).filter(([, p]) => !p.out && !p.alt && p.place !== 1);
       /* Winner: last one standing once late reg is over. */
       if (regClosed && still.length === 1) {
-        const [w] = still[0]; tPatch(id, iso, w, { place: 1, out: now }); log(w, "Won " + t.name + "!");
+        const [w] = still[0]; tPatch(id, iso, w, { place: 1, out: now }); log(w, "Won " + t.name + "!"); tdJob("win", (state[w] || {}).table);
         if (state[w] && state[w].tourney) save(w, { status: "out", totalMs: liveMs(state[w]), seat: null, since: null, tourney: null });
         lock.tdone = { ...(lock.tdone || {}), [key]: true }; setDoc(R("simlock"), { tdone: { [key]: true } }, { merge: true }).catch(fail);
         if (c.sim) setDoc(R("tclock"), { [key]: { ...c, running: false, left: 0 } }, { merge: true }).catch(fail);
@@ -520,8 +530,14 @@ export function startSim(dbIn, onStatus) {
       for (const n of want) if (!T[n].tourney && !players(n).some(([, p]) => !p.sim)) takeTable(n, T);
       for (const n of Object.keys(T).filter(n => T[n].tourney && !want.includes(n))) {   // break this table: its players move
         players(n).forEach(([card, p]) => { save(card, { ...p, status: "seated", seat: null }); });
-        giveBack(n); T[n].tourney = false;
+        giveBack(n); T[n].tourney = false; tdJob("table", n);
       }
+      if ((rot.td || {}).id && (rot.td.lv !== c.level || rot.td.left !== still.length || rot.td.blinds !== blindsAt(c.level))) tdSave({ lv: c.level, left: still.length, blinds: blindsAt(c.level) });
+      /* A tournament table has the tournament's number of chairs, whatever it has for cash games (giveBack puts its own back). Fewer now than
+         before: whoever was in a chair that's gone gets another one. */
+      for (const n of want) if (T[n].tourney) { const x = tablelist[n] || {}, had = Array.isArray(x.seats) ? x.seats : (BASE[n] || {}).seats || [];
+        if (had.length !== per) { const v = { seats: chairs, ...(x.prevSeats ? {} : { prevSeats: had }) }; tablelist[n] = { ...x, ...v }; setDoc(R("tablelist"), { [n]: v }, { merge: true }).catch(fail); }
+        for (const [card, tp] of still) { const m = /^Table (\d+), seat (\d+)$/.exec(tp.seat || ""); if (m && m[1] === String(n) && +m[2] > per) { tPatch(id, iso, card, { seat: deleteField() }); tp.seat = ""; if (state[card] && state[card].tourney) save(card, { ...state[card], seat: null }); } } }
       /* Seat everyone still in at the seat the tournament gave them ("Table N, seat S" from Sign-ups / Live Control),
          so the floor and Live Control agree. No tournament seat yet: a random open seat, saved to the tournament too. */
       for (const [card, tp] of still) {
