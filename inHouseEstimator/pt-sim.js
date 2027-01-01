@@ -247,9 +247,12 @@ export function startSim(dbIn, onStatus) {
         if (nl) { const st = (CASINO === "edh" ? ["1/2", "2/3"] : ["1/2", "1/3", "2/5"]).filter(x => !gname.startsWith(x + " ")); other = [gidFor(st[Math.floor(Math.random() * st.length)] + " No-Limit Hold'em")].filter(g => g !== gid && !onList(c).some(([, w]) => w.game === g)); }
         const g2 = other.length ? other[Math.floor(Math.random() * other.length)] : ""; if (g2 && listOf(g2).length < 4) { const id2 = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
           wait[id2] = { name: ROSTER[c], card: c, game: g2, at: Date.now(), sim: true, simGiveUp: Date.now() + rnd(30, 120) * MIN }; setDoc(R("waitlist"), { [id2]: wait[id2] }, { merge: true }).catch(fail); } }
-      const v = { name: ROSTER[c], card: c, game: gid, at: Date.now(), sim: true, simGiveUp: Date.now() + rnd(30, 120) * MIN, ...(call ? { call: true, simArrive: Date.now() + rnd(5, 25) * MIN, simNoShow: Math.random() < .1 } : {}), ...(front ? { ord: front } : {}) };
+      const v = { name: ROSTER[c], card: c, game: gid, at: Date.now(), sim: true, simGiveUp: Date.now() + rnd(30, 120) * MIN, simRoam: !call && Math.random() < .45 ? Date.now() + rnd(4, 15) * MIN : 0, ...(call ? { call: true, simArrive: Date.now() + rnd(5, 25) * MIN, simNoShow: Math.random() < .1 } : {}), ...(front ? { ord: front } : {}) };
       wait[id] = v; setDoc(R("waitlist"), { [id]: v }, { merge: true }).catch(fail); };
     const home = c => !state[c] || !state[c].status || state[c].status === "out";
+    /* Waiting for poker doesn't mean standing there: some play a table game until they're called (simRoam: when they get restless), and keep their
+       place on the list. The rest walk around (pit-boss.html). */
+    const atPit = c => { const p = state[c], t = p && p.status === "seated" && TABLES()[p.table || 1]; return !!(t && !t.poker && !t.tourney); };
 
     /* Heat sensors (simulated): same doc and keys the real seat sensors write ("<table>_<seat>": { warm, at }),
        so plugging in real sensors just takes over. Logged in = seat held, clock stopped; the clock starts when the
@@ -755,7 +758,7 @@ export function startSim(dbIn, onStatus) {
           if (p.simNext && now >= p.simNext && now < p.simEnd - 15 * MIN) { heatSet(p.table, p.seat, false); save(c, { ...p, totalMs: liveMs(p), sessionMs: (p.sessionMs || 0) + (p.since ? now - p.since : 0), since: null, breakAt: now, simBack: now + rnd(4, 7) * MIN, simNext: null }); log(c, "Heat sensor: left seat " + p.seat + " (bathroom), seat held"); }
           continue; }
         if (now >= (p.simEnd || 0)) { if (T[p.table] && T[p.table].poker && !p.simMoved && jobCurfew(c, new Date(now)) > now + 45 * MIN && switchAt(habits(c), d100()) && wanderOff(c, p)) continue;   // had enough poker: some try a table game on the way out
-          leave(c, planOf(c, personaEdits[c]).timeWhy); continue; }
+          leave(c, onList(c).length ? "back to waiting for poker" : planOf(c, personaEdits[c]).timeWhy); continue; }
         if (p.simMove && now >= p.simMove && !p.simQuick && T[p.table] && !T[p.table].poker) { if (wanderOff(c, p)) continue; save(c, { ...p, simMove: now + rnd(10, 25) * MIN }); continue; }   // no seat anywhere they'd like: look again in a bit
         if (p.simQuick && now >= p.simQuick) { leave(c, "left after a few minutes"); continue; }
         /* play the hands since last tick */
@@ -885,11 +888,14 @@ export function startSim(dbIn, onStatus) {
            over in 1 to 4 minutes and sit. Walk-ins are paged first; if only callers are left, the next caller is paged
            and shows up. Each open seat is held for one paged person. */
         if (dealt(n)) {
-          const free = freeSeats(n, t), ok = v => v.card ? home(v.card) : !!v.name;
+          const free = freeSeats(n, t), ok = v => v.card ? home(v.card) || atPit(v.card) : !!v.name;
           let k = 0;
           for (const [id, v] of listOf(gid).filter(([, v]) => v.page && ok(v))) {   // paged (by the floor or here): sit when they get there
             if (k >= free.length) break; const s = free[k++]; if (now < (v.simComeAt || (+v.page || now) + 2 * MIN)) continue;   // still walking over: seat held
+            const at = v.card && atPit(v.card) ? state[v.card].table || 1 : 0; if (at && gameKind(T[at]) && !turned[at]) continue;   // playing a table game: they finish the hand first
             delWait([id]);
+            if (Math.random() < .04) { log(v.card || "guest", (v.card ? "C" : v.name + " c") + "hanged their mind about the seat at table " + n, { tb: +n }); continue; }   // not often: the next one on the list gets called
+            if (at) leave(v.card, "called for a poker seat");
             if (v.card) { sit(v.card, n, s, t); continue; }
             const gidN = "g" + now + "s" + n + "_" + s;
             guests[gidN] = { t: +n, s, chair: +n === 1 ? s : n * 100 + s, start: now, end: null, to: null, n: v.name, sim: true, simEnd: now + rnd(60, 180) * MIN };
@@ -916,7 +922,12 @@ export function startSim(dbIn, onStatus) {
       delWait(Object.entries(wait).filter(([, v]) => v && v.sim && !v.call && v.simGiveUp && now >= v.simGiveUp).map(([id]) => id));
       /* Keep the lists honest (test casino): names left over from another day (8+ hours on the list) go, and anyone
          already sitting in a game comes off the other lists, so the list never looks like people are being skipped. */
-      delWait(Object.entries(wait).filter(([, v]) => v && !v.page && (now - (v.at || now) > 8 * 60 * MIN || (v.card && state[v.card] && state[v.card].status === "seated" && !v.call))).map(([id]) => id));
+      delWait(Object.entries(wait).filter(([, v]) => v && !v.page && (now - (v.at || now) > 8 * 60 * MIN || (v.card && state[v.card] && state[v.card].status === "seated" && !atPit(v.card) && !v.call))).map(([id]) => id));
+      /* Waiting and restless: into an open seat at a table game they like, until they're called. */
+      for (const [id, v] of Object.entries(wait)) { if (!v || !v.sim || !v.card || v.call || v.page || !v.simRoam || now < v.simRoam || !home(v.card) || !typeOf(v.card).games.some(g => g !== "Poker")) continue;
+        const O = Object.entries(T).filter(([n, t]) => !t.poker && !t.tourney && dealt(n) && freeSeats(n, t).length), g = O.length && pickGame(habits(v.card), O.map(([, t]) => t.game)), L = O.filter(([, t]) => gameOf(t.game) === g); if (!L.length) continue;
+        const [n, t] = L[Math.floor(Math.random() * L.length)], fs = freeSeats(n, t); wait[id] = { ...v, simRoam: 0 }; setDoc(R("waitlist"), { [id]: { simRoam: 0 } }, { merge: true }).catch(fail);
+        log(v.card, "Playing " + g + " while they wait for poker", { tb: +n }); sit(v.card, n, fs[Math.floor(Math.random() * fs.length)], t, .5); }
       /* 4. New arrivals until the room hits the target (a few per tick when it's way under). */
       const inRoom = Object.values(state).filter(p => p && p.sim && p.status === "seated" && p.seat && T[p.table || 1] && !T[p.table || 1].poker && !T[p.table || 1].tourney).length;   // the table-game crowd, both casinos
       let arrivals = inRoom < target ? Math.min(BIG ? 5 : 2, Math.ceil((target - inRoom) / 3)) : (target && inRoom < target + 2 && Math.random() < .008 ? 1 : 0);   // a stray walk-in about every half hour
