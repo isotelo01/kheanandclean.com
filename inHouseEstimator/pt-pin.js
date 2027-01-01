@@ -82,7 +82,7 @@ let approved = null;   // { id, name, until }
 export const floorApproved = () => approved && approved.until > Date.now() ? approved : null;
 
 /* Floor approval: askPin({ db, doc, getDoc }, "Add time to Jane S.") -> { id, name } or null.
-   Just the PIN: it says who they are. A name is asked for only when it doesn't (two people with the same PIN, or nobody's own yet: 0000). */
+   Just the PIN: it says who they are. A name is asked for only when it doesn't (two people picked the same PIN). 0000, before they set their own, is approved as "Floor". */
 export async function askPin(fb, why) {
   const a = floorApproved(); if (a) { a.until = Date.now() + HOLD; return a; }
   const snap = await fb.getDoc(fb.doc(fb.db, "playerTracker", "staffPins")).catch(() => null);
@@ -111,7 +111,8 @@ export async function askPin(fb, why) {
       if (!pin) { M.textContent = "Put in your PIN."; return; }
       let id = who || (box.querySelector("[data-nm]").hidden ? null : findStaff(N.value));
       if (!id && box.querySelector("[data-nm]").hidden) { const L = []; for (const x of Object.keys(staff)) if (isFloor(staff[x].role) && await pinOk(pins, x, pin)) L.push(x);   // whose PIN is it?
-        if (!L.length) { pin = ""; show(); M.textContent = "Wrong PIN."; return; } if (L.length > 1) { box.querySelector("[data-nm]").hidden = false; N.focus(); M.textContent = "More than one person has that PIN. Type your name."; return; } id = L[0]; }
+        if (!L.length) { pin = ""; show(); M.textContent = "Wrong PIN."; return; } const own = L.filter(x => pins[x] && pins[x].h); if (L.length > 1 && !own.length) { approved = { id: "", name: "Floor", until: Date.now() + HOLD }; return end(approved); }   // 0000, before they set their own: it can't say who, so it's just "Floor"
+        if (own.length > 1) { box.querySelector("[data-nm]").hidden = false; N.focus(); M.textContent = "More than one person has that PIN. Type your name."; return; } id = own[0] || L[0]; }
       if (!id || !staff[id]) { M.textContent = "Type your name."; return; }
       if (!isFloor(staff[id].role)) { M.textContent = staff[id].name + " isn't floor. A floor person has to approve."; return; }
       if (!(await pinOk(pins, id, pin))) { pin = ""; show(); M.textContent = "Wrong PIN."; return; }
