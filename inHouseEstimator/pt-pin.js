@@ -82,7 +82,7 @@ let approved = null;   // { id, name, until }
 export const floorApproved = () => approved && approved.until > Date.now() ? approved : null;
 
 /* Floor approval: askPin({ db, doc, getDoc }, "Add time to Jane S.") -> { id, name } or null.
-   The floor person signed in on this screen just types their PIN; anyone else types their name too. */
+   Just the PIN: it says who they are. A name is asked for only when it doesn't (two people with the same PIN, or nobody's own yet: 0000). */
 export async function askPin(fb, why) {
   const a = floorApproved(); if (a) { a.until = Date.now() + HOLD; return a; }
   const snap = await fb.getDoc(fb.doc(fb.db, "playerTracker", "staffPins")).catch(() => null);
@@ -96,8 +96,8 @@ export async function askPin(fb, why) {
     box.innerHTML = `<div style="background:#172239;border:1px solid #E3B64A;border-radius:14px;padding:18px;width:100%;max-width:330px;text-align:center">
       <div style="color:#E3B64A;font-size:20px;font-weight:700">Floor approval</div><div style="font-size:14px;opacity:.75;margin-bottom:10px">${why || ""}</div>
       <div data-who style="margin-bottom:8px">${mine ? `<b>${staff[mine].name}</b> <a href="#" data-other style="color:#E3B64A;font-size:13px">Not you?</a>` : ""}</div>
-      <div data-nm ${mine ? "hidden" : ""}><input data-n list="ptFloorNames" placeholder="Floor name" autocomplete="off" style="${inp}"><datalist id="ptFloorNames">${floorNames.map(n => `<option value="${n}">`).join("")}</datalist></div>
-      <div data-d style="font:700 30px monospace;letter-spacing:10px;min-height:42px;margin-top:6px">&nbsp;</div>
+      <div data-nm hidden><input data-n list="ptFloorNames" placeholder="Your name" aria-label="Your name" autocomplete="off" style="${inp}"><datalist id="ptFloorNames">${floorNames.map(n => `<option value="${n}">`).join("")}</datalist></div>
+      <div data-d role="status" aria-label="PIN" style="background:#000;border:1px solid rgba(255,255,255,.3);border-radius:10px;font:700 30px/48px monospace;letter-spacing:10px;height:50px;margin-top:6px"></div>
       <div data-m style="color:#f87171;font-size:14px;min-height:20px"></div>
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px">${["1","2","3","4","5","6","7","8","9","C","0","⌫"].map(k => `<button type="button" data-k="${k}" style="background:#0b1220;color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:10px;padding:14px 0;font:700 22px system-ui,sans-serif;cursor:pointer">${k}</button>`).join("")}</div>
       <button type="button" data-go style="margin-top:10px;width:100%;background:#E3B64A;color:#000;border:0;border-radius:999px;padding:12px;font:700 16px system-ui,sans-serif;cursor:pointer">Approve</button>
@@ -105,10 +105,13 @@ export async function askPin(fb, why) {
     document.body.appendChild(box);
     let pin = "", who = mine;
     const D = box.querySelector("[data-d]"), M = box.querySelector("[data-m]"), N = box.querySelector("[data-n]");
-    const show = () => { D.innerHTML = pin ? "&bull;".repeat(pin.length) : "&nbsp;"; };
+    const show = () => { D.innerHTML = pin ? "&bull;".repeat(pin.length) : `<span style="font:600 18px/48px system-ui,sans-serif;letter-spacing:0;color:rgba(255,255,255,.6)">PIN</span>`; }; show();
     const end = v => { box.remove(); removeEventListener("keydown", key, true); done(v); };
     const go = async () => {
-      const id = who || findStaff(N.value);
+      if (!pin) { M.textContent = "Put in your PIN."; return; }
+      let id = who || (box.querySelector("[data-nm]").hidden ? null : findStaff(N.value));
+      if (!id && box.querySelector("[data-nm]").hidden) { const L = []; for (const x of Object.keys(staff)) if (isFloor(staff[x].role) && await pinOk(pins, x, pin)) L.push(x);   // whose PIN is it?
+        if (!L.length) { pin = ""; show(); M.textContent = "Wrong PIN."; return; } if (L.length > 1) { box.querySelector("[data-nm]").hidden = false; N.focus(); M.textContent = "More than one person has that PIN. Type your name."; return; } id = L[0]; }
       if (!id || !staff[id]) { M.textContent = "Type your name."; return; }
       if (!isFloor(staff[id].role)) { M.textContent = staff[id].name + " isn't floor. A floor person has to approve."; return; }
       if (!(await pinOk(pins, id, pin))) { pin = ""; show(); M.textContent = "Wrong PIN."; return; }
@@ -119,10 +122,9 @@ export async function askPin(fb, why) {
       if (/^\d$/.test(e.key)) press(e.key); else if (e.key === "Backspace") press("⌫"); else if (e.key === "Enter") go(); else if (e.key === "Escape") end(null); };
     addEventListener("keydown", key, true);
     box.addEventListener("click", e => {
-      if (e.target.closest("[data-other]")) { e.preventDefault(); who = null; box.querySelector("[data-who]").innerHTML = ""; box.querySelector("[data-nm]").hidden = false; N.focus(); return; }
+      if (e.target.closest("[data-other]")) { e.preventDefault(); who = null; box.querySelector("[data-who]").innerHTML = ""; return; }
       const k = e.target.closest("[data-k]"); if (k) { press(k.dataset.k); return; }
       if (e.target.closest("[data-go]")) go(); else if (e.target.closest("[data-x]") || e.target === box) end(null);
     });
-    if (!mine) N.focus();
   });
 }
