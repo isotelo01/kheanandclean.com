@@ -177,10 +177,10 @@ function homeOf(id) {
 }
 /* Signed in: managers go straight in (the hub). A new profile of another job (nothing saved yet) sets up its page first. */
 let setFor = null;
-async function enter(id, again) {
+async function enter(id, again, skip) {
   let isNew = false;
   try { const s = await getDoc(PREFREF); prefs = s.exists() ? s.data() : {}; isNew = !prefs[id]; } catch (e) {}   // can't tell: don't ask
-  if (!again && (!isNew || isFloor(STAFF[id].role))) { location.href = homeOf(id); return; }
+  if (!again && (skip || !isNew || isFloor(STAFF[id].role))) { location.href = homeOf(id); return; }
   setFor = id; const p = STAFF[id];
   $("setHi").textContent = again ? p.name : "Welcome, " + p.name + ". You can change this any time with Edit profile."; $("setT").textContent = again ? "Profile" : "Set up your page"; $("setX").hidden = !again; const pr = prefs[id] || {};
   $("setHome").innerHTML = Object.entries(HOME_PAGES).filter(([u]) => canOpen(p.role, u)).map(([u, n]) => `<option value="${esc(u)}"${u === landsOn(p.role, pr) ? " selected" : ""}>${esc(n)}</option>`).join("");
@@ -278,7 +278,7 @@ $("frontC").textContent = CASINO_NAME;
 const front = () => { const L = LOGO ? [LOGO.src, "own"] : FRESH ? null : { edh: ["../images/edh-casino-logo.png", "logo"], parkwest: ["../images/parkwest-cordova-logo.png", "wide"] }[CASINO]; if (L) { $("frontI").src = L[0]; $("frontI").className = L[1]; $("frontI").alt = CASINO_NAME; $("frontC").hidden = true; } else { $("frontI").src = "./img/dino-chip.svg"; $("frontI").className = $("frontI").alt = ""; $("frontC").hidden = false; } };   // the logo already says the name
 front(); addEventListener("ptlogo", front);
 if (window.PT_LOCAL) $("cas").hidden = false;
-/* Testing box: a job, then who's on shift, then in as them. */
+/* Testing box. A manager's job: straight to the hub, as whoever has it on shift now. Any other job: who's on shift, then in as them, to their page. */
 const JOBS = ["gm", "shiftmgr", "floor", "dual", "td", "dealer", "runner", "cage", "server"]; let duty = {}, job = "", more = false, lockOn = null, tstH = "";
 const hm = t => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(":00", ""), inJob = r => Object.entries(STAFF).filter(([id, p]) => p.role === r || (p.role === "dual" && duty[id] && duty[id].role === r)).sort((a, b) => a[1].name.localeCompare(b[1].name));
 function drawTest() {
@@ -289,7 +289,7 @@ function drawTest() {
     : `<button type="button" class="bk" data-job="">&lsaquo; Jobs</button><h2>${esc(ROLE_NAME[job])}</h2>${on.length ? `<div class="hd">On shift now</div><div class="who">${on.map(who).join("")}</div>` : `<p class="no">Nobody's on the schedule for this job right now.</p>`}${off.length ? (more || !on.length ? `<div class="hd">${on.length ? "Not on shift" : "Everybody"}</div><div class="who">${off.map(who).join("")}</div>` : `<button type="button" data-more style="margin-top:10px">Show the ones not on shift<span>${off.length}</span></button>`) : ""}`;
   if (h !== tstH) { tstH = h; $("tst").innerHTML = h; }
 }
-$("tst").onclick = e => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.as) { signIn(b.dataset.as); job = ""; more = false; draw(); drawTest(); scrollTo(0, 0); return; } if ("more" in b.dataset) more = true; else { job = b.dataset.job; more = false; } drawTest(); };
+$("tst").onclick = e => { const b = e.target.closest("button"); if (!b) return; const as = b.dataset.as || (isFloor(b.dataset.job) && ((L => L.find(([id]) => duty[id]) || L[0])(inJob(b.dataset.job)) || [])[0]); if (as) { signIn(as); enter(as, false, true); return; } if ("more" in b.dataset) more = true; else { job = b.dataset.job; more = false; } drawTest(); };
 drawTest(); const dutyNow = () => { duty = onDuty(schedD); drawTest(); }; setInterval(dutyNow, 60000);
 onSnapshot(doc(db, "playerTracker", "dealerSched"), s => { schedD = s.exists() ? s.data() : {}; dutyNow(); if ([...OPEN.values()].includes("sch")) draw(); drawWeek(); }, () => {});
 onSnapshot(fsDoc(db, "playerTracker", "ptLogin"), s => { lockOn = !!(s.exists() && (s.data().on || {})[CASINO]); drawTest(); }, () => {});   // can't tell: no Testing box
