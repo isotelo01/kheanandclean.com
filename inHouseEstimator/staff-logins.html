@@ -126,7 +126,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, deleteField } from "./pt-store.js";
 import { onDuty } from "./pt-shifts.js";
 import { casinoDoc, withCasino, CASINO, FRESH, CASINO_NAME, LOGO, mergeStaff, nextStaffId, staffAdded } from "./pt-people.js";
-import { allStaff, ROLE_NAME, HOME, HOME_PAGES, isFloor, canManage, canOpen, DUTIES, RESTAURANT, pinHash, pinOk, findStaff, signedIn, signIn, signOut } from "./pt-pin.js";
+import { allStaff, ROLE_NAME, landsOn, HOME_PAGES, isFloor, canManage, canOpen, DUTIES, RESTAURANT, pinHash, pinOk, findStaff, signedIn, signIn, signOut } from "./pt-pin.js";
 const doc = casinoDoc(fsDoc);
 const app = initializeApp({ apiKey: "AIzaSyCC1AXsqeWVBS792gor4BA6MLmz1yLypqg", authDomain: "khean-estimator-78f3e.firebaseapp.com", projectId: "khean-estimator-78f3e",
   storageBucket: "khean-estimator-78f3e.firebasestorage.app", messagingSenderId: "581692353222", appId: "1:581692353222:web:21f62f057ac5506bbb45c7" });
@@ -171,19 +171,19 @@ document.addEventListener("click", async e => { const b = e.target.closest("[dat
 
 /* Where someone lands: their own pick, else their role's page. A floor person with a layout opens that layout. */
 function homeOf(id) {
-  const p = STAFF[id], pr = prefs[id] || {}, page = pr.home || HOME[p.role] || "player-tracker-hub.html";
+  const p = STAFF[id], pr = prefs[id] || {}, page = landsOn(p.role, pr);
   if (page === "waitlist.html" && pr.layout) { try { localStorage.setItem("ptLayout", pr.layout); } catch (e) {} }
   return withCasino("./" + page);
 }
-/* Signed in: a new profile (nothing saved yet) sets up its page first; everyone else goes straight to theirs. */
+/* Signed in: managers go straight in (the hub). A new profile of another job (nothing saved yet) sets up its page first. */
 let setFor = null;
 async function enter(id, again) {
   let isNew = false;
   try { const s = await getDoc(PREFREF); prefs = s.exists() ? s.data() : {}; isNew = !prefs[id]; } catch (e) {}   // can't tell: don't ask
-  if (!isNew && !again) { location.href = homeOf(id); return; }
+  if (!again && (!isNew || isFloor(STAFF[id].role))) { location.href = homeOf(id); return; }
   setFor = id; const p = STAFF[id];
   $("setHi").textContent = again ? p.name : "Welcome, " + p.name + ". You can change this any time with Edit profile."; $("setT").textContent = again ? "Profile" : "Set up your page"; $("setX").hidden = !again; const pr = prefs[id] || {};
-  $("setHome").innerHTML = Object.entries(HOME_PAGES).filter(([u]) => canOpen(p.role, u)).map(([u, n]) => `<option value="${esc(u)}"${u === (pr.home || HOME[p.role]) ? " selected" : ""}>${esc(n)}</option>`).join("");
+  $("setHome").innerHTML = Object.entries(HOME_PAGES).filter(([u]) => canOpen(p.role, u)).map(([u, n]) => `<option value="${esc(u)}"${u === landsOn(p.role, pr) ? " selected" : ""}>${esc(n)}</option>`).join("");
   $("setLay").innerHTML = `<option value="new">Make my own</option>` + Object.entries(layouts).filter(([, v]) => v && v.name).map(([k, v]) => `<option value="${esc(k)}">${esc(v.name)}</option>`).join("") + `<option value="">Ask me each time</option>`;
   if (again) $("setLay").value = pr.layout && layouts[pr.layout] ? pr.layout : "";
   $("setGo").disabled = false; $("setMsg").textContent = ""; setLayShow(); $("setM").hidden = false;
@@ -192,7 +192,7 @@ const setLayShow = () => { $("setLayL").hidden = !(isFloor(STAFF[setFor].role) &
 $("setHome").onchange = setLayShow;
 $("setX").onclick = () => { $("setM").hidden = true; };
 $("setGo").onclick = async () => {
-  const id = setFor, lay = $("setLayL").hidden ? "" : $("setLay").value, mine = { home: $("setHome").value, layout: lay === "new" ? "" : lay };
+  const id = setFor, lay = $("setLayL").hidden ? "" : $("setLay").value, mine = { home: $("setHome").value, hub: 1, layout: lay === "new" ? "" : lay };
   $("setGo").disabled = true; $("setMsg").textContent = "";
   try { await Promise.race([setDoc(PREFREF, { [id]: mine }, { merge: true }), new Promise((_, no) => setTimeout(no, 6000))]); }
   catch (e) { $("setGo").disabled = false; $("setMsg").textContent = "Didn't save. Try again."; return; }
@@ -222,7 +222,7 @@ function draw() {
   $("list").innerHTML = ORDER.map(r => {
     const R = L.filter(([, p]) => p.role === r).sort((a, b) => a[1].name.localeCompare(b[1].name)); if (!R.length) return "";
     const at = q ? "who" : OPEN.get(r); return `<div class="job"><div class="hd"><button data-who="${r}" aria-expanded="${at === "who"}"><b>${esc(plural(r))}</b><span>${R.length}</span></button><button data-sch="${r}" aria-expanded="${at === "sch"}"><b>Schedule</b></button></div>` + (at === "sch" ? `<div class="in">${dayList(r)}</div></div>` : at !== "who" ? "</div>" : `<div class="in"><details class="duty"><summary>What they do</summary><ul>${(DUTIES[r] || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>` + R.map(([id, p]) => {
-      const pr = prefs[id] || {}, home = pr.home || HOME[p.role] || "";
+      const pr = prefs[id] || {}, home = landsOn(p.role, pr);
       return `<div class="row"><div class="nm"><button class="nmb" data-wk="${esc(id)}">${esc(p.name)}</button><span>#${esc(id)} &middot; username: ${esc(p.name)} or ${esc(id)}</span></div>
         ${pins[id] && pins[id].h ? `<span class="tag set">Password set</span>` : `<span class="tag def">Password: test</span>`}
         <label style="font-size:13px">Lands on <select data-home="${esc(id)}">${Object.entries(HOME_PAGES).map(([u, n]) => `<option value="${esc(u)}"${u === home ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
@@ -257,7 +257,7 @@ $("list").addEventListener("click", e => { const b = e.target.closest("button");
   const k = d.who ? "who" : d.sch ? "sch" : ""; if (!k) return; const r = d.who || d.sch; if ($("find").value.trim()) { $("find").value = ""; OPEN.delete(r); if (k === "sch") OPEN.set(r, k); } else OPEN.get(r) === k ? OPEN.delete(r) : OPEN.set(r, k); draw(); });
 document.addEventListener("change", e => {
   const h = e.target.closest("[data-home]"), l = e.target.closest("[data-lay]");
-  if (h) setDoc(PREFREF, { [h.dataset.home]: { ...(prefs[h.dataset.home] || {}), home: h.value } }, { merge: true }).catch(fail);
+  if (h) setDoc(PREFREF, { [h.dataset.home]: { ...(prefs[h.dataset.home] || {}), home: h.value, hub: 1 } }, { merge: true }).catch(fail);
   if (l) setDoc(PREFREF, { [l.dataset.lay]: { ...(prefs[l.dataset.lay] || {}), layout: l.value } }, { merge: true }).catch(fail);
 });
 let pinFor = null;

@@ -15,10 +15,13 @@ export const FLOOR_ROLES = ["floor", "dual", "shiftmgr", "gm"];
 export const ROLE_NAME = { floor: "Floor manager", dual: "Dual rate (dealer / floor)", shiftmgr: "Shift manager", gm: "General manager",
   runner: "Chip runner", cage: "Cage cashier", dealer: "Dealer", server: "Server", td: "Tournament director" };
 /* Where each role goes after signing in, unless they picked their own. */
-export const HOME = { floor: "waitlist.html", dual: "waitlist.html", shiftmgr: "waitlist.html", gm: "gm.html", runner: "floor-alerts.html?runner",
+export const HOME = { floor: "player-tracker-hub.html", dual: "player-tracker-hub.html", shiftmgr: "player-tracker-hub.html", gm: "player-tracker-hub.html", runner: "floor-alerts.html?runner",
   cage: "cage.html", dealer: "dealers.html", server: "servers.html", td: "tournament-hub.html" };
-export const HOME_PAGES = { "waitlist.html": "Floor Control", "floor.html": "Floor Plan", "floor-alerts.html": "Floor Alerts", "floor-alerts.html?runner": "Chip Runner",
+export const HOME_PAGES = { "player-tracker-hub.html": "Hub", "waitlist.html": "Floor Control", "floor.html": "Floor Plan", "floor-alerts.html": "Floor Alerts", "floor-alerts.html?runner": "Chip Runner",
   "cage.html": "Cage", "dealers.html": "Dealers", "dealer-table.html": "Dealer Control", "servers.html": "Servers", "tournament-hub.html": "Tournaments", "gm.html": "General Manager" };
+
+/* Their own pick, else their role's page. Managers go to the hub: a pick of theirs counts once it's made since then (hub: 1). */
+export const landsOn = (role, pr = {}) => (pr.home && (pr.hub || !FLOOR_ROLES.includes(role)) ? pr.home : HOME[role]) || "player-tracker-hub.html";
 
 /* Everyone on staff at this casino: id -> { name, role }. */
 export function allStaff() {
