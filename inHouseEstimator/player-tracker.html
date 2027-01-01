@@ -228,7 +228,7 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
-import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, arrayUnion, deleteField } from "./pt-store.js";
+import { getFirestore as fsGetFirestore, initializeFirestore, doc as fsDoc, setDoc, getDoc, onSnapshot, arrayUnion, deleteField, frontDesk } from "./pt-store.js";
 import { storyOf, planOf, seenAs, madeUp } from "./pt-stories.js";   // the test players' stories
 import { tLbl, watchLabels, ROSTER, TEST_LOGIN, TEST_ALIAS, TEST_PHONES, TEST_INFO, TEST_TYPE, TEST_STORY, PLAYER_TYPES, DEALERS, CASINO, casinoDoc, withCasino, chairForSeat, clockStart, FRESH, LOGO, keepLook, keepLogo, logoOnFelt } from "./pt-people.js";
 import { RAIL_BLACK, tgPath, tgBackPath } from "./pt-tables.js";   // master table shapes
@@ -335,7 +335,7 @@ function save(card, p) {
   state[card] = p;
   try { localStorage.setItem(LS, JSON.stringify(state)); } catch (e) {}
   render();
-  setDoc(REF, { [card]: p }, { merge: true }).catch(() => { $("warn").style.display = "block"; });
+  return setDoc(REF, { [card]: p }, { merge: true }).catch(e => { if (!FD) $("warn").style.display = "block"; return e; });   // back: nothing, or why not
 }
 function openSeat() {
   const taken = Object.values(state).filter(p => p.status === "seated" && (p.table || 1) === TT).map(p => p.seat);   // the table on this page
@@ -540,6 +540,7 @@ function sync11() {
 }
 
 const params = new URLSearchParams(location.search);
+let FD = null;   // the server's front desk (a player's phone over the internet): it signs them in and checks what they ask for. null: staff, or the computer version
 let myCard = params.get("card") || params.get("dealer");
 /* Opening someone's ?card= link (like scanning their QR) does NOT make this phone theirs: only signing in with a phone number does (signedIn). */
 if (myCard) {}
@@ -1044,7 +1045,8 @@ document.addEventListener("click", e => {
   if (a === "signOut") {   // player's Log out: off the table / list if they're on one, then this phone forgets them and shows the sign-in
     const p = get(c); if (p.status && p.status !== "out") act.out(c);
     try { localStorage.removeItem("playerTracker.card"); } catch (x) {}
-    setTimeout(() => { location.href = withCasino(location.pathname + "?join"); }, 300); return;
+    if (FD && FD.signOut) setTimeout(FD.signOut, 200);
+    setTimeout(() => { location.href = withCasino(location.pathname + "?join"); }, 600); return;
   }
   if (act[a]) act[a](c);
 });
@@ -1374,18 +1376,19 @@ async function maybeRequestSeat() {
   if (await lookShut(reqT)) { box.hidden = false; box.innerHTML = `<div class="status" style="margin:0;color:#fca5a5">${shutMsg(reqT)}</div>`; return; }
   /* Chair QR: seat them right away, no dealer approval. */
   if (params.has("sit")) {
-    const p = all[c] || get(c);
-    save(c, p.status === "seated" ? { ...p, seat: reqS, table: reqT }   // moving seats keeps their time running
+    const p = all[c] || get(c), no = await save(c, p.status === "seated" ? { ...p, seat: reqS, table: reqT }   // moving seats keeps their time running
                                   : { ...p, status: "seated", seat: reqS, table: reqT, since: clockStart(tables, reqT), waitAt: null, sim: null });
     box.hidden = false;
+    if (no) { box.innerHTML = `<div class="status" style="margin:0;color:#fca5a5">${esc(FD ? no.message : "Couldn't seat you. Ask the dealer for help.")}</div>`; return; }
     box.innerHTML = `<div class="status" style="margin:0;color:var(--ok)">You're seated at table ${reqT}, seat ${reqS}.</div>`;
     return;
   }
-  setDoc(REQREF, { [c]: { t: reqT, s: reqS, at: Date.now() } }, { merge: true }).catch(() => { $("warn").style.display = "block"; });
+  try { await setDoc(REQREF, { [c]: { t: reqT, s: reqS, at: Date.now() } }, { merge: true }); }
+  catch (e) { if (!FD) $("warn").style.display = "block"; box.hidden = false; box.innerHTML = `<div class="status" style="margin:0;color:#fca5a5">${esc(FD ? e.message : "Couldn't reach the dealer. Ask them for help.")}</div>`; return; }
   logEvent(c, "Asked for table " + reqT + " seat " + reqS);
   box.hidden = false;
   box.innerHTML = `<div class="status" style="margin:0">Waiting for the dealer to seat you at table ${reqT}, seat ${reqS}&hellip;</div>`;
-  let asked = false;
+  let asked = !!FD;   // (the desk already has it)
   onSnapshot(REQREF, snap => {
     const r = (snap.exists() ? snap.data() : {})[c];
     if (r) { asked = true; return; }
@@ -1434,11 +1437,13 @@ $("npSave").onclick = async () => {
 };
 async function signInStart() {
   $("signin").hidden = false;
+  if (FD && FD.closed) { $("siBox").innerHTML = `<div class="who" style="font-size:22px">Player sign-in is closed</div><p class="note">It's not on right now. Please see the floor to get on the list.</p>`; return; }
   let idx = {};
+  if (!FD)
   try { const [r, x] = await Promise.all([getDoc(ROSTREF), getDoc(IDXREF)]); roster = r.exists() ? r.data() : {}; idx = x.exists() ? x.data() : {}; }
   catch (e) { $("warn").style.display = "block"; }
-  for (const [c, ph] of Object.entries(TEST_PHONES)) {   // test players' fake numbers work too
-    idx["h_" + await sha(ph)] = c;
+  if (!FD) for (const [c, ph] of Object.entries(TEST_PHONES)) {   // test players' fake numbers work too
+    const k = "h_" + await sha(ph); if (!idx[k]) idx[k] = c;   // some made-up players share a number: the first one keeps it
     (idx["l4_" + ph.slice(-4)] = idx["l4_" + ph.slice(-4)] || []).push(c);
   }
   const full = (msg) => siStep("Your phone number", msg, "Full phone number", "Continue", v => byPhone(digitsOf(v)));
@@ -1450,7 +1455,7 @@ async function signInStart() {
       if (ROSTER[found] && !TEST_LOGIN[found]) { $("siMsg").textContent = "This card doesn't have a login yet. See the floor to set one up."; return; }
       start1("You already have a login. Sign in with your name and phone number."); return;
     }
-    if (reqT && reqS) {   // seat link / NFC chip, number not in the system: they sit as a guest at that seat
+    if (reqT && reqS && !FD) {   // seat link / NFC chip, number not in the system: they sit as a guest at that seat
       $("siBox").innerHTML = `<div class="who" style="font-size:22px">Not in the system</div><p class="note">We couldn't find that number.</p>
         <button class="btn" id="siGuest" style="width:100%;margin-top:10px">Log in as guest</button>
         <button class="btn ghost" id="siAgain" style="width:100%;margin-top:8px">Try another number</button><p class="note" id="siMsg" style="color:#fca5a5"></p>`;
@@ -1474,6 +1479,7 @@ async function signInStart() {
       siStep("Pick an alias", "Optional. Shows on the wait list screens instead of your name. Leave it blank to skip.", "Alias (like Ace or Big Mike)", "Get my code", async al => {
         const alias = String(al || "").trim().slice(0, 20);
         if (alias && aliasBad(alias)) { $("siMsg").textContent = "That alias isn't allowed. Pick another one, or leave it blank."; return; }
+        if (FD) { try { signedIn(await FD.signUp(name, d, alias)); } catch (e) { $("siMsg").textContent = e.message; } return; }
         const id = "P" + Date.now().toString(36).toUpperCase();   // new player file
         const r = alias ? { name, alias } : { name };
         try {
@@ -1499,6 +1505,7 @@ async function signInStart() {
     const go = async () => {
       const u = norm($("siUser").value); let d = digitsOf($("siPass").value); if (d.length === 11 && d[0] === "1") d = d.slice(1);
       if (!u || d.length !== 10) { $("siMsg").textContent = "Enter your name and your 10-digit phone number."; return; }
+      if (FD) { $("siGo").disabled = true; try { signedIn(await FD.signIn($("siUser").value, d)); } catch (e) { $("siMsg").textContent = e.message; $("siGo").disabled = false; } return; }
       const found = idx["h_" + await sha(d)];
       const nameOk = c => [roster[c] && roster[c].name, ROSTER[c], (profiles[c] || {}).name].some(n => n && norm(n) === u);
       if (found && nameOk(found)) {
@@ -1606,6 +1613,7 @@ document.addEventListener("click", e => {
 });
 if ($("notMe")) $("notMe").onclick = e => { e.preventDefault(); try { localStorage.removeItem("playerTracker.card"); } catch (x) {} location.href = withCasino(location.pathname + "?join"); };
 
+if (myCard || params.has("join") || params.has("me")) { FD = await frontDesk(db); if (FD && FD.card !== myCard) { myCard = null; params.set("join", ""); } }   // over the internet, a card number alone doesn't open anybody's page
 if (myCard) { $("player").hidden = false; start(); showMyQr(); maybeRequestSeat(); keepPortrait(); loadTables().then(render); }   // tables: for the game name in "You're currently logged into …"
 else if (params.has("join") || params.has("me")) { signInStart(); keepPortrait(); }   // sign-in screen stays upright too
 else {

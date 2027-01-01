@@ -4,11 +4,14 @@
      address. Google's database isn't touched, so it costs nothing. Server PC off = the casinos are empty until it's back.
    - Server off: exactly Firebase, as before.
    Anything that isn't Player Tracker's always goes to Firebase. The switch is dataServer in playerTracker/floorSettings (always read from
-   Firebase; one read a page), remembered on the device so the next page knows right away. */
+   Firebase; one read a page), remembered on the device so the next page knows right away.
+   Nobody signed in (a TV): the wait list and seats come from the public copy, playerTracker/pub_<name>, with short names and no card
+   numbers (pt-front.js). A staff screen saves that copy after a change. On the server, the server does this itself (door.mjs). */
 import * as F from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 import { getApps } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import * as L from "./pt-live.js";
+import { VIEWED, pubName, publicView } from "./pt-front.js";
 export * from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 const KEY = "ptServer", okUrl = u => /^wss:\/\/[\w.-]+(:\d+)?$/.test(u || "") || /^ws:\/\/localhost:\d+$/.test(u || "");
 let mode = null, db0 = null, go; const known = new Promise(r => go = r);   // mode: null not known yet, "" Firebase, or the server's address
@@ -26,7 +29,7 @@ export const serverInfo = () => known.then(() => mode ? L.info() : null);
 export const setServer = async (db, url, on) => { if (on && !okUrl(url)) throw new Error("That isn't a server address."); await F.setDoc(F.doc(db, "playerTracker", "floorSettings"), { dataServer: { url, on: !!on } }, { merge: true });
   if (on) for (const c of ["", "parkwest_", "capitol_"]) await F.setDoc(F.doc(db, "playerTracker", c + "simlock"), { off: true }, { merge: true }); keep(on ? url : ""); };   // a page still open the old way stops running the simulation; it stays off if he goes back (no surprise bill)
 export const serverSaved = async db => { const s = await F.getDoc(F.doc(db, "playerTracker", "floorSettings")); return (s.exists() && s.data().dataServer) || {}; };
-export async function copyToServer(db, step) { const all = await F.getDocs(F.collection(db, "playerTracker")); let n = 0; for (const d of all.docs) { const v = ms(d.data()); if (/(^|_)simlock$/.test(d.id)) v.off = d.id === "capitol_simlock"; await L.setDoc({ path: "playerTracker/" + d.id }, v);   // on the server the simulation runs (not Capitol: he doesn't simulate it)
+export async function copyToServer(db, step) { const all = await F.getDocs(F.collection(db, "playerTracker")); let n = 0; for (const d of all.docs) { if (d.id.startsWith("pub_")) continue; const v = ms(d.data()); if (/(^|_)simlock$/.test(d.id)) v.off = d.id === "capitol_simlock"; await L.setDoc({ path: "playerTracker/" + d.id }, v);   // on the server the simulation runs (not Capitol: he doesn't simulate it)
     step && step(++n, all.size); } return n; }
 export const connectNow = (db, url) => { db0 = db0 || db; mode = null; decide(url); return L.info(); };
 const plainO = v => v && typeof v === "object" && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
@@ -40,18 +43,42 @@ export function collection(a, ...p) { const path = p.join("/"); if (path === PT)
 export const deleteField = () => L.deleteField(), arrayUnion = (...v) => L.arrayUnion(...v), arrayRemove = (...v) => L.arrayRemove(...v), increment = n => L.increment(n), serverTimestamp = () => L.serverTimestamp();
 const OPS = { del: () => F.deleteField(), au: v => F.arrayUnion(...v), ar: v => F.arrayRemove(...v), inc: v => F.increment(v), ts: () => F.serverTimestamp() };
 const fb = v => plainO(v) ? (v.__op ? OPS[v.__op](v.v) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fb(x)]))) : v;   // the special values, in Firebase's own form
+/* ---- who's looking (Google's database only) ---- staff: everything. floor: a casino's floor login. */
+const STAFF = ["6lZy8VTy4gTBeLg4HrEGnTNPixg1", "eoYah1xNcaT7R4lAMOVFFMS7ITN2", "p0cjvQnfHiWXDxRvMuAWm5dyb9e2"], FLOOR = /^(poc|rotation|tables|tablelist|dealerSched|staffAdded|floorSettings|downs_[0-9-]+)$/;
+let seer = null; const redo = new Set();   // redo: what a page listens to, started over when somebody signs in or out
+async function look() { const A = await signIns(), p = person(A); if (!p) return {}; if (STAFF.includes(p.uid)) return { staff: true, uid: p.uid }; const t = await p.getIdTokenResult().catch(() => null); return { uid: p.uid, floor: (t && t.claims.ptFloor) || "" }; }
+const viewer = () => seer || (seer = look().then(async v => { let last = v.uid || ""; for (const x of await signIns()) onAuthStateChanged(x, async () => { const n = await look(); if ((n.uid || "") === last) return; last = n.uid || ""; seer = Promise.resolve(n); redo.forEach(f => f()); }); return v; }));
+const short = r => r.path.slice(PT.length + 1), raw = (v, n) => v.staff || (v.floor && n.startsWith(v.floor + "_") && FLOOR.test(n.slice(v.floor.length + 1)));
+const seen = async r => { const n = short(r); if (r.type === "collection" || !VIEWED.test(n)) return real(r); const v = await viewer(); if (raw(v, n)) { post(n); return real(r); } return F.doc(r.db, PT + "/" + pubName(n)); };
+/* The public copy: a moment after the last change, and only when it's different. */
+const due = new Map(), put = new Map(); let names = null;
+function post(n) { if (!VIEWED.test(n) || due.has(n)) return; due.set(n, setTimeout(async () => { due.delete(n); try {
+  const v = await viewer(); if (!raw(v, n) || v.uid === STAFF[2]) return; const [, pre, b] = n.match(VIEWED), get = async x => { const s = await F.getDoc(F.doc(db0, PT + "/" + x)); return s.exists() ? s.data() : {}; };
+  if (!names) names = Promise.all([import("./pt-people.js"), v.staff ? get("roster") : {}]).then(([P, roster]) => ({ ROSTER: P.ROSTER, TEST_ALIAS: P.TEST_ALIAS, roster })); const who = await names;
+  const order = b === "poc" ? (await get((pre ? pre + "_" : "") + "rotation")).order || [] : [], d = publicView(b, await get(n), who, order), j = JSON.stringify(d); if (!put.has(n)) put.set(n, JSON.stringify(await get(pubName(n)))); if (put.get(n) === j) return;
+  await F.setDoc(F.doc(db0, PT + "/" + pubName(n)), d); put.set(n, j); if (b === "rotation") post((pre ? pre + "_" : "") + "poc"); } catch (e) { put.delete(n); names = null; } }, 2500)); }
+const wrote = r => { if (r && r.pt && r.type !== "collection") { const n = short(r); if (n === "roster") names = null; post(n); } }, after = (p, ...rs) => p.then(x => { rs.forEach(wrote); return x; });
+/* A player's phone. Server: the front desk signs them in and checks what they ask for (local-server/desk.mjs). Google's database has nobody
+   to check it, so it's closed there. Staff signed in here (testing), or the computer version: null, the page does it itself. */
+const PASS = "ptPlayer", kept2 = () => { try { return JSON.parse(localStorage.getItem(PASS) || "null") || {}; } catch (e) { return {}; } };
+export async function frontDesk(db) { await known0(db); if ((await viewer()).staff) return null; if (!mode) return { closed: true };
+  const use = v => { try { v ? localStorage.setItem(PASS, JSON.stringify(v)) : localStorage.removeItem(PASS); } catch (e) {} L.again(); }, go = async (k, d) => { const v = await L.toDesk(k, d); use({ card: v.card, pass: v.pass }); return v.card; };
+  const desk = { card: kept2().card || "", signIn: (name, phone) => go("signin", { name, phone }), signUp: (name, phone, alias) => go("signup", { name, phone, alias }), signOut: () => use(null) };
+  return desk; }
+L.asPlayer(() => kept2().pass || "", () => { try { localStorage.removeItem(PASS); localStorage.removeItem("playerTracker.card"); } catch (e) {} location.reload(); });   // the pass isn't good anymore: sign in again
 const way = (r, server, fire) => !r.pt ? fire() : mode !== null ? (mode ? server() : fire()) : known.then(() => mode ? server() : fire());
-export const setDoc = (r, d, o) => { const f = fb(d); return way(r, () => L.setDoc(r, d, o), () => o ? F.setDoc(real(r), f, o) : F.setDoc(real(r), f)); };
-export const updateDoc = (r, d, ...m) => { const f = fb(d), x = m.map(fb); return way(r, () => L.updateDoc(r, d), () => F.updateDoc(real(r), f, ...x)); };
-export const deleteDoc = r => way(r, () => L.deleteDoc(r), () => F.deleteDoc(real(r)));
+export const setDoc = (r, d, o) => { const f = fb(d); return way(r, () => L.setDoc(r, d, o), () => after(o ? F.setDoc(real(r), f, o) : F.setDoc(real(r), f), r)); };
+export const updateDoc = (r, d, ...m) => { const f = fb(d), x = m.map(fb); return way(r, () => L.updateDoc(r, d), () => after(F.updateDoc(real(r), f, ...x), r)); };
+export const deleteDoc = r => way(r, () => L.deleteDoc(r), () => after(F.deleteDoc(real(r)), r));
 export const addDoc = async (c, d) => { const r = doc(c); await setDoc(r, d); return r; };
-export const getDoc = r => way(r, () => L.getDoc(r), () => F.getDoc(real(r)));
-export const getDocFromServer = r => way(r, () => L.getDoc(r), () => F.getDocFromServer(real(r)));
+export const getDoc = r => way(r, () => L.getDoc(r), async () => F.getDoc(await seen(r)));
+export const getDocFromServer = r => way(r, () => L.getDoc(r), async () => F.getDocFromServer(await seen(r)));
 export const getDocs = c => way(c, () => L.getDocs(c), () => F.getDocs(real(c)));
-export function onSnapshot(r, ...a) { if (!r.pt) return F.onSnapshot(r, ...a); if (mode !== null) return mode ? L.onSnapshot(r, ...a) : F.onSnapshot(real(r), ...a);
-  let off = null, dead = false; known.then(() => { if (!dead) off = mode ? L.onSnapshot(r, ...a) : F.onSnapshot(real(r), ...a); }); return () => { dead = true; if (off) off(); }; }
+export function onSnapshot(r, ...a) { if (!r.pt) return F.onSnapshot(r, ...a); if (mode) return L.onSnapshot(r, ...a);
+  let off = null, dead = false, turn = 0; const start = async () => { const mine = ++turn; await known; const to = mode ? null : await seen(r); if (dead || mine !== turn) return; if (off) off(); off = mode ? L.onSnapshot(r, ...a) : F.onSnapshot(to, ...a); };
+  if (VIEWED.test(short(r))) redo.add(start); start(); return () => { dead = true; redo.delete(start); if (off) off(); }; }
 export async function runTransaction(db, fn, o) { await known0(db); if (mode) return L.runTransaction(db, fn);
-  return F.runTransaction(db, t => { const tx = { get: r => t.get(real(r)), set: (r, d, m) => { m ? t.set(real(r), fb(d), m) : t.set(real(r), fb(d)); return tx; }, update: (r, d) => { t.update(real(r), fb(d)); return tx; }, delete: r => { t.delete(real(r)); return tx; } }; return fn(tx); }, o); }
+  const rs = []; return after(F.runTransaction(db, t => { rs.length = 0; const tx = { get: r => t.get(real(r)), set: (r, d, m) => { rs.push(r); m ? t.set(real(r), fb(d), m) : t.set(real(r), fb(d)); return tx; }, update: (r, d) => { rs.push(r); t.update(real(r), fb(d)); return tx; }, delete: r => { rs.push(r); t.delete(real(r)); return tx; } }; return fn(tx); }, o)).then(x => { rs.forEach(wrote); return x; }); }
 const known0 = db => { wake(db); return known; };
 export function writeBatch(db) { wake(db); const ops = [], b = { set: (...a) => { ops.push(["set", a]); return b; }, update: (...a) => { ops.push(["update", a]); return b; }, delete: (...a) => { ops.push(["delete", a]); return b; },
-  commit: async () => { await known; const w = mode ? L.writeBatch() : F.writeBatch(db); for (const [k, [r, ...a]] of ops) mode ? w[k](r, ...a) : w[k](real(r), ...a.map(fb)); return w.commit(); } }; return b; }
+  commit: async () => { await known; const w = mode ? L.writeBatch() : F.writeBatch(db); for (const [k, [r, ...a]] of ops) mode ? w[k](r, ...a) : w[k](real(r), ...a.map(fb)); await w.commit(); if (!mode) ops.forEach(([, [r]]) => wrote(r)); } }; return b; }

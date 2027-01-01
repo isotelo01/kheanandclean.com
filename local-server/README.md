@@ -51,6 +51,10 @@ The demo version is Big Blind: it holds the test casinos, runs their simulation,
 
 - `door.mjs`: the way in from the website, through Tailscale Funnel (free). Checks who everybody is and gives the same access as the
   database rules (firestore.rules). Change one, change the other. Website side: `inHouseEstimator/pt-store.js` and `pt-live.js`.
+- Nobody signed in (TVs) only gets the public copy: `inHouseEstimator/pt-front.js` (short names, no card numbers). On Google's database
+  a staff screen saves that copy as `playerTracker/pub_<name>`.
+- `desk.mjs`: the front desk. A player's phone signs in with name and phone number, then asks; this checks it and writes the record itself.
+  Only on the server: with Google's database, player sign-in over the internet is closed.
 - Updates are by hand, in every version: make the installers again (above) and push them, then download from the Install page and install over
   the old one. Pushing the code alone doesn't reach a server. Nothing reads this repo from outside any more, so it can be private.
 - Connect or go back to the website's own database: the Big Blind page (`inHouseEstimator/big-blind.html`).

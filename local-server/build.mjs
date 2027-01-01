@@ -14,7 +14,7 @@ const add = (from, to) => { if (files.has(to)) return; if (!fs.existsSync(from) 
     if (at.startsWith("app/") && !at.endsWith(".html")) { if (fs.existsSync(path.join(SRC, at.slice(4)))) add(path.join(SRC, at.slice(4)), at); else if (u.startsWith(".")) missing.add(at + " (from " + to + ")"); }
     else if (at.startsWith("images/") || TOP.includes(at)) add(path.join(WEB, at), at);
     else if (u.startsWith("../") && !at.endsWith(".html")) missing.add(at + " (from " + to + ")"); } };
-for (const p of PAGES) add(path.join(SRC, p + ".html"), "app/" + p + ".html"); add(path.join(SRC, "pt-live.js"), "app/pt-live.js");   // the live connection (fb/firebase-firestore.js)
+for (const p of PAGES) add(path.join(SRC, p + ".html"), "app/" + p + ".html"); add(path.join(SRC, "pt-live.js"), "app/pt-live.js"); add(path.join(SRC, "pt-front.js"), "app/pt-front.js");   // the live connection (fb/firebase-firestore.js)
 for (const f of fs.readdirSync(SRC)) if (/^(power-box|parts-).*\.stl$/.test(f)) add(path.join(SRC, f), "app/" + f);
 for (const f of TOP) add(path.join(WEB, f), f);
 add(path.join(SRC, "img/dino-chip.svg"), "app/img/dino-chip.svg"); add(path.join(SRC, "sim-bg.js"), "app/sim-bg.js");
@@ -25,7 +25,7 @@ const cp = (a, b) => { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.cp
 /* The program itself: one app folder. */
 function makeApp(A, demo) { fs.mkdirSync(A, { recursive: true });
   for (const [f, b] of files) { const t = path.join(A, "site", f); fs.mkdirSync(path.dirname(t), { recursive: true }); fs.writeFileSync(t, b); }
-  for (const f of ["launch.mjs", "server.js", "store.mjs", "ws.mjs", "https.mjs", "door.mjs", "update.mjs", "far.mjs", "vendor", "local.js", "fb", "pages", ...(demo ? ["sim-loader.js", "sim-fb", "cloud-sync.js", "seed.json"] : [])]) cp(path.join(HERE, f), path.join(A, f));
+  for (const f of ["launch.mjs", "server.js", "store.mjs", "ws.mjs", "https.mjs", "door.mjs", "desk.mjs", "update.mjs", "far.mjs", "vendor", "local.js", "fb", "pages", ...(demo ? ["sim-loader.js", "sim-fb", "cloud-sync.js", "seed.json"] : [])]) cp(path.join(HERE, f), path.join(A, f));
   fs.writeFileSync(path.join(A, "transform.mjs"), `/* The pages in site/ are ready as they are. */\nexport const PAGES = ${JSON.stringify(PAGES)}, TOP = ${JSON.stringify(TOP)}, transform = (name, s) => s;\n`);
   cp(path.join(HERE, "lib"), path.join(A, "site/lib")); cp(demo ? path.join(SRC, "img/dino-chip.svg") : path.join(HERE, "icon-player.svg"), path.join(A, "icon.svg"));   // two looks, so the two are easy to tell apart on a desktop
   fs.writeFileSync(path.join(A, "package.json"), '{ "name": "player-tracker", "private": true, "type": "module" }\n'); fs.writeFileSync(path.join(A, "version.json"), JSON.stringify({ demo, made: MADE, digest: arg("digest", ""), dir: arg("app") ? path.basename(A) : "" })); }

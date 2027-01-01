@@ -88,10 +88,11 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const fail = () => { $("warn").style.display = "block"; };
 let state = {}, roster = {}, profiles = {}, wait = {}, games = {}, tables = {}, tlist = {}, guests = {};
-const nameOf = c => (profiles[c] && profiles[c].name) || (roster[c] && roster[c].name) || ROSTER[c] || c;
+const nameOf = c => (state[c] && state[c].v && state[c].name) || (profiles[c] && profiles[c].name) || (roster[c] && roster[c].name) || ROSTER[c] || c;
 const isPlayer = c => !!(ROSTER[c] || roster[c]);
 /* On a public screen: first name and last initial ("Angela S."). */
 const shortName = n => { const p = String(n).trim().split(/\s+/); return p.length > 1 ? p[0] + " " + p[p.length - 1][0].toUpperCase() + "." : p[0]; };
+const shown = w => w.v ? w.name : (w.card && ((roster[w.card] && roster[w.card].alias) || TEST_ALIAS[w.card])) || shortName(w.name);   // v: the public copy (pt-front.js), already an alias or a short name
 
 /* Back: close this window if it was opened from the hub, otherwise go back (or to the hub). */
 $("back").onclick = () => { if (window.opener) { window.close(); return; } if (history.length > 1) history.back(); else location.href = withCasino("./player-tracker-hub.html"); };
@@ -103,7 +104,7 @@ const BASE_SEATS = CASINO !== "edh" ? {} : { 1: 7, 2: 7, 3: 9, 4: 7, 5: 7 };
 const tablesFor = name => Object.entries(tlist || {})
   .filter(([n, t]) => t && t.variant && !t.deleted && tables[n] && tables[n].open && (t.stakes ? t.stakes + " " : "") + t.variant === name)
   .map(([n, t]) => { const seats = Array.isArray(t.seats) ? t.seats.length : BASE_SEATS[n] || 0;
-    const sat = Object.entries(state).filter(([c, p]) => isPlayer(c) && p && p.status === "seated" && String(p.table || 1) === String(n)).length;
+    const sat = Object.entries(state).filter(([c, p]) => p && (p.v || isPlayer(c)) && p.status === "seated" && String(p.table || 1) === String(n)).length;
     return { n, open: Math.max(0, seats - sat) }; }).sort((a, b) => a.n - b.n);
 /* Same order as the Waitlist page. */
 const gameKey = name => {
@@ -139,21 +140,21 @@ function drawRot() {
    floor gave one). */
 const mmLists = () => Object.entries(tlist || {}).filter(([n, t]) => t && t.mustMove && !t.deleted && tables[n] && tables[n].open).map(([n, t]) => {
   const label = (t.stakes ? t.stakes + " " : "") + (t.variant || "Poker");
-  const P = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && String(p.table || 1) === String(n) && p.seat && isPlayer(c))
-    .map(([c, p]) => ({ name: nameOf(c), card: c, at: p.simSeatAt || p.since || p.breakAt || 0, seat: p.seat }));
+  const P = Object.entries(state).filter(([c, p]) => p && p.status === "seated" && String(p.table || 1) === String(n) && p.seat && (p.v || isPlayer(c)))
+    .map(([c, p]) => ({ v: p.v, name: nameOf(c), card: c, at: p.simSeatAt || p.since || p.breakAt || 0, seat: p.seat }));
   const G = Object.values(guests || {}).filter(g => g && !g.end && String(g.t) === String(n)).map(g => ({ name: g.n || "Guest", guest: true, at: g.start || 0, seat: g.s }));
   return { n, into: t.mmInto, label, list: [...P, ...G].sort((a, b) => a.at - b.at) };
 });
 const mmCol = M => `<div class="col live"><div class="gh"><b>${esc(M.label)} &middot; Must move</b><span class="tag on">Must move</span></div><div class="tbls"><span class="tb">${esc(tLbl(M.n))}${M.into ? " &rarr; Table " + esc(M.into) : ""}</span></div>
-      <div class="cnt">${M.list.length} to move</div>${M.list.length ? `<ol>${M.list.map((w, i) => `<li><span class="n">${i + 1}.</span><span class="nm">${esc((w.card && ((roster[w.card] && roster[w.card].alias) || TEST_ALIAS[w.card])) || shortName(w.name))}${w.guest ? ' <small style="opacity:.6">guest</small>' : ""}</span></li>`).join("")}</ol>` : ""}</div>`;
+      <div class="cnt">${M.list.length} to move</div>${M.list.length ? `<ol>${M.list.map((w, i) => `<li><span class="n">${i + 1}.</span><span class="nm">${esc(shown(w))}${w.guest ? ' <small style="opacity:.6">guest</small>' : ""}</span></li>`).join("")}</ol>` : ""}</div>`;
 function draw() {
   drawRot();
   const col = (title, list, cls, tag, tbls) => `<div class="col ${cls}"><div class="gh"><b>${esc(title)}</b>${tag || ""}</div>${tbls || ""}
       <div class="cnt">${list.length} waiting</div>
-      ${list.length ? `<ol>${list.map((w, i) => `<li${w.page ? ` class="paged"` : ""}><span class="n">${i + 1}.</span><span class="nm">${esc((w.card && ((roster[w.card] && roster[w.card].alias) || TEST_ALIAS[w.card])) || shortName(w.name))}</span>${w.seatReq ? `<span class="ph" style="background:#E3B64A;color:#000;padding:0 6px;border-radius:6px;margin-left:6px">SEAT ${esc(w.seatReq)}</span>` : ""}${w.call ? `<span class="ph">CALLED IN</span>` : ""}</li>`).join("")}</ol>` : `<div class="empty">Nobody waiting.</div>`}</div>`;
-  const names = Object.entries(wait).filter(([, v]) => v && v.name && !expired(v)).map(([id, v]) => ({ id, name: v.name, card: v.card || "", seatReq: v.seatReq || "", game: v.game || "", at: v.at, k: v.ord ?? v.at, call: !!v.call, page: v.page || 0 }));
+      ${list.length ? `<ol>${list.map((w, i) => `<li${w.page ? ` class="paged"` : ""}><span class="n">${i + 1}.</span><span class="nm">${esc(shown(w))}</span>${w.seatReq ? `<span class="ph" style="background:#E3B64A;color:#000;padding:0 6px;border-radius:6px;margin-left:6px">SEAT ${esc(w.seatReq)}</span>` : ""}${w.call ? `<span class="ph">CALLED IN</span>` : ""}</li>`).join("")}</ol>` : `<div class="empty">Nobody waiting.</div>`}</div>`;
+  const names = Object.entries(wait).filter(([, v]) => v && v.name && !expired(v)).map(([id, v]) => ({ id, v: v.v, name: v.name, card: v.card || "", seatReq: v.seatReq || "", game: v.game || "", at: v.at, k: v.ord ?? v.at, call: !!v.call, page: v.page || 0 }));
   let html = "";
-  const phones = Object.entries(state).filter(([c, p]) => isPlayer(c) && p && p.status === "wait").map(([c, p]) => ({ name: nameOf(c), at: p.waitAt || 0, page: p.page || 0 })).sort((a, b) => a.at - b.at);
+  const phones = Object.entries(state).filter(([c, p]) => p && (p.v || isPlayer(c)) && p.status === "wait").map(([c, p]) => ({ v: p.v, name: nameOf(c), at: p.waitAt || 0, page: p.page || 0 })).sort((a, b) => a.at - b.at);
   if (phones.length) html += col("From phones", phones, "", "");
   const MM = mmLists();
   html += liveLists(games, wait, tables, tlist).filter(L => L.open || L.count).sort(byGame).map(L => {

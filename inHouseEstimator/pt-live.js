@@ -13,7 +13,7 @@ export const query = c => c, where = () => ({}), orderBy = () => ({}), limit = (
 export const Timestamp = { now: () => ({ toMillis: () => Date.now(), toDate: () => new Date() }), fromMillis: m => ({ toMillis: () => m, toDate: () => new Date(m) }) };
 const snap = (p, raw) => ({ id: p.split("/").pop(), ref: D(p), exists: () => raw !== "null" && raw !== undefined, data: () => raw === "null" || raw === undefined ? undefined : JSON.parse(raw), metadata: { hasPendingWrites: false, fromCache: false } });
 
-let ws = null, open = false, seq = 0, tries = 0, addr = "", who = null; const me = newId();   // who: gives the page's sign-in (website only)
+let sentPass = "", ws = null, open = false, seq = 0, tries = 0, addr = "", who = null; const me = newId();   // who: gives the page's sign-in (website only)
 const queue = new Map();   // messages waiting for their answer, in order
 const subs = new Map(), last = new Map();   // path -> listeners, path -> newest copy
 const say = m => { if (open) ws.send(JSON.stringify(m)); };
@@ -22,18 +22,18 @@ const errs = () => { for (const L of subs.values()) for (const s of L) if (s.err
 let bar = null; const lost = on => { if (!globalThis.document) return; if (!on) { if (bar) { bar.remove(); bar = null; } return; }
   if (bar || !document.body) return; bar = document.createElement("div"); bar.textContent = who ? "Can't reach the server. Is it on? Trying again\u2026" : globalThis.PT_FAR ? "Can't reach Big Blind. Is it on? Trying again\u2026" : "Can't reach the Player Tracker computer. Trying again\u2026"; bar.setAttribute("role", "status");
   bar.style.cssText = "position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:2147483647;background:#b3261e;color:#fff;font:700 16px system-ui,sans-serif;padding:12px 20px;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.5);pointer-events:none;text-align:center"; document.body.append(bar); };
-let down = Date.now();
+let down = Date.now(); let player = null, passGone = null;   // player: gives the pass a player got when signing in (website only)
 const unzip = async b => new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text(), canZip = typeof DecompressionStream === "function";
 function heard(s) {
   if (s[0] === "D") { const i = s.indexOf("\n"), p = s.slice(1, i), raw = s.slice(i + 1); last.set(p, raw);   // "D<path>\n<json>": passed along without unpacking it
     for (const l of [...(subs.get(p) || [])]) { try { l.next(snap(p, raw)); } catch (x) { console.error(x); } } return; }
-  const m = JSON.parse(s); if (m.k === "hi") return ready(); if (m.k === "no") { for (const l of [...(subs.get(m.p) || [])]) if (l.error) { try { l.error(Object.assign(new Error("Not allowed"), { code: "permission-denied" })); } catch (x) {} } return; }
+  const m = JSON.parse(s); if (m.k === "hi") { if (sentPass && !m.card && passGone) passGone(); return ready(); } if (m.k === "no") { for (const l of [...(subs.get(m.p) || [])]) if (l.error) { try { l.error(Object.assign(new Error("Not allowed"), { code: "permission-denied" })); } catch (x) {} } return; }
   const q = queue.get(m.id); if (!q) return; queue.delete(m.id); m.err ? q.no(new Error(m.err)) : q.ok(m); }
 function ready() { open = true; tries = 0; lost(false); if (subs.size) say({ k: "sub", p: [...subs.keys()] }); for (const q of queue.values()) say(q.m); }
 function connect() {
   const w = ws = new WebSocket((addr || (location.protocol === "https:" ? "wss://" : "ws://") + location.host) + "/live?me=" + me + (globalThis.PT_FAR ? "&far=1" : "")); w.binaryType = "arraybuffer";
   let warn = setTimeout(errs, 4000), line = Promise.resolve(), busy = 0;
-  w.onopen = async () => { clearTimeout(warn); if (!who) return ready(); let t = ""; try { t = await who(); } catch (e) {} if (w === ws && w.readyState === 1) w.send(JSON.stringify({ k: "hello", t, z: canZip })); };   // the website says who's signed in, and waits for "hi"
+  w.onopen = async () => { clearTimeout(warn); if (!who) return ready(); let t = ""; try { t = await who(); } catch (e) {} if (w === ws && w.readyState === 1) { sentPass = (!t && player && player()) || ""; w.send(JSON.stringify({ k: "hello", t, z: canZip, ...(sentPass ? { p: sentPass } : {}) })); } };   // the website says who's signed in, and waits for "hi"
   w.onmessage = e => { if (w !== ws) return; if (typeof e.data === "string" && !busy) return heard(e.data);   // squeezed messages take a moment: everything behind one waits its turn
     busy++; line = line.then(async () => { try { const s = typeof e.data === "string" ? e.data : await unzip(e.data); if (w === ws) heard(s); } catch (x) { console.error(x); } busy--; }); };
   w.onclose = () => { clearTimeout(warn); if (w !== ws) return; const was = open; open = false; if (was) down = Date.now(); if (was) setTimeout(() => { if (!open) errs(); }, 2500); setTimeout(connect, Math.min(4000, 300 * ++tries)); };
@@ -42,6 +42,9 @@ let on = false;
 export function start(to, id) { if (on) return; on = true; addr = to || ""; who = id || null; down = Date.now(); connect();
   setInterval(() => { if (open) lost(false); else if (Date.now() - down > (who ? 7000 : 4000)) lost(true); }, 1000);
   addEventListener("pageshow", e => { if (e.persisted && ws && ws.readyState > 1) connect(); }); }
+/* The front desk (local-server/desk.mjs): a player signs in or up, and asks for things as themselves from then on. */
+export const asPlayer = (get, gone) => { player = get; passGone = gone; };
+export const toDesk = (k, d) => ask({ k, ...d });
 export const again = () => { if (on && ws) try { open = false; ws.close(); } catch (e) {} };   // somebody signed in or out: connect as them
 const ask = m => new Promise((ok, no) => { m.id = me + (++seq); queue.set(m.id, { m, ok, no }); say(m); });
 export const info = () => ask({ k: "info" });

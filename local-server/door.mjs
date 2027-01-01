@@ -2,9 +2,11 @@
    Tailscale Funnel (free) gives this computer a secure address on the internet and hands whoever comes to this one port, on this computer only.
    Nothing but the live connection is here: no pages, no files, no settings. Everybody says who they are first (their website sign-in, checked
    against Google's public keys), and gets the same access the website's database gave them (firestore.rules): staff everything, a floor login
-   its own casino's rotation and schedule, anybody else only what the TVs and players' phones need. */
+   its own casino's rotation and schedule. Anybody else (TVs, players' phones) gets the public copy (pt-front.js: short names, no card
+   numbers) and can't save: what a signed-in player asks for goes through the front desk, which checks it (desk.mjs). */
 import http from "node:http"; import crypto from "node:crypto"; import zlib from "node:zlib"; import os from "node:os"; import { spawn, execFile } from "node:child_process";
-import { accept } from "./ws.mjs";
+import fs from "node:fs"; import { fileURLToPath } from "node:url"; import { accept } from "./ws.mjs"; import { openDesk, limiter } from "./desk.mjs";
+const FRONT = ["./site/app/pt-front.js", "../inHouseEstimator/pt-front.js"].map(f => new URL(f, import.meta.url)).find(u => fs.existsSync(fileURLToPath(u))), { publicView } = await import(FRONT.href);
 const PROJECT = "khean-estimator-78f3e", STAFF = ["6lZy8VTy4gTBeLg4HrEGnTNPixg1", "eoYah1xNcaT7R4lAMOVFFMS7ITN2"], BOT = "p0cjvQnfHiWXDxRvMuAWm5dyb9e2";   // the same people as firestore.rules
 const SITES = new Set(["https://kheanandclean.com", "https://www.kheanandclean.com", ...(process.env.PT_ORIGINS || "").split(",").filter(Boolean)]);
 const KEYS = process.env.PT_KEYS || "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
@@ -16,32 +18,49 @@ export async function whoIs(token) {   // a website sign-in -> { uid, staff, bot
     const pem = await key(H.kid); if (!pem || !crypto.verify("RSA-SHA256", Buffer.from(h + "." + b), new crypto.X509Certificate(pem).publicKey, Buffer.from(s, "base64url"))) return no;
     if (P.aud !== PROJECT || P.iss !== "https://securetoken.google.com/" + PROJECT || !(P.exp > now - 60) || !(P.iat < now + 300) || !P.sub) return no;
     return { uid: P.sub, staff: STAFF.includes(P.sub), bot: P.sub === BOT, floor: ["parkwest", "capitol"].includes(P.ptFloor) ? P.ptFloor : "", exp: P.exp }; } catch (e) { return no; } }
-const OPEN = /^(poc|log|layout|roster|phoneIndex|requests|heat|sensors)$/, OPENW = /^(poc|log|roster|phoneIndex|requests|heat|sensors)$/, LOOK = [/^([a-z]+_)?(promos|badbeat)$/, /^([a-z]+_)?(waitlist|waitgames|tables|rotation|guests|poc|tournaments|tclock)$/, /^([a-z]+_)?(floorplan|tablelist|rooms|podiums|floorSettings|floorLayouts|gameProfiles|pokergames|structTemplates|(walls|building)(_[A-Za-z0-9_-]+)?)$/];
+const KNOWN = ["parkwest", "capitol"], cut = n => { const m = n.match(/^([a-z]+)_(.+)$/); return m && KNOWN.includes(m[1]) ? [m[1] + "_", m[2]] : ["", n]; };   // "parkwest_poc" -> ["parkwest_", "poc"]
+/* Nobody signed in: these as they are (no people in them) ... */
+const LOOK = /^(promos|badbeat|waitgames|tables|heat|sensors|floorplan|tablelist|rooms|podiums|floorSettings|floorLayouts|gameProfiles|pokergames|structTemplates|(walls|building)(_[A-Za-z0-9_-]+)?)$/;
+/* ... and these only as a copy. true: the public one; "own": only a signed-in player, and only their own part. */
+const COPY = { poc: true, waitlist: true, guests: true, rotation: true, tournaments: true, tclock: true, layout: true, roster: "own", log: "own", requests: "own", promoAvail: "own", promoGiven: "own" };
 const FR = /^(poc|rotation|tables|tablelist|dealerSched|staffAdded|floorSettings|downs_[0-9-]+)$/, FW = /^(poc|rotation|tables|dealerSched|staffAdded|log|floorAlerts|downs_[0-9-]+)$/;
 const name = p => { const m = typeof p === "string" && p.length < 200 && p.match(/^playerTracker\/([\w.-]+)$/); return m ? m[1] : ""; };
-export const mayRead = (w, p) => { const n = name(p); if (!n) return false; if (w.staff || w.bot) return true; if (w.floor && n.startsWith(w.floor + "_") && FR.test(n.slice(w.floor.length + 1))) return true; return OPEN.test(n) || LOOK.some(r => r.test(n)); };
-export const mayWrite = (w, x, now) => { const n = name(x.p); if (!n) return false; if (w.staff) return true; if (w.bot || x.d === null || typeof x.d !== "object") return false;   // (null: taking the whole thing away)
-  if (w.floor && n.startsWith(w.floor + "_") && FW.test(n.slice(w.floor.length + 1))) return true; if (OPENW.test(n)) return true;
-  if (/^([a-z]+_)?calls$/.test(n) && x.merge && !x.dotted) { const k = Object.keys(x.d); return k.length === 1 && !(k[0] in (now(x.p) || {})) && !(x.d[k[0]] && x.d[k[0]].__op); } return false; };   // food service: one new call
+const floorHas = (w, n, R) => !!w.floor && n.startsWith(w.floor + "_") && R.test(n.slice(w.floor.length + 1));
+export const mayRead = (w, p) => { const n = name(p); if (!n) return ""; if (w.staff || w.bot || floorHas(w, n, FR)) return "all"; const [, b] = cut(n); if (LOOK.test(b)) return "all"; const c = Object.hasOwn(COPY, b) && COPY[b]; return c === true || (c === "own" && w.player) ? "copy" : ""; };
+export const mayWrite = (w, x) => { const n = name(x.p); if (!n) return false; if (w.staff) return true; if (w.bot || x.d === null || typeof x.d !== "object") return false; return floorHas(w, n, FW); };   // (null: taking the whole thing away)
 
 const lately = new Map();
-export function openDoor(S, info, port = 8095) {   // not 8090: that's Sotelo Plus, on the same computer
+export function openDoor(S, info, port = 8095, people = () => ({})) {   // not 8090: that's Sotelo Plus, on the same computer
+  const desk = openDesk(S, people), ips = new Map(), PTP = "playerTracker/";
+  /* The public copies: made once for each change, however many TVs and phones are looking. */
+  const made = new Map(), pub = n => { const [pre, b] = cut(n), v = [PTP + n, PTP + "roster", PTP + pre + "rotation"].map(S.ver).join(), had = made.get(n); if (had && had.v === v) return had.d;
+    const d = b === "layout" ? layoutOf(S.read(PTP + n)) : publicView(b, S.read(PTP + n) || {}, { ...people(), roster: S.read(PTP + "roster") || {} }, (S.read(PTP + pre + "rotation") || {}).order || []); made.set(n, { v, d }); return d; };
+  const layoutOf = (D, c) => { const L = (D || {}).lists || {}; return { lists: { ...(L.at ? { at: L.at } : {}), items: (Array.isArray(L.items) ? L.items : []).map(g => ({ gid: g.gid, name: g.name, open: g.open, count: g.count, cards: (g.cards || []).map(x => c && x === c ? x : "") })) } }; };
+  const copy = (w, p) => { const n = name(p), [, b] = cut(n), c = w.player; if (COPY[b] === "own") return desk.own(c, b, S.read(p)); if (b === "layout" && c) return layoutOf(S.read(p), c); return b === "poc" && c ? { ...pub(n), ...desk.own(c, "poc", S.read(p)) } : pub(n); };
   const inside = new Set(), zip = new Map(); const squeeze = (p, raw) => { const z = zip.get(p); if (z && z.raw === raw) return z.b; const b = zlib.deflateRawSync("D" + p + "\n" + raw, { level: 4 }); zip.set(p, { raw, b }); return b; };
   const s = http.createServer((q, r) => { r.writeHead(404, { "Content-Type": "text/plain" }); r.end("Nothing to see here."); });
   s.on("upgrade", (req, sock, head) => { if (!req.url.startsWith("/live") || !SITES.has(req.headers.origin || "") || inside.size > 400) return sock.destroy();
-    let w = null, z = false, asked = false; const offs = new Map(), late = setTimeout(() => c && !w && c.end(), 15000), wait = [];
-    const c = accept(req, sock, head, { close: () => { inside.delete(c); clearTimeout(late); offs.forEach(f => f()); offs.clear(); },
-      message: t => { const m = JSON.parse(t); if (m.k === "hello") { if (asked) return; asked = true; whoIs(m.t).then(x => { w = x; z = !!m.z; if (x.staff || x.floor) c.roomy(); c.send('{"k":"hi"}'); }); return; } if (w) act(m); } });
-    if (!c) return; inside.add(c);
-    const act = m => { const done = v => { const a = JSON.stringify({ id: m.id, ...v }); if (["set", "tx"].includes(m.k)) { lately.set(w.uid + m.id, a); if (lately.size > 3000) lately.delete(lately.keys().next().value); } if (z && a.length > 4000) c.bin(zlib.deflateRawSync(a, { level: 4 })); else c.send(a); }, no = () => done({ err: "Not allowed" });
-      if (m.k === "sub") return (Array.isArray(m.p) ? m.p : []).slice(0, 200).forEach(p => { if (offs.has(p)) return; if (!mayRead(w, p)) return c.send(JSON.stringify({ k: "no", p: String(p).slice(0, 200) })); const go = (d, raw) => z && raw.length > 2000 ? c.bin(squeeze(p, raw)) : c.send("D" + p + "\n" + raw); offs.set(p, S.listen(p, go)); go(0, JSON.stringify(S.read(p))); });
+    const ip = String(req.headers["x-forwarded-for"] || "").split(",").pop().trim().slice(0, 60); if (ip && (ips.get(ip) || 0) >= 150) return sock.destroy();   // (a whole casino can share one address)
+    let w = null, z = false, asked = false; const offs = new Map(), late = setTimeout(() => c && !w && c.end(), 15000), fast = limiter(60, 10000);
+    const c = accept(req, sock, head, { close: () => { inside.delete(c); if (ip) { const k = (ips.get(ip) || 1) - 1; k > 0 ? ips.set(ip, k) : ips.delete(ip); } clearTimeout(late); offs.forEach(f => f()); offs.clear(); },
+      message: t => { const m = JSON.parse(t); if (m.k === "hello") { if (asked) return; asked = true; whoIs(m.t).then(x => { w = x; z = !!m.z; if (x.staff || x.floor) c.roomy(); else if (!x.bot && m.p) x.player = desk.who(m.p); c.send(JSON.stringify({ k: "hi", ...(x.player ? { card: x.player } : {}) })); }).catch(() => c.end()); return; } if (w) act(m); } }, 64 * 1024);   // (staff and floor logins: roomy, above)
+    if (!c) return; inside.add(c); if (ip) ips.set(ip, (ips.get(ip) || 0) + 1);
+    const act = m => { const plain = !w.staff && !w.floor && !w.bot, me = (w.uid || (w.player ? "p" + w.player : "")) + "|"; if (plain && !fast(1)) return c.end();   // nobody's phone sends this much
+      const done = v => { const a = JSON.stringify({ id: m.id, ...v }); if (["set", "tx"].includes(m.k)) { lately.set(me + m.id, a); if (lately.size > 3000) lately.delete(lately.keys().next().value); } if (z && a.length > 4000) c.bin(zlib.deflateRawSync(a, { level: 4 })); else c.send(a); }, no = () => done({ err: "Not allowed" });
+      if (m.k === "sub") return (Array.isArray(m.p) ? m.p : []).slice(0, 200).forEach(p => { if (offs.has(p)) return; const how = mayRead(w, p); if (!how) return c.send(JSON.stringify({ k: "no", p: String(p).slice(0, 200) }));
+        if (how === "copy") return offs.set(p, watchCopy(p)); const go = (d, raw) => z && raw.length > 2000 ? c.bin(squeeze(p, raw)) : c.send("D" + p + "\n" + raw); offs.set(p, S.listen(p, go)); go(0, JSON.stringify(S.read(p))); });
       if (m.k === "unsub") return (Array.isArray(m.p) ? m.p : []).forEach(p => { const f = offs.get(p); if (f) { f(); offs.delete(p); } });
-      if (lately.has(w.uid + m.id)) return c.send(lately.get(w.uid + m.id));
-      if (m.k === "tx") { const W = Array.isArray(m.w) ? m.w.slice(0, 300) : []; if (!W.every(x => x && mayWrite(w, x, S.read)) || !Object.keys(m.seen || {}).every(p => mayRead(w, p))) return no(); if (Object.entries(m.seen || {}).some(([p, v]) => S.ver(p) !== v)) return done({ done: false }); W.forEach(x => S.write(x.p, x.d, x.merge, x.dotted)); return done({ done: true }); }
-      if (m.k === "set") { if (!mayWrite(w, m, S.read)) return no(); S.write(m.p, m.d, m.merge, m.dotted); return done({}); }
-      if (m.k === "get") return mayRead(w, m.p) ? done({ d: S.read(m.p), v: S.ver(m.p) }) : no();
+      if (lately.has(me + m.id)) return c.send(lately.get(me + m.id));
+      if (plain && (m.k === "signin" || m.k === "signup")) return done(desk[m.k === "signin" ? "signIn" : "signUp"](m, ip));
+      if (w.player && m.k === "set") { const n = name(m.p); if (!n) return no(); const [pre, b] = cut(n), why = desk.act(w.player, pre, b, m); return done(why ? { err: why } : {}); }
+      if (m.k === "tx") { const W = Array.isArray(m.w) ? m.w.slice(0, 300) : []; if (!W.every(x => x && mayWrite(w, x)) || !Object.keys(m.seen || {}).every(p => mayRead(w, p) === "all")) return no(); if (Object.entries(m.seen || {}).some(([p, v]) => S.ver(p) !== v)) return done({ done: false }); W.forEach(x => S.write(x.p, x.d, x.merge, x.dotted)); return done({ done: true }); }
+      if (m.k === "set") { if (!mayWrite(w, m)) return no(); S.write(m.p, m.d, m.merge, m.dotted); return done({}); }
+      if (m.k === "get") { const how = mayRead(w, m.p); return how === "all" ? done({ d: S.read(m.p), v: S.ver(m.p) }) : how ? done({ d: copy(w, m.p), v: 0 }) : no(); }
       if (m.k === "list") return (w.staff || w.bot) && m.p === "playerTracker" ? done({ d: S.list(m.p) }) : no();
-      if (m.k === "info") return w.staff ? done(info()) : no(); no(); }; }, 256 * 1024);
+      if (m.k === "info") return w.staff ? done(info()) : no(); no(); };
+    /* A copy goes out when it really changed, and not more than twice a second. */
+    const watchCopy = p => { let was = null, t = null; const [pre] = cut(name(p)), go = () => { t = null; const raw = JSON.stringify(copy(w, p)); if (raw === was) return; was = raw; z && raw.length > 2000 ? c.bin(squeeze(p, raw)) : c.send("D" + p + "\n" + raw); }, soon = () => { if (!t) t = setTimeout(go, 500); };
+      const L = [...new Set([p, PTP + "roster", PTP + pre + "rotation"])].map(x => S.listen(x, soon)); go(); return () => { clearTimeout(t); L.forEach(f => f()); }; }; });
   s.on("error", e => console.error("The way in from the website didn't open:", e.message)); s.listen(port, "127.0.0.1"); return { count: () => inside.size, port };
 }
 
