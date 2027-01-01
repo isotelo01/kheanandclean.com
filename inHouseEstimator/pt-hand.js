@@ -83,7 +83,7 @@ const left = (s, nets, M) => (s.bank == null ? 1e9 : s.bank) - (M.B[s.n] || []).
 /* ---- Blackjack: six decks, dealer stands on every 17, blackjack pays 3 to 2, double any two cards, split once ---- */
 const bjv = C => { let v = 0, a = 0; for (const n of C) { const r = rk(n); if (r === 14) { a++; v += 11; } else v += Math.min(10, r); } while (v > 21 && a) { v -= 10; a--; } return [v, a > 0]; };
 export function bjMove(C, up, P, can, d) {   // basic strategy, less of it for people who don't know it. d = a roll of the dice for this decision
-  const [v, soft] = bjv(C), u = up === 14 ? 11 : Math.min(10, up), a = Math.min(10, rk(C[0])) , pair = C.length === 2 && rk(C[0]) === rk(C[1]), r = rk(C[0]);
+  const [v, soft] = bjv(C), u = up === 14 ? 11 : Math.min(10, up), a = Math.min(10, rk(C[0])) , ten = n => rk(n) >= 10 && rk(n) < 14, pair = C.length === 2 && (rk(C[0]) === rk(C[1]) || ten(C[0]) && ten(C[1])), r = rk(C[0]);   // any two tens or faces are a pair
   if (can.split && pair) { if (P.splitTens && a === 10 && r !== 14 && d < .6) return "split"; if (!P.noSplit && (r === 14 || r === 8 || (r === 9 && u !== 7 && u < 10) || (r === 7 && u < 8) || (r === 6 && u < 7) || (r < 4 && u < 8 && u > 3))) return "split"; }
   if (d > .72 + (P.skill ?? .6) * .28) { if (v >= 12 && v <= 16) return u >= 7 ? "stand" : "hit"; }   // the mistakes everybody makes: standing scared, hitting into a dealer's six
   if (can.dbl && !P.noSplit) { if (!soft && (v === 11 || (v === 10 && u < 10) || (v === 9 && u > 2 && u < 7))) return "double"; if (soft && v >= 13 && v <= 18 && u > 3 && u < 7 && (v > 16 || u > 4)) return "double"; }
@@ -101,7 +101,7 @@ function blackjack({ seats, seed }) {
       if (h.sp && h.C.length === 1) { h.C.push(draw(s.n, k++)); put(s, h, 1); Z.t += .3; if (rk(h.C[0]) === 14) continue; }   // split aces: one card each
       for (let g = 0; g < 9; g++) { const [v] = bjv(h.C); if (v >= 21) break; const room = left(s, M.nets, M) >= h.b.amt, m = bjMove(h.C, up, P, { split: !h.sp && room && h.C.length === 2, dbl: room && h.C.length === 2 }, dice(seed, s.n, "m", k, q)); Z.t += .45;
         if (m === "stand") { Z.say(s.n, "Stand on " + v); Z.t += .55; break; }
-        if (m === "split") { Z.say(s.n, "Split " + (Math.min(10, rk(h.C[0])) === 10 ? "tens" : PL(rk(h.C[0])))); const c2 = h.C.pop(), b2 = M.bet(s, h.b.amt, 1); h.sp = 1; H[s.n].push({ C: [c2], b: b2, row: 1, sp: 1 }); Z.items["c" + s.n + ".1.0"] = Z.items["c" + s.n + ".0.1"]; delete Z.items["c" + s.n + ".0.1"];
+        if (m === "split") { Z.say(s.n, "Split " + (rk(h.C[0]) >= 10 && rk(h.C[0]) < 14 ? "tens" : PL(rk(h.C[0])))); const c2 = h.C.pop(), b2 = M.bet(s, h.b.amt, 1); h.sp = 1; H[s.n].push({ C: [c2], b: b2, row: 1, sp: 1 }); Z.items["c" + s.n + ".1.0"] = Z.items["c" + s.n + ".0.1"]; delete Z.items["c" + s.n + ".0.1"];
           Z.move("c" + s.n + ".0.0", ["cards", s.n, 0, 2, 1]); Z.move("c" + s.n + ".1.0", ["cards", s.n, 0, 2, 2]); Z.t += .8; h.C.push(draw(s.n, k++)); put(s, h, 1); if (rk(h.C[0]) === 14) break; continue; }
         if (m === "double") { Z.say(s.n, "Double"); const extra = h.b.amt; h.b2 = M.bet(s, extra, h.row ? 3 : 2); Z.t += .6; h.C.push(draw(s.n, k++)); put(s, h, h.C.length - 1); break; }
         Z.say(s.n, "Hit"); h.C.push(draw(s.n, k++)); Z.t += .1; put(s, h, h.C.length - 1); Z.t += .2; }
