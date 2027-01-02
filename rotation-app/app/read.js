@@ -36,6 +36,11 @@ const atS = (t, x, M) => { const p = Math.max(0, Math.min(11, x / M * 12 - .5)),
 export function boxes(c) { const w = c.width, h = c.height, b = ink(grayOf(c), w, h, Math.max(10, w >> 6), .93), R = evenRows(lines(b, w, h, true)), C = lines(b, w, h, false), edge = (L, M) => { if (!L.length) return L; if (L[0].m > M * .02) L.unshift({ at: Array(12).fill(0), m: 0 }); if (L[L.length - 1].m < M * .98) L.push({ at: Array(12).fill(M - 1), m: M - 1 }); return L; };
   if (R.length < 4 || C.length < 6) return null; edge(R, h); edge(C, w); return { R, C, w, h, box: (r, k) => { const cx = (C[k].m + C[k + 1].m) / 2, cy = (R[r].m + R[r + 1].m) / 2; return [atS(C[k], cy, h), atS(R[r], cx, w), atS(C[k + 1], cy, h), atS(R[r + 1], cx, w)]; } }; }
 
+/* On a dark desk the biggest thing in the picture is the paper, and the grid is only part of it. This looks in past the paper's edges: a grid that stands
+   by itself in there, not touching them, is the real one. When the corners were already on the grid, its lines run right off the edge, and nothing changes. */
+export function gridOf(f) { const m = .016, c = mk(f.width * (1 - 2 * m), f.height * (1 - 2 * m)); c.getContext("2d", { willReadFrequently: true }).drawImage(f, -f.width * m, -f.height * m); const P = findTable(c), e = .004; if (!P) return f;
+  const off = [P[0][0] > e && P[3][0] > e, P[1][0] < 1 - e && P[2][0] < 1 - e, P[0][1] > e && P[1][1] > e, P[2][1] < 1 - e && P[3][1] < 1 - e].filter(Boolean).length; if (off < 3) return f; const o = flat(c, P); return boxes(o) ? o : f; }
+
 /* One box, cleaned up: black words on white (even white words on a colored box), without the lines around it. null = nothing in it */
 const cell = (c, g, b, few) => { const A = cell1(c, g, b, 0, few), h = b[3] - b[1], word = x => x && x.H > h * .22 && x.W > x.H * .8 && x.f < .62; if (word(A)) return A; const Z = cell1(c, g, b, 1, few); return word(Z) ? Z : A || Z; };   // light words on a dark box when the other way comes up empty
 /* Is there anything in the middle of a box that came out empty? */
