@@ -54,13 +54,21 @@ input[type=time]{-webkit-appearance:none;appearance:none;display:block;min-width
 .cal button.today{border:2px solid #fff}.cal button.on{outline:2px solid var(--gold);outline-offset:1px}
 .mo{display:flex;align-items:center;gap:8px;margin-bottom:10px}.mo b{flex:1;text-align:center;font-size:18px}
 .sum{display:grid;grid-template-columns:1fr 1fr;gap:10px}.sum .big{font-size:28px}
+/* One iPhone screen: the clock, the box, the buttons. My shifts and Totals open over it. */
+.sheet{position:fixed;inset:0;background:#000;overflow-y:auto;z-index:5;-webkit-overflow-scrolling:touch}
+.pg{padding-top:calc(env(safe-area-inset-top) + 10px)!important;padding-bottom:calc(env(safe-area-inset-bottom) + 10px)!important}.pg .top{margin-bottom:8px}.pg h1{font-size:22px}.pg .foot{margin-top:10px}.pg .foot .btn{margin:0}
+.on1{margin-top:0;padding:12px 14px}.on1 .now2{display:flex;align-items:baseline;justify-content:space-between;gap:10px}.on1 .big{font-size:38px}.on1 .earn{font-size:24px}.on1 .mut{font-size:14px;line-height:1.4}.on1 .due{margin-top:10px;padding:10px 12px;line-height:1.45}.on1 .due.now{font-size:18px}.on1 .acts{margin-top:10px;gap:8px}.on1 .acts .btn{min-height:70px;font-size:19px;padding:6px 4px}.on1 .btn small{font-size:13px}.on1 .out{margin-top:10px;padding:11px;line-height:1.2}.on1 .two .btn{margin-top:10px;padding:11px 6px;font-size:16px}
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap pg">
   <div class="top"><h1>Shift Helper</h1><a class="back" href="./personal.html">&lsaquo; Personal</a></div>
   <div id="main"></div>
-  <h2>My shifts</h2>
+  <div class="two foot"><button class="btn ghost" data-open="shShifts">My shifts</button><button class="btn ghost" data-open="shTotals">Totals</button></div>
+  <p class="due now" id="keptBad" hidden>The backup didn't go through. It's still saved on this phone.</p>
+</div>
+<div class="sheet" id="shShifts" hidden><div class="wrap">
+  <div class="top"><h1>My shifts</h1><button class="btn sm ghost" data-shut>Close</button></div>
   <div class="two"><button class="chip" data-view="cal">Calendar</button><button class="chip" data-view="list">List</button></div>
   <div class="box" id="calBox"></div>
   <div id="listBox" hidden>
@@ -69,12 +77,14 @@ input[type=time]{-webkit-appearance:none;appearance:none;display:block;min-width
   <h2>Past shifts</h2>
   <div class="box" id="past"></div>
   </div>
-  <h2>Totals</h2>
+</div></div>
+<div class="sheet" id="shTotals" hidden><div class="wrap">
+  <div class="top"><h1>Totals</h1><button class="btn sm ghost" data-shut>Close</button></div>
   <div class="box sum" id="sum"></div>
   <button class="btn ghost" id="csv" hidden>Save my shifts as a spreadsheet</button>
   <p class="mut" id="kept">Saved on this phone.</p>
   <p class="mut">Tips and pay stay on this phone only. This doesn't clock you out at the casino, it just reminds you to.</p>
-</div>
+</div></div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
@@ -113,7 +123,7 @@ const dur = ms => { const m = Math.max(0, Math.round(ms / MIN)); return Math.flo
 /* The backup: what goes up has no tips, note or pay in it. The newest clock wins; past shifts from either side are kept. */
 const bare = ({ tips, note, wage, ...x }) => ({ ...x, br: (x.br || []).map(([a, b, k]) => ({ a, b, k: k || "" })) }), full = x => ({ ...x, br: (x.br || []).map(q => Array.isArray(q) ? q : [q.a, q.b, q.k]) });   // the database can't hold a list inside a list
 const push = () => { if (window.shiftPush) window.shiftPush({ upd: S.upd, on: S.on && bare(S.on), list: S.list.map(bare), del: S.del.slice(-300) }); };
-window.shiftKept = ok => { $("kept").textContent = ok ? "Backed up to your login, so it keeps running if you close this page." : "Saved on this phone. The backup didn't go through."; };
+window.shiftKept = ok => { $("keptBad").hidden = ok; $("kept").textContent = ok ? "Backed up to your login, so it keeps running if you close this page." : "Saved on this phone. The backup didn't go through."; };
 window.shiftMerge = c => {
   if (!c) { push(); return; } shiftKept(true); let ch = false;
   for (const id of c.del || []) if (!S.del.includes(id)) { S.del.push(id); S.list = S.list.filter(x => x.id !== id); ch = true; }
@@ -225,18 +235,17 @@ function draw() {
     <div class="two"><label>Pay an hour<input id="ePay" inputmode="decimal" value="${wageOf(s)}"></label><label>Lunch after (hours)<input id="eBrk" inputmode="decimal" value="${s.brk}"></label></div>
     ${lunches(s).length ? `<div class="two"><label>Lunch started<input type="time" id="eL0" value="${hm(lunches(s).slice(-1)[0][0])}"></label><label>Lunch ended<input type="time" id="eL1" value="${hm(endOf(lunches(s).slice(-1)[0]))}"></label></div>` : ""}
     <label>Minutes in a down<input id="eDn" inputmode="numeric" value="${dnOf(s)}"></label>
-    <button class="btn" data-a="editSave">Save</button><button class="btn ghost" data-a="editX">Cancel</button></div>`; return past(); }
+    <button class="btn" data-a="editSave">Save</button><button class="btn ghost" data-a="editX">Cancel</button><p class="mut" style="margin:10px 0 0">Phone alerts go in your iPhone calendar, so they go off even with this page closed.</p></div>`; return past(); }
   if (form === "box" && $("xIn")) return past();
   const ed = form === "box"; form = ed ? "box" : "on"; const b = onBreak(s), o = b ? s.br[s.br.length - 1] : null, ok = o && kindOf(o), left = o ? endOf(o) - now : 0, up = b ? [] : next(s), due = up[0], late = now >= s.end;
   const ate = lunches(s)[0];
-  M.innerHTML = `${flag2(s)}<div class="box"><div class="mut">${b ? (ok === "l" ? "Lunch" : "Break") + " started " + clock(o[0]) + ", back at " + clock(endOf(o)) : "Working at " + PLACE[s.at] + " since " + clock(s.in)}</div>
-    <div class="big" id="run">${b ? run(Math.abs(left)) : run(now - s.in)}</div>${b ? `<div class="mut" id="lefty">${left >= 0 ? "left" : "over"}</div>` : ""}
-    <div class="earn" id="earn">${cents(pay(s, now))}</div><div class="mut">earned so far at ${cents(wageOf(s))} an hour, before taxes and tips</div>
+  M.innerHTML = `${flag2(s)}<div class="box on1"><div class="mut">${b ? (ok === "l" ? "Lunch" : "Break") + " started " + clock(o[0]) + ", back at " + clock(endOf(o)) : "Working at " + PLACE[s.at] + " since " + clock(s.in)}</div>
+    <div class="now2"><div class="big" id="run">${b ? run(Math.abs(left)) : run(now - s.in)}</div><div class="earn" id="earn">${cents(pay(s, now))}</div></div>${b ? `<div class="mut" id="lefty">${left >= 0 ? "left" : "over"}</div>` : ""}
+    <div class="mut" style="text-align:right">${cents(wageOf(s))} an hour, before taxes and tips</div>
     ${late ? `<div class="due now">Clock out! Your shift ended at ${clock(s.end)}.</div>` : due && now >= due.t ? `<div class="due now">Take your ${due.k === "l" ? "lunch" : "10-minute break"}.</div>` : ""}
     <div class="due">${ed ? boxEdit(s, now) : bubble(s, now)}</div>
     ${b || ed ? "" : `<div class="acts">${[["bee", "go", "Table break", "Off one down"], ["half", "go", "Half down", "Off half a down"], ["brk", "", "Paid break", "10 min, clocked in"], ["lun", "lun" + (ate ? " did" : ""), "Lunch", ate ? clock(ate[0]).replace(/ [AP]M/, "") + " to " + clock(ate[1]) : "30 min, ends by itself"]].map(([k, c, t, w]) => `<button class="btn ${c}" data-a="${k}">${t}<br><small>${w}</small></button>`).join("")}</div>`}
-    ${ed ? "" : `<button class="btn out" data-a="out" style="margin-top:22px">Clock out for shift<br><small>Done for the day</small></button><button class="btn ghost" data-a="cal">${b ? "Put a lunch alarm on my phone" : "Put alerts on my phone"}</button><button class="btn ghost" data-a="edit">Fix my times or pay</button>
-    <p class="mut" style="margin:8px 0 0">Alerts go in your iPhone calendar, so they go off even with this page closed.</p>`}</div>${saveBad ? '<div class="due now">This phone isn\'t saving. Turn off private browsing.</div>' : ""}${s.br.length ? "" : undoOut()}`;
+    ${ed ? "" : `<button class="btn out" data-a="out">Clock out for shift<br><small>Done for the day</small></button><div class="two"><button class="btn ghost" data-a="cal">${b ? "Lunch alarm" : "Phone alerts"}</button><button class="btn ghost" data-a="edit">Times and pay</button></div>`}</div>${saveBad ? '<div class="due now">This phone isn\'t saving. Turn off private browsing.</div>' : ""}${s.br.length ? "" : undoOut()}`;
   past();
 }
 function past() {
@@ -256,13 +265,16 @@ function alerts() {
   file("shift-alerts.ics", "text/calendar", ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Shift Helper//EN", ...ev.flatMap(([t, n]) => ["BEGIN:VEVENT", "UID:" + s.id + "-" + t + "@kheanandclean.com", "DTSTAMP:" + Z(now), "DTSTART:" + Z(t), "DTEND:" + Z(t + 5 * MIN), "SUMMARY:" + n.replace(/,/g, "\\,"),
     ...[0, 5].flatMap(m => ["BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + n.replace(/,/g, "\\,"), "TRIGGER:" + (m ? "PT" + m + "M" : "PT0S"), "END:VALARM"]), "END:VEVENT"]), "END:VCALENDAR"].join("\r\n"));
 }
+const shut = () => { document.querySelectorAll(".sheet").forEach(x => { x.hidden = true; }); document.body.style.overflow = ""; };
 document.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return; const now = Date.now(), s = S.on, a = b.dataset.a;
+  if (b.dataset.open) { $(b.dataset.open).hidden = false; $(b.dataset.open).scrollTop = 0; document.body.style.overflow = "hidden"; return; }
+  if ("shut" in b.dataset) { shut(); return; }
   if (b.dataset.view) { S.view = b.dataset.view; save(); cal(); return; }
   if (b.dataset.mo) { calM = new Date(calM.getFullYear(), calM.getMonth() + +b.dataset.mo, 1); calD = ""; cal(); return; }
   if (b.dataset.cd) { calD = calD === b.dataset.cd ? "" : b.dataset.cd; cal(); return; }
   if (b.dataset.at) { at = b.dataset.at; S.draft = null; save(); form = ""; draw(); return; }
-  if (b.dataset.tip) { tipFor = b.dataset.tip; form = ""; draw(); scrollTo(0, 0); return; }
+  if (b.dataset.tip) { shut(); tipFor = b.dataset.tip; form = ""; draw(); scrollTo(0, 0); return; }
   if (b.dataset.del) { const x = S.list.find(x => x.id === b.dataset.del); if (x && confirm("Delete the " + day(x.in) + " shift?")) { S.list = S.list.filter(y => y !== x); S.del.push(x.id); if (!S.draft && !tipFor) form = ""; save(); push(); draw(); } return; }
   if (b.dataset.cut) { const [id, t0] = b.dataset.cut.split("|"), x = s && s.id === id ? s : S.list.find(q => q.id === id); if (!x) return; if (t0 === "0") x.two = true; else x.br = x.br.filter(q => kindOf(q) !== "l" || q[0] !== +t0);
     if (x !== s) { S.del.push(x.id); if (tipFor === x.id) tipFor = null; x.id = "s" + now.toString(36); } S.upd = now; if (form !== "edit") form = ""; save(); push(); draw(); return; }
