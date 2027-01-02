@@ -1,4 +1,4 @@
-/* Molly's Wonderland: the Beach and the School (playground, 2nd grade, art, magic and flying class).
+/* Molly's Wonderland: the Beach and the School (playground, 2nd grade, art, magic, flying, music and math class).
    Also the phones everybody can call each other with. Loaded after the main game script and uses its helpers (S, snd, tone, burst, charArt, wornHtml, me, sendWhere, go).
    Everybody who's playing can meet in these places, the same way as in the Mountain Forest. */
 (function () {
@@ -44,13 +44,14 @@
   @keyframes xyay { 50% { transform: translate(-50%, -108%); } }
   #hallScene { background: #fdeaf6; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; padding: 10px; box-sizing: border-box; overflow-y: auto; }
   #hallScene::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 18%; background: repeating-conic-gradient(#ffd1ea 0 25%, #fff 0 50%) 0 0 / 60px 60px; z-index: 0; }
-  .doors { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; width: min(94%, 860px); }
-  .doors button { position: relative; font: inherit; font-weight: 900; color: #fff; border-radius: 18px 18px 6px 6px; background: var(--c); border: 6px solid #fff; box-shadow: 0 6px 0 rgba(90,40,120,.25); min-height: min(46vh, 300px); display: flex; flex-direction: column; align-items: center; justify-content: space-around; padding: 10px 6px; font-size: clamp(18px, 3.4vmin, 26px); text-shadow: 0 2px 0 rgba(60,20,90,.35); }
+  .doors { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; width: min(94%, 860px); }
+  .doors button { position: relative; font: inherit; font-weight: 900; color: #fff; border-radius: 18px 18px 6px 6px; background: var(--c); border: 6px solid #fff; box-shadow: 0 6px 0 rgba(90,40,120,.25); min-height: min(33vh, 270px); display: flex; flex-direction: column; align-items: center; justify-content: space-around; padding: 10px 6px; font-size: clamp(18px, 3.4vmin, 26px); text-shadow: 0 2px 0 rgba(60,20,90,.35); }
   .doors button:active { transform: scale(.96); }
   .doors button::after { content: ''; position: absolute; right: 10px; top: 58%; width: 13px; height: 13px; border-radius: 50%; background: #ffe27a; }
-  .doors .t { width: min(74%, 120px); background: rgba(255,255,255,.75); border-radius: 50%; padding: 6px; box-sizing: border-box; } .doors .t svg { display: block; width: 100%; height: auto; max-height: 15vh; }
+  .doors .t { width: min(74%, 120px); background: rgba(255,255,255,.75); border-radius: 50%; padding: 6px; box-sizing: border-box; } .doors .t svg { display: block; width: 100%; height: auto; max-height: 12vh; }
   .hallsign { position: relative; z-index: 2; font-weight: 900; font-size: clamp(22px, 4.6vmin, 38px); color: #a24bd1; text-align: center; }
-  @media (max-aspect-ratio: 1/1) { .doors { grid-template-columns: 1fr 1fr; } .doors button { min-height: 30vh; } }
+  @media (max-aspect-ratio: 1/1) { .doors { grid-template-columns: 1fr 1fr; } .doors button { min-height: 23vh; } }
+  @media (max-height: 500px) and (min-aspect-ratio: 1/1) { .doors { grid-template-columns: repeat(6, 1fr); gap: 8px; } .doors button { min-height: 44vh; font-size: 14px; } }
   .grades { position: absolute; left: 50%; top: 55.5%; transform: translateX(-50%); display: flex; gap: 6px; z-index: 40; }
   .grades button { font: inherit; font-weight: 900; font-size: 15px; border-radius: 12px; padding: 7px 11px; min-height: 40px; background: #fff; color: #a24bd1; box-shadow: 0 3px 0 #e6b8e0; white-space: nowrap; }
   .grades button.on { background: #ffe27a; }
@@ -97,6 +98,30 @@
   .flyer .birdy { display: none; } .flyer .birdy + svg { transform-origin: 50% 70%; animation: birdy .26s ease-in-out infinite alternate; } @keyframes birdy { to { transform: scaleX(1.13) scaleY(.92) translateY(-3%); } }
   .jetfire { transform-origin: 54px 134px; animation: jetfire .14s infinite alternate; } @keyframes jetfire { to { transform: scaleX(.72) scaleY(.88); } } .flyer svg { overflow: visible; }
   @keyframes flap { 50% { transform: scaleY(.45) rotate(4deg); } }
+  /* Music Class and Math Class: a column (top, friends, things to tap) so nothing overlaps on any screen */
+  #musicScene, #mathScene { display: flex; flex-direction: column; align-items: center; gap: 1.2vh; padding: 10px 10px max(10px, env(safe-area-inset-bottom)); box-sizing: border-box; }
+  .musicbg { background: linear-gradient(#ffe0f1, #e9dcff 62%, #d9b48a 62%, #c99a6a); } .mathbg { background: linear-gradient(#e2f6ff, #fff4d6 60%, #f1c48c 60%, #e5ae6c); }
+  .songs, .mutools, .mabtns { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; z-index: 40; }
+  .songs button, .mutools button, .mabtns button { font: inherit; font-weight: 900; background: #fff; color: #a24bd1; border-radius: 14px; min-height: 46px; padding: 4px 13px; font-size: 17px; box-shadow: 0 3px 0 #d9b8f2; white-space: nowrap; }
+  .songs button:active, .mutools button:active, .mabtns button:active { transform: translateY(2px); }
+  .songs button.on, .mutools button.on { background: #ffe27a; }
+  .mutools { align-items: center; } .mutools button { font-size: 27px; min-width: 54px; } .mutools i { width: 3px; height: 34px; border-radius: 2px; background: #b98ad8; }
+  .mutools button.hit { animation: muhit .2s; } @keyframes muhit { 50% { transform: scale(1.25) rotate(-8deg); } }
+  #musicSay, #mathSay { font-weight: 900; text-align: center; color: #7b2cbf; z-index: 40; } #musicSay { font-size: clamp(18px, 3.6vmin, 28px); min-height: 1.3em; }
+  .stage { position: relative; flex: 1; width: 100%; min-height: 0; } .stage .who2 svg { max-height: 100%; }
+  .who2.bop { animation: mubop .32s; } @keyframes mubop { 50% { transform: translate(-50%, -109%) rotate(3deg); } }
+  #keys { display: flex; gap: clamp(4px, 1vmin, 9px); align-items: center; width: min(100%, 900px); height: 34%; touch-action: none; user-select: none; -webkit-user-select: none; z-index: 40; cursor: pointer; }
+  #keys div { flex: 1; border-radius: 14px; background: var(--c); box-shadow: inset 0 -8px 0 rgba(0,0,0,.14), inset 0 6px 0 rgba(255,255,255,.35), 0 4px 0 rgba(90,40,60,.35); display: grid; place-items: center; color: #fff; font-weight: 900; font-size: clamp(20px, 5vmin, 40px); text-shadow: 0 2px 2px rgba(0,0,0,.35); pointer-events: auto; }
+  #keys div.hit { filter: brightness(1.25); transform: translateY(4px); }
+  #keys div.next { outline: 6px solid #fff; animation: munext .7s ease-in-out infinite; } @keyframes munext { 50% { transform: translateY(-10px); box-shadow: 0 0 26px 8px #fff6a0; } }
+  #mathSay { background: #fff; border: 5px solid #ffb3d9; border-radius: 20px; padding: 8px 18px; font-size: clamp(20px, 4.4vmin, 34px); max-width: 94%; box-sizing: border-box; }
+  .grades.flow { position: static; transform: none; }
+  #tray { width: min(96%, 720px); min-height: 26%; box-sizing: border-box; background: #fffaf2; border: 6px solid #fff; border-radius: 26px; box-shadow: 0 5px 0 rgba(120,70,30,.35); display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 8px 84px 8px 12px; position: relative; z-index: 40; }
+  #tray span { font-size: clamp(24px, 5.4vmin, 44px); line-height: 1.05; } #tray span.new { animation: mapop .25s; } @keyframes mapop { from { transform: scale(.2); } }
+  #tray .ten { display: grid; grid-template-columns: repeat(2, auto); gap: 0 2px; background: #ffd1ea; border: 3px solid #ff8fc8; border-radius: 10px; padding: 3px; font-size: clamp(11px, 2.3vmin, 19px); line-height: 1.15; }
+  #tray b { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: clamp(32px, 7vmin, 56px); color: #a24bd1; }
+  .mabtns button { font-size: clamp(20px, 4.2vmin, 30px); min-height: 56px; min-width: 70px; } .mabtns .ok { background: #5fbf5f; color: #fff; box-shadow: 0 3px 0 #3f8f3f; }
+  @media (max-height: 500px) { .songs button, .mutools button, .mabtns button { min-height: 38px; font-size: 16px; padding: 2px 10px; } #musicScene, #mathScene { gap: 4px; padding-top: 5px; } #mathSay { padding: 3px 14px; border-width: 3px; } }
   @media (min-width: 620px) { .sign { grid-template-columns: repeat(4, 1fr); } }
   `;
   document.head.appendChild(css);
@@ -146,6 +171,8 @@
     inside('art', 'Art Class', '', 'artbg', '<svg class="xbg" viewBox="0 0 100 100" preserveAspectRatio="none"><rect y="66" width="100" height="34" fill="#f1d3a4"/><path d="M0 66 H100 M0 78 H100 M0 90 H100" stroke="#dcb47c" stroke-width=".4"/><g><circle cx="10" cy="60" r="0"/></g></svg><div id="artKids"></div><button class="easel" id="easel" aria-label="Paper"></button>') +
     inside('magic', 'Magic Class', '', 'magicbg', '<svg class="xbg" viewBox="0 0 100 100" preserveAspectRatio="none"><g fill="#ffe27a">' + Array.from({ length: 26 }, (_, i) => '<ellipse cx="' + (i * 37 % 100) + '" cy="' + (i * 23 % 70 + 3) + '" rx=".35" ry=".5"/>').join('') + '</g></svg><div class="mline" id="magicSay"></div><div id="magicKids"></div><div class="mtable"></div><div id="magicThings"></div>') +
     inside('flying', 'Flying Class', '<span class="xpill" id="flyCount"></span>', 'flybg', '<div class="mline" id="flySay"></div><div id="flySky"></div>') +
+    inside('music', 'Music Class', '<span class="xpill" id="songCount"></span>', 'musicbg', '<div class="songs" id="songs"></div><div id="musicSay"></div><div class="stage" id="musicKids"></div><div class="mutools" id="mutools"></div><div id="keys"></div>') +
+    inside('math', 'Math Class', '<span class="xpill" id="mathStars"></span>', 'mathbg', '<div class="grades flow" id="mathGrades"></div><div id="mathSay"></div><div class="stage" id="mathKids"></div><div id="tray"></div><div class="mabtns" id="mabtns"></div>') +
     '<section class="screen" id="classroom"><div class="bar"><button class="rb" data-hall="1">⬅️</button><h2 id="classTitle">2nd Grade</h2><span class="xpill" id="classStars"></span></div>' +
     '<div class="scene classbg" id="classScene"><svg class="xbg" viewBox="0 0 100 100" preserveAspectRatio="none"><rect width="100" height="66" fill="#ffe9f4"/><path d="M0 6 L6 0 M0 0 H100 V3 H0Z" fill="#ffb3d9"/><rect y="64" width="100" height="36" fill="#e9c08a"/><path d="M0 64 H100 M0 74 H100 M0 86 H100 M20 64 L8 100 M40 64 L34 100 M60 64 L66 100 M80 64 L92 100" stroke="#d3a468" stroke-width=".4"/></svg><div id="board"></div><div class="grades" id="grades"></div><div id="classKids"></div></div></section>';
   const castleSec = document.getElementById('castle');
@@ -389,7 +416,7 @@
   document.querySelectorAll('[data-hall]').forEach(b => { b.onclick = () => { hush(); go('hall'); }; });
 
   /* ---------- the hall: pick a class ---------- */
-  const CLASSES = [['classroom', '2nd Grade', '✏️', '#5fbf5f', 'panda'], ['art', 'Art Class', '🎨', '#ff7a59', 'rosie'], ['magic', 'Magic Class', '🪄', '#8a55d8', 'sparklestar'], ['flying', 'Flying Class', '🪽', '#3f9fe0', 'alicorn']];
+  const CLASSES = [['classroom', '2nd Grade', '✏️', '#5fbf5f', 'panda'], ['art', 'Art Class', '🎨', '#ff7a59', 'rosie'], ['magic', 'Magic Class', '🪄', '#8a55d8', 'sparklestar'], ['flying', 'Flying Class', '🪽', '#3f9fe0', 'alicorn'], ['music', 'Music Class', '🎵', '#e0489a', 'pippi'], ['math', 'Math Class', '🧮', '#f0a020', 'duck']];
   function hallDraw() { $('#doors').innerHTML = CLASSES.map(c => '<button data-class="' + c[0] + '" style="--c:' + c[3] + '"><span>' + c[2] + '</span><span class="t">' + charArt(c[4]) + '</span><span>' + (c[0] === 'classroom' ? GRADES[grade()][1] : c[1]) + '</span></button>').join(''); }
   $('#doors').addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) { snd.sparkle(); go(b.dataset.class); } });
   const person = (id, x, y, w, tag) => '<div class="who2" style="left:' + x + '%;top:' + y + '%;width:' + w + 'px">' + (tag ? '<div class="tag">' + tag + '</div>' : '') + charArt(id) + '</div>';
@@ -517,6 +544,136 @@
   }
   ['pointerdown', 'pointermove'].forEach(t => $('#flyingScene').addEventListener(t, ev => { const r = $('#flyingScene').getBoundingClientRect(); FLY.tx = clamp(6, 94, (ev.clientX - r.left) / r.width * 100); FLY.ty = clamp(12, 92, (ev.clientY - r.top) / r.height * 100); }));
 
+  /* ---------- Music Class: rainbow keys, four sounds, drums, and songs where the next key lights up ---------- */
+  const KEYS = [['C', 262, '#ff4f5e'], ['D', 294, '#ff9330'], ['E', 330, '#f2c100'], ['F', 349, '#42c25a'], ['G', 392, '#25b5c9'], ['A', 440, '#3f7bff'], ['B', 494, '#9a4fe0'], ['C', 523, '#ff5fae']];
+  // each song: which key, and how long (1 = one beat)
+  const SONGS = [
+    ['⭐', 'Twinkle', '0 0 4 4 5 5 4:2 3 3 2 2 1 1 0:2'],
+    ['🐑', 'Mary\'s Lamb', '2 1 0 1 2 2 2:2 1 1 1:2 2 4 4:2 2 1 0 1 2 2 2 2 1 1 2 1 0:2'],
+    ['🚣', 'Row Your Boat', '0:1.5 0:1.5 0 1:.5 2:1.5 2 1:.5 2 3:.5 4:3 7:.5 7:.5 7:.5 4:.5 4:.5 4:.5 2:.5 2:.5 2:.5 0:.5 0:.5 0:.5 4 3:.5 2 1:.5 0:2'],
+    ['🔔', 'Jingle Bells', '2 2 2:2 2 2 2:2 2 4 0:1.5 1:.5 2:3 3 3 3:1.5 3:.5 3 2 2 2 4 4 3 1 0:3']
+  ].map(s => [s[0], s[1], s[2].split(' ').map(n => { const a = n.split(':'); return [+a[0], +(a[1] || 1)]; })]);
+  const SOUNDS = [['🎹', f => { tone(f, 0, .7, 'triangle', .2); tone(f * 2, 0, .35, 'sine', .05); }], ['✨', f => { tone(f * 2, 0, 1.3, 'sine', .14); tone(f * 5.4, 0, .3, 'sine', .03); }],
+    ['🎺', f => { tone(f, 0, .5, 'sawtooth', .07); tone(f * 1.004, 0, .5, 'square', .03); }], ['🐱', f => { tone(f * 1.5, 0, .2, 'triangle', .13, f * 2); tone(f * 2, .17, .3, 'triangle', .12, f * 1.4); }]];
+  function hiss(d, vol, hz) {
+    const c = ac(); if (!c) return; const b = c.createBuffer(1, Math.ceil(c.sampleRate * d), c.sampleRate), a = b.getChannelData(0); for (let i = 0; i < a.length; i++) a[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / a.length, 3);
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = b; f.type = 'highpass'; f.frequency.value = hz; g.gain.value = vol; s.connect(f).connect(g).connect(c.destination); s.start();
+  }
+  const DRUMS = [['🥁', () => { tone(150, 0, .28, 'sine', .4, 48); hiss(.05, .1, 800); }], ['👏', () => hiss(.14, .35, 1100)], ['🪇', () => { hiss(.07, .22, 5500); setTimeout(() => hiss(.07, .16, 5500), 90); }]];
+  const MU = { sound: 0, song: -1, at: 0, run: 0, demo: false };
+  const muSay = t => { $('#musicSay').textContent = t; };
+  const replay = (n, cls) => { if (!n) return; n.classList.remove(cls); void n.offsetWidth; n.classList.add(cls); };
+  const muLater = (f, ms) => { const r = MU.run; setTimeout(() => { if (r === MU.run && $('#music').classList.contains('on')) f(); }, ms); };
+  function muTools() {
+    $('#songs').innerHTML = SONGS.map((s, i) => '<button data-s="' + i + '" class="' + (MU.song === i ? 'on' : '') + '">' + s[0] + ' ' + s[1] + '</button>').join('');
+    $('#mutools').innerHTML = SOUNDS.map((s, i) => '<button data-v="' + i + '" class="' + (MU.sound === i ? 'on' : '') + '">' + s[0] + '</button>').join('') + '<i></i>' + DRUMS.map((d, i) => '<button data-d="' + i + '">' + d[0] + '</button>').join('') + (MU.song >= 0 ? '<i></i><button data-l="1" title="Hear the song">👂</button>' : '');
+  }
+  function muNext() {
+    const s = SONGS[MU.song]; $('#songCount').textContent = s ? '🎵 ' + MU.at + '/' + s[2].length : '🎵';
+    [...$('#keys').children].forEach((k, i) => k.classList.toggle('next', !!s && !MU.demo && !!s[2][MU.at] && s[2][MU.at][0] === i));
+  }
+  function playKey(i) {
+    const k = $('#keys').children[i]; if (!k) return;
+    SOUNDS[MU.sound][1](KEYS[i][1]); k.classList.add('hit'); setTimeout(() => k.classList.remove('hit'), 150);
+    const sc = $('#musicScene'), r = sc.getBoundingClientRect(), b = k.getBoundingClientRect(); burst(sc, b.left - r.left + b.width / 2, b.top - r.top, 2, ['🎵', '🎶']);
+    const L = $('#musicKids').children; replay(L[i % L.length], 'bop');
+  }
+  function tapKey(i) {
+    if (MU.demo) { MU.run++; MU.demo = false; muSay('Your turn! Tap the key that glows.'); }
+    playKey(i);
+    const s = SONGS[MU.song]; if (!s || !s[2][MU.at] || s[2][MU.at][0] !== i) { muNext(); return; }   // any key still plays; the glowing one waits
+    MU.at++; muNext();
+    if (MU.at === s[2].length) {
+      muSay('🎉 You played ' + s[1] + '! 🎉');
+      const sc = $('#musicScene'); muLater(() => { snd.sparkle(); burst(sc, sc.clientWidth / 2, sc.clientHeight * .4, 30, ['⭐', '🎉', '💖', '🎶']); [...$('#musicKids').children].forEach(k => replay(k, 'bop')); sayAloud('Yay! You played the whole song!'); }, 500);
+      muLater(() => { MU.at = 0; muSay('Play it again, or pick a new song!'); muNext(); }, 3600);
+    }
+  }
+  function pickSong(i) { MU.run++; MU.demo = false; MU.song = MU.song === i ? -1 : i; MU.at = 0; muTools(); muNext(); const t = MU.song < 0 ? 'Play anything you want!' : 'Tap the key that glows!'; muSay(t); sayAloud(t); }
+  function hearSong() {
+    MU.run++; if (MU.demo) { MU.demo = false; muSay('Tap the key that glows!'); muNext(); return; }
+    try { speechSynthesis.cancel(); } catch (e) {} MU.demo = true; MU.at = 0; muNext(); muSay('👂 Listen...'); let t = 300;
+    SONGS[MU.song][2].forEach(n => { muLater(() => playKey(n[0]), t); t += n[1] * 420; });
+    muLater(() => { MU.demo = false; muSay('Your turn! Tap the key that glows.'); sayAloud('Your turn!'); muNext(); }, t + 300);
+  }
+  // who stands on the stage: as big as fits, feet on the floor
+  const stand = (el, list) => { const w = clamp(40, 170, Math.min(el.clientWidth * .2, el.clientHeight * .66)); el.innerHTML = list.map(p => person(p[0], p[1], 98, w * (p[3] || 1), p[2])).join(''); };
+  function musicDraw() {
+    MU.run++; MU.demo = false; MU.song = -1; MU.at = 0;
+    $('#keys').innerHTML = KEYS.map((k, i) => '<div data-k="' + i + '" style="--c:' + k[2] + ';height:' + (100 - i * 5) + '%">' + k[0] + '</div>').join('');
+    muTools(); muNext(); muKids();
+    muSay('Play anything, or pick a song!'); sayAloud('Welcome to music class! Play anything, or pick a song!');
+  }
+  function muKids() {
+    const mine = S.me || 'molly'; stand($('#musicKids'), [[mine === 'pippi' ? 'duck' : 'pippi', 15, 'Teacher', .85], [mine, 40, myTag(), 1], [mine === 'kitty' ? 'molly' : 'kitty', 64, '', .9], [mine === 'zayzay' ? 'molly' : 'zayzay', 87, '', .9]]);
+  }
+  $('#songs').addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) pickSong(+b.dataset.s); });
+  $('#mutools').addEventListener('pointerdown', ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.d) { DRUMS[b.dataset.d][1](); replay(b, 'hit'); replay($('#musicKids').children[2], 'bop'); }
+    else if (b.dataset.l) hearSong();
+    else { MU.sound = +b.dataset.v; muTools(); SOUNDS[MU.sound][1](KEYS[4][1]); }
+  });
+  const fingers = {};   // every finger plays its own key, and sliding plays them all
+  const keyAt = ev => { const n = document.elementFromPoint(ev.clientX, ev.clientY), k = n && n.closest('#keys [data-k]'); return k ? +k.dataset.k : -1; };
+  $('#keys').addEventListener('pointerdown', ev => { ev.preventDefault(); const i = keyAt(ev); fingers[ev.pointerId] = i; if (i >= 0) tapKey(i); });
+  $('#keys').addEventListener('pointermove', ev => { if (!(ev.pointerId in fingers)) return; const i = keyAt(ev); if (i !== fingers[ev.pointerId]) { fingers[ev.pointerId] = i; if (i >= 0) tapKey(i); } });
+  ['pointerup', 'pointercancel'].forEach(t => addEventListener(t, ev => { delete fingers[ev.pointerId]; }));
+
+  /* ---------- Math Class: the treat shop. A friend asks, you put that many on the tray. Ten treats pack themselves into a box (2nd grade) ---------- */
+  const TREATS = [['🧁', 'cupcakes'], ['🍪', 'cookies'], ['🍓', 'strawberries'], ['🍩', 'donuts']];
+  const BUYERS = { puppy: 'Puppy', lamb: 'Lamb', panda: 'Panda', kitty: 'Kitty', buttons: 'Buttons', puffy: 'Puffy', izzy: 'Izzy', zayzay: 'Zay Zay', lavender: 'Lavender', molly: 'Molly' };
+  // [what it says, the answer, what it says out loud if that's different]
+  const ORDERS = [
+    [t => { const n = R(1, 10); return [n + ' ' + t, n]; }, t => { const n = R(1, 5); return ['one more than ' + n, n + 1]; }],
+    [t => { const a = R(1, 6), b = R(1, 6); return [a + ' + ' + b + ' ' + t, a + b, a + ' plus ' + b + ' ' + t]; }, t => { const a = R(4, 12), b = R(1, a - 1); return [a + ' − ' + b + ' ' + t, a - b, a + ' take away ' + b + ' ' + t]; }],
+    [t => { const a = R(11, 45), b = R(6, 35); return [a + ' + ' + b + ' ' + t, a + b, a + ' plus ' + b + ' ' + t]; }, t => { const g = R(2, 5), n = R(2, 5); return [g + ' bags with ' + n + ' ' + t + ' in each', g * n]; },
+      t => { const a = R(25, 70), b = R(6, 24); return [a + ' − ' + b + ' ' + t, a - b, a + ' minus ' + b + ' ' + t]; }, t => { const a = R(2, 6), b = R(1, 9); return [a + ' tens and ' + b + ' ones', a * 10 + b]; }]
+  ];
+  const MA = { n: 0, q: null, t: null, stars: 0, miss: 0, wait: false, visit: 0, turn: 0, who: '' };
+  const maLater = (f, ms) => { const v = MA.visit; setTimeout(() => { if (v === MA.visit && $('#math').classList.contains('on')) f(); }, ms); };
+  const maStars = () => { $('#mathStars').textContent = '⭐'.repeat(MA.stars) + '☆'.repeat(5 - MA.stars); };
+  function trayDraw(added) {
+    const tens = grade() === 2 ? Math.floor(MA.n / 10) : 0, ones = MA.n - tens * 10, t = MA.t[0];
+    $('#tray').innerHTML = ('<div class="ten">' + ('<i style="font-style:normal">' + t + '</i>').repeat(10) + '</div>').repeat(tens) + Array.from({ length: ones }, (_, i) => '<span class="' + (added && i === ones - 1 ? 'new' : '') + '">' + t + '</span>').join('') + '<b>' + MA.n + '</b>';
+  }
+  function maBtns(done) {
+    const big2 = grade() === 2, t = MA.t[0];
+    $('#mabtns').innerHTML = done ? '<button data-play="1">🛝 Play</button><button class="ok" data-more="1">More! 🧮</button>' :
+      (big2 ? '<button data-n="-10">−10</button>' : '') + '<button data-n="-1">−1</button><button data-n="1">+1 ' + t + '</button>' + (big2 ? '<button data-n="10">+10 📦</button>' : '') + '<button class="ok" data-ok="1">✅ Done</button>';
+  }
+  function maKids() {
+    const mine = S.me || 'molly'; stand($('#mathKids'), [[mine === 'duck' ? 'panda' : 'duck', 16, 'Teacher', .9], [mine, 48, myTag(), 1], [MA.who, 82, BUYERS[MA.who], 1]]);
+  }
+  function order() {
+    const mine = S.me || 'molly', L = ORDERS[grade()]; MA.t = pick(TREATS); MA.who = pick(Object.keys(BUYERS).filter(k => k !== mine && k !== MA.who && !(mine === 'duck' && k === 'panda')));
+    MA.q = L[MA.turn++ % L.length](MA.t[1]); if (MA.q[1] === 1) MA.q[0] = MA.q[0].replace(/^1 strawberries/, '1 strawberry').replace(/^1 (\w+)s$/, '1 $1');
+    MA.n = 0; MA.miss = 0; MA.wait = false; maKids(); trayDraw(); maBtns();
+    $('#mathSay').textContent = BUYERS[MA.who] + ' wants ' + MA.q[0] + '!'; sayAloud(BUYERS[MA.who] + ' wants ' + (MA.q[2] || MA.q[0]) + '!');
+  }
+  function mathDraw() {
+    MA.visit++; MA.stars = 0; maStars();
+    $('#mathGrades').innerHTML = GRADES.map((g, i) => '<button data-g="' + i + '" class="' + (i === grade() ? 'on' : '') + '">' + g[0] + '</button>').join('');
+    order();
+  }
+  $('#mathGrades').addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; try { localStorage.setItem(gradeKey(), b.dataset.g); } catch (e) {} snd.pop(); MA.turn = 0; mathDraw(); });
+  $('#mabtns').addEventListener('click', ev => {
+    const b = ev.target.closest('button'); if (!b || MA.wait) return;
+    if (b.dataset.play) { toYard(); return; }
+    if (b.dataset.more) { snd.pop(); mathDraw(); return; }
+    if (b.dataset.n) { const was = MA.n; MA.n = clamp(0, grade() === 2 ? 99 : 20, was + +b.dataset.n); if (MA.n === was) { snd.boop(); return; } tone(440 + MA.n % 10 * 45, 0, .14, 'sine', .16); trayDraw(MA.n > was); if (grade() === 2 && b.dataset.n === '1' && MA.n % 10 === 0) snd.sparkle(); return; }
+    if (MA.n !== MA.q[1]) {
+      MA.miss++; snd.boop(); const t = MA.miss > 2 ? 'Let\'s do it together! Make ' + MA.q[1] + '!' : MA.n < MA.q[1] ? 'Not enough! Put some more.' : 'Too many! Take some away.';
+      $('#mathSay').textContent = BUYERS[MA.who] + ' wants ' + MA.q[0] + '. ' + t; sayAloud(t); return;
+    }
+    MA.wait = true; MA.stars++; maStars(); snd.sparkle(); const yay = pick(['Yum! Thank you!', 'You got it!', 'Just right! Yay!']); $('#mathSay').textContent = yay + ' ' + MA.q[1] + '!'; sayAloud(yay);
+    const sc = $('#mathScene'), r = $('#tray').getBoundingClientRect(), a = sc.getBoundingClientRect(); burst(sc, r.left - a.left + r.width / 2, r.top - a.top, 18, [MA.t[0], '⭐', '💖']); [...$('#mathKids').children].forEach(k => replay(k, 'bop'));
+    maLater(() => {
+      if (MA.stars < 5) { order(); return; }
+      MA.wait = false; maBtns(true); $('#mathSay').textContent = '🏆 5 stars! The shop is a hit!'; sayAloud('Five stars! You are a math star!'); burst(sc, sc.clientWidth / 2, sc.clientHeight * .4, 30, ['⭐', '🎉', '💖', '✨']);
+    }, 2000);
+  });
+
   /* ---------- phones: everybody has one. Molly's is purple with bunny ears and a bunny on the back; Pippi's is yellow and orange ---------- */
   const PHONE = { molly: ['#9a4fe0', '#c79bff'], pippi: ['#ff9330', '#ffdc3a'], zayzay: ['#35c46a', '#f4561d'], izzy: ['#2b3a69', '#ff9ec7'], tevy: ['#ff5a8f', '#ffd93d'], kitty: ['#ff8fc8', '#ffd1ea'], puppy: ['#c98a55', '#ffe2b8'], panda: ['#3a3344', '#ffffff'], duck: ['#ffc21a', '#fff2a8'], lamb: ['#8fd3ff', '#ffffff'] };
   const BUNNY = '<path d="M78 128 Q66 76 82 74 Q96 76 94 126Z M122 128 Q134 76 118 74 Q104 76 106 126Z" fill="#fff"/><path d="M82 122 Q74 86 83 84 Q91 86 90 120Z M118 122 Q126 86 117 84 Q109 86 110 120Z" fill="#ffb3d9"/><circle cx="100" cy="160" r="42" fill="#fff"/><circle cx="85" cy="156" r="5.5" fill="#2b1d22"/><circle cx="115" cy="156" r="5.5" fill="#2b1d22"/><circle cx="87" cy="154" r="1.8" fill="#fff"/><circle cx="117" cy="154" r="1.8" fill="#fff"/><path d="M95 166 h10 l-5 6z" fill="#ff6fb1"/><path d="M100 172 q-6 8 -12 2 M100 172 q6 8 12 2" fill="none" stroke="#2b1d22" stroke-width="2.5" stroke-linecap="round"/><ellipse cx="73" cy="170" rx="7" ry="4.5" fill="#ffc2de"/><ellipse cx="127" cy="170" rx="7" ry="4.5" fill="#ffc2de"/>';
@@ -625,7 +782,7 @@
     phoneDraw();
     if (id === 'beach') { shellDraw(); sandDraw(); BEACH.draw(); }
     if (id === 'school') SCH.draw();
-    const f = { hall: hallDraw, classroom: classDraw, art: artDraw, magic: magicDraw, flying: flyDraw }[id]; if (f) f();
+    const f = { hall: hallDraw, classroom: classDraw, art: artDraw, magic: magicDraw, flying: flyDraw, music: musicDraw, math: mathDraw }[id]; if (f) f();
   };
-  addEventListener('resize', () => { [BEACH, SCH].forEach(P => { if (P.on()) P.size(); }); if (pop.classList.contains('on')) fitPaper(); });
+  addEventListener('resize', () => { [BEACH, SCH].forEach(P => { if (P.on()) P.size(); }); if (pop.classList.contains('on')) fitPaper(); if ($('#music').classList.contains('on')) muKids(); if ($('#math').classList.contains('on')) maKids(); });
 })();
