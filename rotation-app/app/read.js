@@ -189,7 +189,7 @@ async function readSheet(c, ocr, { known = [], today = new Date(), step = () => 
   if (!rows.length) throw new Error("No names came out. Try again closer up, with good light."); const S = figure({ start, rows, left }, today); if (S.rows.length > 5 && S.rows.filter(r => !r.noName).length < S.rows.length * .4) throw new Error("That picture didn't read. Lay the schedule flat, get all of it in, and take it straight on.");
   /* A little picture of each box it isn't sure of, to fix it by. Only in memory, like the big one. */
   const pic = ([x0, y0, x1, y1]) => { const k = Math.min(1, 300 / (x1 - x0)), o = mk((x1 - x0) * k, (y1 - y0) * k); o.getContext("2d").drawImage(c, x0, y0, x1 - x0, y1 - y0, 0, 0, o.width, o.height); return o.toDataURL("image/jpeg", .7); };
-  for (const x of S.rows) { if (!x.bx) continue; x.pics = x.cells.map((_, j) => x.dim[j] ? pic(x.bx[j + 1]) : ""); if (x.sure < 78) x.look = true; if (x.noName || x.look) x.npic = pic(x.bx[0]); delete x.bx; } return S; }
+  for (const x of S.rows) { if (!x.bx) continue; x.pics = x.cells.map((_, j) => x.dim[j] ? pic(x.bx[j + 1]) : ""); if (x.sure < 78 || low(x.name).length < 4 && !known.some(n => n.toLowerCase().replace(/[^a-z]/g, "") === low(x.name))) x.look = true;   /* initials, like EJ and BJ, are easy to mix up */ if (x.noName || x.look) x.npic = pic(x.bx[0]); delete x.bx; } return S; }
 const med = B => { const h = B.R.slice(1).map((r, i) => r.m - B.R[i].m).sort((a, b) => a - b); return h[h.length >> 1]; }, rowsOf = (G, k, from) => { const L = []; for (let r = from; r < G.length; r++) if (G[r][k]) L.push({ id: String(r), b: G[r][k] }); return L; };
 
 /* Tesseract, from this app's own files. */

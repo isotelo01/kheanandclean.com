@@ -40,7 +40,7 @@ const split = (name, s) => { const m = s.match(/<script type="module">\n([\s\S]*
 
 /* ---- its own pages and code ---- */
 for (const p of ["index", "confirm", "hours"]) page(p, own(p + ".html"), "", p === "hours" ? "Hours" : "Rotation Buddy 2.0");
-for (const f of ["vault", "account", "cloud", "confirm", "iso", "store", "people", "shared", "clock", "pdf", "box", "my", "home", "hours", "read", "snap", "guide", "begin", "tsnap"]) F[f + ".js"] = own(f + ".js"); for (const f of ["pt-rotation", "pt-push", "pt-breaks", "pt-soon"]) F[f + ".js"] = mods(shared(f + ".js"));
+for (const f of ["vault", "account", "cloud", "confirm", "iso", "store", "people", "shared", "clock", "pdf", "box", "my", "home", "hours", "read", "snap", "guide", "begin", "tsnap", "pass"]) F[f + ".js"] = own(f + ".js"); for (const f of ["pt-rotation", "pt-push", "pt-breaks", "pt-soon"]) F[f + ".js"] = mods(shared(f + ".js"));
 F["pt-rotation.js"] = swap("pt-rotation", F["pt-rotation.js"], [[/const BASE = CASINO !== "edh"[^\n]*\n/, "const BASE = {};\n"],
   /* the isolated string (iso.js): each string pushes in its own circle */
   ['import { toast } from "./pt-soon.js";', 'import { toast } from "./pt-soon.js"; import { groups, main, tidy, follow, list, setList } from "./iso.js"; import { peek } from "./store.js";'],
