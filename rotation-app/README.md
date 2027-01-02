@@ -13,3 +13,5 @@ A floor man's own rotation app: snap the dealer schedule, run the rotation, emai
 - Build after changing anything here or in those pages: `node rotation-app/build.mjs --lib <folder with node_modules>` (tesseract.js 7.0.0, @tesseract.js-data/eng, jspdf 4.2.1, esbuild).
   It writes `rotation2/` (Rotation Buddy 2.0), live at kheanandclean.com/rotation2/. `rotation/` is the first one, left exactly as it was: don't build over it.
   The two share logins but not data: 2.0 has its own storage on the phone, and `v2_` in front of its names online. `rotation2/` is also the folder to wrap for the App Store.
+- Schedule Snap (`../schedule-snap/`, live at kheanandclean.com/schedule-snap/) is its own page that turns a paper schedule into an exact digital copy. It uses `rotation2/snap.js` and
+  `rotation2/read.js` (`copySheet`), so build after changing the reader and both get it. Its schedules stay in that browser only.
