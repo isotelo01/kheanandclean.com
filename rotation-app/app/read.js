@@ -98,7 +98,7 @@ function byColor(c, B, rows, d0, nk) { const mid = L => [0, 1, 2].map(i => { con
 const TIME = /^(FSR )?\d{1,2}(:\d\d)?[ap](-\d{1,2}(:\d\d)?[ap])?$/i, FINE = /^(OFF|VAC|LOA|PTO)?$/i, most = L => { const N = {}; for (const t of L) N[t] = (N[t] || 0) + 1; return Object.entries(N).sort((a, b) => b[1] - a[1]).map(x => x[0]); };
 export function figure(S, today) { const all = most(S.rows.flatMap(r => r.cells).filter(t => TIME.test(t))), seen = {}; let k = 0; for (const r of S.rows) { r.dim = r.dim || r.cells.map(() => false); const own = most(r.cells.filter(t => TIME.test(t))); r.cells = r.cells.map((t, j) => { if (TIME.test(t) || FINE.test(t)) return t; r.dim[j] = true; const u = t.toLowerCase().replace(/\?/g, ""); if (/^\d{1,2}(:\d\d)?$/.test(u)) { const m = own.concat(all).find(x => x.toLowerCase().slice(0, -1) === u); if (m) return m; }
       if (/\d/.test(u)) { const d = all.map(x => [lev(x.toLowerCase(), u) - (own.includes(x) ? .5 : 0), x]).sort((a, b) => a[0] - b[0])[0]; if (d && d[0] <= 3) return d[1]; } return own[0] || all[0] || "OFF"; });
-    if (low(r.name).length < 2) { r.name = "Dealer " + ++k; } const n = low(r.name); if (seen[n]) r.name += " " + (seen[n] + 1); seen[n] = (seen[n] || 0) + 1; }
+    if (low(r.name).length < 2) { r.name = "Dealer " + ++k; r.noName = true; } const n = low(r.name); if (seen[n]) r.name += " " + (seen[n] + 1); seen[n] = (seen[n] || 0) + 1; }
   const T = new Date(today); T.setHours(12, 0, 0, 0); if (!S.start) { const m = new Date(T); m.setDate(m.getDate() - (m.getDay() + 6) % 7); S.start = iso(m); S.when = "No date could be read, so it's set to this week."; } else { const d = new Date(S.start + "T12:00"); let moved = false; while (T - d > 6.5 * 864e5) { d.setDate(d.getDate() + 7); moved = true; } while (d - T > 27 * 864e5) { d.setDate(d.getDate() - 7); moved = true; } if (moved) { S.when = "The dates on it are from another week, so it's set to this one."; S.start = iso(d); } } return S; }
 /* No lines in the picture: every row of words that ends in times. */
 async function noLines(c, ocr, known, today, step) { step(.2); const d = await ocr(c, "", "6"); step(.8); const L = (d.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines)).map(l => l.words.map(w => ({ t: w.text.trim(), x: (w.bbox.x0 + w.bbox.x1) / 2 })).filter(w => w.t)), isT = t => TIME.test(tidy(t)) || /^(OFF|VAC|LOA|PTO)$/.test(tidy(t)); let H = [], X = null; for (const l of L) { const w = l.filter(x => dayIn(x.t) >= 0); if (w.length >= 5) { H = l.map(x => x.t); X = w.map(x => x.x); break; } }
@@ -142,10 +142,15 @@ export async function readTable(c, ocr, { known = [], today = new Date(), step =
   byColor(c, B, rows, d0, nk);
   /* FSR is somebody's title and FSR is also written in other people's boxes: their plain times are floor shifts too. */
   if (rows.some(x => x.cells.some(t => /^FSR /.test(t)))) for (const x of rows) if (x.own === "floor" && !x.cells.some(t => /^FSR /.test(t))) x.cells = x.cells.map(t => /\d/.test(t) ? "FSR " + t : t);
-  for (const x of rows) { delete x.at; delete x.own; }
+  for (const x of rows) { x.bx = [B.box(x.at, nk), ...Array.from({ length: 7 }, (_, j) => B.box(x.at, d0 + j))]; delete x.at; delete x.own; }
   const many = {}; for (const x of all) many[x] = (many[x] || 0) + 1; if (all.length > 60) for (const x of rows) x.cells.forEach((c, j) => { if (many[c] === 1) x.dim[j] = true; });   // the only one like it on the whole sheet
-  if (rows.length > 5 && rows.filter(x => x.cells.filter(c => c.includes("?") || !c).length > 3 || low(x.name).length < 3).length > rows.length * .75) throw new Error("The picture is too blurry to read. Take it again closer, hold still, and tap the paper on the screen to focus.");
-  if (!rows.length) throw new Error("No names came out. Try again closer up, with good light."); return figure({ start, rows, left }, today); }
+  /* The names are what matters. Times that didn't come out are fine, as long as most of the names look like names. */
+  const nameish = n => low(n).length > 3 && /[aeiouy]/i.test(n) && !/[a-z][A-Z]{2}|[^aeiouy\W]{6}/.test(n);
+  if (rows.length > 5 && rows.filter(x => x.cells.filter(c => c.includes("?") || !c).length > 3 || low(x.name).length < 3).length > rows.length * .75 && rows.filter(x => nameish(x.name)).length < rows.length * .7) throw new Error("The picture is too blurry to read. Take it again closer, hold still, and tap the paper on the screen to focus.");
+  if (!rows.length) throw new Error("No names came out. Try again closer up, with good light."); const S = figure({ start, rows, left }, today);
+  /* A little picture of each box it isn't sure of, to fix it by. Only in memory, like the big one. */
+  const pic = ([x0, y0, x1, y1]) => { const k = Math.min(1, 300 / (x1 - x0)), o = mk((x1 - x0) * k, (y1 - y0) * k); o.getContext("2d").drawImage(c, x0, y0, x1 - x0, y1 - y0, 0, 0, o.width, o.height); return o.toDataURL("image/jpeg", .7); };
+  for (const x of S.rows) { if (!x.bx) continue; x.pics = x.cells.map((_, j) => x.dim[j] ? pic(x.bx[j + 1]) : ""); if (x.noName) x.npic = pic(x.bx[0]); delete x.bx; } return S; }
 const med = B => { const h = B.R.slice(1).map((r, i) => r.m - B.R[i].m).sort((a, b) => a - b); return h[h.length >> 1]; }, rowsOf = (G, k, from) => { const L = []; for (let r = from; r < G.length; r++) if (G[r][k]) L.push({ id: String(r), b: G[r][k] }); return L; };
 
 /* Tesseract, from this app's own files. */
