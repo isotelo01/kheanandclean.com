@@ -3,3 +3,4 @@ var LOOKS = { navy: ["Navy and gold", "#172239", "#0e1628", "#070b15", "#0b1220"
 function useLook(k) { var L = LOOKS[k] || LOOKS.navy, s = document.documentElement.style; ["--navy", "--card", "--field", "--deep", "--gold"].forEach(function (v, i) { s.setProperty(v, L[i + 1]); }); var m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = L[1]; }
 function lookNow() { try { return localStorage.getItem("rbLook") || "navy"; } catch (e) { return "navy"; } }
 useLook(lookNow());
+try { if (sessionStorage.getItem("rbOpen")) document.documentElement.classList.add("seen"); } catch (e) {}   // the opening screen was already up this time
