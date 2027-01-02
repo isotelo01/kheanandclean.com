@@ -31,7 +31,8 @@ const has = (v, but) => T().find(t => t.n !== but && t.label.toLowerCase() === v
 export const tables = T;
 export function addTable(v) { v = clean(v); if (!v || has(v)) return 0; const n = Math.max(0, ...Object.keys(peek("tablelist")).map(Number)) + 1; put("tablelist", { [n]: { label: v, game: "Table" } }); setLabels(peek("tablelist")); return n; }
 export function renameTable(n, v) { v = clean(v); if (!v || has(v, String(n))) return false; put("tablelist", { [n]: { label: v } }); setLabels(peek("tablelist")); return true; }
-export function dropTable(n) { put("tablelist", { [n]: { deleted: true } }); put("tables", { [n]: { open: false } }); }
+export function dropTable(n) { const on = Object.entries(peek("poc")).filter(([, p]) => p && p.status === "seated" && +p.table === +n); if (on.length) put("poc", Object.fromEntries(on.map(([d]) => [d, { status: "break", breakAt: Date.now(), seat: null, since: null }])));   // whoever was on it goes on break
+  put("tablelist", { [n]: { deleted: true } }); put("tables", { [n]: { open: false } }); }
 /* Dealers taken off for good: gone from every list and from the schedule. Old reports keep their hours. */
 export async function takeOff(ids) { const now = Date.now(), A = peek("staffAdded"), N = {}, W = {}; for (const id of ids) N[id] = { gone: now }; for (const [k, w] of Object.entries(peek("dealerSched").weeks || {})) for (const id of ids) if (w && w[id]) (W[k] = W[k] || {})[id] = deleteField();
   mergeStaff({ ...A, ...Object.fromEntries(ids.map(id => [id, { ...(A[id] || {}), gone: now }])) }); await put("staffAdded", N); if (Object.keys(W).length) await put("dealerSched", { weeks: W }); }
