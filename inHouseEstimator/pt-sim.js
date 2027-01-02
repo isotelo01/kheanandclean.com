@@ -16,7 +16,7 @@ import { doc as fsDoc, setDoc, onSnapshot, arrayUnion, deleteField, getDoc, runT
 import { POKER_GAMES } from "./pg-menu.js";
 import { SIM_PERSONA, POKER_MIX, ROSTER, DEALERS, FLOOR, TDS, CAGE, TEST_TYPE, TEST_STORY, PLAYER_TYPES, CASINO, casinoDoc, clockStart, expired, jobFree, jobCurfew, asleep, bedtime, casinoToday, FRESH, mergeStaff } from "./pt-people.js";
 import { runsOn, isoOf } from "./repeat.js";
-import { handLen, playHand, lineup, gameKind, minNeed, after } from "./pt-hand.js";   // every hand, dealt and played out (the same one the 3D table shows)
+import { betStep, handLen, playHand, lineup, gameKind, minNeed, after } from "./pt-hand.js";   // every hand, dealt and played out (the same one the 3D table shows)
 import { dropFor, afterDrop } from "./pt-drop.js";
 import { playOf, planOf, socialOf } from "./pt-stories.js";   // how each player plays, and what sends them home
 import { d100, gameOf, habitsOf, pickGame, stayTimes, switchAt, careOf, feelOf, learn, withLikes } from "./pt-mood.js";   // their favorite game, and the rolls each visit
@@ -137,7 +137,7 @@ function playOut(c, p, t, mins, n = 1) {   // n = players at the table
   return bank - start;
 }
 /* What a dealer would type in for somebody's average wager: their recent bets, rounded the way a dealer does. */
-const wagerOf = a => { const k = a < 100 ? 5 : a < 300 ? 25 : 50; return Math.max(5, Math.round(a / k) * k); };
+const wagerOf = a => betStep(a);   // what the dealer types in: a bet people make
 /* Casino profile (Casino Simulator page, playerTracker simProfile): the simulation follows its hours and poker days.
    Hours: "24 hours", or like "11 AM to 3 AM". Poker days: like "Poker runs Friday through Sunday" (in Games). */
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];

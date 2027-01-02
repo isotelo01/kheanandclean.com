@@ -23,13 +23,18 @@ export function gameKind(t) {   // t = { game, variant, shape }
 }
 export const minNeed = kind => ({ uth: 15, tcp: 10 })[kind] || (kind === "holdem" || kind === "omaha" ? 1 : 5);
 /* What somebody bets this hand at a table game: about a twentieth of what they bought in for, bent by who they are. */
+/* Bets people really make: by $5 up to $100, by $25 up to $500, then by $100. */
+export const betStep = (x, max = Infinity) => { const k = x < 100 ? 5 : x < 500 ? 25 : 100; let b = Math.max(5, Math.round(x / k) * k); if (b > max) b = Math.max(5, Math.floor(max / 5) * 5); return b; };
+/* The jackpot side bet: some people bet it nearly every hand, most never do, the pros never. $5, or more from the big players. */
+export function jackpotBet(s, seed) { const P = s.play || {}, d = dice("jackpot", s.who ?? s.n); if ((P.skill ?? .6) > .85 || d > .28 + (P.party ? .25 : 0) + (P.chase ? .12 : 0) - (P.careful ? .15 : 0) || dice(seed, s.n, "jp") > .92) return 0;
+  const a = (s.buy || 0) >= 2000 ? 25 : (s.buy || 0) >= 1000 ? 10 : 5; return s.bank == null || s.bank >= Math.max(40, a * 8) ? a : 0; }
 export function tableBet(s, seed) {
-  if (s.bank == null) return Math.max(5, r5(s.bet || 10));
+  if (s.bank == null) return betStep(s.bet || 10);
   const P = s.play || {}, buy = s.buy || s.bank, down = s.bank < buy * .85, up = s.bank > buy * 1.25; let b = buy * .05;
-  if (P.chase && down) b *= 1.9; if (P.press && up) b *= 1.6; if (P.careful) b *= down ? .5 : .8; if (P.party) b *= .6 + dice(seed, s.n, "party") * 1.4;
+  if (P.chase && down) b *= 1.9; if (P.press && up) b *= 1.6; if (P.careful) b *= down ? .5 : .8; if (P.party) b *= .6 + dice(s.who ?? s.n, "party", Math.floor(s.bank / (buy * .15))) * 1.4;   // all over the place, but not every single hand
   /* How people really bet: more with every win in a row, a little more right after a loss to get it back, and less once they're down a lot and the money's running out. The pros bet the same either way. */
   const r = s.run || 0; if ((P.skill ?? .6) < .9) { if (r > 1) b *= 1 + Math.min(.6, .1 * r); else if (r < 0 && r > -4) b *= 1.1; if (!P.chase && s.bank < buy * .5) b *= .75; }
-  return Math.min(s.bank, Math.max(5, r5(Math.min(b, s.bank * .3))));
+  return betStep(Math.min(b, s.bank * .3), Math.max(5, s.bank));
 }
 
 /* ---- hands ranked: a bigger number wins ---- */
@@ -71,8 +76,11 @@ function finish(Z, nets, rake = 0) { const end = Z.t + .3, lim = LIM, k = end > 
   return { len: end * k, items: Z.items, says: Z.says, stacks: Z.stacks, nets, rake }; }
 /* Bets go out, and at the end the dealer takes the losers and pays the winners. */
 function money(Z, seats) {
-  const nets = {}, B = {}; seats.forEach(s => { nets[s.n] = 0; B[s.n] = []; });
+  const nets = {}, B = {}; seats.forEach(s => { nets[s.n] = 0; B[s.n] = []; if (s.jp) { Z.stack(s.n, -s.jp); Z.chips("j" + s.n, s.jp, ["stack", s.n], ["bet", s.n, 6, 0]); } });
   const M = { nets, B,
+    /* The jackpot bets, paid by what they were dealt, win or lose against the dealer. odds: what it pays to 1 (0 = it loses). */
+    jackpot(odds) { for (const s of seats) { if (!s.jp) continue; const x = odds(s), id = "j" + s.n; if (!x) { nets[s.n] -= s.jp; Z.gone(id, ["tray"]); continue; }
+      const w = s.jp * x; nets[s.n] += w; Z.say(s.n, "Jackpot bet wins " + usd(w) + "!", 2.4); Z.chips(id + "w", w, ["tray"], ["bet", s.n, 6, 1]); Z.t += .55; Z.gone(id, ["stack", s.n]); Z.gone(id + "w", ["stack", s.n]); Z.stack(s.n, s.jp + w, Z.t + .45); Z.t += .3; } },
     bet(s, amt, spot = 0, d) { const id = "b" + s.n + "." + B[s.n].length; Z.stack(s.n, -amt); Z.chips(id, amt, ["stack", s.n], ["bet", s.n, spot, 0], d); const b = { id, amt, spot }; B[s.n].push(b); return b; },
     take(s, b) { if (b.done) return; b.done = 1; nets[s.n] -= b.amt; Z.gone(b.id, ["tray"]); },
     pay(s, b, amt) { if (b.done) return; b.done = 1; amt = Math.floor(amt); nets[s.n] += amt; Z.chips(b.id + "w", amt, ["tray"], ["bet", s.n, b.spot, 1]); Z.t += .55; Z.gone(b.id, ["stack", s.n]); Z.gone(b.id + "w", ["stack", s.n]); Z.stack(s.n, b.amt + amt, Z.t + .45); },
@@ -95,7 +103,7 @@ function blackjack({ seats, seed }) {
   seats.forEach(s => { H[s.n] = [{ C: [draw(s.n, 0), draw(s.n, 1)], b: M.bet(s, tableBet(s, seed), 0), row: 0 }]; Z.t += .18; }); Z.t += .5;
   const put = (s, h, i, up = true) => Z.card("c" + s.n + "." + h.row + "." + i, h.C[i], ["cards", s.n, i, 2, h.sp ? (h.row ? 2 : 1) : 0], up);
   seats.forEach(s => put(s, H[s.n][0], 0)); Z.card("d0", D[0], ["dealer", 0, 2], true); seats.forEach(s => put(s, H[s.n][0], 1)); Z.card("d1", D[1], ["dealer", 1, 2], false); Z.t += .5;
-  const up = rk(D[0]), dbj = bjv(D)[0] === 21, bj = h => !h.sp && h.C.length === 2 && bjv(h.C)[0] === 21;
+  const S3 = Object.fromEntries(seats.map(s => [s.n, [...H[s.n][0].C, D[0]]])), up = rk(D[0]), dbj = bjv(D)[0] === 21, bj = h => !h.sp && h.C.length === 2 && bjv(h.C)[0] === 21;
   if (dbj) { if (up === 14 || up >= 10) Z.t += .5; Z.flip("d1"); Z.say("D", "Dealer blackjack"); Z.t += 1.2; }
   else for (const s of seats) { const P = s.play || {};
     if (bj(H[s.n][0])) { const h = H[s.n][0]; const st = su(h.C[0]) === su(h.C[1]); Z.say(s.n, st ? "Suited blackjack!" : "Blackjack!"); Z.t += .5; M.pay(s, h.b, h.b.amt * (st ? 2 : 1.2)); Z.t += .4; h.out = 1; h.C.forEach((_, i) => Z.gone("c" + s.n + ".0." + i, ["muck"])); continue; }
@@ -112,6 +120,7 @@ function blackjack({ seats, seed }) {
   if (!dbj && alive.length) { Z.t += .3; Z.flip("d1"); Z.t += .6; let i = 2; while (bjv(D)[0] < 17) { D.push(draw("D", i)); Z.card("d" + i, D[i], ["dealer", i, 2], true, .75); i++; } dv = bjv(D)[0]; Z.say("D", dv > 21 ? "Dealer busts, " + dv : "Dealer has " + dv, 2.4); Z.t += .7; }
   for (const s of alive.slice().reverse()) for (const h of H[s.n]) { if (h.out) continue; const v = bjv(h.C)[0], pj = bj(h), bs = [h.b, h.b2].filter(Boolean);
     if (dbj ? pj : v === dv) { bs.forEach(b => M.push(s, b)); Z.say(s.n, "Push", 1.3); } else if (!dbj && (dv > 21 || v > dv)) bs.forEach(b => M.pay(s, b, b.amt)); else bs.forEach(b => M.take(s, b)); Z.t += .45; }
+  M.jackpot(s => { const C = S3[s.n]; return C[0] % 13 === C[1] % 13 && C[1] % 13 === C[2] % 13 && su(C[0]) === su(C[1]) && su(C[1]) === su(C[2]) ? 100 : [0, 0, 5, 10, 20, 40][Math.floor(rank3(C) / 3375)]; });   // their first two cards with the dealer's up card, as a three-card hand
   Z.t += .3; muckAll(Z); return finish(Z, M.nets);
 }
 
@@ -135,7 +144,7 @@ function baccarat({ seats, seed, hand, table }) {
 /* ---- Three Card Poker: ante, then play (another ante) or fold. Dealer needs a queen or better. ---- */
 function threeCard({ seats, seed }) {
   const Z = reel(), M = money(Z, seats), K = deckOf(seed), H = {}, live = [], ord = [...seats]; const slot = n => (n - 1) % 16 * 3;
-  const used = new Set(), D = [51, 50, 49].map(i => K[i]); seats.forEach((s, i) => { H[s.n] = [0, 1, 2].map(j => K[(slot(s.n) + j)]); H[s.n].forEach(c => used.add(c)); M.bet(s, Math.min(tableBet(s, seed), s.bank == null ? 1e9 : Math.max(5, r5(s.bank / 2 - 2))), 0); Z.t += .2; }); Z.t += .5;
+  const used = new Set(), D = [51, 50, 49].map(i => K[i]); seats.forEach((s, i) => { H[s.n] = [0, 1, 2].map(j => K[(slot(s.n) + j)]); H[s.n].forEach(c => used.add(c)); M.bet(s, Math.min(tableBet(s, seed), s.bank == null ? 1e9 : betStep(s.bank / 2, Math.max(5, s.bank / 2))), 0); Z.t += .2; }); Z.t += .5;
   for (let j = 0; j < 3; j++) { seats.forEach(s => Z.card("c" + s.n + "." + j, H[s.n][j], ["cards", s.n, j, 3, 0], false, .22)); Z.card("d" + j, D[j], ["dealer", j, 3], false, .22); } Z.t += .8;
   for (const s of seats) { const P = s.play || {}, v = rank3(H[s.n]), good = v >= rank3([11, 5 + 13, 3 + 26]) , a = M.B[s.n][0], d = dice(seed, s.n, "play"), go = left(s, M.nets, M) >= a.amt && (good ? d > (1 - (P.skill ?? .6)) * .05 : d < (P.loose ?? .4) * .55); Z.t += .8;   // queen-six-four or better plays
     if (go) { Z.say(s.n, "Play " + usd(a.amt)); M.bet(s, a.amt, 4); live.push(s); Z.t += .8; } else { Z.say(s.n, "Fold"); H[s.n].forEach((_, j) => Z.gone("c" + s.n + "." + j, ["muck"])); M.take(s, a); Z.t += .7; } }
@@ -145,6 +154,7 @@ function threeCard({ seats, seed }) {
       if (!q) { M.push(s, p); M.pay(s, a, a.amt * (1 + bonus)); } else if (v > dv) { M.pay(s, a, a.amt * (1 + bonus)); M.pay(s, p, p.amt); } else if (v === dv) { M.push(s, p); bonus ? M.pay(s, a, a.amt * bonus) : M.push(s, a); }
       else { M.take(s, p); if (bonus) { M.pay(s, a, a.amt * (bonus - 1) || 0); } else M.take(s, a); }
       Z.t += .4; } }
+  M.jackpot(s => [0, 1, 3, 6, 30, 40][Math.floor(rank3(H[s.n]) / 3375)]);
   Z.t += .4; muckAll(Z); return finish(Z, M.nets);
 }
 
@@ -154,10 +164,10 @@ const flushDraw = (H, B) => { for (let s = 0; s < 4; s++) { const h = H.filter(n
 const hidden = (H, B, v) => { const bd = B.length >= 5 ? best(B) : 0, br = B.map(rk); return cat(v) > (bd ? cat(bd) : new Set(br).size < br.length ? 1 : 0) || (cat(v) >= 1 && H.some(h => br.includes(rk(h)))) || (cat(v) >= 1 && rk(H[0]) === rk(H[1])); };
 function ultimate({ seats, seed }) {
   const Z = reel(), M = money(Z, seats), K = deckOf(seed), H = {}, D = [K[51], K[50]], B = [45, 46, 47, 48, 49].map(i => K[i]), played = {}, out = {};
-  seats.forEach(s => { H[s.n] = [K[(s.n - 1) % 22 * 2], K[(s.n - 1) % 22 * 2 + 1]]; const t = tableBet(s, seed), a = Math.max(5, r5(Math.min(t * .6, s.bank == null ? 1e9 : s.bank / 4))); M.bet(s, a, 0); M.bet(s, a, 5); Z.t += .25; }); Z.t += .4;
+  seats.forEach(s => { H[s.n] = [K[(s.n - 1) % 22 * 2], K[(s.n - 1) % 22 * 2 + 1]]; const t = tableBet(s, seed), a = betStep(Math.min(t * .6, s.bank == null ? 1e9 : s.bank / 4), Math.max(5, s.bank == null ? 1e9 : s.bank / 3)); M.bet(s, a, 0); M.bet(s, a, 5); Z.t += .25; }); Z.t += .4;
   for (let i = 0; i < 5; i++) Z.card("b" + i + "x", B[i], ["board", i], false, .22);
   for (let j = 0; j < 2; j++) { seats.forEach(s => Z.card("c" + s.n + "." + j, H[s.n][j], ["cards", s.n, j, 2, 0], false, .24)); Z.card("d" + j, D[j], ["dealer", j, 2, 1], false, .24); } Z.t += .6;
-  const raise = (s, x) => { const a = M.B[s.n][0].amt, amt = Math.min(a * x, Math.floor(left(s, M.nets, M))); if (amt < a) return false; Z.say(s.n, "Raise " + usd(amt)); M.bet(s, amt, 4); played[s.n] = 1; Z.t += .75; return true; };
+  const raise = (s, x) => { const a = M.B[s.n][0].amt, have = left(s, M.nets, M), k = have >= a * x ? x : x > 1 ? Math.floor(have / a) : 0, amt = a * k; if (k < 1) return false; Z.say(s.n, "Raise " + usd(amt)); M.bet(s, amt, 4); played[s.n] = 1; Z.t += .75; return true; };
   const round = (want, x) => { for (const s of seats) { if (played[s.n]) continue; const P = s.play || {}, d = dice(seed, s.n, "r" + x), w = want(H[s.n]), k = (1 - (P.skill ?? .6)) * .35; Z.t += .45; if (!((w ? d > k * (P.careful ? 1.4 : .6) : d < k * (P.loose ?? .4)) && raise(s, x))) { Z.say(s.n, "Check", 1.1); Z.t += .3; } } };
   round(uthPre, 4); Z.t += .3; for (let i = 0; i < 3; i++) { Z.flip("b" + i + "x"); Z.t += .28; } Z.t += .6;
   round(h => { const v = best([...h, ...B.slice(0, 3)]), F = B.slice(0, 3); return cat(v) >= 2 && hidden(h, F, v) || (cat(v) === 1 && hidden(h, F, v)) || flushDraw(h, F); }, 2); Z.t += .3; Z.flip("b3x"); Z.t += .3; Z.flip("b4x"); Z.t += .8;
@@ -167,6 +177,7 @@ function ultimate({ seats, seed }) {
     for (const s of live.reverse()) { const v = best([...H[s.n], ...B]), [a, b, p] = M.B[s.n], c = cat(v); H[s.n].forEach((_, j) => Z.flip("c" + s.n + "." + j)); Z.t += .7; Z.say(s.n, name5(v), 1.9); Z.t += .5;
       if (v > dv) { q ? M.pay(s, a, a.amt) : M.push(s, a); M.pay(s, p, p.amt); const x = c === 8 ? (top(v) === 14 ? 500 : 50) : c === 7 ? 10 : c === 6 ? 3 : c === 5 ? 1.5 : c === 4 ? 1 : 0; x ? M.pay(s, b, b.amt * x) : M.push(s, b); }
       else if (v === dv) [a, b, p].forEach(x => M.push(s, x)); else { q ? M.take(s, a) : M.push(s, a); M.take(s, b); M.take(s, p); } Z.t += .4; } }
+  M.jackpot(s => { const v = best([...H[s.n], ...B]), c = cat(v); return c === 8 ? (top(v) === 14 ? 50 : 40) : [0, 0, 0, 3, 4, 7, 8, 30][c]; });
   Z.t += .3; muckAll(Z); return finish(Z, M.nets);
 }
 
@@ -181,6 +192,7 @@ function paiGow({ seats, seed }) {
   sl.forEach(s => { S[s.n] = setPg(HC[s.n]); let a = 0, b = 0; HC[s.n].forEach((c, j) => { const lo = S[s.n].lo.includes(c); Z.move("c" + s.n + "." + j, ["cards", s.n, lo ? a++ : b++, lo ? 2 : 5, lo ? 3 : 4]); }); Z.say(s.n, "Set", 1.1); Z.t += .7; }); Z.t += .8;
   const d = setPg(D), dn = name5(d.h); D.forEach((_, j) => Z.flip("d" + j)); Z.t += 1.1; { let a = 0, b = 0; D.forEach((c, j) => { const lo = d.lo.includes(c); Z.move("d" + j, ["dealer", lo ? a++ : b++, lo ? 2 : 5, lo ? 3 : 2]); }); } Z.t += .8; Z.say("D", "Dealer: " + dn.toLowerCase() + ", " + (d.l >= 1000 ? "pair of " + PL(top2(d.l)) : NM[top2(d.l)] + " high") + " up front", 3.6); Z.t += 1.8;
   for (const s of sl.slice().reverse()) { const p = S[s.n], w = (p.h > d.h ? 1 : 0) + (p.l > d.l ? 1 : 0), b = M.B[s.n][0]; HC[s.n].forEach((_, j) => Z.flip("c" + s.n + "." + j)); Z.t += 1; Z.say(s.n, w === 2 ? "Wins both" : w ? "Push" : "Loses both", 1.8); Z.t += .5; w === 2 ? M.pay(s, b, b.amt) : w ? M.push(s, b) : M.take(s, b); Z.t += .5; }
+  M.jackpot(s => { const v = Math.max(...combos(HC[s.n], 5).map(rank5)), c = cat(v); return c === 8 ? (top(v) === 14 ? 150 : 50) : [0, 0, 0, 3, 2, 4, 5, 25][c]; });
   Z.t += .5; muckAll(Z); return finish(Z, M.nets);
 }
 
@@ -201,7 +213,7 @@ function poker({ seats, seed, bb, hand, hole = 2, chips = true }) {
     while (todo.size && guard++ < 60) { const s = P[i % n]; i++; if (!todo.has(s.n)) continue; if (act().length < 2) break; todo.delete(s.n); const G = s.play || {}, loose = G.loose ?? .42, ag = G.aggr ?? .4, need = hi - (round[s.n] || 0), d = dice(seed, s.n, street, guard), others = act().length - 1; if (!need && act().filter(x => stack[x.n] > 0).length < 2) continue; let q;
       if (!street) q = preScore(H[s.n]); else { q = madeScore(H[s.n], B.slice(0, street + 2))[0]; q -= Math.max(0, others - 2) * .03; } q += (d - .5) * .16 * (1.25 - (G.skill ?? .6)); Z.t += .28;
       const odds = need / (pot + need), callAt = street ? .2 + odds * 1.05 - loose * .22 : (.66 - loose * .42) + Math.min(.3, need / bb * .016) - (s === s2 && !rs ? .3 : 0), raiseAt = street ? .72 - ag * .2 + rs * .14 : .84 - ag * .16 + rs * .13, bluff = street && !need && others < 3 && dice(seed, s.n, "bl", street) < ag * .14;
-      if (rs < 3 && stack[s.n] > need && (q > raiseAt || bluff)) { let to = street ? hi ? hi * 2.6 : Math.max(bb, pot * (.4 + ag * .35)) : hi * (rs ? 2.7 : 2.5 + (G.party ? 1.5 : 0)); to = Math.max(hi + inc, Math.round(to)); if (hole === 4) to = Math.min(to, hi + pot + need); if (bb >= 5) to = Math.max(hi + inc, r5(to)); const all = (round[s.n] || 0) + stack[s.n]; if (to > all * .7) to = all; const was = hi; put(s, to - (round[s.n] || 0)); inc = Math.max(inc, round[s.n] - hi); hi = Math.max(hi, round[s.n]); rs++; lead = s;
+      if (rs < 3 && stack[s.n] > need && (q > raiseAt || bluff)) { let to = street ? hi ? hi * 2.6 : Math.max(bb, pot * (.4 + ag * .35)) : hi * (rs ? 2.7 : 2.5 + (G.party ? 1.5 : 0)); to = Math.max(hi + inc, Math.round(to)); if (hole === 4) to = Math.min(to, hi + pot + need); if (bb >= 5 || street || to >= 15) to = Math.max(Math.ceil((hi + inc) / 5) * 5, r5(to)); const all = (round[s.n] || 0) + stack[s.n]; if (to > all * .7) to = all; const was = hi; put(s, to - (round[s.n] || 0)); inc = Math.max(inc, round[s.n] - hi); hi = Math.max(hi, round[s.n]); rs++; lead = s;
         Z.say(s.n, stack[s.n] ? (was || !street ? "Raise" : "Bet") + (chips ? " " + (was || !street ? "to " : "") + usd(round[s.n]) : "") : "All in" + (chips ? ", " + usd(round[s.n]) : "")); Z.t += .75; act().forEach(x => { if (x !== s && stack[x.n] > 0) todo.add(x.n); }); }
       else if (!need) { Z.say(s.n, "Check", .9); Z.t += .22; } else if (q > callAt) { const c = put(s, need); Z.say(s.n, stack[s.n] ? "Call" + (chips ? " " + usd(c) : "") : "Call, all in", 1.2); Z.t += .5; } else { drop(s); Z.t += .3; } }
     /* A bet nobody could call all of comes back. */
@@ -217,7 +229,7 @@ function poker({ seats, seed, bb, hand, hole = 2, chips = true }) {
   P.forEach(s => { nets[s.n] = (won[s.n] || 0) - inn[s.n]; }); muckAll(Z); return finish(Z, nets, raked);
 }
 export function playHand(o) {
-  if (!o.seats.length) return null; LIM = (o.ms || 60000) / 1000 * .93; const f = { bj: blackjack, bac: baccarat, tcp: threeCard, uth: ultimate, pg: paiGow }[o.kind]; if (f) return f(o);
+  if (!o.seats.length) return null; LIM = (o.ms || 60000) / 1000 * .93; const f = { bj: blackjack, bac: baccarat, tcp: threeCard, uth: ultimate, pg: paiGow }[o.kind]; if (f) return f(o.kind === "bac" ? o : { ...o, seats: o.seats.map(s => { const jp = jackpotBet(s, o.seed); return jp ? { ...s, jp, bank: s.bank == null ? null : s.bank - jp } : s; }) });
   if ((o.kind === "holdem" || o.kind === "omaha") && o.seats.length > 1) return poker({ ...o, seats: o.seats.slice(0, 10), hole: o.kind === "omaha" ? 4 : 2 }); return null;
 }
 
