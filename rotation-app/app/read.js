@@ -38,8 +38,8 @@ export function boxes(c) { const w = c.width, h = c.height, b = ink(grayOf(c), w
 
 /* On a dark desk the biggest thing in the picture is the paper, and the grid is only part of it. This looks in past the paper's edges: a grid that stands
    by itself in there, not touching them, is the real one. When the corners were already on the grid, its lines run right off the edge, and nothing changes. */
-export function gridOf(f) { const m = .016, c = mk(f.width * (1 - 2 * m), f.height * (1 - 2 * m)); c.getContext("2d", { willReadFrequently: true }).drawImage(f, -f.width * m, -f.height * m); const P = findTable(c), e = .004; if (!P) return f;
-  const off = [P[0][0] > e && P[3][0] > e, P[1][0] < 1 - e && P[2][0] < 1 - e, P[0][1] > e && P[1][1] > e, P[2][1] < 1 - e && P[3][1] < 1 - e].filter(Boolean).length; if (off < 3) return f; const o = flat(c, P); return boxes(o) ? o : f; }
+export function gridOf(f) { const m = .016, c = mk(f.width * (1 - 2 * m), f.height * (1 - 2 * m)); c.getContext("2d", { willReadFrequently: true }).drawImage(f, -f.width * m, -f.height * m); const P = findTable(c), e = .004; const out = x => { if (x !== c) c.width = c.height = 0; return x; }; if (!P) return out(f);
+  const off = [P[0][0] > e && P[3][0] > e, P[1][0] < 1 - e && P[2][0] < 1 - e, P[0][1] > e && P[1][1] > e, P[2][1] < 1 - e && P[3][1] < 1 - e].filter(Boolean).length; if (off < 3) return out(f); const o = flat(c, P); return out(boxes(o) ? o : f); }
 
 /* One box, cleaned up: black words on white (even white words on a colored box), without the lines around it. null = nothing in it */
 const cell = (c, g, b, few) => { const A = cell1(c, g, b, 0, few), h = b[3] - b[1], word = x => x && x.H > h * .22 && x.W > x.H * .8 && x.f < .62; if (word(A)) return A; const Z = cell1(c, g, b, 1, few); return word(Z) ? Z : A || Z; };   // light words on a dark box when the other way comes up empty

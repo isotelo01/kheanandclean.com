@@ -73,7 +73,7 @@ export function begin(M, head, done, say, tablesPage) { const X = guess(Date.now
       if ("et" in D) { M.onclick = null; return tablesPage(() => { tidyUp(); M.onclick = click; tables(); }, true); } if ("x" in D) { M.onclick = null; return done(); } if ("go" in D) { line.forEach(x => { delete x.no; }); return next(); } return; }
     if (D.i) { more = false; return ask(+D.i); }
     if (at >= line.length) { if ("tb" in D || "x" in D) return tables(); if ("ob" in D) { line.push({ s: "B" }); more = false; return ask(line.length - 1); }
-      if ("go" in D) { b.disabled = true; try { await save(line, X, was); M.onclick = null; location.href = "./rotation.html"; } catch (x) { b.disabled = false; say("That didn't save. Try again."); } } return; }
+      if ("go" in D) { const t = b.textContent; b.disabled = true; b.textContent = was ? "Saving" : "Starting"; try { await save(line, X, was); M.onclick = null; location.href = "./rotation.html"; } catch (x) { b.disabled = false; b.textContent = t; choose("That didn't save", [["", "OK"]], { text: "Tap " + t + " again. If it still won't, close this page and open it again." }); } } return; }
     const me = line[at]; if (D.d) { me.d = D.d; return next(); } if ("nl" in D) { more = true; return ask(at); } if ("go" in D) { delete me.d; me.no = true; return next(); } if ("x" in D) { more = false; return redo ? review() : at ? ask(at - 1) : tables(); }
     if ("ed" in D) { M.onclick = null; return dealersPage(M, head, () => { tidyUp(); M.onclick = click; ask(Math.min(at, line.length - 1)); }, say, true); }
     if ("add" in D) { const id = addDealer(say1($("[data-q]").value), X.b); fresh.add(id); me.d = id; return next(); } };

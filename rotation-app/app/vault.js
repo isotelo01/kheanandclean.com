@@ -4,8 +4,11 @@
    users: { id, name, salt, iv, key (locked) }   docs: { "<user>|<doc>": { iv, data } }   session: who's signed in, with a key the page can use but not read out. */
 const ROUNDS = 600000, enc = new TextEncoder(), dec = new TextDecoder(), rnd = n => crypto.getRandomValues(new Uint8Array(n));
 let dbp = null;
-const open = () => dbp || (dbp = new Promise((ok, no) => { const r = indexedDB.open("dealerRotation2", 1); r.onupgradeneeded = () => { for (const s of ["users", "docs", "session"]) r.result.createObjectStore(s); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }));
-const run = async (store, mode, fn) => { const t = (await open()).transaction(store, mode), q = fn(t.objectStore(store)); return new Promise((ok, no) => { t.oncomplete = () => ok(q && q.result); t.onerror = t.onabort = () => no(t.error || new Error("Couldn't save")); }); };
+const open = () => dbp || (dbp = new Promise((ok, no) => { const r = indexedDB.open("dealerRotation2", 1); r.onupgradeneeded = () => { for (const s of ["users", "docs", "session"]) r.result.createObjectStore(s); }; r.onsuccess = () => { const d = r.result; d.onclose = () => { dbp = null; }; ok(d); }; r.onerror = () => no(r.error); }));
+/* An iPhone can cut a page off from its storage (after a crash, or after being in another app), and then nothing saves: it errors, or never answers.
+   So a try that fails or takes too long is made again on a new connection. */
+const once = async (p, store, mode, fn) => { const t = (await p).transaction(store, mode), q = fn(t.objectStore(store)); return new Promise((ok, no) => { t.oncomplete = () => ok(q && q.result); t.onerror = t.onabort = () => no(t.error || new Error("Couldn't save")); }); };
+const run = async (...a) => { for (let i = 0; ; i++) { const p = open(); let w; try { return await Promise.race([once(p, ...a), new Promise((_, no) => { w = setTimeout(() => no(new Error("The phone's storage didn't answer")), 2500 + i * 1500); })]); } catch (e) { if (dbp === p) dbp = null; p.then(d => d.close()).catch(() => {}); if (i > 1) throw e; } finally { clearTimeout(w); } } };
 const all = async (store, range) => { const k = await run(store, "readonly", o => o.getAllKeys(range)), v = await run(store, "readonly", o => o.getAll(range)); return k.map((x, i) => [x, v[i]]); };
 const mine = u => IDBKeyRange.bound(u + "|", u + "|\uffff");
 const idOf = n => String(n).trim().toLowerCase().replace(/\s+/g, " ");
