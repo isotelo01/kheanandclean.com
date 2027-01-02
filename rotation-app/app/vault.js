@@ -4,7 +4,7 @@
    users: { id, name, salt, iv, key (locked) }   docs: { "<user>|<doc>": { iv, data } }   session: who's signed in, with a key the page can use but not read out. */
 const ROUNDS = 600000, enc = new TextEncoder(), dec = new TextDecoder(), rnd = n => crypto.getRandomValues(new Uint8Array(n));
 let dbp = null;
-const open = () => dbp || (dbp = new Promise((ok, no) => { const r = indexedDB.open("dealerRotation", 1); r.onupgradeneeded = () => { for (const s of ["users", "docs", "session"]) r.result.createObjectStore(s); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }));
+const open = () => dbp || (dbp = new Promise((ok, no) => { const r = indexedDB.open("dealerRotation2", 1); r.onupgradeneeded = () => { for (const s of ["users", "docs", "session"]) r.result.createObjectStore(s); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }));
 const run = async (store, mode, fn) => { const t = (await open()).transaction(store, mode), q = fn(t.objectStore(store)); return new Promise((ok, no) => { t.oncomplete = () => ok(q && q.result); t.onerror = t.onabort = () => no(t.error || new Error("Couldn't save")); }); };
 const all = async (store, range) => { const k = await run(store, "readonly", o => o.getAllKeys(range)), v = await run(store, "readonly", o => o.getAll(range)); return k.map((x, i) => [x, v[i]]); };
 const mine = u => IDBKeyRange.bound(u + "|", u + "|\uffff");

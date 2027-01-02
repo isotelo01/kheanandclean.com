@@ -11,4 +11,5 @@ A floor man's own rotation app: snap the dealer schedule, run the rotation, emai
 - The rotation and the schedule are the SAME pages Player Tracker uses (`rotation-demo.html`, `dealer-schedule.html`, `pt-rotation.js` ...).
   `build.mjs` takes them, points their data at the phone and leaves out everything that isn't this app's. It stops if a line it changes isn't there.
 - Build after changing anything here or in those pages: `node rotation-app/build.mjs --lib <folder with node_modules>` (tesseract.js 7.0.0, @tesseract.js-data/eng, jspdf 4.2.1, esbuild).
-  It writes `rotation/`, which is live at kheanandclean.com/rotation/ and is also the folder to wrap for the App Store.
+  It writes `rotation2/` (Rotation Buddy 2.0), live at kheanandclean.com/rotation2/. `rotation/` is the first one, left exactly as it was: don't build over it.
+  The two share logins but not data: 2.0 has its own storage on the phone, and `v2_` in front of its names online. `rotation2/` is also the folder to wrap for the App Store.
