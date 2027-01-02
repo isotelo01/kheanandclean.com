@@ -31,6 +31,8 @@ h2{font-size:14px;color:var(--gold);margin:26px 0 8px}
 .btn.ghost{background:none;color:var(--gold);border:1px solid var(--gold);font-size:17px;padding:13px}
 .btn.out{background:var(--bad)}.btn.lun{background:#7dd3fc}
 .btn small{font-weight:600;font-size:14px}
+.acts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:14px}.acts .btn{margin:0;border-radius:18px;min-height:92px;padding:10px 6px;font-size:20px;line-height:1.25}.acts .go{background:var(--ok)}.acts .did{opacity:.45}
+.ehd{float:right;margin:0 0 4px 10px!important}.er{display:flex;align-items:center;gap:8px;margin-top:8px}.er span{flex:1;min-width:0}.er input{width:auto;flex:0 0 126px;margin:0;padding:8px;min-height:46px;text-align:center}.er input::-webkit-calendar-picker-indicator{display:none}.er input::-webkit-date-and-time-value{text-align:center!important}.er button{flex:none;width:44px;height:46px;border:0;background:none;color:var(--bad);font-size:26px;cursor:pointer}.er i{flex:none;width:44px}
 .btn.sm{display:inline-block;width:auto;margin:0;padding:6px 14px;font-size:14px}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
 .chip{background:none;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:12px;font:700 17px system-ui,sans-serif;cursor:pointer}
@@ -120,7 +122,7 @@ window.shiftMerge = c => {
   if (ch) { save(); if (!tipFor && !editing()) draw(); else past(); }
   if (S.upd > (c.upd || 0) || S.list.some(x => !(c.list || []).some(y => y.id === x.id))) push();
 };
-const editing = () => form === "edit" || (form.startsWith("in") && !!S.draft);
+const typing = () => form === "edit" || form === "box", editing = () => typing() || (form.startsWith("in") && !!S.draft);
 /* A typed clock time as the nearest real moment before "now" (started) or after the start (ends). Shifts run past midnight. */
 const before = (v, now) => { const [h, m] = v.split(":").map(Number), d = new Date(now); d.setHours(h, m, 0, 0); if (d > now + 5 * MIN) d.setDate(d.getDate() - 1); return +d; };
 const after = (v, from) => { const [h, m] = v.split(":").map(Number), d = new Date(from); d.setHours(h, m, 0, 0); if (d <= from) d.setDate(d.getDate() + 1); return +d; };
@@ -135,7 +137,8 @@ const endOf = x => x[1] || x[0] + LEN[kindOf(x)] * MIN, onBreak = s => { const x
    The paid break doesn't touch the downs (he sometimes deals through it). Shifts from before the B button still count by it. */
 const B_FROM = +new Date("2026-12-28T12:00"), offTable = s => s.in >= B_FROM ? s.br.filter(x => kindOf(x) !== "b") : s.br;
 const dnOf = s => +(s.dn || (S.set[s.at] || {}).dn) || 40;
-const downs = (s, to) => { let t = s.in, n = 0; const live = !s.out; for (const x of offTable(s)) { const q = kindOf(x) === "h" ? 2 : 1; n += Math.round(Math.max(0, x[0] - t) / MIN / dnOf(s) * q) / q; if (!x[1]) return n; t = x[1] > x[0] ? x[1] : x[0] + (kindOf(x) === "d" ? dnOf(s) : kindOf(x) === "h" ? dnOf(s) / 2 : LEN.b) * MIN; }
+const downs = (s, to) => Math.max(0, counted(s, to) + (+s.dadj || 0));   // dadj: he typed the number of downs himself
+const counted = (s, to) => { let t = s.in, n = 0; const live = !s.out; for (const x of offTable(s)) { const q = kindOf(x) === "h" ? 2 : 1; n += Math.round(Math.max(0, x[0] - t) / MIN / dnOf(s) * q) / q; if (!x[1]) return n; t = x[1] > x[0] ? x[1] : x[0] + (kindOf(x) === "d" ? dnOf(s) : kindOf(x) === "h" ? dnOf(s) / 2 : LEN.b) * MIN; }
   const last = Math.max(0, to - t) / MIN / dnOf(s); return n + (live ? Math.floor(last) : Math.round(last)); };
 const dns = (s, to) => { const n = downs(s, to); return n + (n === 1 ? " down" : " downs"); };
 const wageOf = s => +(s.wage ?? Math.max(+(S.set[s.at] || {}).wage || 0, minWage(s.in))) || 0;
@@ -167,13 +170,15 @@ window.shiftSched = (blocks, gcal, bad) => {
   const n = plan.find(x => x.s - 2 * HR <= Date.now()); if (n && !S.on && !tipFor && !S.draft) { at = n.at; form = ""; draw(); }
 };
 const planNow = k => (plan || []).find(x => x.at === k && x.s - 2 * HR <= Date.now());
+/* Paid breaks for a shift this long (California: 10 minutes for every 4 hours or most of it): one up to 6 hours, two up to 10, three up to 14. Once he's had them it stops asking. */
+const owed = s => { const h = (s.end - s.in) / HR - (s.brk * HR < s.end - s.in - HR ? .5 : 0); return h < 3.5 ? 0 : Math.max(1, Math.ceil((h - 2) / 4)); };
 /* Breaks: "b" = his 10-minute break, paid: one tap says he took it, no timer and nothing to come back from. "l" = lunch, 30 minutes, off the clock. What's coming up: lunch so many hours in (s.brk), and a
    10 about every 2 hours between, not right before lunch or in the last hour. next(s) = [{ t, k }], soonest first. */
 const isB = x => x[2] === "d" || x[2] === "h", LEN = { b: 10, l: 30 }, kindOf = x => x[2] || (x[1] && x[1] - x[0] >= 30 * MIN ? "l" : "b");
-const next = s => { const now = Date.now(), L = s.br.filter(x => !isB(x)), o = onBreak(s) ? L[L.length - 1] : null; let last = L.length ? (L[L.length - 1][1] || Math.max(now, o[0] + LEN[kindOf(o)] * MIN)) : s.in, ate = L.some(x => kindOf(x) === "l"); const out = [];
+const next = s => { const now = Date.now(), L = s.br.filter(x => !isB(x)), o = onBreak(s) ? L[L.length - 1] : null; let last = L.length ? (L[L.length - 1][1] || Math.max(now, o[0] + LEN[kindOf(o)] * MIN)) : s.in, ate = L.some(x => kindOf(x) === "l"), nb = owed(s) - L.filter(x => kindOf(x) === "b").length; const out = [];
   for (let n = 0; n < 8; n++) { const lun = ate ? 0 : Math.max(s.in + s.brk * HR, o ? last : 0), t = last + 2 * HR;
-    if (lun && t > lun - HR) { if (lun < s.end - HR) out.push({ t: lun, k: "l" }); ate = true; last = Math.max(lun, now) + 30 * MIN; continue; }
-    if (t >= s.end - HR) break; out.push({ t, k: "b" }); last = Math.max(t, now) + 10 * MIN; } return out; };
+    if (lun && (nb < 1 || t > lun - HR)) { if (lun < s.end - HR) out.push({ t: lun, k: "l" }); ate = true; last = Math.max(lun, now) + 30 * MIN; continue; }
+    if (nb < 1 || t >= s.end - HR) break; nb--; out.push({ t, k: "b" }); last = Math.max(t, now) + 10 * MIN; } return out; };
 /* Cordova is 10:45 PM to 7:45 AM. EDH: whatever was used last. */
 let at = (h => h >= 21 || h < 9 ? "cordova" : "edh")(new Date().getHours()), form = "", tipFor = null;
 const setOf = k => ({ end: k === "cordova" ? "07:45" : "", brk: 4.5, ...(S.set[k] || {}), wage: Math.max(+(S.set[k] || {}).wage || 0, minWage(Date.now())) });
@@ -192,10 +197,20 @@ function backOn(lunch) { const x = lastOut(); if (!x) return false; const o = S.
   if (lunch) br.push([out, out + LEN.l * MIN, "l"]);
   S.list = S.list.filter(y => y !== x); S.del.push(x.id); S.on = { ...r, id: "s" + now.toString(36), br: o ? br.concat(o.br) : br, end: o ? Math.max(o.end, x.end) : x.end }; tipFor = null; form = ""; return true; }
 
-/* The bubble: clocked in, then paid breaks and lunch as they happened, downs at the bottom. B taps aren't listed, they only count the downs.
-   Undo sits by the newest tap and takes off only that one. */
-const bubble = (s, now) => { const z = s.br[s.br.length - 1], u = (on, t) => on ? ` <button class="btn sm ghost" data-a="undo">${t}</button>` : "";
-  return `<div>Clocked in ${clock(s.in)}</div>` + s.br.filter(x => !isB(x)).map(x => `<div>${kindOf(x) === "l" ? "Lunch " + clock(x[0]) + " to " + clock(endOf(x)) + ' <button class="btn sm ghost" data-a="edit">Change</button>' : "Paid break " + clock(x[0])}${u(x === z, "Undo")}</div>`).join("") + `<div><b>${dns(s, now)}</b>${z ? u(isB(z), z[2] === "h" ? "Undo half B" : "Undo B") : ""}</div>`; };
+/* The box: clocked in, then paid breaks and lunch as they happened, downs at the bottom. Edit (top right) turns every line into something he can change,
+   and shows his Table break and Half down taps too, since they're what the downs are counted from. */
+const NAMES = { b: "Paid break", l: "Lunch", d: "Table break", h: "Half down" };
+const bubble = (s, now) => `<button class="btn sm ghost ehd" data-a="box">Edit</button><div>Clocked in ${clock(s.in)}</div>` + s.br.filter(x => !isB(x)).map(x => `<div>${kindOf(x) === "l" ? "Lunch " + clock(x[0]) + " to " + clock(endOf(x)) : "Paid break " + clock(x[0])}</div>`).join("") + `<div><b>${dns(s, now)}</b></div>`;
+const boxEdit = (s, now) => `<div class="er"><span>Clocked in</span><input type="time" id="xIn" value="${hm(s.in)}"><i></i></div>` + s.br.map((x, i) => { const k = kindOf(x), n = NAMES[k], t = (q, v, w) => `<input type="time" data-${q}="${i}" value="${hm(v)}" aria-label="${n}${w}">`, del = `<button data-a="boxDel" aria-label="Delete this ${n.toLowerCase()}">&times;</button>`;
+  return k === "l" ? `<div data-l><div class="er"><span>Lunch</span>${t("x0", x[0], " started")}${del.replace("boxDel", "boxDelL")}</div><div class="er"><span>Lunch ended</span>${t("x1", endOf(x), " ended")}<i></i></div></div>` : `<div class="er"><span>${n}</span>${t("x0", x[0], "")}${del}</div>`; }).join("") +
+  `<div class="er"><span>Downs</span><input id="xDn" inputmode="decimal" value="${downs(s, now)}"><i></i></div><div class="two" style="margin-top:12px"><button class="btn ghost" data-a="boxX">Cancel</button><button class="btn" data-a="boxSave" style="font-size:17px;padding:13px">Save</button></div>`;
+/* Saves the box. A line he didn't touch keeps its exact time. -> what's wrong, or "" when it saved */
+function boxSave(s, now) { const M = $("main"), st = $("xIn").value === hm(s.in) ? s.in : before($("xIn").value || hm(s.in), now), br = [], d0 = downs(s, now), typed = parseFloat($("xDn").value);
+  for (const i of M.querySelectorAll("[data-x0]")) { const x = s.br[+i.dataset.x0].slice(), e = M.querySelector(`[data-x1="${i.dataset.x0}"]`), was = x[0], n = NAMES[kindOf(x)]; if (i.value && i.value !== hm(was)) x[0] = after(i.value, st);
+    if (x[0] < st) return n + " at " + clock(x[0]) + " is before you clocked in."; if (x[0] > now) return n + " at " + clock(x[0]) + " hasn't happened yet.";
+    if (e) { const a1 = e.value && e.value !== hm(endOf(x)) ? after(e.value, x[0]) : x[1] || was + LEN.l * MIN; if (a1 <= x[0] || a1 - x[0] > 3 * HR) return "Check the lunch times."; x[1] = a1; x[2] = "l"; } else if (x[1]) x[1] += x[0] - was; br.push(x); }
+  if (!(typed >= 0 && typed <= 60)) return "Check the downs."; s.in = st; s.br = br.sort((a, b) => a[0] - b[0]); if (s.end <= st) s.end = after(hm(s.end), st);
+  if (typed !== d0) s.dadj = Math.round((typed - counted(s, now)) * 2) / 2; if (!s.dadj) delete s.dadj; return ""; }
 function draw() {
   const now = Date.now(), s = S.on, M = $("main");
   if (tipFor) { const t = S.list.find(x => x.id === tipFor);
@@ -211,16 +226,17 @@ function draw() {
     ${lunches(s).length ? `<div class="two"><label>Lunch started<input type="time" id="eL0" value="${hm(lunches(s).slice(-1)[0][0])}"></label><label>Lunch ended<input type="time" id="eL1" value="${hm(endOf(lunches(s).slice(-1)[0]))}"></label></div>` : ""}
     <label>Minutes in a down<input id="eDn" inputmode="numeric" value="${dnOf(s)}"></label>
     <button class="btn" data-a="editSave">Save</button><button class="btn ghost" data-a="editX">Cancel</button></div>`; return past(); }
-  form = "on"; const b = onBreak(s), o = b ? s.br[s.br.length - 1] : null, ok = o && kindOf(o), left = o ? endOf(o) - now : 0, up = b ? [] : next(s), due = up[0], late = now >= s.end;
+  if (form === "box" && $("xIn")) return past();
+  const ed = form === "box"; form = ed ? "box" : "on"; const b = onBreak(s), o = b ? s.br[s.br.length - 1] : null, ok = o && kindOf(o), left = o ? endOf(o) - now : 0, up = b ? [] : next(s), due = up[0], late = now >= s.end;
   const ate = lunches(s)[0];
   M.innerHTML = `${flag2(s)}<div class="box"><div class="mut">${b ? (ok === "l" ? "Lunch" : "Break") + " started " + clock(o[0]) + ", back at " + clock(endOf(o)) : "Working at " + PLACE[s.at] + " since " + clock(s.in)}</div>
     <div class="big" id="run">${b ? run(Math.abs(left)) : run(now - s.in)}</div>${b ? `<div class="mut" id="lefty">${left >= 0 ? "left" : "over"}</div>` : ""}
     <div class="earn" id="earn">${cents(pay(s, now))}</div><div class="mut">earned so far at ${cents(wageOf(s))} an hour, before taxes and tips</div>
     ${late ? `<div class="due now">Clock out! Your shift ended at ${clock(s.end)}.</div>` : due && now >= due.t ? `<div class="due now">Take your ${due.k === "l" ? "lunch" : "10-minute break"}.</div>` : ""}
-    <div class="due">${bubble(s, now)}</div>
-    ${b ? "" : `<div class="two">${[["bee", "B", "Off one down"], ["half", "Half B", "Off half a down"]].map(([k, t, w]) => `<button class="btn" data-a="${k}" style="background:var(--ok);font-size:28px;line-height:1.1">${t}<br><small style="line-height:1.2">${w}</small></button>`).join("")}</div><div class="two"><button class="btn${late ? " ghost" : ""}" data-a="brk">Paid break<br><small>10 min, stay clocked in</small></button>${ate ? `<button class="btn lun" data-a="lun" style="opacity:.45">Lunch taken<br><small>${clock(ate[0])} to ${clock(ate[1])}</small></button>` : `<button class="btn lun" data-a="lun">Lunch<br><small>30 min, ends by itself</small></button>`}</div>`}
-    <button class="btn out" data-a="out" style="margin-top:22px">Clock out for shift<br><small>Done for the day</small></button><button class="btn ghost" data-a="cal">${b ? "Put a lunch alarm on my phone" : "Put alerts on my phone"}</button><button class="btn ghost" data-a="edit">Fix my times or pay</button>
-    <p class="mut" style="margin:8px 0 0">Alerts go in your iPhone calendar, so they go off even with this page closed.</p></div>${saveBad ? '<div class="due now">This phone isn\'t saving. Turn off private browsing.</div>' : ""}${s.br.length ? "" : undoOut()}`;
+    <div class="due">${ed ? boxEdit(s, now) : bubble(s, now)}</div>
+    ${b || ed ? "" : `<div class="acts">${[["bee", "go", "Table break", "Off one down"], ["half", "go", "Half down", "Off half a down"], ["brk", "", "Paid break", "10 min, clocked in"], ["lun", "lun" + (ate ? " did" : ""), "Lunch", ate ? clock(ate[0]).replace(/ [AP]M/, "") + " to " + clock(ate[1]) : "30 min, ends by itself"]].map(([k, c, t, w]) => `<button class="btn ${c}" data-a="${k}">${t}<br><small>${w}</small></button>`).join("")}</div>`}
+    ${ed ? "" : `<button class="btn out" data-a="out" style="margin-top:22px">Clock out for shift<br><small>Done for the day</small></button><button class="btn ghost" data-a="cal">${b ? "Put a lunch alarm on my phone" : "Put alerts on my phone"}</button><button class="btn ghost" data-a="edit">Fix my times or pay</button>
+    <p class="mut" style="margin:8px 0 0">Alerts go in your iPhone calendar, so they go off even with this page closed.</p>`}</div>${saveBad ? '<div class="due now">This phone isn\'t saving. Turn off private browsing.</div>' : ""}${s.br.length ? "" : undoOut()}`;
   past();
 }
 function past() {
@@ -258,7 +274,9 @@ document.addEventListener("click", e => {
   else if (a === "bee" || a === "half") { const z = s.br[s.br.length - 1], k = a === "bee" ? "d" : "h"; if (z && isB(z) && now - z[0] < MIN) { if (z[2] === k) return; z[2] = k; } else s.br.push([now, now, k]); }   // left the table. A double tap counts once, and the other B right after fixes a wrong tap
   else if (a === "brk") s.br.push([now, now, "b"]);   // took it
   else if (a === "lun") { const L = lunches(s)[0]; if (L && !confirm("You already had lunch, " + clock(L[0]) + " to " + clock(L[1]) + ". Take a second lunch?")) return; if (L) s.two = true; s.br.push([now, now + LEN.l * MIN, "l"]); }
-  else if (a === "undo") { const x = s.br[s.br.length - 1]; if (!x) return; s.br.pop(); }   // takes the newest tap away
+  else if (a === "box" || a === "boxX") { form = a === "box" ? "box" : ""; draw(); return; }
+  else if (a === "boxDel" || a === "boxDelL") { b.closest(a === "boxDel" ? ".er" : "[data-l]").remove(); return; }   // gone when he taps Save
+  else if (a === "boxSave") { const why = boxSave(s, now); if (why) { alert(why); return; } form = ""; }
   else if (a === "cal") { alerts(); return; }
   else if (a === "edit" || a === "editX") { form = a === "edit" ? "edit" : ""; draw(); return; }
   else if (a === "editSave") { const st = before($("eIn").value || hm(s.in), now), v = parseFloat($("ePay").value.replace(/[$,\s]/g, "")), h = parseFloat($("eBrk").value), dn = parseInt($("eDn").value, 10), lx = lunches(s).slice(-1)[0];
@@ -277,7 +295,7 @@ async function fresh() {
   if (document.hidden || Date.now() - lookAt < 60000) return; lookAt = Date.now();
   try { const r = await fetch(location.pathname, { cache: "reload" }), t = r.ok ? (await r.text()).replace(/\r\n?/g, "\n") : ""; if (!t.includes("<title>Shift Helper</title>") || mine.every(x => t.includes(x))) return;
     let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; if (sessionStorage.getItem("kcShiftNew") === String(h)) return;
-    if (tipFor || form === "edit" || /^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName)) { lookAt = 0; return; }
+    if (tipFor || typing() || /^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName)) { lookAt = 0; return; }
     sessionStorage.setItem("kcShiftNew", String(h)); location.reload(); } catch (e) {}
 }
 setTimeout(fresh, 1500); setInterval(fresh, 600000); addEventListener("pageshow", fresh); document.addEventListener("visibilitychange", fresh);
@@ -288,9 +306,9 @@ document.addEventListener("input", e => { if (!/^f(In|End|Pay|Brk)$/.test(e.targ
 setInterval(() => { const s = S.on, r = $("run"); if (!s || tipFor || !r) return; const now = Date.now(); const o = onBreak(s) ? s.br[s.br.length - 1] : null, left = o ? endOf(o) - now : 0; r.textContent = o ? run(Math.abs(left)) : run(now - s.in); if (o && $("lefty")) { const w = left >= 0 ? "left" : "over"; if ($("lefty").textContent !== w) draw(); } $("earn").textContent = cents(pay(s, now)); }, 1000);
 /* Page open: it also beeps and buzzes, once per reminder. */
 let ac = null, rang = ""; document.addEventListener("pointerdown", () => { try { ac = ac || new (window.AudioContext || webkitAudioContext)(); ac.resume(); } catch (e) {} });
-setInterval(() => { if (tipFor || !S.on || form === "edit") return; draw(); const s = S.on, now = Date.now(), lu = lunches(s).slice(-1)[0], d = lu && now >= endOf(lu) && now - endOf(lu) < MIN ? { t: endOf(lu), k: "back" } : onBreak(s) ? null : next(s)[0], k = now >= s.end ? "end" + s.end : d && now >= d.t ? d.k + d.t : ""; if (!k || k === rang) return; rang = k;
+setInterval(() => { if (tipFor || !S.on || typing()) return; draw(); const s = S.on, now = Date.now(), lu = lunches(s).slice(-1)[0], d = lu && now >= endOf(lu) && now - endOf(lu) < MIN ? { t: endOf(lu), k: "back" } : onBreak(s) ? null : next(s)[0], k = now >= s.end ? "end" + s.end : d && now >= d.t ? d.k + d.t : ""; if (!k || k === rang) return; rang = k;
   try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch (e) {} if (ac) [0, .35, .7].forEach(x => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(.3, ac.currentTime + x); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + x + .3); o.connect(g).connect(ac.destination); o.start(ac.currentTime + x); o.stop(ac.currentTime + x + .3); }); }, 10000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && !tipFor && S.on && form !== "edit") draw(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !tipFor && S.on && !typing()) draw(); });
 draw();
 </script>
 </body>
